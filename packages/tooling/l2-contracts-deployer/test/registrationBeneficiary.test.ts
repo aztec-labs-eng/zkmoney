@@ -1,23 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
+import { beneficiaryPlan, resolveDomainOwnerSigner } from "../src/registrationBeneficiary.js"
 
-vi.mock("@oxide/l1-contracts", () => ({
-  NameRegistryAbi: [],
-  readRegistrationController: vi.fn(),
-  readIsBeneficiary: vi.fn(),
-}))
-vi.mock("viem", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("viem")>()),
-  createPublicClient: vi.fn(),
-}))
-
-import { readIsBeneficiary, readRegistrationController } from "@oxide/l1-contracts"
-import { createPublicClient } from "viem"
-import { beneficiaryPlan, ensureFunderBeneficiary } from "../src/registrationBeneficiary.js"
-
-const FUNDER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-const REGISTRY = "0x" + "1".repeat(40)
-const CONTROLLER = "0x" + "2".repeat(40)
-const OWNER = "0x" + "3".repeat(40)
+const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+const ANVIL_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 describe("beneficiaryPlan", () => {
   it("skips a manifest without a funder", () => {
@@ -25,43 +10,27 @@ describe("beneficiaryPlan", () => {
     expect(beneficiaryPlan("0x0000000000000000000000000000000000000000", false)).toBe("no-funder")
   })
 
-  it("flags only a funder that is missing", () => {
-    expect(beneficiaryPlan(FUNDER, true)).toBe("allowlisted")
-    expect(beneficiaryPlan(FUNDER, false)).toBe("missing")
+  it("adds only a funder that is missing", () => {
+    expect(beneficiaryPlan(ANVIL_ADDRESS, true)).toBe("allowlisted")
+    expect(beneficiaryPlan(ANVIL_ADDRESS, false)).toBe("add")
   })
 })
 
-describe("ensureFunderBeneficiary", () => {
-  const readContract = vi.fn()
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(createPublicClient).mockReturnValue({ readContract } as never)
-    vi.mocked(readRegistrationController).mockResolvedValue(CONTROLLER)
-    readContract.mockResolvedValue(OWNER)
+describe("resolveDomainOwnerSigner", () => {
+  const saved = { ...process.env }
+  afterEach(() => {
+    process.env = { ...saved }
   })
 
-  const check = (fpcFunder: string | undefined) =>
-    ensureFunderBeneficiary({ l1RpcUrl: "http://l1", nameRegistry: REGISTRY, fpcFunder, log() {} })
-
-  it("returns no-funder without touching the chain", async () => {
-    expect(await check(undefined)).toBe("no-funder")
-    expect(createPublicClient).not.toHaveBeenCalled()
+  it("returns no signer without a key", async () => {
+    delete process.env.CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
+    delete process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY
+    expect(await resolveDomainOwnerSigner({})).toBeUndefined()
   })
 
-  it("passes a listed funder", async () => {
-    vi.mocked(readIsBeneficiary).mockResolvedValue(true)
-    expect(await check(FUNDER)).toBe("allowlisted")
-    expect(readIsBeneficiary).toHaveBeenCalledWith(expect.anything(), CONTROLLER, FUNDER)
-    expect(readContract).not.toHaveBeenCalled()
-  })
-
-  it("refuses a missing funder, naming the registry owner and the call to make", async () => {
-    vi.mocked(readIsBeneficiary).mockResolvedValue(false)
-    await expect(check(FUNDER)).rejects.toThrow(
-      `only the NameRegistry owner ${OWNER} can add it: cast send ${CONTROLLER} 'addBeneficiary(address)' ${FUNDER}`,
-    )
-    expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: REGISTRY, functionName: "owner" }),
-    )
+  it("signs with the private key when no KMS key is set", async () => {
+    delete process.env.CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = ANVIL_KEY
+    expect((await resolveDomainOwnerSigner({}))?.address).toBe(ANVIL_ADDRESS)
   })
 })

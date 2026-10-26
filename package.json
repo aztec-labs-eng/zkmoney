@@ -8,10 +8,9 @@
   "scripts": {
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
+    "update-versions": "scripts/update_versions.sh --oldVersion v5.2.0-nightly.20260814 --newVersion v5.2.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
-    "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node scripts/check-package-graph.mjs",
@@ -48,7 +47,7 @@
     ],
     "peerDependencyRules": {
       "allowedVersions": {
-        "viem": "2.57.1"
+        "viem": "npm:@aztec/viem@2.9.16"
       }
     },
     "overrides": {
@@ -64,6 +63,9 @@
           "@vercel/build-utils": "14.0.5"
         }
       }
+    },
+    "patchedDependencies": {
+      "@aztec/aztec": "patches/@aztec__aztec.patch"
     }
   },
   "devDependencies": {

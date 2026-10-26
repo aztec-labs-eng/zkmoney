@@ -54,21 +54,20 @@ commits to both:
 
 | Key | What it is | What it does | Where it lives |
 | --- | --- | --- | --- |
-| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys (PXE derives them from the account secret key hashed from it); their public keys are half of the address preimage; decrypts/nullifies your notes | Derived from the passkey PRF; cached in the browser's `localStorage` and proved before use ([`secret-key.md`](./secret-key.md)) |
-| **Signing keys (passkey set)** | One to eight WebAuthn P-256 credentials | Any member authorizes transactions (signs each tx); the set's hash is committed into the address as the instance's `immutables_hash` | The user's passkey provider (iCloud Keychain, Google Password Manager, 1Password) or a security key |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; its public keys are half of the address preimage; decrypts/nullifies your notes | Derived from the passkey PRF; cached in the browser's `localStorage` and proved before use ([`secret-key.md`](./secret-key.md)) |
+| **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx); its public key is committed into the address as the instance's `immutables_hash` | The user's passkey provider (iCloud Keychain, Google Password Manager, 1Password) or a security key |
 
-The split matters: **a passkey signs transactions, the MSK *is* your private state.** Because the
-passkey set is part of the address, the set is fixed for the account's whole life and there is no
-way to change it: a different set is a different address, and so a different account. Every member
-is a full signer. **The credentials are the account.** Losing every member means the account is
-unreachable; the MSK alone cannot spend, run a payload, or enrol anything. Losing the MSK is
-equally fatal — it is the root from which all viewing/nullifying keys derive, and the address needs
-it too.
+The split matters: **the passkey signs transactions, the MSK *is* your private state.** Because
+the passkey's public key is part of the address, an account has exactly **one** signing key for its
+whole life and there is no way to rotate it: a new passkey is a new address, and so a new account.
+**The credential is the account.** Losing it means the account is unreachable; the MSK alone
+cannot spend, run a payload, or enrol anything. Losing the MSK
+is equally fatal — it is the root from which all viewing/nullifying keys derive, and the address
+needs it too.
 
-The contract checks that the signing key is a member of the set committed into its own address,
-verifies that key's P-256 signature **inline** (no external module call), keeps no signing-key
-state, and exposes a small set of entrypoints for normal transactions and intent authorization
-(authwit).
+The contract verifies the passkey's P-256 signature **inline** (no external module call) against
+the key committed into its own address, keeps no signing-key state, and exposes a small set of
+entrypoints for normal transactions and intent authorization (authwit).
 
 ---
 
@@ -84,14 +83,13 @@ On the SDK side, `ObsidionAccount`
 implements Aztec's `Account` interface. It builds a `TxExecutionRequest` and picks the entrypoint
 by whether the tx carries intents (see [Entrypoints](#entrypoints)). This is the same
 account-abstraction shape Aztec's built-in accounts use — Obsidion's contribution is the inline
-WebAuthn verification against a committed passkey set and the batched-authwit model, not a new
+WebAuthn verification against a committed key and the batched-authwit model, not a new
 transaction-submission mechanism.
 
 ```
 tx → entrypoint(app_payload, fee_method)
        ├── validate: load passkey witness, read own instance, assert
-       │             compute_passkey_set_immutables_hash(witness set) == instance.immutables_hash,
-       │             assert passkey_set_contains(witness set, compute_passkey_hash(witness key)),
+       │             compute_key_commitment(witness key) == instance.immutables_hash,
        │             verify P-256 sig
        └── execute_calls: spend the tx nonce, pay fee, (optionally) store intent hashes, run the calls
 ```
@@ -105,30 +103,24 @@ rejected, so a payload executes at most once.
 
 ## Key and address derivation
 
-The address is a function of **two** inputs: the MSK and the passkey set. The MSK is hashed under
-`ACCOUNT_SECRET_KEY_LABEL` into the **account secret key** (`secretKey: Fr`, the key PXE holds),
-and Aztec's `deriveKeys` produces the master key material and the v5 `PublicKeys` record from it.
-That record has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`, `mspkMHash`, and
-`fbpkMHash`. Each passkey's 64-byte `x‖y` key is folded into a single field, its
-**passkey hash**; the hashes fill `MAX_ACCOUNT_PASSKEYS = 8` **slots** in ascending order,
-zero-padded; and the hash of the slots, the **set commitment**, becomes the instance's
-`immutables_hash`:
+The address is a function of **two** inputs: the MSK and the passkey's public key. Given the MSK
+(`secretKey: Fr`), Aztec's `deriveKeys` produces the master key material and the v5 `PublicKeys`
+record. That record has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`,
+`mspkMHash`, and `fbpkMHash`. The passkey's 64-byte `x‖y` key is folded into a single field, the
+**key commitment**, which becomes the instance's `immutables_hash`:
 
 ```
 MSK (Fr)
-  └── accountSecretKey = sha256ToField(MSK ‖ utf8(ACCOUNT_SECRET_KEY_LABEL))
-        └── deriveKeys(accountSecretKey)
-              ├── nsk_m   (nullifier secret)        → npk_m
-              ├── ivsk_m  (incoming viewing secret) → ivpk_m
-              ├── ovsk_m  (outgoing viewing secret) → ovpk_m
-              └── tsk_m   (tagging secret)          → tpk_m
+  └── deriveKeys(MSK)
+        ├── nsk_m   (nullifier secret)        → npk_m
+        ├── ivsk_m  (incoming viewing secret) → ivpk_m
+        ├── ovsk_m  (outgoing viewing secret) → ovpk_m
+        └── tsk_m   (tagging secret)          → tpk_m
 
 v5 PublicKeys = { npkMHash, ivpkM, ovpkMHash, tpkMHash, mspkMHash, fbpkMHash }
 
-passkey set (1 to 8 P-256 keys, x‖y, 64 bytes each)
-  ├── compute_passkey_hash(x, y) per key           → passkey hashes
-  ├── sort ascending, pad with zero to 8           → slots
-  └── compute_passkey_set_immutables_hash(slots)   → immutables_hash
+passkey P-256 key (x‖y, 64 bytes)
+  └── compute_key_commitment(x, y)            → immutables_hash
 
 instance = getContractInstanceFromInstantiationParams(artifact, {
     salt: Fr(1), publicKeys, immutablesHash })
@@ -138,64 +130,51 @@ instance = getContractInstanceFromInstantiationParams(artifact, {
   partial_address            = poseidon2(DOM_SEP__PARTIAL_ADDRESS, [contract_class_id, salted_initialization_hash])
   address                    = computeAddress(publicKeys, partial_address)
 
-CompleteAddress = fromSecretKeyAndInstance(accountSecretKey, instance)
+CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
 ```
 
 - `DEFAULT_ACCOUNT_SALT = Fr(1)` and the instance construction live in
   [`ObsidionAccountContractManager.getContractInstance`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
   `initialization_hash` and `deployer` are zero: the contract has no initializer and is never
   publicly deployed ([below](#a-private-contract-deployment-and-registration)).
-- The account secret key is derived in
-  [`deriveAccountSecretKey`](../../packages/sdk/src/obsidion/alpha/account/accountSecretKey.ts); the label lives in
-  `@obsidion/core/constants`.
-- The MSK is **derived from the creating passkey's WebAuthn PRF output** under a fixed salt — not
-  a random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
+- The MSK is **derived from the account passkey's WebAuthn PRF output** under a fixed salt — not a
+  random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
   [`secret-key.md`](./secret-key.md).
-- `ObsidionWallet.deriveAccountAddress(masterSecretKey, passkeys)` is the pure, side-effect-free form of
+- `ObsidionWallet.deriveAccountAddress(secretKey, pubkeyHex)` is the pure, side-effect-free form of
   the derivation the web sign-in uses to check a candidate MSK against an anchor before committing
-  it; `passkeys` are the set's `x‖y` keys in any order.
+  it.
 
-Because the address is a pure function of the MSK and the passkey set (plus the fixed salt and the
-class id), the **same inputs always reproduce the same account**. The wallet creates one-member
-sets, so one credential yields both the PRF output (→ the MSK) and the whole set. Admitting a
-member into a set, and recovering a set with more than one member on a fresh browser, are not
-covered here.
+Because the address is a pure function of the MSK and the passkey key (plus the fixed salt and the
+class id), the **same passkey always reproduces the same account**: the credential yields both the
+PRF output (→ the MSK) and the committed public key.
 
-The label's suffix counts rotations of this derivation, not releases: a release that keeps the key keeps the label. The Aztec v5 generation gave PXE the MSK itself as the account secret, and its frozen-portal refund proofs were verified without zero knowledge with `nsk_m` as a private input; every migrating user publishes them in L1 calldata, so the v5 `nsk_m` is treated as public. Deriving the v6 account secret under a fresh label makes every key PXE derives (`nsk_m`, `ivsk_m`, `ovsk_m`, `tsk_m`) unlinkable to the v5 set. The MSK itself stays private (`nsk_m` is a one-way derivation of it), and the L1 identity (bootstrap, stealth and self-SIPA keys) is derived from the MSK directly and does not depend on the label. A different label silently derives a different account for the same passkey.
+### The key commitment (the `immutables_hash` preimage)
 
-### The set commitment (the `immutables_hash` preimage)
-
-This is the value another implementation (e.g. oxide's refund circuits) must reproduce to rebuild an Obsidion address from a passkey set. The recipe and both separators are oxide's (`oxide_lib::account_address` in Noir; `@oxide/oxide-lib-tee` and `@oxide/oxide-lib/account_address.js` in TypeScript). The TypeScript side calls oxide's functions through [`alphaPasskeySet.ts`](../../packages/sdk/src/obsidion/alpha/account/alphaPasskeySet.ts), which also sorts a set into its slots and refuses an empty, oversized or duplicated one. The Noir side is the wallet's own copy in [`lib/src/keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr) (`compute_passkey_hash`, `compute_passkey_set_immutables_hash`, `passkey_set_contains`): oxide ships no production account contract, and a path dependency on `oxide_lib` would tie the account's class id, and so every address, to every oxide pin. The copy is pinned to oxide by the separators and the vectors below: `keys.nr`'s tests recompute the separators and pin the vectors (`aztec-nargo test` in the lib crate; no CI job runs them), the SDK's `alphaPasskeySet.test.ts` checks the same vectors against `@oxide/oxide-lib-tee` in CI, and the sandbox suites (`alphaPasskeySet.sandbox.test.ts`) prove the contract accepts what the TypeScript side derives. The wallet team owns the copy. It retires when oxide publishes the derivation as a versioned Noir library the account crate can depend on without that coupling; no oxide issue tracks such a library yet.
+This is the value another implementation (e.g. oxide's refund circuits) must reproduce to rebuild
+an Obsidion address from a passkey. Noir source:
+[`lib/src/keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr)
+(`compute_key_commitment`); TypeScript twin:
+[`alphaKeyCommitment.ts`](../../packages/sdk/src/obsidion/alpha/account/alphaKeyCommitment.ts).
 
 ```
-input        each key: x‖y — the uncompressed P-256 point without the 0x04 prefix: x (32 bytes) then
-             y (32 bytes), each coordinate big-endian
+input        x‖y — the uncompressed P-256 point without the 0x04 prefix: x (32 bytes) then y (32 bytes),
+             each coordinate big-endian
 limbs        x_hi = x[0..16]   x_lo = x[16..32]   y_hi = y[0..16]   y_lo = y[16..32]
              (each 16-byte half read as a big-endian integer into one field)
-separators   DOM_SEP__PASSKEY_IMMUTABLES     = sha256_to_field("ALPHA_KEY")
-                                             = 0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530c
-             DOM_SEP__PASSKEY_SET_IMMUTABLES = sha256_to_field("ALPHA_KEYS")
-                                             = 0x2b4d0c08148783033eb8ecf21f84cd7a0855df337cae09709fb65b46efdbdf
-passkey hash H(pk) = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__PASSKEY_IMMUTABLES)
-                   = poseidon2([DOM_SEP__PASSKEY_IMMUTABLES, x_hi, x_lo, y_hi, y_lo])
-slots        the passkey hashes in ascending order as field integers, then zeros up to 8
-hash         immutables_hash = poseidon2_hash_with_separator(slots, DOM_SEP__PASSKEY_SET_IMMUTABLES)
-                             = poseidon2([DOM_SEP__PASSKEY_SET_IMMUTABLES, s0, …, s7])
+separator    DOM_SEP__ALPHA_KEY_ID = 0x414c5048415f4b4559   (the ASCII bytes of "ALPHA_KEY")
+hash         immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__ALPHA_KEY_ID)
+                             = poseidon2([DOM_SEP__ALPHA_KEY_ID, x_hi, x_lo, y_hi, y_lo])
 ```
 
-`poseidon2_hash_with_separator` prepends the separator as the first field, so each hash is a plain
-Poseidon2 over the BN254 scalar field: five inputs per key, nine for the set. The slots are
-canonical — the same keys in any input order fill the same slots — and a zero slot admits no key.
-Test vectors, pinned on both sides (`keys.nr`'s tests, `alphaPasskeySet.test.ts` in the SDK):
+`poseidon2_hash_with_separator` prepends the separator as the first field, so the hash is a plain
+five-input Poseidon2 over the BN254 scalar field. Test vector, pinned on both sides
+(`KEY_COMMITMENT_VECTOR` in `keys.nr`, `alphaKeyCommitment.sandbox.test.ts` in the SDK):
 
 ```
-key 1: x[i] = i + 1, y[i] = 0xff - i    H(pk) = 0x1fe0fbf8537e7fe1fc8c28921a3b5c8c75452fa4550a27d1234ecd835e492e0f
-key 2: x[i] = 0xff - i, y[i] = i + 1    H(pk) = 0x0d10652febab90ae0b2cafef1709a23bf1e729fb6b6c31f1e4885bd8c39972a8
-{key 1}         immutables_hash = 0x2b26bbaa93a12de1cf583828e2668c7f889da325cf98385e66390859a1c14d6b
-{key 1, key 2}  immutables_hash = 0x081fab49249ef1fd613dd6f790faf2e2e3b4b75387fec57b24b0ca47514582e4   (key 2 fills slot 0)
+x[i] = i + 1        (0x01, 0x02, …, 0x20)
+y[i] = 0xff - i     (0xff, 0xfe, …, 0xe0)
+immutables_hash = 0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49
 ```
-
-Every v6 account address derives this way. The separately pinned v5 source bundle keeps its own account format.
 
 ### What each derived key can do
 
@@ -303,47 +282,26 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 
 ### Sign-in settles the key first
 
-Because the address depends on the passkey set, a sign-in in a fresh browser settles the set
-**before** it resolves the MSK. The set comes from the first source that has it: this browser's
-stored record for the credential (its `passkeySet`), a campaign hand-off's `pk`, the keys the
-by-tag sign-in reads off the L1 OxideAccount, the key registration installed on the L1 OxideAccount
-a PRF-slot candidate predicts (taken only when exactly one of the signature's two candidates is
-among those accounts' installed keys, read within five seconds), or the second-assertion
-recovery above. The installed key only picks between the two candidates the signature already
-produced; the anchors still decide the account.
-
-The by-tag read lists every key installed on the account, up to eight, with how its metadata names
-a credential: the sign-up passkey's raw credential id, or oxide's prefixed layout
-(`0x01 ‖ keccak256(tag ‖ id)`) whose payload is a backup passkey's envelope followed by its raw
-credential id. The prompt is held to the ids the listed keys name — a sign-up key's raw id, a
-backup key's appended id — so a passkey the browser cannot list still answers; the credential that
-answers is matched by raw id first, then by hash, and a sign-in pinned to a tag commits only the
-account that tag names. On its own browser a record whose
-set strictly contains the listed keys wins; otherwise the listed keys are the set. A record the
-listed keys strictly contain is stale (a backup added on another browser): it still picks the key,
-by its own set and address, the entry derives under the listed keys, and the record is rewritten
-to them; a stale record its own set no longer reproduces shows the stored-address card.
-
-How the answering key yields the MSK depends on its kind. The **sign-up passkey** derives it from
-its PRF, two slot candidates as above. A **backup passkey** opens the envelope its metadata carries
-with its PRF ([`secret-key.md` › Backup passkey envelope](./secret-key.md#backup-passkey-envelope));
-an envelope that does not open is refused ("This passkey can't open the wallet on this device. Use
-another one.") and the browser keeps nothing. Either way the wallet derives one address per
-candidate with `deriveAccountAddress` bound to the settled set, probes the anchors, resolves the
-identity on L1, and adopts exactly one candidate (`settleRecovery` and `enterWithPasskey` in
+Because the address depends on the public key, a sign-in in a fresh browser settles the key
+**before** it resolves the MSK. The key comes from the first source that has it: this browser's
+stored record for the credential, a campaign hand-off's `pk`, the key the by-tag sign-in pins, the
+key registration installed on the L1 OxideAccount a PRF-slot candidate predicts (taken only when
+exactly one of the signature's two candidates is among those accounts' first installed keys, read
+within five seconds), or the second-assertion recovery above. The installed key only picks between
+the two candidates the signature already produced; the anchors still decide the account.
+Only then does the wallet derive one address per PRF-slot candidate with `deriveAccountAddress`
+bound to that key, probe the anchors, and adopt exactly one candidate
+(`settleRecovery` and `enterWithPasskey` in
 [`oxideOnboarding.ts`](../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts);
-`adoptAccountPasskey`, `beginRecovery` and `settle` in
+`beginRecovery` / `settle` in
 [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts);
 the selection in
 [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)).
-The record then says which key opened the session (`isMskRoot`, `backup`, `passkeySet`), and the
-session's signer is built from it, so a browser holding a sign-up and a backup record for one
-account signs with the key it entered with. Settings › Passkeys lists the account's keys as L1
-holds them. Nothing on L2 is probed: the account is private and keeps no key state, so there is
-nothing to ask it.
+Nothing on L2 is probed: the account is private and keeps no key state, so there is nothing to ask
+it.
 
 **Accepted linkability.** The two PRF-slot siblings of one credential are two accounts with
-different MSKs but the same committed passkey set, so they share a partial address (the class id, salt and
+different MSKs but the same committed key, so they share a partial address (the class id, salt and
 `immutables_hash` are identical; only the MSK-derived public keys differ). Anyone holding both
 complete addresses can tell they share a credential. Only one sibling is ever used.
 
@@ -357,8 +315,7 @@ witness[32..63]   pub_key_y        (32 bytes)
 witness[64..127]  signature        (64 bytes, r||s)
 witness[128..164] authenticator_data (37 bytes)
 witness[165]      client_data_json_len
-witness[166..484] client_data_json (≤ 319 bytes)
-witness[485..492] passkey_set      (8 slots, the account's committed set)
+witness[166..]    client_data_json (≤ 256 bytes)
 ```
 
 Total capacity `MAX_WITNESS_LEN = 500`
@@ -391,19 +348,18 @@ struct Storage<Context> {
 - `intents_hashes` — stores authorized intent hashes for the batched authwit model
   (see [Authwit](#authwit-the-batched-meta-hash-model)).
 
-There is no signing-key storage. The keys an account accepts are fixed by its address: every
-validating entrypoint runs `validate` (`main.nr:115-141`), which loads the WebAuthn witness, reads
+There is no signing-key storage. The key an account accepts is fixed by its address: every
+validating entrypoint runs `validate` (`main.nr:112-132`), which loads the WebAuthn witness, reads
 its own contract instance through the constrained `get_contract_instance(this_address)` oracle (the
 instance must hash to `this_address`, so the fields cannot be forged), asserts
 
 ```noir
-compute_passkey_set_immutables_hash(witness.passkey_set) == instance.immutables_hash
-passkey_set_contains(witness.passkey_set, compute_passkey_hash(witness.pub_key_x, witness.pub_key_y))
+compute_key_commitment(witness.pub_key_x, witness.pub_key_y) == instance.immutables_hash
 ```
 
-and only then verifies the signature. A witness carrying another set, or a key outside the set,
-fails before the signature is looked at. The read is an instance read, not a note read: it emits
-no read request and no nullifier, and there is no private key state that could be stale.
+and only then verifies the signature. A witness carrying any other key fails before the signature
+is looked at. The read is an instance read, not a note read: it emits no read request and no
+nullifier, and there is no private key state that could be stale.
 
 The challenge is the authwit outer hash: the signature payload bound to the account address, chain
 id and rollup version by `compute_authwit_message_hash`, the same wrap every upstream Aztec account
@@ -427,8 +383,8 @@ work.
 
 | Contract | Signature check | Purpose |
 | --- | --- | --- |
-| `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) with a member of the committed passkey set | **Production.** What real accounts run and what real proving uses. |
-| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** with a member of the committed passkey set | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 keys form the set by the same `compute_passkey_hash` and `compute_passkey_set_immutables_hash`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
+| `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) against the committed key | **Production.** What real accounts run and what real proving uses. |
+| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** against the committed key | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 key is committed into the address by the same `compute_key_commitment`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
 | `alpha_account_simulated` (`ObsidionAccountAlphaSimulated`) | **None** (stub) | **Kernelless gas estimation** during simulation. Never proven or registered as a real account. |
 
 ### The simulated stub (`alpha_account_simulated`)
@@ -487,14 +443,14 @@ The contract has four external functions:
 
 | Function | Purpose |
 | --- | --- |
-| `entrypoint` | Normal tx — validates the passkey signature with a member of the committed set, then executes the app payload |
+| `entrypoint` | Normal tx — validates the passkey signature against the committed key, then executes the app payload |
 | `entrypoint_with_intent` | Normal tx that also authorizes intents (batched authwit) |
 | `verify_private_authwit` | `#[view]`; authorizes an intent by note membership (see [Authwit](#authwit-the-batched-meta-hash-model)) |
 | `authorize_intents` | Authorizes an intent batch without executing app calls — the account call a sponsoring FPC dispatches |
 
 `entrypoint`, `entrypoint_with_intent` and `authorize_intents` all validate the same way: load the
-witness, check its set against the instance's `immutables_hash` and its key against the set, verify
-the P-256 signature (`validate`, `main.nr:115-141`). There is no first-transaction variant — the account's first
+witness, check its key against the instance's `immutables_hash`, verify the P-256 signature
+(`validate`, `main.nr:112-132`). There is no first-transaction variant — the account's first
 transaction is an ordinary one. A sponsoring FPC can whitelist `authorize_intents`; because it has
 no app payload, a caller cannot make the sponsor pay for arbitrary app calls.
 
@@ -508,15 +464,15 @@ initializer.** This is a privacy and cost decision, not an oversight.
 When an account is created, the SDK does **not** broadcast a deployment transaction. Instead:
 
 1. The contract **instance** is derived deterministically from the artifact, the fixed salt
-   (`Fr(1)`), the MSK-derived public keys and the passkey set's commitment
+   (`Fr(1)`), the MSK-derived public keys and the passkey's key commitment
    (`ObsidionAccountContractManager.getContractInstance`), with `initialization_hash = 0` and
    `deployer = 0`.
-2. The account is **registered locally in the PXE** — `createObsidionAccount` builds the account
-   with `register: true` ([`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)),
-   and `ObsidionAccount.register` calls `ContractService.registerUserAccount` →
-   `pxe.registerContract` / `pxe.registerAccount`.
+2. The account is **registered locally in the PXE** — `createObsidionAccount` calls
+   `ObsidionAccountContractManager.create(..., register=true)`
+   ([`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)), which calls
+   `ContractService.registerUserAccount` → `pxe.registerContract` / `pxe.registerAccount`.
 3. That is all. The account transacts from its first transaction on: `validate` reads the
-   instance the PXE registered and checks the witness set and key against its `immutables_hash`. No setup
+   instance the PXE registered and checks the witness key against its `immutables_hash`. No setup
    transaction, no initialization nullifier, no on-chain record of the account's existence until
    it transacts.
 
@@ -530,8 +486,8 @@ code.) The benefits:
 - **Cheaper onboarding** — no upfront public-deployment cost and no setup transaction; the account
   "exists" as soon as it's registered in the PXE, and pays only when it first transacts.
 
-A restore from a stored `CompleteAddress` re-derives the address from the MSK and the passkey set
-and refuses a stored address the derivation does not reproduce
+A restore from a stored `CompleteAddress` re-derives the address from the MSK and the key and
+refuses a stored address the derivation does not reproduce
 (`ObsidionAccountContractManager.createFromCompleteAddress`): such an account is not one this
 wallet can run.
 
@@ -630,28 +586,22 @@ This invariant is documented in the contract source above `verify_private_authwi
 
 Three facts shape the security model:
 
-1. **The signing keys are part of the address.** An account accepts a set of up to eight passkeys,
-   fixed at creation, and nothing can add, replace or disable one — a different set is a different
-   address, so dropping a member means a new address and moving the funds. Every member is a full
-   signer: it spends, authorizes intents and authorizes a frozen-portal refund alike. Which
-   credentials may join a set, and when, is not decided here. There is no key state to read, so
-   there is no stale-read attack on it and no nullifier query that could leak when it changed:
-   `validate` compares the witness's set against the instance's `immutables_hash`, a constrained
-   read of the account's own instance, and checks the signing key is a member.
+1. **The signing key is part of the address.** An account accepts exactly one passkey, fixed at
+   creation, and nothing can add, replace or disable it — a different key is a different address.
+   There is no key state to read, so there is no stale-read attack on it and no nullifier query that
+   could leak when it changed: `validate` compares the witness key against the instance's
+   `immutables_hash`, a constrained read of the account's own instance.
 2. **`nsk` locks private state; the passkey locks spending.** An attacker with only the signing
    key cannot construct proofs; with `ivsk` they can read state but cannot spend; with the whole
    MSK they read everything but cannot run an app payload, spend account-held notes, or authorize
    an intent without the passkey.
    On suspected compromise of the MSK the remedy is **full account migration**: privacy is gone for
    good, and there is no partial revocation to perform.
-3. **The credentials are the account.** Losing every member of the set — an unsynced credential, a
-   lost security key — means no spend access and no recovery path: the MSK cannot enrol a
-   replacement, and a new passkey is a new account. Losing one member of a larger set keeps
-   spending open through the others, on any device: the sign-up passkey derives the MSK from its
-   PRF, and a backup passkey opens the envelope that holds it. A synced passkey or a security key
-   that is still available keeps working. The MSK, cached and proved on each device,
-   is what makes everyday use ceremony-free; the credentials are what make the account reachable
-   at all.
+3. **The credential is the account.** Losing the passkey — an unsynced credential, a lost security
+   key — means no spend access and no recovery path: the MSK cannot enrol a replacement, and a new
+   passkey is a new account. A synced passkey or a security key that is still available keeps
+   working. The MSK, cached and proved on each device, is what makes everyday use ceremony-free;
+   the credential is what makes the account reachable at all.
 
 ---
 
@@ -687,13 +637,11 @@ providers, and verifies a recovered MSK against an anchor before storing it. See
 mechanism, supported providers, and cross-device limits, including the Apple `CredRandom` macOS-Tahoe
 regression window, QR-to-phone recovery, and providers with missing or unreliable PRF.
 
-With the MSK derived from the creating credential, the secret key and that passkey are a
-**tightly-coupled pair**: holding the credential gives you both the PRF output (→ the MSK) and the
-ability to sign. A backup passkey in the set gets in a second way: its PRF opens an envelope that
-holds the MSK, sealed on chain beside its key, so losing the creating credential loses nothing
-while a backup stands, and losing every member loses the account. That is why the account commits
-its passkey set into the address and keeps no key state — there is no scenario in which the same
-identity keeps its MSK but swaps its set.
+With the MSK derived from the credential, the secret key and the signing key are a **1:1,
+tightly-coupled pair**: holding the credential gives you both the PRF output (→ the MSK) and the
+ability to sign; losing it loses both. That is why the account commits the signing key into the
+address and keeps no key state — there is no scenario in which the same identity keeps its MSK but
+swaps its passkey.
 
 **UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every page load just
 to obtain the MSK. This is avoidable, and is what ships: the derived MSK is cached in the browser and
@@ -703,28 +651,17 @@ computer's own copy included.
 
 ### Multiple signing keys per account
 
-An account commits to a set of up to eight passkeys, and any member signs. The set needs no key
-state on the account: it is part of the address preimage, fixed at creation, so adding or dropping
-a member is a new address and a fund move. The set is the keys installed on the account's L1
-OxideAccount: the sign-up passkey, whose metadata is its raw credential id, and each backup
-passkey, whose metadata carries its envelope — the MSK sealed under that passkey's PRF — behind
-oxide's prefix. A backup passkey opens the wallet on any device by decrypting its envelope, where
-the sign-up passkey derives the MSK from its PRF; both derive the same address. A fresh browser
-learns the set from the by-tag read ([Sign-in settles the key first](#sign-in-settles-the-key-first)),
-and Settings › Passkeys lists it. The wallet creates one-member sets. Which credentials may join a
-set, and when, is not covered here.
-
-#### The off-chain signature check
-
-Before the wallet funds a backup passkey rotation it checks the signed user operation with the rule the L1 account applies: the key index word, then WebAuthn verification with user verification required over the user-operation hash. No oxide package exports that check, so the sdk carries a copy of `OxideAccount._rawSignatureValidation` (`verifyWebAuthnUserOpSignature` in `packages/sdk/src/services/passkeyRotation.ts`). This is a recorded exception to the no-copy rule: the sdk's sandbox suite runs one set of signature vectors through the deployed account's `validateUserOp` and through the copy and fails when their verdicts differ; the backup passkey settings work (ZKM-1556) owns it; it goes when oxide exports a verifier and the pin moves ([ZKM-1576](https://linear.app/aztec-labs/issue/ZKM-1576)).
+Whether an account should ever admit more than one signing key — per-device credentials under a
+provider whose PRF does not sync — is the open question. It would need key state on the account
+again and a different address preimage; nothing in the current design provides it, and a second
+credential today is a second account.
 
 ### Credential loss
 
-The credentials are the account. There is no on-chain enrolment or recovery path a master key alone
-can drive: losing every member of the set — an unsynced credential with no synced copy, a lost
-security key — means the account is unreachable, while a synced passkey or a security key that is
-still available keeps working, and so does any other member of the set, on any device: the sign-up
-passkey derives the MSK and a backup passkey opens its envelope. See
+The credential is the account. There is no on-chain enrolment or recovery path a master key alone
+can drive, and no second key to fall back on: losing the passkey — an unsynced credential with no
+synced copy, a lost security key — means the account is unreachable, while a synced passkey or a
+security key that is still available keeps working. See
 [`secret-key.md` › Open risks and caveats](./secret-key.md#open-risks-and-caveats).
 
 ---

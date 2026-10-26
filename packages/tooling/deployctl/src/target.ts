@@ -79,6 +79,9 @@ export function resolveTarget(
   const portal = env.OXIDE_PORTAL?.toLowerCase()
   if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
     throw new Error("Invalid Oxide Portal")
+  const susdsPortal = env.SUSDS_PORTAL?.toLowerCase()
+  if (susdsPortal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(susdsPortal))
+    throw new Error("Invalid sUSDS Portal")
   const region = env.PLYG_AWS_REGION || "eu-west-2"
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
   // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
@@ -106,13 +109,10 @@ export function resolveTarget(
     paylinkDomain: `https://wallet.${domain}`,
     listenerPriority,
     registrationMode: "test",
+    assets: susdsPortal ? [{ symbol: "sUSDS", portal: susdsPortal }] : [],
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
     shared: { l1ChainId: 11155111, xmtpEnv: "dev" },
-    nodeUrl: endpoint(env.NODE_URL || env.PLYG_V6_NODE_URL, "Aztec node URL"),
-    v5ArchiveNodeUrl: endpoint(
-      env.V5_ARCHIVE_NODE_URL || env.PLYG_V5_ARCHIVE_NODE_URL,
-      "v5 archive node URL",
-    ),
+    nodeUrl: endpoint(env.NODE_URL || env.PLYG_V5_NODE_URL, "Aztec node URL"),
     oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
   }
 }

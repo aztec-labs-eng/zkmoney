@@ -3,14 +3,9 @@
  * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
  * and no relayer takes part, so the refund carries no tip.
  */
-import {
-  nextFrozenSelfRefund,
-  type FrozenMigrationRuntime,
-  type RefundedDeposit,
-} from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import { nextFrozenSelfRefund, type FrozenMigrationRuntime } from "@obsidion/sdk"
+import type { Hex } from "viem"
 import type { L1ExitChannel } from "../deposit/sipaRecovery"
-import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
@@ -40,7 +35,7 @@ export interface FrozenExitProgress {
 // Outlives the screen: a second run would resend the first one's unconfirmed batch.
 let running = false
 // A sent refund whose receipt never came. The next run waits for it, so it never sends it twice.
-let pending: { hash: Hex; deposits: RefundedDeposit[]; to: Address } | undefined
+let pending: Hex | undefined
 
 /**
  * Refunds batches until none is left. A batch that reverts or comes back after its own refund
@@ -55,8 +50,7 @@ export async function runFrozenExit(
   running = true
   try {
     if (pending) {
-      const { hash, deposits, to } = pending
-      if (await channel.waitForReceipt(hash)) await noteRefundedSavingsMoves(deposits, to, hash)
+      await channel.waitForReceipt(pending)
       pending = undefined
     }
     return await refundAll(runtime, channel, onBatch)
@@ -79,11 +73,10 @@ async function refundAll(
     if (ids.some((id) => sent.has(id)))
       throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
     const hash = await channel.sendTransaction(to, data)
-    pending = { hash, deposits: next.refund.deposits, to: channel.target }
+    pending = hash
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
     if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
-    await noteRefundedSavingsMoves(next.refund.deposits, channel.target, hash)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)

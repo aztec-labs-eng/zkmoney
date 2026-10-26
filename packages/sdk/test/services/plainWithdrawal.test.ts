@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress } from "viem"
 import {
   SwapRoute,
   encodeSwapEscrowDeploy,
+  encodeWithdrawalBroadcast,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import { unpackFieldsToBytes } from "@oxide/oxide-lib/field_bytes.js"
 import {
   L1OperationCondition,
   L1OperationConditionKind,
-  decodeL1OperationCalldata,
-  encodeL1OperationCalldata,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   decodePlainWithdrawalPayload,
   encodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+} from "@oxide/oxide-lib/plain_withdrawal.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -27,45 +27,35 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 // The broadcaster records each method call and returns it as the interaction, so a returned
 // broadcast is the exact call the burn tx carries.
 type Call = { method: string; args: any[]; broadcaster: string }
-const f = vi.hoisted(() => ({
-  calls: [] as Call[],
-  register: vi.fn(),
-  broadcasters: new Map<string, object>(),
-}))
+const f = vi.hoisted(() => ({ calls: [] as Call[], register: vi.fn() }))
 vi.mock("@obsidion/contracts", async () => ({
   ...(await vi.importActual<typeof import("@obsidion/contracts")>("@obsidion/contracts")),
   getBroadcasterArtifact: async () => ({}),
   ensureContractRegisteredInPXE: (...args: unknown[]) => f.register(...args),
   BroadcasterContract: {
-    at: (address: AztecAddress) => {
-      const key = address.toString()
-      if (!f.broadcasters.has(key)) {
-        const methods = new Proxy(
-          {},
-          {
-            get:
-              (_target, method: string) =>
-              (...args: any[]) => {
-                const call = { method, args, broadcaster: key }
-                f.calls.push(call)
-                return call
-              },
-          },
-        )
-        f.broadcasters.set(key, { address, methods })
-      }
-      return f.broadcasters.get(key)
-    },
+    at: (address: AztecAddress) => ({
+      methods: new Proxy(
+        {},
+        {
+          get:
+            (_target, method: string) =>
+            (...args: any[]) => {
+              const call = { method, args, broadcaster: address.toString() }
+              f.calls.push(call)
+              return call
+            },
+        },
+      ),
+    }),
   },
 }))
+import { decodeWithdrawMeta } from "../../src/services/withdrawMeta.js"
 import {
-  nestedWithdrawal,
   planPayout,
   planWithdrawal,
   plainUserPayload,
   type WithdrawalOptions,
 } from "../../src/services/plainWithdrawal.js"
-import { decodeWithdrawalMemo } from "../../src/services/withdrawalMemo.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -78,6 +68,8 @@ const tuple = {
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
   swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
+const portal = { fpcFundingCut: 7n, frozen: false }
+const options: WithdrawalOptions = { tuple, portal }
 const wallet = { pxe: {}, node: {} } as never
 const service = { getOxideClient: () => null, getArtifactForInstance: async () => ({}) } as never
 const recovery = { account: `0x${"88".repeat(20)}` as const, salt: new Fr(42n) }
@@ -96,34 +88,18 @@ const escrowArgs: SwapEscrowArgs = {
 const escrow = EthAddress.fromString(
   predictSwapEscrowAddressLocally(tuple.swapEscrowFactoryV2 as `0x${string}`, escrowArgs),
 )
-/** The executor's `FEE()`. */
-const FEE = 7n
-// Answers the executor's fee, and the swap factory's prediction of the escrow.
-const l1 = {
-  readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "FEE" ? FEE : escrow.toString(),
-  ),
+const swap = {
+  escrowArgs,
+  recovery,
+  l1: { readContract: vi.fn(async () => escrow.toString()) } as never,
 }
-const options: WithdrawalOptions = { tuple, l1: l1 as never }
-const swap = { escrowArgs, recovery }
 const burn = { from, recipient, amount: 1_000n * 10n ** 18n }
 
 const hex = (buf: Buffer) => `0x${buf.toString("hex")}`
-const broadcasterAt = (address: string) => f.broadcasters.get(address)
-
-function escrowRun(target: EthAddress, to: EthAddress) {
-  return {
-    target,
-    payoutToken: EthAddress.fromString(tuple.token),
-    calldata: Buffer.from("c0ffee", "hex"),
-    condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), to),
-  }
-}
 
 beforeEach(() => {
   f.calls.length = 0
   f.register.mockClear()
-  l1.readContract.mockClear()
 })
 
 describe("plainUserPayload", () => {
@@ -135,27 +111,29 @@ describe("plainUserPayload", () => {
 })
 
 describe("planPayout", () => {
-  it("settles into the executor, requests finalization at the portal, and broadcasts nothing", async () => {
+  it("settles into the executor and broadcasts the portal release in the burn tx", async () => {
     const planned = await planPayout(wallet, service, token, burn, options)
 
     expect(planned.plainWithdrawal).toEqual({
       executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
-      fee: FEE,
+      ...portal,
     })
-    expect(l1.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: tuple.plainWithdrawalExecutor, functionName: "FEE" }),
-    )
     expect(planned.userPayload).toEqual(plainUserPayload(recipient))
-    expect(f.register.mock.calls.map((call) => call[2].toString())).toEqual([tuple.l2Broadcaster])
-    expect(planned.finalizationRequest.broadcaster).toBe(broadcasterAt(tuple.l2Broadcaster!))
-    expect(planned.finalizationRequest.portal.toString()).toBe(tuple.portal)
-    expect(planned.finalizationRequest.payoutToken.toString()).toBe(tuple.token)
-    expect(planned.broadcasts).toEqual([])
-    expect(planned.memo).toEqual(Buffer.alloc(0))
-    expect(f.calls).toEqual([])
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({
+      recipient: getAddress(recipient.toString()),
+    })
+    expect(f.register.mock.calls[0]![2].toString()).toBe(tuple.l2Broadcaster)
+
+    expect(planned.broadcasts).toEqual([f.calls[0]])
+    const [target, payoutToken, bytesLen, fields, condition] = f.calls[0]!.args
+    expect(f.calls[0]!.method).toBe("broadcast_l1_operation_2k")
+    expect(target.toString()).toBe(tuple.portal)
+    expect(payoutToken.toString()).toBe(tuple.token)
+    expect(hex(unpackFieldsToBytes(bytesLen, fields))).toBe(encodeWithdrawalBroadcast())
+    expect(condition.kind).toBe(L1OperationConditionKind.MessageInOutbox)
   })
 
-  it("pays the swap escrow and broadcasts only the escrow's swap", async () => {
+  it("pays the swap escrow and pairs the release with the escrow's swap", async () => {
     const planned = await planPayout(
       wallet,
       service,
@@ -168,89 +146,72 @@ describe("planPayout", () => {
       recipient: escrow,
       relayerTip: WITHDRAW_RELAYER_TIP,
     })
-    expect(planned.finalizationRequest.portal.toString()).toBe(tuple.portal)
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({
+      recipient: getAddress(escrow.toString()),
+      swap: {
+        output: "USDT",
+        recipient: getAddress(escrowArgs.recipient),
+        factory: getAddress(tuple.swapEscrowFactoryV2!),
+        recoveryCommitment: escrowArgs.recoveryCommitment,
+        relayerTip: escrowArgs.relayerTip,
+        nonce: escrowArgs.nonce,
+        daiForGas: 0n,
+        minEthForGas: 0n,
+      },
+    })
 
     expect(planned.broadcasts).toHaveLength(1)
-    const run = planned.broadcasts[0] as unknown as Call
-    const deploy = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), "hex")
-    expect(run.method).toBe(encodeL1OperationCalldata(deploy).tier.method)
-    expect(run.broadcaster).toBe(tuple.l2Broadcaster)
-    const [target, payoutToken, bytesLen, fields, condition] = run.args
-    expect(target.toString()).toBe(tuple.swapEscrowFactoryV2)
-    expect(payoutToken.toString()).toBe(tuple.token)
-    expect(hex(decodeL1OperationCalldata(bytesLen, fields))).toBe(hex(deploy))
-    expect(condition.kind).toBe(L1OperationConditionKind.Balance)
-    expect(condition.token.toString()).toBe(tuple.token)
-    expect(condition.recipient.equals(escrow)).toBe(true)
-
-    // The memo keeps what the escrow commits to, so a rescan rebuilds the swap.
-    const { route: _, ...args } = escrowArgs
-    expect(decodeWithdrawalMemo(planned.memo)).toEqual({
-      swap: { ...args, output: "USDT", factory: getAddress(tuple.swapEscrowFactoryV2!) },
-    })
+    const pair = planned.broadcasts[0] as unknown as { method: string; args: any[] }
+    expect(pair.method).toBe("broadcast_l1_operation_pair_2k")
+    const [targets, payoutTokens, bytesLens, fields, conditions] = pair.args
+    expect(targets.map(String)).toEqual([tuple.portal, tuple.swapEscrowFactoryV2])
+    expect(payoutTokens.map(String)).toEqual([tuple.token, tuple.token])
+    expect(hex(unpackFieldsToBytes(bytesLens[0], fields[0]))).toBe(encodeWithdrawalBroadcast())
+    expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe(
+      encodeSwapEscrowDeploy(escrowArgs),
+    )
+    expect(conditions.map((c: { kind: number }) => c.kind)).toEqual([
+      L1OperationConditionKind.MessageInOutbox,
+      L1OperationConditionKind.Balance,
+    ])
+    expect(conditions[1].token.toString()).toBe(tuple.token)
+    expect(conditions[1].recipient.equals(escrow)).toBe(true)
   })
 
-  it("pays an escrow oxide-client built and broadcasts only the escrow's own run", async () => {
+  it("pays an escrow oxide-client built and pairs the release with the escrow's own run", async () => {
     const factory = EthAddress.fromString(`0x${"aa".repeat(20)}`)
     const userPayload = encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: 3n })
-    const run = { escrow, userPayload, l1Operation: escrowRun(factory, escrow), withdrawalFee: 0n }
+    const run = {
+      target: factory,
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), escrow),
+    }
+    const escrowRun = { escrow, userPayload, l1Operation: run }
 
     const planned = await planPayout(
       wallet,
       service,
       token,
       { ...burn, recipient: escrow },
-      { ...options, escrow: run },
+      { ...options, escrow: escrowRun },
     )
 
     expect(planned.userPayload).toBe(userPayload)
-    // The escrow was priced with its executor's fee, so the executor is not read again.
-    expect(planned.plainWithdrawal.fee).toBe(0n)
-    expect(planned.plainWithdrawal.executor.toString()).toBe(
-      EthAddress.fromString(tuple.plainWithdrawalExecutor!).toString(),
-    )
-    expect(l1.readContract).not.toHaveBeenCalled()
-    expect(planned.broadcasts).toHaveLength(1)
-    const call = planned.broadcasts[0] as unknown as Call
-    expect(call).toMatchObject({
-      method: "broadcast_l1_operation_2k",
-      broadcaster: tuple.l2Broadcaster,
-    })
-    const [target, , bytesLen, fields, condition] = call.args
-    expect(target.toString()).toBe(factory.toString())
-    expect(hex(decodeL1OperationCalldata(bytesLen, fields))).toBe("0xc0ffee")
-    expect(condition.kind).toBe(L1OperationConditionKind.Balance)
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({ recipient: getAddress(escrow.toString()) })
+    const pair = planned.broadcasts[0] as unknown as { method: string; args: any[] }
+    expect(pair.method).toBe("broadcast_l1_operation_pair_2k")
+    const [targets, , bytesLens, fields, conditions] = pair.args
+    expect(targets.map(String)).toEqual([tuple.portal, factory.toString()])
+    expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe("0xc0ffee")
+    expect(conditions[1].kind).toBe(L1OperationConditionKind.Balance)
 
     await expect(
-      planPayout(wallet, service, token, burn, { ...options, escrow: run }),
+      planPayout(wallet, service, token, burn, { ...options, escrow: escrowRun }),
     ).rejects.toThrow("escrow differs from the withdrawal destination")
   })
 
-  it("pays the executor an escrow names instead of the deployment's plain one", async () => {
-    const executor = `0x${"5e".repeat(20)}` as const
-    const run = {
-      escrow,
-      userPayload: encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: 3n }),
-      l1Operation: escrowRun(EthAddress.fromString(`0x${"aa".repeat(20)}`), escrow),
-      executor,
-      withdrawalFee: 0n,
-    }
-
-    const planned = await planPayout(
-      wallet,
-      service,
-      token,
-      { ...burn, recipient: escrow },
-      { ...options, escrow: run },
-    )
-
-    expect(planned.plainWithdrawal.executor.toString()).toBe(
-      EthAddress.fromString(executor).toString(),
-    )
-    expect(l1.readContract).not.toHaveBeenCalled()
-  })
-
-  it("accepts Sky args that derive the escrow, and refuses args for another escrow", async () => {
+  it("keeps a Sky escrow's args in the burn's meta, and refuses args for another escrow", async () => {
     const sky = {
       route: SkyRoute.Stake,
       factory: getAddress(`0x${"fb".repeat(20)}`),
@@ -261,22 +222,24 @@ describe("planPayout", () => {
     }
     const skyEscrow = EthAddress.fromString(predictSkyEscrowAddressLocally(sky.factory, sky))
     const run = {
-      escrow: skyEscrow,
-      userPayload: Buffer.alloc(0),
-      l1Operation: escrowRun(EthAddress.fromString(sky.factory), skyEscrow),
-      sky,
-      withdrawalFee: 0n,
+      target: EthAddress.fromString(sky.factory),
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), skyEscrow),
     }
+    const escrowRun = { escrow: skyEscrow, userPayload: Buffer.alloc(0), l1Operation: run, sky }
 
     const planned = await planPayout(
       wallet,
       service,
       token,
       { ...burn, recipient: skyEscrow },
-      { ...options, escrow: run },
+      { ...options, escrow: escrowRun },
     )
-    expect(planned.broadcasts).toHaveLength(1)
-    expect(decodeWithdrawalMemo(planned.memo)).toEqual({ sky })
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({
+      recipient: getAddress(skyEscrow.toString()),
+      sky,
+    })
 
     await expect(
       planPayout(
@@ -284,20 +247,25 @@ describe("planPayout", () => {
         service,
         token,
         { ...burn, recipient: skyEscrow },
-        { ...options, escrow: { ...run, sky: { ...sky, relayerTip: 3n } } },
+        { ...options, escrow: { ...escrowRun, sky: { ...sky, relayerTip: 3n } } },
       ),
     ).rejects.toThrow("Sky escrow args do not derive the withdrawal destination")
   })
 
   it("broadcasts an escrow's run through the broadcaster it names", async () => {
     const factory = EthAddress.fromString(`0x${"aa".repeat(20)}`)
-    const runner = AztecAddress.fromBigIntUnsafe(12n).toString()
     const run = {
+      target: factory,
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), escrow),
+    }
+    const runner = AztecAddress.fromBigIntUnsafe(12n).toString()
+    const escrowRun = {
       escrow,
       userPayload: Buffer.alloc(0),
-      l1Operation: escrowRun(factory, escrow),
+      l1Operation: run,
       broadcaster: runner,
-      withdrawalFee: 0n,
     }
 
     const planned = await planPayout(
@@ -305,51 +273,55 @@ describe("planPayout", () => {
       service,
       token,
       { ...burn, recipient: escrow },
-      { ...options, escrow: run },
+      { ...options, escrow: escrowRun },
     )
 
-    expect(planned.broadcasts).toHaveLength(1)
-    expect(planned.broadcasts[0]).toMatchObject({
+    const [release, escrowCall] = planned.broadcasts as unknown as Call[]
+    expect(planned.broadcasts).toHaveLength(2)
+    expect(release).toMatchObject({
       method: "broadcast_l1_operation_2k",
-      broadcaster: runner,
+      broadcaster: tuple.l2Broadcaster,
     })
-    expect(planned.finalizationRequest.broadcaster).toBe(broadcasterAt(tuple.l2Broadcaster!))
+    expect(release!.args[0].toString()).toBe(tuple.portal)
+    expect(escrowCall).toMatchObject({ method: "broadcast_l1_operation_2k", broadcaster: runner })
+    expect(escrowCall!.args[0].toString()).toBe(factory.toString())
     expect(f.register.mock.calls.map((call) => call[2].toString())).toEqual([
       tuple.l2Broadcaster,
       runner,
     ])
 
-    f.register.mockClear()
     const sameDeployment = await planPayout(
       wallet,
       service,
       token,
       { ...burn, recipient: escrow },
-      { ...options, escrow: { ...run, broadcaster: tuple.l2Broadcaster } },
+      { ...options, escrow: { ...escrowRun, broadcaster: tuple.l2Broadcaster } },
     )
-    expect(sameDeployment.broadcasts[0]).toMatchObject({ broadcaster: tuple.l2Broadcaster })
-    expect(f.register).toHaveBeenCalledOnce()
+    expect(sameDeployment.broadcasts).toHaveLength(1)
+    expect((sameDeployment.broadcasts[0] as unknown as Call).method).toBe(
+      "broadcast_l1_operation_pair_2k",
+    )
   })
 
   it("reads the contract service's current deployment when no tuple is given", async () => {
     const client = { initialize: vi.fn(async () => {}), getCurrentTuple: () => tuple }
     const current = { ...(service as object), getOxideClient: () => client } as never
 
-    const planned = await planPayout(wallet, current, token, burn, { l1: l1 as never })
+    const planned = await planPayout(wallet, current, token, burn, { portal })
 
     expect(client.initialize).toHaveBeenCalledOnce()
     expect(planned.plainWithdrawal.executor.toString()).toBe(tuple.plainWithdrawalExecutor)
   })
 
   it("refuses an unknown or incomplete source deployment before registering anything", async () => {
-    await expect(planPayout(wallet, service, token, burn, { l1: l1 as never })).rejects.toThrow(
+    await expect(planPayout(wallet, service, token, burn, { portal })).rejects.toThrow(
       "source deployment tuple",
     )
     const unavailable = {
       ...(service as object),
       getOxideClient: () => ({ initialize: async () => {}, getCurrentTuple: () => null }),
     } as never
-    await expect(planPayout(wallet, unavailable, token, burn, { l1: l1 as never })).rejects.toThrow(
+    await expect(planPayout(wallet, unavailable, token, burn, { portal })).rejects.toThrow(
       "deployment is unavailable",
     )
     await expect(
@@ -399,7 +371,7 @@ describe("planPayout", () => {
   it("asks the factory to confirm the escrow before the burn is planned", async () => {
     await planPayout(wallet, service, token, { ...burn, recipient: escrow }, { ...options, swap })
 
-    expect(l1.readContract).toHaveBeenCalledWith(
+    expect((swap.l1 as { readContract: unknown }).readContract).toHaveBeenCalledWith(
       expect.objectContaining({
         address: tuple.swapEscrowFactoryV2,
         functionName: "predictEscrowAddress",
@@ -409,26 +381,28 @@ describe("planPayout", () => {
   })
 
   it("refuses a factory that cannot deploy the escrow, as one with the legacy layout", async () => {
-    const factory = (answer: () => Promise<string>) => ({
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-        functionName === "FEE" ? FEE : answer(),
-      ),
-    })
-    const reverts = factory(() => Promise.reject(new Error("execution reverted")))
-    const other = factory(async () => `0x${"ab".repeat(20)}`)
-    for (const [factoryL1, error] of [
+    const reverts = {
+      readContract: vi.fn(async () => Promise.reject(new Error("execution reverted"))),
+    }
+    const other = { readContract: vi.fn(async () => `0x${"ab".repeat(20)}`) }
+    for (const [l1, error] of [
       [reverts, /did not confirm/],
       [other, /predicts/],
     ] as const) {
+      f.calls.length = 0
       await expect(
         planPayout(
           wallet,
           service,
           token,
           { ...burn, recipient: escrow },
-          { ...options, l1: factoryL1 as never, swap },
+          {
+            ...options,
+            swap: { ...swap, l1: l1 as never },
+          },
         ),
       ).rejects.toThrow(error)
+      expect(f.calls.map((c) => c.method)).not.toContain("broadcast_l1_operation_pair_2k")
     }
   })
 })
@@ -452,8 +426,7 @@ describe("planWithdrawal", () => {
       userPayload: payout.userPayload,
       amount: burn.amount,
       proverTip: 3n,
-      finalizationRequestBroadcastParams: payout.finalizationRequest,
-      recoveryMemo: payout.memo,
+      meta: payout.meta,
       authwitNonce,
     })
     expect(planned.plainWithdrawal).toEqual(payout.plainWithdrawal)
@@ -464,23 +437,5 @@ describe("planWithdrawal", () => {
     const planned = await planWithdrawal(wallet, service, token, burn, options)
     expect(planned.operation.proverTip).toBe(0n)
     expect(planned.operation.authwitNonce).toBeUndefined()
-  })
-})
-
-describe("nestedWithdrawal", () => {
-  it("declares a contract's nested burn of the payout", async () => {
-    const payout = await planPayout(wallet, service, token, burn, options)
-    const escrowAccount = AztecAddress.fromBigIntUnsafe(30n)
-
-    expect(nestedWithdrawal(payout, { from: escrowAccount, amount: 7n, proverTip: 2n })).toEqual({
-      kind: "withdraw",
-      from: escrowAccount,
-      executor: payout.plainWithdrawal.executor,
-      userPayload: payout.userPayload,
-      amount: 7n,
-      proverTip: 2n,
-      finalizationRequestBroadcastParams: payout.finalizationRequest,
-      recoveryMemo: payout.memo,
-    })
   })
 })

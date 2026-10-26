@@ -4,12 +4,12 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 
-vi.mock("@aztec-labs/aztec/deploy", () => ({ runDeployment: vi.fn() }))
+vi.mock("@aztec/aztec/deploy", () => ({ runDeployment: vi.fn() }))
 vi.mock("../src/fpc/bootstrapPasswordFpcForDeploy.js", () => ({
   bootstrapPasswordFpcForDeploy: vi.fn(),
 }))
 
-import { runDeployment } from "@aztec-labs/aztec/deploy"
+import { runDeployment } from "@aztec/aztec/deploy"
 import { bootstrapPasswordFpcForDeploy } from "../src/fpc/bootstrapPasswordFpcForDeploy.js"
 import { deployContracts } from "../src/deploy.js"
 

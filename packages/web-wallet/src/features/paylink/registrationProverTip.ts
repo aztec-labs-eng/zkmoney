@@ -6,7 +6,11 @@
  */
 import { useEffect, useRef } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketCoverage, type WithdrawalSpeedupNode } from "@obsidion/front-core"
+import {
+  goldenTicketCoverage,
+  type GoldenTicketCuts,
+  type WithdrawalSpeedupNode,
+} from "@obsidion/front-core"
 import {
   useSpeedChoice,
   useSpeedOutcome,
@@ -42,7 +46,7 @@ export function useRegistrationSpeed({
   node,
   noteAmount,
   schedule,
-  withdrawalFee,
+  cuts,
   initialSpeed,
   onCommit,
   commitKey,
@@ -52,8 +56,7 @@ export function useRegistrationSpeed({
   node?: WithdrawalSpeedupNode
   noteAmount?: bigint
   schedule?: RegistrationSchedule
-  /** The source executor's withdrawal fee. */
-  withdrawalFee?: bigint
+  cuts?: GoldenTicketCuts
   initialSpeed?: WithdrawalSpeed
   onCommit: (tip: bigint, speed: WithdrawalSpeed) => void
   commitKey?: string
@@ -69,11 +72,12 @@ export function useRegistrationSpeed({
   })
   const offer = choice.offer
   const covers =
-    offer && noteAmount !== undefined && schedule && withdrawalFee !== undefined
-      ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip, withdrawalFee).covers
+    offer && noteAmount !== undefined && schedule && cuts
+      ? goldenTicketCoverage(noteAmount, schedule, cuts, offer.proverTip).covers
       : undefined
   const outcome = useSpeedOutcome(choice, covers, REGISTRATION_TIP_BLOCKED_COPY)
-  const unread = !schedule || choice.loading || (offer !== undefined && noteAmount === undefined)
+  const unread =
+    !schedule || !cuts || choice.loading || (offer !== undefined && noteAmount === undefined)
   const tip = unread ? undefined : outcome.proverTip
   const committed = useRef<bigint>(undefined)
   useEffect(() => {

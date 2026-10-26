@@ -1,12 +1,12 @@
 /**
- * Requires `pnpm sandbox:up --no-ticker`, which deploys Sky savings as the second bridge of the DAI deployment, with
- * the mock TEE and the real oxide-relayer. Each move is one burn into a Sky escrow; only the relayer releases it and
- * runs the escrow, whose deposit the account then claims at the other bridge.
+ * Requires `pnpm sandbox:up --no-ticker`, which deploys Sky savings beside DAI with both mock TEEs and the real
+ * oxide-relayer. Each move is one burn into a Sky escrow; only the relayer releases it and runs the escrow, whose
+ * deposit the account then claims at the other deployment.
  * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/skySavings.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import {
   createPublicClient,
   erc4626Abi,
@@ -32,8 +32,8 @@ import {
   loadTeeSigner,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readExecutorSubsidy,
-  readPlainWithdrawalFee,
+  readFpcFundingCut,
+  readPortalWithdrawalState,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
@@ -48,13 +48,11 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSkySandbox } from "../utils/liveSkySandbox.js"
-import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
 
 const FUNDED = 20n * 10n ** 18n
 
 it("moves DAI into Sky savings and back through the running relayer", async () => {
-  const { dai, sky, factory, skyExecutor, sUsds, client, balance } = await liveSkySandbox()
-  shareStackTokenImmutables(client, dai, sky)
+  const { dai, sky, factory, sUsds, client, balance } = await liveSkySandbox()
   const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const signerClient = createPublicClient({
@@ -124,30 +122,28 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
     const move = async (route: SkyRoute, amount: bigint) => {
       const staking = route === SkyRoute.Stake
       const [source, destination] = staking ? [dai, sky] : [sky, dai]
-      // A stake releases through main's plain executor; an unstake through the Sky executor, which
-      // charges no fee. Each release claims its executor's own subsidy.
-      const executor = staking ? (dai.plainWithdrawalExecutor as Address) : skyExecutor
-      const subsidy = await readExecutorSubsidy(client as never, executor)
-      const { relayerTip: releaseTip } = await quoteSkyReleaseTip(client as never, subsidy, route)
+      const cut = await readFpcFundingCut(client as never, source.portal as Address)
+      const { relayerTip: releaseTip } = await quoteSkyReleaseTip(
+        client as never,
+        source.withdrawalSubsidy as Address,
+        route,
+      )
       const released = staking
-        ? amount
+        ? amount - cut
         : await client.readContract({
             address: sUsds,
             abi: erc4626Abi,
             functionName: "convertToAssets",
-            args: [amount],
+            args: [amount - cut],
           })
-      const withdrawalFee = staking
-        ? await readPlainWithdrawalFee(client, EthAddress.fromString(executor))
-        : 0n
-      const escrowFunding = released - withdrawalFee - releaseTip
+      const escrowFunding = released - releaseTip
       const { relayerTip } = await quoteSkyEscrowTip(
         client as never,
         {
           skyEscrowFactory: factory,
           operationExecutor: dai.operationExecutor as Address,
           dai: dai.token as Address,
-          withdrawalSubsidy: subsidy,
+          withdrawalSubsidy: source.withdrawalSubsidy as Address,
         },
         { route, escrowFunding, sender: factory },
       )
@@ -157,11 +153,11 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         skyEscrowFactory: EthAddress.fromString(factory),
         dai: EthAddress.fromString(dai.token),
         from: account.getAddress(),
-        withdrawalExecutor: { address: EthAddress.fromString(executor), fee: withdrawalFee },
+        withdrawalExecutor: EthAddress.fromString(source.plainWithdrawalExecutor!),
         amount,
         withdrawalRelayerTip: releaseTip,
         proverTip: 0n,
-        portal: EthAddress.fromString(source.portal),
+        fpcFundingCut: cut,
         route,
         recipientCommitment: (
           await computeRecipientCommitment(secret, account.getAddress())
@@ -181,15 +177,13 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           proverTip: 0n,
           withdrawal: {
             tuple: source,
-            l1: client,
+            portal: await readPortalWithdrawalState(client as never, source.portal as Address),
             escrow: {
               escrow: built.escrow,
               userPayload: built.operation.userPayload,
               l1Operation: built.l1Operation,
               broadcaster: dai.l2Broadcaster!,
               sky: { ...built.escrowArgs, factory },
-              executor,
-              withdrawalFee,
             },
           },
         },

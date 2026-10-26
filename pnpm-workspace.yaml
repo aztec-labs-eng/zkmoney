@@ -9,8 +9,6 @@ packages:
   - packages/oxide-build
   - packages/sdk
   - packages/front-core
-  # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
-  - packages/generation-v5
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
@@ -34,8 +32,7 @@ packages:
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Ten packages are included:
-  #   - oxide-lib-tee: shared protocol primitives for the enclave and client.
+  # to avoid duplicate @aztec/* installs. Eight packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
   #     (src/attestation/: pcr0, nitro_attestation, user_data). Every
@@ -60,8 +57,6 @@ packages:
   #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
   #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress).
   #     Node-only (native secp256k1).
-  #   - migration-lib: the source-runner protocol and its pinned artifacts.
-  #     front-core's v5 -> v6 migration e2e runs an older Oxide release with it.
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
   # imported by any workspace consumer (attestation moved into oxide-lib), so
   # they're omitted from this list.
@@ -70,7 +65,6 @@ packages:
   # the separately-built noir-contracts.js dest.
   # The l1-contracts forge build must run once before `gen_abis.mjs` emits
   # `l1-contracts/src/abis/`; the script orchestrates that too.
-  - vendor/oxide/yarn-project/oxide-lib-tee
   - vendor/oxide/yarn-project/oxide-lib
   - vendor/oxide/yarn-project/tee-enclave
   - vendor/oxide/yarn-project/l1-contracts
@@ -79,4 +73,3 @@ packages:
   - vendor/oxide/yarn-project/oxide-client
   - vendor/oxide/yarn-project/experiments
   - vendor/oxide/yarn-project/resolver-lib
-  - vendor/oxide/yarn-project/migration-lib

@@ -2,8 +2,8 @@ import {
   ContractFunctionInteraction,
   DeployMethod,
   SimulateInteractionOptions,
-} from "@aztec-labs/aztec.js/contracts"
-import { TxProfileResult } from "@aztec-labs/stdlib/tx"
+} from "@aztec/aztec.js/contracts"
+import { TxProfileResult } from "@aztec/stdlib/tx"
 
 export interface ExecutionStep {
   id: number

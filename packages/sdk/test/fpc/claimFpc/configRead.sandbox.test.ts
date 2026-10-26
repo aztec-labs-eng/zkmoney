@@ -6,7 +6,7 @@
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { readPublicImmutable } from "../../../src/utils/publicImmutable.js"
 import { TIMEOUT } from "../../utils/index.js"

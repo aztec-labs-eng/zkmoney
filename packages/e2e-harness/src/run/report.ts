@@ -40,7 +40,7 @@ export function writeReport(config: RunConfig, state: RunState) {
   const finished = Date.now()
   const passed =
     !state.error &&
-    suites.every((result) => result.status === "passed" || result.status === "tolerated") &&
+    suites.every((result) => result.status === "passed") &&
     Object.values(state.stages).every((status) => status === "passed")
   const summary = {
     runKey: config.runKey,

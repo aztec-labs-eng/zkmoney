@@ -3,8 +3,12 @@ import {
   SUPPORTED_OIDC_ISSUERS,
   type OidcKeyRegistryServer,
 } from "@obsidion/sdk/backend"
-import { SyncStateStore, fingerprintJwkIds, type IssuerFingerprints } from "./SyncStateStore.js"
-import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import {
+  SyncStateStore,
+  fingerprintJwkIds,
+  type IssuerFingerprints,
+} from "./SyncStateStore.js"
+import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 /** Per-issuer JWK id sets, keyed by OIDC issuer URL. */
 export type ProviderJwkSets = Record<string, bigint[]>

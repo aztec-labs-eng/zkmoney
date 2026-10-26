@@ -85,7 +85,7 @@ describe("extractSharedAddresses", () => {
   it("fails when there is no deployment to adopt from", () => {
     expect(() => extractSharedAddresses(manifest())).toThrow(/no deployments/)
     expect(() => extractSharedAddresses({ schemaVersion: "3", shared: {} })).toThrow(
-      /unsupported schemaVersion/,
+      /no `deployments` array/,
     )
     expect(() => extractSharedAddresses(manifest(ENTRY), addr(0x99))).toThrow(/no deployment/)
   })

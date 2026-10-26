@@ -61,8 +61,8 @@ For testnet against the oxide-managed enclave, set instead:
 - `TEE_BACKEND=remote`
 
 The enclave URL is no longer an env var: it is resolved at runtime from
-oxide's deployment-env manifest (schema v4, one entry per portal, or schema v5,
-one entry per deployment listing its bridges) via `OxideEnvRegistryClient` — the enclave IP rolls on every oxide
+oxide's deployment-env manifest (`https://<cdn>/<env>.v4.json`, one entry per
+portal) via `OxideEnvRegistryClient` — the enclave IP rolls on every oxide
 redeploy, so a baked URL goes stale by design. A relayer's pointer is the
 `OXIDE_ENV_REGISTRY_URL` + `OXIDE_PORTAL` pair; a wallet pins one deployment's
 `portal` in the document named by its config profile's version.

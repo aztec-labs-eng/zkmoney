@@ -1,11 +1,11 @@
 /**
  * The asks in `REGISTRATION_ASK_DEPOSIT_TOTAL` must clear the floors of the schedules the account
  * service signs, read from the secrets manifest's defaults, after the stablecoin swap's worst-case
- * loss. The swap's slippage bound comes from the vendored oxide pin's `ThreePoolLib.sol`, read as
- * text.
+ * loss. The portal cut is the largest one the vendored oxide pin's bridge seeds deploy, and the
+ * swap's slippage bound comes from its `ThreePoolLib.sol`, both read as text.
  */
 
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
@@ -23,6 +23,32 @@ const threePoolLibSource = readFileSync(
   "utf8",
 )
 
+/** The largest `fpcFundingCut` across oxide's bridge seeds. */
+function maxSeedFpcFundingCut(): bigint {
+  const seeds = resolve(OXIDE, "environments/deployments/seeds")
+  const cuts = readdirSync(seeds).flatMap((environment) => {
+    const bridges = resolve(seeds, environment, "bridges")
+    let files: string[]
+    try {
+      files = readdirSync(bridges).filter((file) => file.endsWith(".json"))
+    } catch {
+      return []
+    }
+    return files.map((file) => {
+      const seed = JSON.parse(readFileSync(resolve(bridges, file), "utf8")) as {
+        deployment?: { fpcFundingCut?: unknown }
+      }
+      const cut = seed.deployment?.fpcFundingCut
+      if (typeof cut !== "string" || !/^\d+$/.test(cut)) {
+        throw new Error(`oxide bridge seed ${environment}/${file} no longer declares fpcFundingCut`)
+      }
+      return BigInt(cut)
+    })
+  })
+  if (cuts.length === 0) throw new Error("oxide commits no bridge seeds")
+  return cuts.reduce((max, cut) => (cut > max ? cut : max))
+}
+
 function swapSlippageBps(source: string): bigint {
   const match = /uint256 internal constant SWAP_MAX_SLIPPAGE_BPS = (\d+);/.exec(source)
   if (!match) throw new Error("oxide ThreePoolLib no longer declares SWAP_MAX_SLIPPAGE_BPS")
@@ -30,6 +56,7 @@ function swapSlippageBps(source: string): bigint {
 }
 
 const oxidePolicy = {
+  fpcFundingCut: maxSeedFpcFundingCut(),
   slippageBps: swapSlippageBps(threePoolLibSource),
 }
 
@@ -68,7 +95,7 @@ describe("the registration ask against the schedule the manifest defaults", () =
     "%s: the ask clears the signed floor after the swap's worst-case loss",
     (kind) => {
       expect(afterWorstSwap(REGISTRATION_ASK_DEPOSIT_TOTAL[kind])).toBeGreaterThanOrEqual(
-        registrationFloor(schedules[kind]),
+        registrationFloor(schedules[kind], oxidePolicy.fpcFundingCut),
       )
     },
   )

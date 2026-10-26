@@ -23,9 +23,6 @@ check() {
 
 check "${WEB_WALLET_NODE_URL:?WEB_WALLET_NODE_URL not set}" "node URL"
 check "${WEB_WALLET_L1_RPC_URL:?WEB_WALLET_L1_RPC_URL not set}" "L1 RPC URL"
-if [[ "${REQUESTED_TARGET:-}" == playground/* ]]; then
-  check "${V5_ARCHIVE_NODE_URL:?V5_ARCHIVE_NODE_URL required}" "v5 archive node URL"
-fi
 [ "${WEB_WALLET_PREDICATE_DISABLED:-}" = true ] ||
   [ -z "${WEB_WALLET_PREDICATE_VERIFICATION_HASH:-}" ] ||
   check "${WEB_WALLET_PREDICATE_VERIFICATION_HASH}" "Predicate verification hash"

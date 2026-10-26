@@ -1,8 +1,7 @@
 /**
  * The Obsidion contract deploy against the local sandbox. The deployer reads its oxide manifest,
  * portal and domain-owner key from env on every network; this fills them from the files the
- * sandbox oxide deploy writes — the portal is the newest deployment's fee-token bridge — and has
- * the run emit the envelope the sandbox profile is built from.
+ * sandbox oxide deploy writes and has the run emit the envelope the sandbox profile is built from.
  *
  * Usage: pnpm deploy:contracts [--version <slot>]   (other deployer flags pass through)
  */
@@ -11,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import dotenv from "dotenv"
-import { newestPortal, readSandboxManifest, sandboxPortal } from "./sandboxManifest.js"
+import { sandboxPortal } from "./sandboxManifest.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   OPERATOR_ENV_PATH,
@@ -34,10 +33,7 @@ export function deploySandboxContracts(args: string[], overrides: NodeJS.Process
   const env: NodeJS.ProcessEnv = { ...readEnvFile(OPERATOR_ENV_PATH), ...process.env, ...overrides }
   env.GOOGLE_CLIENT_ID_SANDBOX ||= "local-sandbox-google-client-id"
   env.OXIDE_MANIFEST_URL ||= SANDBOX_MANIFEST_PATH
-  // An http manifest cannot be read here; the oxide deploy's pin names the same fee-token bridge.
-  env.OXIDE_PORTAL ||= /^https?:\/\//.test(env.OXIDE_MANIFEST_URL)
-    ? sandboxPortal(env)
-    : newestPortal(readSandboxManifest(env.OXIDE_MANIFEST_URL))
+  env.OXIDE_PORTAL ||= sandboxPortal(env)
   env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ||=
     readEnvFile(ACCOUNT_SERVICE_ENV_PATH).OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY
   env.MANIFEST_SLICE_PATH ||= SANDBOX_ENVELOPE_PATH

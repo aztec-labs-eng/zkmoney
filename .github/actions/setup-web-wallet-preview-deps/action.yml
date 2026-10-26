@@ -5,7 +5,7 @@ inputs:
   aztec-version:
     description: Aztec version pinning the Noir package cache and, on a miss, the compile.
     required: false
-    default: "6.0.0"
+    default: "5.2.0"
 
 runs:
   using: composite
@@ -21,7 +21,6 @@ runs:
           packages/proving-progress/dist
           packages/sdk/dist
           packages/front-core/dist
-          vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
@@ -29,9 +28,8 @@ runs:
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
           vendor/oxide/yarn-project/experiments/dest
-          vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposits_refund/target
+          vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
         key:
           web-wallet-preview-deps-v3-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',

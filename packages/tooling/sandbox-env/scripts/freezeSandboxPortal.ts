@@ -1,13 +1,11 @@
 /**
  * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
  * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node. A portal freezes only once its rollup is not
- * its registry's canonical one, so the script first makes a stand-in rollup canonical. The deployment's other bridges
- * freeze with it, also when it is already frozen.
+ * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
  *
  * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
- * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
- * classifier requires.
+ * it mines until the deposit's Inbox tree closes, so its root is fixed, and freezes before a checkpoint absorbs it.
+ * It then mines L1 past the deposit's finality, which the refund classifier requires.
  *
  * Usage:
  *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
@@ -17,22 +15,19 @@ import { existsSync, readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import dotenv from "dotenv"
-import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/aztec.js/fields"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { InboxContract } from "@aztec/ethereum/contracts"
+import { TxHash } from "@aztec/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
-import { makeRollupNonCanonical } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"
 import { foundry } from "viem/chains"
 import type { Hex } from "viem"
 import { readSandboxManifest } from "./sandboxManifest.js"
-import {
-  MOCK_TEE_ENV_PATH,
-  SANDBOX_HISTORIC_MANIFEST_PATH,
-  SANDBOX_MANIFEST_PATH,
-} from "./sandboxPaths.js"
+import { MOCK_TEE_ENV_PATH, SANDBOX_HISTORIC_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -80,7 +75,7 @@ export async function freezeSandboxPortal(options: {
     console.log(
       `Portal ${portalAddress} is already frozen at archive ${await portal.getFreezeArchive()}`,
     )
-    return freezeSiblings(l1Client, portalAddress)
+    return
   }
 
   const nodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
@@ -101,15 +96,24 @@ export async function freezeSandboxPortal(options: {
   const unprocessed = options.unprocessedAfter
     ? await unprocessedDeposit(l1Client, portal, node, options.unprocessedAfter as Hex)
     : undefined
+  if (unprocessed) {
+    await unprocessed.closeTree(nodeDebug(nodeUrl))
+    // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
+    target = Math.max(target, await node.getBlockNumber())
+  }
   console.log(`Waiting until L2 block ${target} is proven...`)
   await waitForProvenBlock(node, nodeDebug(nodeUrl), target)
 
-  await racingRelayer(() =>
-    makeRollupNonCanonical(l1Client, portal, env("L1_RPC_URL", DEFAULT_L1_RPC_URL)),
-  )
-  await racingRelayer(() => portal.freeze({ waitForReceipt: true }))
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await portal.freeze({ waitForReceipt: true })
+      break
+    } catch (error) {
+      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
+      await new Promise((done) => setTimeout(done, 1_000))
+    }
+  }
   console.log(`Froze portal ${portalAddress} at archive ${await portal.getFreezeArchive()}`)
-  await freezeSiblings(l1Client, portalAddress)
   if (unprocessed) {
     await l1Client.request({
       method: "anvil_mine",
@@ -126,43 +130,7 @@ export async function freezeSandboxPortal(options: {
   }
 }
 
-/**
- * Freezes the other bridges of `portal`'s deployment. A live bridge of a deployment on a retired rollup fails the
- * wallet's old-funds check. The mock enclave refunds none of their funds.
- */
-async function freezeSiblings(
-  l1Client: ReturnType<typeof createExtendedL1Client>,
-  portal: string,
-): Promise<void> {
-  const { deployments } = readSandboxManifest(SANDBOX_MANIFEST_PATH)
-  const own = (address: string) => address.toLowerCase() === portal.toLowerCase()
-  const label = deployments.find((entry) => own(entry.portal))?.label
-  if (label === undefined)
-    throw new Error(`${SANDBOX_MANIFEST_PATH} has no bridge for portal ${portal}`)
-  for (const entry of deployments) {
-    if (entry.label !== label || own(entry.portal)) continue
-    const sibling = new OxidePortalContract(l1Client, entry.portal as Hex)
-    if (await sibling.isFrozen()) continue
-    await racingRelayer(() => sibling.freeze({ waitForReceipt: true }))
-    console.log(
-      `Froze portal ${entry.portal} of the same deployment; the mock TEE refunds none of its funds`,
-    )
-  }
-}
-
-/** Retries a send from the relayer's key that lost the nonce race. */
-async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await send()
-    } catch (error) {
-      if (attempt >= 3 || !NONCE_RACE.test(String(error))) throw error
-      await new Promise((done) => setTimeout(done, 1_000))
-    }
-  }
-}
-
-/** The portal deposit of an L1 transaction, which no checkpoint has absorbed yet. */
+/** The portal deposit of an L1 transaction, and how to close its Inbox tree before a checkpoint absorbs it. */
 async function unprocessedDeposit(
   l1Client: ReturnType<typeof createExtendedL1Client>,
   portal: OxidePortalContract,
@@ -172,11 +140,30 @@ async function unprocessedDeposit(
   const receipt = await l1Client.getTransactionReceipt({ hash: txHash })
   const deposit = OxidePortalContract.parseDepositEvent(receipt, portal.address)
   if (!deposit) throw new Error(`L1 tx ${txHash} made no deposit into portal ${portal.address}`)
-  if ((await node.getL1ToL2MessageMembershipWitness("latest", deposit.messageKey)) !== undefined)
+  const inbox = new InboxContract(l1Client, await portal.getInbox())
+  const sent = (await inbox.getMessageSentEvents(receipt.blockNumber, receipt.blockNumber)).find(
+    (log) => log.args.leaf.equals(deposit.messageKey),
+  )
+  if (!sent) throw new Error(`The L1 Inbox has no message for the deposit of ${txHash}`)
+  const tree = BigInt(sent.args.checkpointNumber)
+  // The node names a message's checkpoint before it is built; only a witness shows a built checkpoint holds it.
+  const absorbed = async (key: Fr) =>
+    (await node.getL1ToL2MessageMembershipWitness("latest", key)) !== undefined
+  if (await absorbed(deposit.messageKey))
     throw new Error(
       `A checkpoint already absorbed the deposit of ${txHash}; it can only freeze as a frozen deposit`,
     )
-  return { leafIndex: deposit.leafIndex }
+  return {
+    leafIndex: deposit.leafIndex,
+    async closeTree(debug: ReturnType<typeof nodeDebug>) {
+      for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
+        if (mined === 10) throw new Error(`Inbox tree ${tree} did not close after ${mined} blocks`)
+        await debug.mineBlock()
+        if (await absorbed(deposit.messageKey))
+          throw new Error(`A checkpoint absorbed the deposit of ${txHash} before its tree closed`)
+      }
+    },
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

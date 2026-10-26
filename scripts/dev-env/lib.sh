@@ -36,7 +36,7 @@ start_resolver_service() (
 
 # Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture; 8081 and
 # 8881 are the second rollup destinationRollup.sh starts.
-SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
+SANDBOX_PORTS=(8080 8083 8545 5001 5002 5060 5070 5071 5072 5090 5097 8081 8881)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
@@ -109,4 +109,16 @@ wait_ports_clear() {
     printf ' %s:%s' "$port" "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')"
   done
   return 1
+}
+
+# The profile's sUSDS asset flags: the Sky deployment, and the escrow factory on the current DAI entry.
+# Empty without Sky. manifest_path.
+savings_profile_args() {
+  [ -f "$1" ] || return 0
+  node -e '
+const deployments = require(process.argv[1]).deployments
+const sky = deployments.find((d) => d.label === "sky")
+const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
+if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
+' "$1"
 }

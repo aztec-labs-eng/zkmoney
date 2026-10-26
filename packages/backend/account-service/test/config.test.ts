@@ -64,14 +64,10 @@ const withController = () =>
  * issuance, the factory the reduced sign predicts against, and the paylink classes the proof
  * commits to.
  */
-/** The executor fee the deployment charges each ticket burn: devnext's figure. */
-const WITHDRAWAL_FEE = 10n ** 17n
-
 const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
   profileFixture({
     registrationController: ADDR.controller as ProfileSuppliedConfig["registry"],
     accountFactory: ADDR.factory as ProfileSuppliedConfig["registry"],
-    withdrawalFee: WITHDRAWAL_FEE,
     paylinkDirectClassId: DIRECT_CLASS_ID,
     paylinkEmailClassId: EMAIL_CLASS_ID,
     ...overrides,
@@ -315,20 +311,19 @@ describe("loadConfig — the ticket schedule must register", () => {
 })
 
 describe("loadConfig — golden ticket", () => {
-  // Boot prices the burn with no prover tip; with no minimum that is the fee, the bridge remainder,
-  // the executor's fee and the relayer tip.
+  // Boot prices the burn at a zero portal cut and no prover tip; with no minimum that is the fee,
+  // the bridge remainder and the relayer tip.
   const SLICE = goldenTicketQuote(
     { fee: REGISTRATION_SWEEP_FEE, min: 0n },
     {
+      withdrawalCut: 0n,
+      depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-      withdrawalFee: WITHDRAWAL_FEE,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     },
   ).burn
-  expect(SLICE).toBe(
-    REGISTRATION_SWEEP_FEE + GOLDEN_TICKET_BRIDGE_REMAINDER + WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP,
-  )
+  expect(SLICE).toBe(REGISTRATION_SWEEP_FEE + GOLDEN_TICKET_BRIDGE_REMAINDER + WITHDRAW_RELAYER_TIP)
 
   function setTicketEnv(threshold: bigint) {
     setDevLiveEnv()
@@ -474,10 +469,10 @@ describe("loadConfig — golden ticket", () => {
     expect(() => loadConfig(withTicketProfile())).toThrow(
       new RegExp(
         `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration burn ${SLICE} ` +
-          `\\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
+          `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
       ),
     )
-    // Half a token is below the 0.71 the ticket schedule burns.
+    // Half a token is below the 0.61 the ticket schedule burns.
     setTicketEnv(5n * 10n ** 17n)
     expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
   })
@@ -489,15 +484,6 @@ describe("loadConfig — golden ticket", () => {
     )
     process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
     expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
-  })
-
-  it("refuses tickets without the executor fee every ticket burn pays", () => {
-    setTicketEnv(SLICE + 1n)
-    expect(() => loadConfig(withTicketProfile({ withdrawalFee: undefined }))).toThrow(
-      /golden tickets need the deployment executor's withdrawal fee/,
-    )
-    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
-    expect(loadConfig(withTicketProfile({ withdrawalFee: undefined })).goldenTicket).toBeUndefined()
   })
 
   it("refuses tickets without the account factory the reduced sign predicts against", () => {

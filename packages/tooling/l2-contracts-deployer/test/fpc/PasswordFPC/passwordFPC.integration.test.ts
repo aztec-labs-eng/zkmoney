@@ -1,23 +1,19 @@
 // Test for FeeJuiceBridgeHandler - demonstrates bridging fee juice from L1 to L2
 
 import { beforeAll, it, describe, expect } from "vitest"
-import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FPCPaymentType } from "@obsidion/sdk"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { FunctionSelector } from "@aztec-labs/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FunctionSelector } from "@aztec/stdlib/abi"
 import type { FPCDeployer, RegisteredFPC } from "../../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import {
-  setupFeesTestHarnessWithBridge,
-  getSandboxGasSettings,
-  deployDepositContract,
-} from "../utils.js"
+import { setupFeesTestHarnessWithBridge, getSandboxGasSettings, deployDepositContract } from "../utils.js"
 import { PasswordFPCPaymentMethod } from "@obsidion/sdk"
 
 import dotenv from "dotenv"
-import { GasSettings } from "@aztec-labs/stdlib/gas"
+import { GasSettings } from "@aztec/stdlib/gas"
 dotenv.config()
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice

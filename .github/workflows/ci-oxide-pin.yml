@@ -15,10 +15,10 @@ name: CI — Oxide Pin On main
 # rather than hiding it, and has to come off before the PR can go in.
 on:
   pull_request:
-    branches: [next, main, v6]
+    branches: [next, main]
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   push:
-    branches: [next, main, v6]
+    branches: [next, main]
   workflow_dispatch:
 
 concurrency:

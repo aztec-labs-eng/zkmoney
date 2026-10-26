@@ -134,17 +134,17 @@ describe("classifyPortalCapError", () => {
   })
 
   it("leaves other portal and SIPA reverts unclassified", () => {
-    const unknownDeposit = encodeErrorResult({
+    const fundingCut = encodeErrorResult({
       abi: OxidePortalAbi,
-      errorName: "OxidePortal__UnknownDepositMessage",
+      errorName: "OxidePortal__AmountNotAboveFpcFundingCut",
     })
-    const belowCharges = encodeErrorResult({
+    const belowFee = encodeErrorResult({
       abi: ErrorsAbi,
-      errorName: "SIPA__SweepBelowCharges",
+      errorName: "SIPA__SweepBelowDepositFee",
       args: [1n, 2n],
     })
-    expect(classifyPortalCapError(unknownDeposit)).toBeUndefined()
-    expect(classifyPortalCapError(belowCharges)).toBeUndefined()
+    expect(classifyPortalCapError(fundingCut)).toBeUndefined()
+    expect(classifyPortalCapError(belowFee)).toBeUndefined()
   })
 
   it("leaves the Multicall3 revert of an undeployed SIPA's deploy-and-sweep unclassified", async () => {

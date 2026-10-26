@@ -38,8 +38,9 @@ declare global {
 const FUNDER = `0x${"f0".repeat(20)}` as Address
 const WALLET = `0x${"a1".repeat(20)}`
 const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
-// Everything the deposit does not credit.
+// Everything the deposit does not credit, and the portal's share of it.
 const FEE = "750000000000000000"
+const CUT = "250000000000000000"
 
 const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   ({
@@ -52,6 +53,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     amount: "115",
     tokenSymbol: "DAI",
     fee: FEE,
+    fpcFundingCut: CUT,
     netAmount: "114250000000000000000",
     phase: "claimed",
     startTime: 1_700_000_000_000,
@@ -129,17 +131,16 @@ describe("DepositDetailModal", () => {
     )
 
     expect(valueOf("Token")).toBe("USDC")
-    // The sweep swapped it: the fee and the credit are in the DAI it settled in.
-    expect(valueOf("Received")).toBe("114.25 DAI")
+    expect(container.textContent).not.toContain("DAI")
   })
 
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 
     expect(valueOf("Sent")).toBe("$115")
-    // The whole deduction; gross and net are its two sides.
-    expect(valueOf("Fee")).toBe("0.75 DAI")
-    expect(valueOf("Received")).toBe("114.25 DAI")
+    // The whole deduction, the portal's cut included; gross and net are its two sides.
+    expect(valueOf("Fee")).toBe("$0.75")
+    expect(valueOf("Received")).toBe("$114.25")
     expect(valueOf("Status")).toContain("Completed")
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
   })
@@ -191,8 +192,8 @@ describe("DepositDetailModal", () => {
 
     expect(headline()).toBe("$10")
     expect(valueOf("Sent")).toBe("$10.50")
-    expect(valueOf("Fee")).toBe("0.50 DAI")
-    expect(valueOf("Received")).toBe("10 DAI")
+    expect(valueOf("Fee")).toBe("$0.50")
+    expect(valueOf("Received")).toBe("$10")
   })
 
   it("leads with the gross for a deposit that will never credit L2", async () => {

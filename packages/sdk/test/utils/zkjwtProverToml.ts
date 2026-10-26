@@ -1,5 +1,5 @@
 import { writeFileSync } from "fs"
-import { JwtInput } from "../../src/email/utils.js"
+import { JwtInput } from "../../src/email/utils"
 
 /**
  * Serialize a JwtInput + caller address to the zkJWT circuit's Prover.toml layout.

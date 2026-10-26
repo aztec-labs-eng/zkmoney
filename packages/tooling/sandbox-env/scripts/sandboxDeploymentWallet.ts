@@ -1,6 +1,6 @@
-import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
-import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 

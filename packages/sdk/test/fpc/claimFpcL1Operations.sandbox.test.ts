@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { Contract, type ContractBase } from "@aztec/aztec.js/contracts"
 import { keccak256, toBytes, type Hex } from "viem"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import {

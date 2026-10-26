@@ -27,8 +27,8 @@ import {
   APPLE_AUD,
   getChainTimestamp,
   waitForPaylinkDepositMined,
-} from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+} from "../../utils"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -36,23 +36,23 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
+} from "../../utils/zkJwtFixtureHelpers"
 import {
   ensureZkJwtFixtureForCaller,
   generateZkJwtFixtureForCaller,
-} from "../../utils/generateZkJwtFixture.js"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { TxHash } from "@aztec-labs/stdlib/tx"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+} from "../../utils/generateZkJwtFixture"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { PaylinkService } from "../../../src/services/PaylinkService"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { TxHash } from "@aztec/stdlib/tx"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import { shouldProfile } from "../../utils/testFlags.js"
 
 const profile = shouldProfile()
@@ -154,7 +154,7 @@ describe("PaylinkEmail: failure cases", () => {
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
+    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(
       receiverWallet,
@@ -250,7 +250,8 @@ describe("PaylinkEmail: failure cases", () => {
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
-    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile })
+    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile },
+    )
     await refundResult.txHash
     await refundResult.txPromise
     expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(balanceBefore)
@@ -478,7 +479,10 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    await expectRejects(() => receiverPaylinkService.refundPaylink(paylinkParams, { profile }))
+    await expectRejects(() =>
+      receiverPaylinkService.refundPaylink(paylinkParams, { profile },
+      ),
+    )
   })
 
   // =============================================
@@ -510,7 +514,10 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
+    await expectRejects(() =>
+      paylinkService.refundPaylink(paylinkParams, { profile },
+      ),
+    )
   })
 
   it("expired refund fails while the claim window is still open (now <= until_claimable)", async () => {
@@ -538,6 +545,9 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
+    await expectRejects(() =>
+      paylinkService.refundPaylink(paylinkParams, { profile },
+      ),
+    )
   })
 })

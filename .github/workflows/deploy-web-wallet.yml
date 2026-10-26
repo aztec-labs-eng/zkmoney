@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 env:
-  AZTEC_VERSION: 6.0.0
+  AZTEC_VERSION: 5.2.0
   AWS_REGION: eu-west-2
 
 permissions:
@@ -170,17 +170,10 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
-      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
-      - uses: ./.github/actions/setup-generation-v5
-        with:
-          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-          aztec-version: ${{ env.AZTEC_VERSION }}
-
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
       - name: Build web wallet
         env:
-          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           # The address source. Everything below it is an optional per-field override of what the
           # served document already carries, so an unset endpoint var is normal, not a gap.
@@ -188,9 +181,6 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
-          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
-          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on

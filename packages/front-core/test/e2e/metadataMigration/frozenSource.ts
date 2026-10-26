@@ -1,15 +1,12 @@
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { InboxContract } from "@aztec/ethereum/contracts"
 import type { Hex } from "viem"
-import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
-import { makeRollupNonCanonical } from "../../../../sdk/src/sandbox/rollup.js"
-import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alphaPasskeySet.js"
 import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
@@ -31,29 +28,19 @@ class PasskeyAccountWallet extends ObsidionWalletTest {
 }
 
 /**
- * A frozen refund is authorized by a member of the account's passkey set, so the migrating user is a P-256 account
- * committed to two keys and signing with the one in the second slot: one secret and set, so one address, registered
- * in each chain's wallet, and the refund circuits prove a non-first member. `passkey` is one member, and the
- * account's own key on Aztec v5; `other` is the second, so the same three keys derive the same account again.
+ * A frozen refund is authorized by the account's passkey, so the migrating user is a P-256 account: one key and
+ * secret, so one address, registered in each chain's wallet.
  */
 export async function createPasskeyUsers(
   chains: Array<Pick<SourceChain, "wallet" | "node">>,
-  {
-    secret,
-    passkey,
-    other = new SoftwareWebauthnKey(),
-  }: { secret: Fr; passkey: SoftwareWebauthnKey; other?: SoftwareWebauthnKey } = {
-    secret: Fr.random(),
-    passkey: new SoftwareWebauthnKey(),
-  },
 ): Promise<ObsidionAccount[]> {
-  const set = [passkey.pubkeyHex, other.pubkeyHex]
-  const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
+  const secret = Fr.random()
+  const key = new SoftwareWebauthnKey()
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
       const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
         secret,
-        signer.provider(set),
+        key.provider(),
       )
       await wallet.setAccounts([user], "alpha")
       return user
@@ -77,8 +64,6 @@ export const UNPROCESSED_DEPOSIT = 5n * 10n ** 18n
 const FINALITY_BLOCKS = 64
 
 export type FrozenFunds = "notes" | "deposits"
-
-const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
 /**
  * The live-source portal, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds two
@@ -108,6 +93,8 @@ export async function prepareFrozenMetadataSource(
       recipient: user.getAddress(),
       amount,
       sharedSecretFr: Fr.random(),
+      l1ChainId: 31337n,
+      teeSigner: source.signer,
       tokenContract: source.tokenContract,
       nodeUrl: chain.nodeUrl,
     })
@@ -126,7 +113,8 @@ export async function prepareFrozenMetadataSource(
     nodeDebug(chain.nodeUrl),
     Number(await chain.node.getBlockNumber()),
   )
-  // The freeze comes before a checkpoint absorbs this deposit.
+  // One block closes the unprocessed deposit's Inbox tree, which fixes its root, and the freeze comes before a
+  // checkpoint absorbs it.
   const unprocessed = await l1PortalDeposit({
     oxideStack: source.stack,
     recipient: user.getAddress(),
@@ -135,25 +123,36 @@ export async function prepareFrozenMetadataSource(
   })
   descriptors.push(unprocessed)
   const { publicClient } = source.stack
-  await makeRollupNonCanonical(
-    createExtendedL1Client([L1_URL], source.stack.relayerPrivateKey, foundry),
-    source.stack.l1Deployment.portal,
-    L1_URL,
+  const inbox = new InboxContract(publicClient as never, await source.portal.getInbox())
+  const block = BigInt(unprocessed.l1BlockNumber)
+  const tree = BigInt(
+    (await inbox.getMessageSentEvents(block, block)).find((log) =>
+      log.args.leaf.equals(Fr.fromString(unprocessed.messageKey)),
+    )!.args.checkpointNumber,
+  )
+  for (let mined = 0; (await inbox.getState()).treeInProgress <= tree; mined++) {
+    if (mined === 10) throw new Error(`Inbox tree ${tree} did not close`)
+    await nodeDebug(chain.nodeUrl).mineBlock()
+  }
+  // The block that closed the tree does not absorb it. Proving it first keeps freeze()'s gas estimate valid.
+  await waitForProvenBlock(
+    chain.node,
+    nodeDebug(chain.nodeUrl),
+    Number(await chain.node.getBlockNumber()),
   )
   await source.portal.freeze({ waitForReceipt: true })
   await (publicClient as never as { request(args: unknown): Promise<unknown> }).request({
     method: "anvil_mine",
     params: [`0x${FINALITY_BLOCKS.toString(16)}`],
   })
-  const {
-    refundable: [classified],
-  } = await readRefundableFrozenDeposits({
+  const [classified] = await readRefundableFrozenDeposits({
     portal: source.portal,
+    inbox,
     node: chain.node,
     depositMetadata: await (await user.makeDepositSpendMetadataResolver())(user.getAddress()),
     descriptors: [unprocessed],
   })
-  if (classified?.kind !== "unprocessed-deposit")
+  if (classified?.kind !== "unprocessed-deposit" || classified.waits)
     throw new Error(`The freeze left the deposit ${classified?.kind ?? "unrefundable"}`)
   if (funds === "notes") {
     // Spending more than the notes hold consumes the deposit, after the freeze archive.

@@ -77,7 +77,7 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
    on its own, and the activity list shows where it stands.
 
 Moving funds back works the same way with **Move to Main Account**. A move is one withdrawal under
-the per-withdrawal cap, so it must stay below $5,000 including fees; see [Limits](/docs/limits).
+the per-withdrawal cap, so it must stay below $2,500 including fees; see [Limits](/docs/limits).
 
 ## What it costs
 

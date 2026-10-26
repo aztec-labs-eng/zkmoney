@@ -18,7 +18,6 @@ AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION TARGET_ENVIRONMENT TARGET_DEPLOYMENT TARGET_PROFILE_PREFIX TARGET_RESOURCE_PREFIX TARGET_SSM_PREFIX
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export NODE_URL="$(jq -r '.nodeUrl // empty' "${TARGET_FILE}")"
-  export V5_ARCHIVE_NODE_URL="$(jq -r '.v5ArchiveNodeUrl // empty' "${TARGET_FILE}")"
   export MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
   export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
   export PAYLINK_DOMAIN="$(jq -r .paylinkDomain "${TARGET_FILE}")"

@@ -36,11 +36,11 @@ node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge und
 imports (the factory ABI + the local account-address derivation).
 
 Part 1 (the L2 deploy) is heavier still — it **compiles Noir contracts**, so it needs the Aztec
-toolchain pinned to the SDK version (`6.0.0`); a mismatched `aztec-nargo` / `bb` produces
+toolchain pinned to the SDK version (`v5.2.0`); a mismatched `aztec-nargo` / `bb` produces
 different bytecode and class-ids.
 
 ```sh
-aztec-up install 6.0.0 && aztec-up use 6.0.0   # aztec-nargo + bb — MUST match the pinned @aztec-labs/* SDK
+aztec-up -v 5.2.0     # aztec-nargo + bb at v5.2.0 — MUST match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:tooling    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts) and typechecks the deployer
 ```
@@ -178,11 +178,12 @@ Two failure modes stop a deploy by design:
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
 
-Before the steps run, the deploy reads `NameRegistry.registrationController()` and checks
-`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. Only the NameRegistry owner adds a
-beneficiary, and oxide's name-core deploy registers its funder; the wallet deploy only verifies. A
-missing funder fails the deploy, which prints the owner and the `cast send … addBeneficiary` call
-for it. A manifest without a funder skips the check.
+After the steps land, the deploy reads `NameRegistry.registrationController()` and checks
+`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. A missing funder is added with
+`addBeneficiary` as the domainOwner: the tier's KMS key (`CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN`, so
+the deploy role needs `kms:Sign` on it) or the sandbox private key. A manifest without a funder
+skips the step. Without a signer the deploy fails and prints the `cast send` call for the domain
+owner.
 
 ---
 

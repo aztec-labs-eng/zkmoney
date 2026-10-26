@@ -58,55 +58,6 @@ describe("loadOxideTupleForDeploy", () => {
   })
 })
 
-describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
-  const SKY_PORTAL = "0x" + "7".repeat(40)
-  const { portal, token, l2Token, ...shared } = v4.deployments[0]!
-  const v5 = {
-    schemaVersion: "5",
-    deployments: [
-      {
-        ...shared,
-        feeToken: token,
-        bridges: [
-          { portal: SKY_PORTAL, token: "0x" + "8".repeat(40), l2Token: "0x" + "9".repeat(64) },
-          { portal, token, l2Token },
-        ],
-      },
-    ],
-  }
-  const load = (pin: string, manifest: unknown = v5) => {
-    process.env.OXIDE_MANIFEST_URL = "https://manifest.example/sandbox.json"
-    process.env.OXIDE_PORTAL = pin
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify(manifest), { status: 200 })),
-    )
-    return loadOxideTupleForDeploy(Network.SANDBOX)
-  }
-
-  it("pins the fee-token bridge", async () => {
-    expect((await load(PORTAL)).tuple.portal).toBe(PORTAL)
-  })
-
-  it("refuses another bridge of the deployment, naming the fee-token bridge", async () => {
-    await expect(load(SKY_PORTAL)).rejects.toThrow(
-      new RegExp(`not the fee-token bridge.*${PORTAL}`),
-    )
-  })
-
-  it("tells a Sky bridge paid in the fee token by its underlying", async () => {
-    const [deployment] = v5.deployments
-    const [sky, dai] = deployment!.bridges
-    const legacy = {
-      ...v5,
-      deployments: [{ ...deployment, bridges: [{ ...sky, underlying: sky!.token, token }, dai] }],
-    }
-    await expect(load(SKY_PORTAL, legacy)).rejects.toThrow(
-      new RegExp(`not the fee-token bridge.*${PORTAL}`),
-    )
-  })
-})
-
 describe("manifestOxideProvenance", () => {
   it("carries the pinned portal beside the timestamp", () => {
     expect(

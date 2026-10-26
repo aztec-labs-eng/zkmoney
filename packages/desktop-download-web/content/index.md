@@ -20,7 +20,7 @@ is no centralized zk.money server whatsoever with admin keys to move funds.
 If you lose your passkey, you lose the wallet. zk.money holds no copy of your passkey, and there is
 no escrow. No one can restore your account if the passkey is lost.
 
-Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
+Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
 
 Each deposit address is single-use. Take a fresh one for every payment you receive, so the
 payments into your wallet cannot be linked to each other.

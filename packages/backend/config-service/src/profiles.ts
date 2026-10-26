@@ -23,11 +23,7 @@ export interface LoadedProfile {
   raw: string
 }
 
-export interface LoadProfileOptions {
-  requireCanonicalFilename?: boolean
-}
-
-export function loadProfileFile(path: string, options: LoadProfileOptions = {}): LoadedProfile {
+export function loadProfileFile(path: string): LoadedProfile {
   const abs = resolve(path)
   let raw: string
   try {
@@ -48,20 +44,15 @@ export function loadProfileFile(path: string, options: LoadProfileOptions = {}):
     if (e instanceof z.ZodError) throw new ProfileLoadError(abs, `schema violations:\n${formatProfileIssues(e)}`)
     throw e
   }
-  if (options.requireCanonicalFilename !== false) {
-    const expected = `${profile.profileId}.json`
-    if (basename(abs) !== expected) {
-      throw new ProfileLoadError(abs, `filename must equal "<profileId>.json" (${expected})`)
-    }
+  const expected = `${profile.profileId}.json`
+  if (basename(abs) !== expected) {
+    throw new ProfileLoadError(abs, `filename must equal "<profileId>.json" (${expected})`)
   }
   return { profile, path: abs, raw }
 }
 
 /** Throws on the first invalid document — fail loudly, never serve a partial set. */
-export function loadProfilesDir(
-  dir: string,
-  options: LoadProfileOptions = {},
-): Map<string, LoadedProfile> {
+export function loadProfilesDir(dir: string): Map<string, LoadedProfile> {
   const absDir = resolve(dir)
   let entries: string[]
   try {
@@ -71,7 +62,7 @@ export function loadProfilesDir(
   }
   const out = new Map<string, LoadedProfile>()
   for (const file of entries.sort()) {
-    const loaded = loadProfileFile(join(absDir, file), options)
+    const loaded = loadProfileFile(join(absDir, file))
     out.set(loaded.profile.profileId, loaded)
   }
   return out

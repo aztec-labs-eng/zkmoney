@@ -21,7 +21,7 @@ export default defineConfig({
         fileParallelism: false,
         server: {
           deps: {
-            inline: [/@aztec-labs\/accounts/],
+            inline: [/@aztec\/accounts/],
           },
         },
  

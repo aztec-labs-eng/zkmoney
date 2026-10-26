@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ACCOUNT_MAX_CALLS, buildTeeOperation } from "../../src/services/teeOperation.js"
 
 // Guard math: [...ops, publish_da] + 1 wallet-merged fee call must fit ACCOUNT_MAX_CALLS.
@@ -9,10 +8,12 @@ const op = { kind: "transfer" } as any
 
 function build(opCount: number) {
   return buildTeeOperation({} as any, {} as any, {
-    tokenContract: { address: AztecAddress.fromNumberUnsafe(3) } as any,
+    tokenContract: {} as any,
     signer: {} as any,
     operations: Array(opCount).fill(op),
-    buildOperationCall: () => ({} as any),
+    buildOperationCall: () => {
+      throw new Error("buildOperationCall should not run for an oversized batch")
+    },
   })
 }
 

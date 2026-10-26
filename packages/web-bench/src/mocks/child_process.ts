@@ -1,5 +1,5 @@
 // Browser stub for node:child_process. Pulled into the bundle transitively via
-// @aztec-labs/ethereum's L1 deploy helpers, which are never invoked in the browser
+// @aztec/ethereum's L1 deploy helpers, which are never invoked in the browser
 // benchmark. Any actual call throws rather than silently no-op'ing.
 const nodeOnly = (name: string) => () => {
   throw new Error(`child_process.${name}() is a Node.js-only API and cannot be used in browser`)

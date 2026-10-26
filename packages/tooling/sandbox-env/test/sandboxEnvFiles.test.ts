@@ -5,6 +5,7 @@ import {
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
+import { SANDBOX_FPC_FUNDING_CUT } from "../scripts/sandboxRegistration.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
@@ -83,9 +84,9 @@ describe("accountServiceSandboxEnv", () => {
     const { burn } = goldenTicketQuote(
       { fee: sandboxSweepFee, min: 0n },
       {
+        withdrawalCut: SANDBOX_FPC_FUNDING_CUT,
+        depositCut: SANDBOX_FPC_FUNDING_CUT,
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-        // The devnext figure, which OXIDE_SANDBOX_WITHDRAWAL_FEE can charge.
-        withdrawalFee: 100_000_000_000_000_000n,
         relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,
       },

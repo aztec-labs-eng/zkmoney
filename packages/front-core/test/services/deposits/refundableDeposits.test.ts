@@ -61,7 +61,7 @@ describe("scanRefundableDeposits", () => {
 
     expect(observation.observeSipas).toHaveBeenCalledTimes(1)
     expect(observation.observeSipas).toHaveBeenCalledWith(TARGET.publicClient, {
-      portals: [PORTAL],
+      portal: PORTAL,
       tokens: [TOKEN],
       head: 99n,
       subjects: [

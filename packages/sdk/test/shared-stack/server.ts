@@ -1,11 +1,10 @@
 import { createServer, get } from "node:http"
-import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { appendFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   createPublicClient,
   createWalletClient,
@@ -55,7 +54,7 @@ const abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ])
 const manifest = await (await fetch("http://127.0.0.1:8083/oxide/sandbox.json")).json()
-const deployment = oxideManifestEntries(manifest).at(-1)!
+const deployment = manifest.deployments.at(-1)
 const token = deployment.token as Address
 const portal = deployment.portal as Address
 const contexts = new Map<string, { privateKey: Hex; recipient: Address }>()

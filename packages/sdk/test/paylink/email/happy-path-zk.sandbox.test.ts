@@ -14,13 +14,13 @@
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { AztecNode } from "@aztec/aztec.js/node"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 
@@ -34,8 +34,8 @@ import {
   APPLE_AUD,
   getChainTimestamp,
   waitForPaylinkDepositMined,
-} from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+} from "../../utils"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -43,12 +43,12 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+} from "../../utils/zkJwtFixtureHelpers"
+import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
+import { PaylinkService } from "../../../src/services/PaylinkService"
+import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
@@ -181,7 +181,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
+    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(
       receiverWallet,

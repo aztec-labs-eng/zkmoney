@@ -1,5 +1,4 @@
-import { oxideManifestEntries } from "@obsidion/core/oxide"
-import { newestPortal, readable } from "./sandboxManifest.js"
+import { newestPortal } from "./sandboxManifest.js"
 
 export const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
@@ -36,10 +35,13 @@ const isLiveAddress = (value: unknown): value is string =>
   typeof value === "string" && L1_ADDRESS.test(value) && !/^0x0+$/i.test(value)
 
 function entryOf(manifest: unknown, portal: string | undefined): Record<string, unknown> {
-  const entries = oxideManifestEntries(readable(manifest))
+  const deployments = (manifest as { deployments?: unknown } | null)?.deployments
+  if (!Array.isArray(deployments)) {
+    throw new Error("adopt-shared: manifest has no `deployments` array")
+  }
   const pin = portal ?? newestPortal(manifest)
-  const entry = entries.find(
-    (d) => typeof d.portal === "string" && d.portal.toLowerCase() === pin.toLowerCase(),
+  const entry = deployments.find(
+    (d) => typeof d?.portal === "string" && d.portal.toLowerCase() === pin.toLowerCase(),
   )
   if (!entry) throw new Error(`adopt-shared: manifest has no deployment ${pin}`)
   return entry as Record<string, unknown>

@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
-import { EthCheatCodes } from "@aztec-labs/ethereum/test"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DateProvider } from "@aztec-labs/foundation/timer"
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { NO_WAIT } from "@aztec/aztec.js/contracts"
+import { EthCheatCodes } from "@aztec/ethereum/test"
+import { Fr } from "@aztec/aztec.js/fields"
+import { DateProvider } from "@aztec/foundation/timer"
 import {
   createAztecNodeAdminClient,
   createAztecNodeDebugClient,
-} from "@aztec-labs/stdlib/interfaces/client"
+} from "@aztec/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"

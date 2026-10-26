@@ -68,7 +68,7 @@ export async function scanRefundableDeposits(
 ): Promise<RefundableDepositScan> {
   if (!sources.length) return { refundable: [], inTransit: [] }
   const { observed, strays } = await observeSipas(target.publicClient, {
-    portals: [target.portal],
+    portal: target.portal,
     tokens: [target.token],
     head: target.head,
     subjects: sources.map((source) => ({
