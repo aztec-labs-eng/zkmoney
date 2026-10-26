@@ -68,13 +68,20 @@ export interface PaylinkRescanDeps {
   now?: () => number
 }
 
-/** The rows created, oldest funding tx first. */
-export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkTransaction[]> {
+export interface PaylinkRescanResult {
+  /** The rows created, oldest funding tx first. */
+  created: PaylinkTransaction[]
+  /** The pass read every link the account made up to its head: none deferred, not aborted. */
+  complete: boolean
+}
+
+export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkRescanResult> {
   const created: PaylinkTransaction[] = []
-  if (deps.signal?.aborted) return created
+  const partial = { created, complete: false }
+  if (deps.signal?.aborted) return partial
   const me = deps.accountAddress.toLowerCase()
   const head = await deps.source.headBlock()
-  if (deps.signal?.aborted) return created
+  if (deps.signal?.aborted) return partial
   // PXE's synced block: events past it are not decryptable yet, so the cursor never passes it.
   const anchor = Math.min(head, (await deps.source.anchorBlock?.()) ?? head)
   const scope = deps.endpointScope ? `/${deps.endpointScope}` : ""
@@ -83,7 +90,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
   const cursor = deps.kv ? loadCursor(deps.kv, cursorKey) : undefined
   // A cursor past the anchor means PXE was rebuilt or head regressed: resume from the anchor.
   const from = Math.max(start, Math.min(cursor ?? start, anchor) - TRANSFER_SCAN_REORG_MARGIN)
-  if (deps.signal?.aborted) return created
+  if (deps.signal?.aborted) return partial
   const events = [...(await deps.source.listIncoming(from, head + 1))].sort(
     (a, b) => a.blockNumber - b.blockNumber,
   )
@@ -166,7 +173,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     }
   }
   // An aborted pass saves nothing: its mount is gone.
-  if (deps.signal?.aborted) return created
+  if (deps.signal?.aborted) return partial
   const next = heldAt === undefined ? anchor : Math.min(anchor, heldAt - 1)
   const { kv } = deps
   const save = () => writes.forEach((write) => write())
@@ -177,7 +184,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       if (next >= 1) kv.setItem(cursorKey, String(next))
     })
   }
-  return created
+  return { created, complete: !deps.signal?.aborted && heldAt === undefined }
 }
 
 /**

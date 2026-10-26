@@ -103,10 +103,11 @@ describe("rebuildPaylinks", () => {
       event({ txHash: "0xforged", to: "0xelsewhere" }), // lane does not derive the payee
     ])
 
-    const rows = await rebuildPaylinks(deps)
+    const { created, complete } = await rebuildPaylinks(deps)
 
     expect(deps.source.listIncoming).toHaveBeenCalledWith(1, 41)
-    expect(rows.map((r) => r.txHash)).toEqual(["0x1", "0x2"])
+    expect(created.map((r) => r.txHash)).toEqual(["0x1", "0x2"])
+    expect(complete).toBe(true)
     expect(paylinkService.recoverPaylinkFromTransfer).toHaveBeenCalledTimes(3)
     expect(paylinkService.recoverPaylinkFromTransfer).toHaveBeenCalledWith(
       expect.anything(),
@@ -135,13 +136,24 @@ describe("rebuildPaylinks", () => {
     })
   })
 
-  it("defers a link whose note cannot be read", async () => {
+  it("defers a link whose note cannot be read, and says the pass is not complete", async () => {
     const { deps, store } = makeDeps([event({ txHash: "0x1" })], {
       sync_note: vi.fn().mockRejectedValue(new Error("not synced")),
     })
 
-    expect(await rebuildPaylinks(deps)).toEqual([])
+    expect(await rebuildPaylinks(deps)).toEqual({ created: [], complete: false })
     expect(vi.mocked(store.addRecoveredPaylink)).not.toHaveBeenCalled()
+  })
+
+  it("is not complete when aborted", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const { deps } = makeDeps([event({ txHash: "0x1" })])
+
+    expect(await rebuildPaylinks({ ...deps, signal: controller.signal })).toEqual({
+      created: [],
+      complete: false,
+    })
   })
 
   // Claimed at the claim's block, whose time the source reads as 5_000.
@@ -256,7 +268,7 @@ describe("paylink rescan cursor", () => {
     expect(store.hasTxHash("0x1")).toBe(false)
     expect(kv.getItem(KEY)).toBeNull()
     disk.fail(false)
-    expect((await rebuildPaylinks({ ...deps, kv })).map((r) => r.txHash)).toEqual(["0x1"])
+    expect((await rebuildPaylinks({ ...deps, kv })).created.map((r) => r.txHash)).toEqual(["0x1"])
     expect(kv.getItem(KEY)).toBe("40")
   })
 
@@ -342,10 +354,10 @@ describe("paylink rescan ownership", () => {
         networkId: "network-A",
       })
     if (order === "send-first") await writeSend()
-    expect(await rebuildPaylinks({ ...deps, store: storage })).toHaveLength(1)
+    expect((await rebuildPaylinks({ ...deps, store: storage })).created).toHaveLength(1)
     // Also covers a scanner that passed its hasTxHash check before recovery wrote.
     if (order === "paylink-first") await writeSend()
-    expect(await rebuildPaylinks({ ...deps, store: storage })).toEqual([])
+    expect((await rebuildPaylinks({ ...deps, store: storage })).created).toEqual([])
     expect(storage.rows.get()).toEqual([
       expect.objectContaining({
         txHash: "0x1",
@@ -481,7 +493,7 @@ describe("paylink rescan ownership", () => {
         })
       }
 
-      expect(await rebuildPaylinks({ ...deps, signal: controller.signal })).toEqual([])
+      expect((await rebuildPaylinks({ ...deps, signal: controller.signal })).created).toEqual([])
       expect(vi.mocked(store.addRecoveredPaylink)).not.toHaveBeenCalled()
     },
   )

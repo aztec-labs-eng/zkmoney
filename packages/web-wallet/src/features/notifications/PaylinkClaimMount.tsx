@@ -22,6 +22,7 @@ import {
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../platform/session"
+import { markPaylinksRescanned } from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 
@@ -68,7 +69,7 @@ export function PaylinkClaimMount(): null {
         return
       }
       const token = await tokenService.fetchTokenInformation()
-      await rebuildPaylinks({
+      const { complete } = await rebuildPaylinks({
         source: createTransferEventSource({
           wallet: obsidionWallet,
           tokenAddress: token.address,
@@ -86,6 +87,7 @@ export function PaylinkClaimMount(): null {
         kv,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
+      if (!controller.signal.aborted) markPaylinksRescanned(complete ? accountAddress : undefined)
     }
     const run = () => {
       if (controller.signal.aborted || document.visibilityState !== "visible") return

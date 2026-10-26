@@ -5,6 +5,7 @@ import {
   isOpenCreatorLink,
   planMove,
   unreadDeposits,
+  useStore,
   WITHDRAWAL_TERMINAL_PHASES,
   type ChunkFit,
   type PaylinkTransaction,
@@ -25,11 +26,12 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { session } from "../../platform/session"
+import { useSession } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
+import { usePaylinksRescanned } from "../paylink/paylinkRescanState"
 import { currentTxAmountCap } from "../token/oxideToken"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 
@@ -100,27 +102,34 @@ export async function readChainFacts(
   return chainFacts({ funding, shape, cap })
 }
 
-/** Whether `account` made a paylink it can still take back. */
-function readOpenLink(account: string): boolean {
-  const network = getActiveNetworkId()
-  return session()
-    .activity.rows.get()
-    .some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
-}
-
-/** The session account's chain facts, and whether it holds an open paylink. */
+/** The session account's chain facts, with the account they were read for. */
 async function readAccountFacts(
   wallet: ObsidionWallet,
   contractService: ContractService,
-): Promise<ChainFacts & { openLink: boolean }> {
+): Promise<ChainFacts & { account: string }> {
   const keys = await unlockedSessionKeys(wallet)
   if (!keys) throw new Error("wallet locked")
   const account = keys.account.getAddress()
-  const [chain, openLink] = await Promise.all([
-    readChainFacts(wallet, contractService, account),
-    readOpenLink(account.toString()),
-  ])
-  return { ...chain, openLink }
+  return {
+    ...(await readChainFacts(wallet, contractService, account)),
+    account: account.toString(),
+  }
+}
+
+/**
+ * Whether `account` holds an open paylink, kept current with the stored rows: undefined until this
+ * page's rescan has rebuilt every link the account made.
+ */
+export function useOpenLink(account: string | undefined): boolean | undefined {
+  const rescanned = usePaylinksRescanned(account)
+  const network = getActiveNetworkId()
+  const open = useStore(
+    useSession().activity.rows,
+    (rows) =>
+      !!account &&
+      rows.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network)),
+  )
+  return account && rescanned ? open : undefined
 }
 
 /** Whether a withdrawal of this wallet's is still on its way. */
@@ -144,7 +153,7 @@ export function useBackupEntryFacts(
   active: boolean,
 ): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
   const [chain, setChain] = useState<
-    "checking" | "unreadable" | (ChainFacts & { openLink: boolean })
+    "checking" | "unreadable" | (ChainFacts & { account: string })
   >("checking")
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
@@ -168,11 +177,16 @@ export function useBackupEntryFacts(
     }
   }, [active, wallet, contractService, run])
   const refresh = useCallback(() => setRun((n) => n + 1), [])
+  const openLink = useOpenLink(typeof chain === "object" ? chain.account : undefined)
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (!withdrawals.hydrated || holdings.pending) return { facts: "checking", refresh }
+  if (!withdrawals.hydrated || holdings.pending || openLink === undefined) {
+    return { facts: "checking", refresh }
+  }
+  const { account: _account, ...facts } = chain
   return {
     facts: {
-      ...chain,
+      ...facts,
+      openLink,
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",
     },
