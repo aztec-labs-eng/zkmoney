@@ -13,7 +13,8 @@ set -e
 #  chmod +x scripts/build_contracts.sh
 
 # Extract version from update-versions script in package.json if not already set
-PINNED_VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
+PINNED_VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" |
+  grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
 VERSION="${VERSION:-$PINNED_VERSION}"
 echo "Using version: $VERSION"
 
@@ -212,8 +213,8 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
 done
 
 # ENABLE_NIX=1 compiles every contract package with Nix in Docker (packages/contracts/nix), reusing a build of the same
-# inputs from this machine's Nix store or, with ENABLE_NIMBUS=1, the Nimbus cache. Codegen and the copy below run as for
-# every other package. Development machines only: CI and the deploy workflows compile on the host. See
+# inputs from this machine's Nix store or, with NIMBUS_CACHE set, the Nimbus cache. Codegen and the copy below run as
+# for every other package. Development machines only: CI and the deploy workflows compile on the host. See
 # docs/conventions/noir-nix-build.md.
 NIX_BUILT=()
 if [[ "${ENABLE_NIX:-0}" == "1" ]]; then

@@ -4,7 +4,7 @@ title: Compiling Noir contracts with Nix
 
 # Compiling Noir contracts with Nix
 
-`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir contract package with Nix, in Docker, instead of with the host's `aztec compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `ENABLE_NIMBUS=1` so is one any machine pushed to the Nimbus cache. Codegen, the injectable-artifact transform and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
+`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir contract package with Nix, in Docker, instead of with the host's `aztec compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
 
 The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packages to it.
 
@@ -45,7 +45,7 @@ The Nix sandbox needs namespaces only a privileged container gets, so the contai
 
 ## Nimbus
 
-`ENABLE_NIMBUS=1` opts into the Nimbus cache that `NIMBUS_ENDPOINT`, `NIMBUS_CACHE`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` name; the build stops if one is unset, and without the flag they are ignored and never reach the container. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead.
+Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` locate and open; the build stops if one of them is unset. With `NIMBUS_CACHE` unset or empty the others are ignored and never reach the container, so `NIMBUS_CACHE= ENABLE_NIX=1 pnpm build-contracts` skips Nimbus for one build. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead.
 
 The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 
@@ -55,7 +55,7 @@ Measured on an 8-core Linux VM, `pnpm build-contracts` with `SKIP_CONTRACTS_DIST
 | --- | --- | --- |
 | Without `ENABLE_NIX` | 258 | — |
 | Ten contracts compiled and the toolchain built, three in the local store | 197 | 130 |
-| Empty Nix volume, all thirteen from Nimbus (`ENABLE_NIMBUS=1`) | 81 | 27 |
+| Empty Nix volume, all thirteen from Nimbus | 81 | 27 |
 | All thirteen in the local store | 59 | 3 |
 
 The rest runs on the host: codegen and the transform, about 2 s a contract, and the circuits, about 30 s, most of it `zkJWT`. On an empty volume Docker first copies the image's `/nix` into it, about 12 s of the Nix step.

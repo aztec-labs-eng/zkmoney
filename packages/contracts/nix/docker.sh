@@ -14,9 +14,9 @@ nix_container() {
   local args=(
     --rm --platform linux/amd64
     -v "$volume:/nix" -v "$repo:/repo:ro"
-    -e DISABLE_NIX_SANDBOX -e ENABLE_NIMBUS -e DISABLE_NIMBUS_PUSH
+    -e DISABLE_NIX_SANDBOX -e DISABLE_NIMBUS_PUSH
   )
-  [ "${ENABLE_NIMBUS:-0}" != 1 ] ||
+  [ -z "${NIMBUS_CACHE:-}" ] ||
     args+=(-e NIMBUS_ENDPOINT -e NIMBUS_CACHE -e NIMBUS_CACHE_PUBLIC_KEY -e NIMBUS_AUTH_TOKEN)
   # The Nix sandbox needs namespaces Docker grants only a privileged container.
   [ "${DISABLE_NIX_SANDBOX:-0}" = 1 ] || args+=(--privileged)

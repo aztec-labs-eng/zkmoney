@@ -13,10 +13,10 @@ sandbox-fallback = false
 max-jobs = auto"
 
 nimbus=
-if [ "${ENABLE_NIMBUS:-0}" = 1 ]; then
-  for var in NIMBUS_ENDPOINT NIMBUS_CACHE NIMBUS_CACHE_PUBLIC_KEY NIMBUS_AUTH_TOKEN; do
+if [ -n "${NIMBUS_CACHE:-}" ]; then
+  for var in NIMBUS_ENDPOINT NIMBUS_CACHE_PUBLIC_KEY NIMBUS_AUTH_TOKEN; do
     [ -n "${!var:-}" ] || {
-      echo "noir-nix: ENABLE_NIMBUS=1 needs $var" >&2
+      echo "noir-nix: NIMBUS_CACHE=$NIMBUS_CACHE needs $var" >&2
       exit 1
     }
   done
