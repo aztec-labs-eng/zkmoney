@@ -97,7 +97,7 @@ function stepsFor(states: StepState[], titles: readonly string[], waitReason?: s
           : state === "failed"
           ? upgradingCopy.didNotComplete
           : state === "active"
-          ? waitReason ?? upgradingCopy.inProgress(2)
+          ? waitReason ?? upgradingCopy.underway
           : undefined,
     }
   })

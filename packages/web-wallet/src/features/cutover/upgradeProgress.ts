@@ -28,17 +28,17 @@ export function upgradeProgress(
     case "broadcasting":
       return { percent: 33, caption: first }
     case "awaitingMessages":
-      return { percent: 38, caption: upgradingCopy.left(3) }
+      return { percent: 38, caption: upgradingCopy.takes }
     case "waiting":
-      return { percent: 50, caption: upgradingCopy.left(3) }
+      return { percent: 50, caption: upgradingCopy.takes }
     case "subscribing":
-      return { percent: 60, caption: upgradingCopy.left(2) }
+      return { percent: 60, caption: upgradingCopy.takes }
     case "recovering":
-      return { percent: 70, caption: upgradingCopy.left(2) }
+      return { percent: 70, caption: upgradingCopy.takes }
     case "arriving":
-      return { percent: 85, caption: upgradingCopy.left(2) }
+      return { percent: 85, caption: upgradingCopy.takes }
     default:
-      return { percent: 100, caption: upgradingCopy.left(0) }
+      return { percent: 100, caption: upgradingCopy.done }
   }
 }
 

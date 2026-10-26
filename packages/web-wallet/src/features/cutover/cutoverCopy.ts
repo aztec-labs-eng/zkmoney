@@ -11,7 +11,7 @@ export const chooseCopy = {
   title: "Upgrade to keep using zk.money",
   /** Figma D1 425:2252: the network has no proven checkpoint yet. */
   waitingTitle: (until: string) => `Upgrading until ${until}`,
-  stamp: "About 5 min",
+  stamp: "5–20 min",
   waitingStamp: "Waiting for network",
   waitingNote: "Your balance is safe and will be waiting on v6.",
   balance: "Your balance",
@@ -24,7 +24,7 @@ export const chooseCopy = {
 /** Figma 388:30582 / 409:33997. */
 export const moveFundsCopy = {
   title: "Move your funds",
-  body: "Use your passkey to transfer funds to the new zk.money. About 5 min.",
+  body: "Use your passkey to transfer funds to the new zk.money. This can take 5–20 min.",
   moving: "Moving",
   next: "What happens next?",
   nextEyebrow: "WHAT HAPPENS NEXT",
@@ -38,8 +38,8 @@ export const moveFundsCopy = {
           ] as const,
         ]
       : []),
-    ["Keep zk.money open", "About 3 min while proving completes"],
-    ["Upgrade completes", "About 2 min, safe to close the app"],
+    ["Keep zk.money open", "While proving completes"],
+    ["Upgrade completes", "Safe to close the app"],
   ],
   button: "Confirm with passkey",
   /** No approval is left to give. */
@@ -87,6 +87,8 @@ export const upgradingCopy = {
   doneNotice: "Your upgrade is complete.",
   done: "Done",
   inProgress: (minutes: number) => `In progress · about ${minutes} min`,
+  underway: "In progress",
+  takes: "Can take 5–20 min",
   left: (minutes: number) => `About ${minutes} min left`,
   didNotComplete: "Did not complete",
 }
