@@ -88,8 +88,10 @@ jobs:
 
       # `pr` runs the smoke web E2E tier, the changed suites and the settlement metadata-migration mode; `full` runs
       # every suite. A PR whose diff reaches every suite gets `full` (docs/ci-test-tiers.md#tiers).
+      # Runs after a planner error too, so `report-full` still sees the tier of a red push.
       - name: Choose test tier
         id: tier
+        if: ${{ !cancelled() }}
         env:
           EVENT: ${{ github.event_name }}
           DISPATCHED: ${{ inputs.tier }}
