@@ -504,6 +504,16 @@ describe("Add contact for an unknown sender", () => {
     expect(container.textContent).not.toContain("Adding…")
   })
 
+  it("opens rename on a saved nickname with its name filled in", async () => {
+    m.entries = [ADA, { ...STRANGER, name: "Landlord" }]
+    await goTo(STRANGER.address)
+    expect(title()).toBe("Landlord")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Rename contact"]')!.click(),
+    )
+    expect(nameInput().value).toBe("Landlord")
+  })
+
   it("refuses an address as the name", async () => {
     await goTo(STRANGER.address)
     await clickAdd()

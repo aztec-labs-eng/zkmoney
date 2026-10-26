@@ -291,7 +291,7 @@ export function ContactDetailScreen() {
     if (!isL1 && !entry.tag && !isNicknameContactEntry(entry)) return
     setConfirmingDelete(false)
     setRenameError("")
-    setAlias(isL1 ? l1AliasDraft(entry) : l2ContactLabel(entry) ?? "")
+    setAlias(isL1 ? l1AliasDraft(entry) : entry.tag ? l2ContactLabel(entry) ?? "" : entry.name)
     setRenaming(true)
   }
 
