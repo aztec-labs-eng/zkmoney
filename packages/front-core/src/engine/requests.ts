@@ -71,7 +71,7 @@ export interface Requests {
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
   readonly ready: Promise<void>
   /** The latest write, saved or not. */
-  get(id: string): StoredRequest | undefined
+  latest(id: string): StoredRequest | undefined
   /** Every write resolves once durable. */
   add(request: StoredRequest): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
@@ -185,7 +185,7 @@ function withUnlisted(
 }
 
 export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): Requests {
-  const collection = persistentStore<StoredRequest>(kv, {
+  const saved = persistentStore<StoredRequest>(kv, {
     scope: "acct",
     name: "requests",
     version: 2,
@@ -196,14 +196,14 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
       return { records: withUnlisted(records, new Set(legacyUnlisted?.() ?? [])) }
     },
   })
-  const { records, get } = collection
-  const list = derived([records], (map) =>
+  const { latest } = saved
+  const list = derived([saved], (map) =>
     [...map.values()].sort((a, b) => a.createdAt - b.createdAt),
   )
   const view = derived([list, payments], resolveRequests)
-  const save = (request: StoredRequest) => kv.batch(() => collection.put(request.id, request))
+  const save = (request: StoredRequest) => kv.batch(() => saved.put(request.id, request))
   const apply = async (id: string, event: RequestEvent) => {
-    const row = get(id)
+    const row = latest(id)
     // The chain's word comes from the saved view; the user's from the latest write.
     const paid =
       row?.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
@@ -216,18 +216,18 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
 
   return {
     view,
-    ready: collection.ready,
-    get,
+    ready: saved.ready,
+    latest,
     add: save,
     async addIfAbsent(request) {
-      if (get(request.id)) return { inserted: false }
+      if (latest(request.id)) return { inserted: false }
       await save(request)
       return { inserted: true }
     },
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
-    remove: (id) => kv.batch(() => collection.remove(id)),
+    remove: (id) => kv.batch(() => saved.remove(id)),
   }
 }
 

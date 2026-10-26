@@ -147,7 +147,7 @@ describe("declineIncomingRequest", () => {
       networkId: "fallback-net",
     })
     expect(applied).toBe(true)
-    expect(store.get("req-1")!.status).toBe("declined")
+    expect(store.latest("req-1")!.status).toBe("declined")
     expect(signalDeclined).toHaveBeenCalledWith({
       recipientXmtpAddress: "0xabc",
       requestId: "req-1",
@@ -179,6 +179,6 @@ describe("declineIncomingRequest", () => {
       networkId: "testnet",
     })
     expect(applied).toBe(true)
-    expect(store.get("req-1")!.status).toBe("declined")
+    expect(store.latest("req-1")!.status).toBe("declined")
   })
 })

@@ -307,7 +307,7 @@ describe("createRequestStoreWrites", () => {
       asyncStorage: storage,
     })
     await driver.pollOnce()
-    expect(requests.get("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
+    expect(requests.latest("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
   })
 })
 
@@ -371,7 +371,7 @@ describe("requests from a sender added from a transfer", () => {
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.getEntries()).filter(isPaymentContactEntry)
-      const request = requests.get(announce.requestId)!
+      const request = requests.latest(announce.requestId)!
       return isFromNonContact(request, approvedContactTags(rows.map(contactRowFromEntry)))
     }
     return { contacts, receiver, listedAsNonContact }

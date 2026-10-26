@@ -88,13 +88,13 @@ describe("requests store", () => {
     kv.setItem(REQUEST_STORAGE_KEY, JSON.stringify({ requests: legacy }))
     const { requests } = open(kv)
     await requests.ready
-    expect(requests.get("a")).toEqual({
+    expect(requests.latest("a")).toEqual({
       ...request({ id: "a" }),
       kind: "contact",
       status: "paid",
       fulfillmentTxHash: TX,
     })
-    expect(requests.get("b")?.status).toBe("declined")
+    expect(requests.latest("b")?.status).toBe("declined")
     kv.setItem(REQUEST_STORAGE_KEY, JSON.stringify({ requests: [request({ id: "c" })] }))
     expect(
       open(kv)
@@ -111,9 +111,9 @@ describe("requests store", () => {
     }
     const { requests } = open(kv, () => ["0xcode"])
     await requests.ready
-    expect(requests.get("0xCODE")?.unlisted).toBe(true)
-    expect(requests.get("other")?.unlisted).toBeUndefined()
-    expect(open(kv, () => ["other"]).requests.get("other")?.unlisted).toBeUndefined()
+    expect(requests.latest("0xCODE")?.unlisted).toBe(true)
+    expect(requests.latest("other")?.unlisted).toBeUndefined()
+    expect(open(kv, () => ["other"]).requests.latest("other")?.unlisted).toBeUndefined()
   })
 
   it("moves a request only from pending, and reminds only an outgoing one", async () => {
@@ -126,7 +126,7 @@ describe("requests store", () => {
     expect(await requests.decline("in")).toEqual({ applied: true })
     expect(await requests.cancel("in")).toEqual({ applied: false })
     expect(await requests.cancel("missing")).toEqual({ applied: false })
-    expect(requests.get("out")?.remindedAt).toBe(5)
+    expect(requests.latest("out")?.remindedAt).toBe(5)
     await requests.remove("out")
     expect(requests.view.get().map((r) => r.id)).toEqual(["in"])
   })
@@ -185,7 +185,7 @@ describe("a payment racing a cancel", () => {
       expect(await requests.decline(id)).toEqual({ applied: false })
       expect(await requests.markReminded(id, 1)).toEqual({ applied: false })
     }
-    expect(requests.get("late")?.status).toBe("pending")
+    expect(requests.latest("late")?.status).toBe("pending")
   })
 })
 
@@ -263,7 +263,7 @@ describe("a request paid before payments were read from the chain", () => {
     kv.setItem(REQUEST_STORAGE_KEY, JSON.stringify({ requests: rows }))
     const { requests } = open(kv)
     await requests.ready
-    return requests.view.get().map((r) => requests.get(r.id)!)
+    return requests.view.get().map((r) => requests.latest(r.id)!)
   }
 
   it("stays paid with its payment on chain, under the hash the chain holds", async () => {
@@ -426,7 +426,7 @@ describe("requests: writes in flight", () => {
     await requests.add(request())
     disk.hold(true)
     const declining = requests.decline(REQ)
-    expect(requests.get(REQ)?.status).toBe("declined")
+    expect(requests.latest(REQ)?.status).toBe("declined")
     expect(requests.view.get()[0].status).toBe("pending")
     expect(await requests.cancel(REQ)).toEqual({ applied: false })
     await disk.land()
@@ -440,7 +440,7 @@ describe("requests: writes in flight", () => {
     await requests.add(request())
     disk.fail(true)
     await expect(requests.decline(REQ)).rejects.toThrow("disk")
-    expect(requests.get(REQ)?.status).toBe("pending")
+    expect(requests.latest(REQ)?.status).toBe("pending")
     expect(requests.view.get()[0].status).toBe("pending")
   })
 })

@@ -105,7 +105,7 @@ export function createRequestSenderPolicy(
 /** Receiver writes over the requests store, via the shared row mapping. */
 export function createRequestStoreWrites(store: Requests): RequestStoreWrites {
   return {
-    findById: async (requestId: string) => store.get(requestId) ?? null,
+    findById: async (requestId: string) => store.latest(requestId) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
     decline: (requestId) => store.decline(requestId),

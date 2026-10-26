@@ -51,7 +51,7 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
     await store.markReminded(id, Date.now())
     return true
   }
-  const target = store.get(id)
+  const target = store.latest(id)
   const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle
   if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
