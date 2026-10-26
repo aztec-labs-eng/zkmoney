@@ -12,12 +12,6 @@ export interface Sourced<T> {
   value: T
 }
 
-/** A key-value store that says which keys each commit wrote, like `walletStorage`. */
-export interface CommitSource {
-  getItem(key: string): string | null
-  onCommit(listener: (ops: readonly (readonly [string, string | null])[]) => void): () => void
-}
-
 /** A failed read keeps the last value and still surfaces. */
 const surface = (err: unknown) =>
   queueMicrotask(() => {
@@ -63,22 +57,4 @@ export function legacyStore<T>(source: StoreSource<T>, initial: T): ReadonlyStor
       }
     },
   }
-}
-
-/** One key of a commit source as a store, decoded on every commit that writes it. */
-export function storeFromKey<T>(
-  kv: CommitSource,
-  key: string,
-  decode: (raw: string | null) => T,
-): ReadonlyStore<Sourced<T>> {
-  return legacyStore(
-    {
-      read: () => decode(kv.getItem(key)),
-      subscribe: (onChange) =>
-        kv.onCommit((ops) => {
-          if (ops.some(([k]) => k === key)) onChange()
-        }),
-    },
-    decode(null),
-  )
 }

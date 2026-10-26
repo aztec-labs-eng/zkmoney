@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { memoryStore } from "../../src/engine/store"
-import { legacyStore, storeFromKey, type CommitSource } from "../../src/engine/legacyStore"
+import { legacyStore } from "../../src/engine/legacyStore"
 
 /** A source whose reads resolve only when the test says so, with the value as it was at the read. */
 function slowSource(initial: string) {
@@ -88,35 +88,5 @@ describe("legacyStore", () => {
     s.write("b")
     await s.resolve()
     expect(seen).toEqual(["a", "b"])
-  })
-})
-
-describe("storeFromKey", () => {
-  function kv() {
-    const data = new Map<string, string>()
-    const commits = memoryStore<readonly (readonly [string, string | null])[]>([])
-    const source: CommitSource = {
-      getItem: (key) => data.get(key) ?? null,
-      onCommit: (listener) => commits.subscribe(() => listener(commits.get())),
-    }
-    const commit = (key: string, value: string) => {
-      data.set(key, value)
-      commits.set([[key, value]])
-    }
-    return { source, commit }
-  }
-
-  it("decodes the key on subscribe and on each commit that writes it", () => {
-    const { source, commit } = kv()
-    commit("id", "before")
-    const store = storeFromKey(source, "id", (raw) => raw?.toUpperCase() ?? null)
-    expect(store.get()).toEqual({ loaded: false, value: null })
-    let notified = 0
-    store.subscribe(() => notified++)
-    expect(store.get()).toEqual({ loaded: true, value: "BEFORE" })
-    commit("other", "x")
-    expect(notified).toBe(1)
-    commit("id", "after")
-    expect(store.get().value).toBe("AFTER")
   })
 })
