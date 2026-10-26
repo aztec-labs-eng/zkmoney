@@ -41,7 +41,6 @@ import {
   savingsValue,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
-  paylinkRefundEligibility,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -188,12 +187,6 @@ function useProfileRepoint(): boolean {
 
 /** The new version signs this session in from its cached key, which only a persistent store keeps. */
 const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
-
-/** A frozen paylink the upgrade refunds: its escrow still holds funds. */
-function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
-  const { eligible, reason } = paylinkRefundEligibility(row, 0)
-  return eligible || reason === "within-window"
-}
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -1863,11 +1856,6 @@ export function MigrationDetectionMount() {
       }}
     />
   )
-  const paylinks = residuals.some(
-    (r) =>
-      r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
-      r.frozenLinks.some(escrowed),
-  )
   // Until the network proves a checkpoint, 1 Choose waits, as the Figma's D1 does.
   const networkWait = networkReady
     ? undefined
@@ -1897,7 +1885,6 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeChoose
         balance={balance}
-        paylinks={paylinks}
         waiting={networkWait}
         onUpgrade={() => setSignOpen(true)}
         overlay={
@@ -1936,7 +1923,6 @@ export function MigrationDetectionMount() {
     return (
       <UpgradeChoose
         balance={expected ? (quoted ? balance : probeBalance) : balance}
-        paylinks={paylinks}
         waiting={networkWait}
         checking={expected}
         onUpgrade={() => setSignOpen(true)}
