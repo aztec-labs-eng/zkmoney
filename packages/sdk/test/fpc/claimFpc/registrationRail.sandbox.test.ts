@@ -28,6 +28,8 @@ import {
 import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { claimFpcRegistrationSubscribed } from "../../../src/services/migrationBootstrap.js"
+import { bootstrapKeyProof } from "../../../src/feePaymentMethod/bootstrapKeyWitness.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
   fixtureVkeyHash,
@@ -291,8 +293,20 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             }),
             sendOptsFor(account, rail),
           )
+        // The wallet reads each rail's subscription from chain by the key alone.
+        const subscribed = (rail: ClaimFpcRailPolicy) =>
+          claimFpcRegistrationSubscribed(
+            wallet.node,
+            fpc.fpcAddress,
+            bootstrapKeyProof(BigInt(registrant.bootstrapPk)).keyWitness,
+            rail.railId,
+          )
+        expect(await subscribed(messageRail)).toBe(false)
         await subscribe(messageRail, (await freshFundedUser()).account)
+        expect(await subscribed(messageRail)).toBe(true)
+        expect(await subscribed(messageRailAlt)).toBe(false)
         await subscribe(messageRailAlt, (await freshFundedUser()).account)
+        expect(await subscribed(messageRailAlt)).toBe(true)
         await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow()
         await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow()
       },
