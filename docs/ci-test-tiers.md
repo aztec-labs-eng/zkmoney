@@ -71,7 +71,7 @@ A regression the PR tier misses appears in the next `full` run on the target bra
 
 1. Every push to `next` and `v6` runs the full tier, as today.
 2. `ci-nightly.yml` dispatches the full tier on `next` and `v6` at 03:17 UTC. It sets `cold`, so both contract producers compile every Noir contract without the prefix-restored package store, and a stale cached artifact cannot hide. A cold run has its own concurrency group, so it and a push to the same branch do not cancel each other.
-3. When a full push or dispatch run on `next` or `v6` finishes red, `report-full` in `ci.yml` opens one issue per branch labeled `ci-full-red`, or comments on the open one. The comment names the failed jobs, the run, and the commits since the last green full run, and mentions their authors. The next green full run closes the issue.
+3. When a full push or dispatch run on `next` or `v6` finishes red, `report-full` in `ci.yml` opens one issue per branch labeled `ci-full-red`, or comments on the open one. The comment names the failed jobs, the run, and the commits since the last green dispatched full run, and mentions their authors. A push run plans only its diff, so it never marks that range. The next green full run that ran every environment suite closes the issue. A green push that skipped one, such as a docs-only push, leaves it open.
 
 ![A merged PR reaches a full run on push and the cold nightly run; a red result opens a ci-full-red issue that the commit authors triage](ci-test-tiers/catch.png)
 

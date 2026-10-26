@@ -255,9 +255,11 @@ jobs:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           GATE: ${{ needs.gate.result }}
+          PLAN: ${{ needs.plan.outputs.json }}
         with:
           script: |
             const { pathToFileURL } = require('node:url');
             const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-full-red.mjs`;
             const { report } = await import(pathToFileURL(mod).href);
-            await report({ github, context, core, conclusion: process.env.GATE });
+            const plan = JSON.parse(process.env.PLAN || 'null');
+            await report({ github, context, core, conclusion: process.env.GATE, plan });

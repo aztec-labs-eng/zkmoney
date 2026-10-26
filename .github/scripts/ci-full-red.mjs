@@ -4,6 +4,12 @@
 export const LABEL = "ci-full-red"
 export const title = (branch) => `Full CI red on ${branch}`
 
+const environmentSuites = ["postgres", "sandboxSdk", "sandboxFpc", "sandboxE2e", "sandboxFrontCore"]
+
+/** The environment suites a plan skipped. A green run that skipped one has not retested the failure. */
+export const skippedSuites = (plan) =>
+  environmentSuites.filter((capability) => !plan?.capabilities?.[capability])
+
 /** The comment for a red run: what failed, and the commits since the last green full run. */
 export function failureComment({ runUrl, sha, failedJobs, lastGreenSha, commits }) {
   const authors = [...new Set(commits.map((c) => c.author).filter(Boolean))]
@@ -38,14 +44,15 @@ async function lastGreenFullSha({ github, owner, repo, branch, before }) {
     status: "success",
     per_page: 50,
   })
-  // Pull-request runs carry a branch name too; only push and dispatch runs test the branch itself.
+  // A push run plans only its diff, so its green can skip every suite. A dispatch on a long-lived
+  // branch has no pull request to diff against and runs the complete inventory.
   const run = data.workflow_runs.find(
-    (r) => ["push", "workflow_dispatch", "schedule"].includes(r.event) && r.created_at < before,
+    (r) => r.event === "workflow_dispatch" && r.created_at < before,
   )
   return run?.head_sha
 }
 
-export async function report({ github, context, core, conclusion }) {
+export async function report({ github, context, core, conclusion, plan }) {
   const { owner, repo } = context.repo
   const branch = context.ref.replace("refs/heads/", "")
   const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`
@@ -61,6 +68,11 @@ export async function report({ github, context, core, conclusion }) {
 
   if (conclusion === "success") {
     if (!open) return
+    const skipped = skippedSuites(plan)
+    if (skipped.length) {
+      core.info(`Keeping #${open.number} open: this run skipped ${skipped.join(", ")}`)
+      return
+    }
     await github.rest.issues.createComment({
       owner,
       repo,

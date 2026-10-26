@@ -51,7 +51,8 @@ test("a red run opens one issue naming failed jobs and the commit authors", asyn
     ],
     greenRuns: [
       { event: "pull_request", head_sha: "p".repeat(40), created_at: "2026-10-24T00:00:00Z" },
-      { event: "push", head_sha: "a".repeat(40), created_at: "2026-10-24T00:00:00Z" },
+      { event: "push", head_sha: "f".repeat(40), created_at: "2026-10-24T00:00:00Z" },
+      { event: "workflow_dispatch", head_sha: "a".repeat(40), created_at: "2026-10-24T00:00:00Z" },
     ],
     commits: [
       { sha: "b".repeat(40), commit: { message: "feat: x\n\nbody" }, author: { login: "dev" } },
@@ -78,13 +79,23 @@ test("a second red run comments on the open issue", async () => {
   assert.ok(!github.calls.some(([name]) => name === "create"))
 })
 
+const complete = {
+  capabilities: {
+    postgres: true,
+    sandboxSdk: true,
+    sandboxFpc: true,
+    sandboxE2e: true,
+    sandboxFrontCore: true,
+  },
+}
+
 test("a green run closes the open issue and is silent otherwise", async () => {
   const open = fakeGithub({ openIssue: { number: 3, title: title("next") } })
-  await report({ github: open, context, core, conclusion: "success" })
+  await report({ github: open, context, core, conclusion: "success", plan: complete })
   assert.ok(open.calls.some(([name, args]) => name === "update" && args.state === "closed"))
 
   const none = fakeGithub({ openIssue: { number: 4, title: title("v6") } })
-  await report({ github: none, context, core, conclusion: "success" })
+  await report({ github: none, context, core, conclusion: "success", plan: complete })
   assert.deepEqual(
     none.calls.map(([name]) => name),
     ["listForRepo"],
@@ -95,4 +106,15 @@ test("an unknown range still names the run", () => {
   const body = failureComment({ runUrl: "u", sha: "d".repeat(40), failedJobs: [], commits: [] })
   assert.match(body, /range is unknown/)
   assert.match(body, /none recorded/)
+})
+
+test("a green run that skipped an environment suite keeps the issue open", async () => {
+  for (const plan of [
+    { capabilities: { ...complete.capabilities, sandboxE2e: false } },
+    undefined,
+  ]) {
+    const github = fakeGithub({ openIssue: { number: 3, title: title("next") } })
+    await report({ github, context, core, conclusion: "success", plan })
+    assert.ok(!github.calls.some(([name]) => name === "update" || name === "createComment"))
+  }
 })
