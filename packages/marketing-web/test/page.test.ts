@@ -70,6 +70,7 @@ describe("assets", () => {
 
   it("keeps every looping clip muted, inline and labelled, with a poster for the no-video case", () => {
     for (const v of document.querySelectorAll<HTMLVideoElement>("video[data-clip]")) {
+      expect(v.hasAttribute("autoplay"), "playback is the script's call, so reduced motion can refuse it").toBe(false)
       expect(v.hasAttribute("muted")).toBe(true)
       expect(v.hasAttribute("playsinline")).toBe(true)
       expect(v.hasAttribute("poster")).toBe(true)
@@ -93,6 +94,13 @@ describe("social card", () => {
     expect(meta('meta[name="twitter:card"]')).toBe("summary_large_image")
     expect(document.querySelector('link[rel=canonical]')?.getAttribute("href")).toBe("https://zk.money/")
     expect(document.title).toContain("zk.money")
+  })
+})
+
+describe("no-script page", () => {
+  it("hides nothing until the script that reveals it has run", () => {
+    expect(html).not.toMatch(/classList\.add\("js"\)/)
+    expect(document.documentElement.classList.contains("js")).toBe(false)
   })
 })
 

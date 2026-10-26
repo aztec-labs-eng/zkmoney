@@ -1,4 +1,6 @@
-// Progressive touches only: the page reads and links without JavaScript.
+// Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
+// style that hides something until a script can show it, so it is set here, not in the page head.
+document.documentElement.classList.add("js")
 
 const nav = document.querySelector<HTMLElement>("[data-nav]")
 const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
@@ -46,11 +48,12 @@ const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 2
 onScroll()
 window.addEventListener("scroll", onScroll, { passive: true })
 
-// Clips play only while on screen. With reduced motion they wait for a tap.
+// Clips carry no autoplay attribute: they play only while on screen, and with reduced motion they
+// wait for a tap.
 const clips = Array.from(document.querySelectorAll<HTMLVideoElement>("[data-clip]"))
 if (reduceMotion) {
   for (const v of clips) {
-    v.removeAttribute("autoplay")
+    v.pause()
     v.controls = true
   }
 } else if ("IntersectionObserver" in window) {

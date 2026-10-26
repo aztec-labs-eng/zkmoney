@@ -1736,14 +1736,36 @@ dd {
 }
 
 @media (max-width: 859px) {
-  .nav__toggle {
-    display: flex;
+  /* Without the script the links wrap under the brand; with it they collapse behind the toggle. */
+  .nav {
+    height: auto;
+    min-height: var(--nav-h);
+  }
+  .nav__inner {
+    flex-wrap: wrap;
+    padding-block: 10px;
   }
   .nav__links {
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    width: 100%;
+  }
+  .js .nav {
+    height: var(--nav-h);
+  }
+  .js .nav__inner {
+    flex-wrap: nowrap;
+    padding-block: 0;
+  }
+  .js .nav__toggle {
+    display: flex;
+  }
+  .js .nav__links {
     position: absolute;
     top: var(--nav-h);
     left: 0;
     right: 0;
+    width: auto;
     display: none;
     flex-direction: column;
     align-items: stretch;
@@ -1753,14 +1775,14 @@ dd {
     border-bottom: 1px solid var(--border-hairline);
     backdrop-filter: blur(16px);
   }
-  .nav--open .nav__links {
+  .js .nav--open .nav__links {
     display: flex;
   }
-  .nav__links a {
+  .js .nav__links a {
     padding: 12px 0;
     font-size: 17px;
   }
-  .nav__links .btn {
+  .js .nav__links .btn {
     margin-top: 8px;
     align-self: flex-start;
   }
