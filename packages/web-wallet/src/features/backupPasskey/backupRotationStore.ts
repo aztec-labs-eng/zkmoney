@@ -53,10 +53,14 @@ export function useBackupRotation(owner?: string): BackupRotationState {
   return current.find((record) => record.owner.toLowerCase() === key) ?? null
 }
 
-/** Every rotation record on this device, kept current, whatever the settings flag says. */
+/**
+ * Every rotation record on this device, kept current, whatever the settings flag says. A mount
+ * reads again a store that could not be read.
+ */
 export function useBackupRotations(): BackupRotations {
   useEffect(() => {
     getBackupRotationStore()
+    if (records.get() === "unreadable") rereadBackupRotation()
   }, [])
   return useSyncExternalStore(records.subscribe, records.get, records.get)
 }

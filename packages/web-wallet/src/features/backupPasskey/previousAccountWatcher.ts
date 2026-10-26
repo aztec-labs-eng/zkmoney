@@ -146,6 +146,8 @@ export class PreviousAccountWatcher {
   private settling?: Promise<void>
   /** The move run, held until all its work settled, across a stop and the next start. */
   private running?: Promise<PreviousMoveOutcome>
+  /** The running move once a new session took over: waited out, never joined or shown. */
+  private stale?: Promise<PreviousMoveOutcome>
   private abortRun?: AbortController
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -214,25 +216,32 @@ export class PreviousAccountWatcher {
 
   /**
    * Moves the previous account's balance to the session's account. A move already running is
-   * joined, so a second call, or one after a remount, never starts another. `signal` stops it
-   * before its next prompt; `cap` bounds each chunk.
+   * joined, so a second call, or one after a remount, never starts another; one an earlier session
+   * started is waited out, then this one starts. `signal` stops it before its next prompt; `cap`
+   * bounds each chunk.
    */
   move(opts: { cap?: bigint; signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
     if (opts.cap !== undefined && opts.cap < 1n) {
       return Promise.reject(new RangeError("a move's chunk cap must be at least 1"))
     }
-    if (this.running) return this.running
+    if (this.running) {
+      if (this.running !== this.stale) return this.running
+      const again = () => this.move(opts)
+      return this.running.then(again, again)
+    }
     const controller = new AbortController()
     if (opts.signal?.aborted) controller.abort()
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true })
     const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, opts.cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then(async (outcome) => {
+        const stale = this.stale === run
+        if (stale) this.stale = undefined
         if (this.running === run) {
           this.running = undefined
           this.abortRun = undefined
         }
-        await this.afterMove(outcome)
+        await this.afterMove(outcome, stale)
         return outcome
       })
     this.running = run
@@ -262,6 +271,7 @@ export class PreviousAccountWatcher {
   /** A new session on the same wallet: the line keeps its account until the new search answers. */
   private restart(life: Life): void {
     if (life !== this.life) return
+    this.stale = this.running
     this.abortRun?.abort()
     this.begin(life.wallet)
   }
@@ -309,8 +319,8 @@ export class PreviousAccountWatcher {
       current ? null : openWatch(key, Date.now()),
     )
     if (life === this.life) {
-      const kept = this.state.address === key ? this.state : NONE
-      this.set({ ...kept, address: key, signs: previous.signs })
+      const { amount, dust } = this.state.address === key ? this.state : NONE
+      this.set({ ...NONE, amount, dust, address: key, signs: previous.signs })
       if (watch) this.publishWatch(watch)
     }
     return { signer, previous }
@@ -373,7 +383,8 @@ export class PreviousAccountWatcher {
         previous.address,
         (l2Token) => l2TokenService(previous.wallet, registered.account, l2Token),
       )
-      if (life === this.life && !(await this.observe(life, previous, registered, completed))) {
+      // A pass a new session cut short recorded nothing, so the next check comes early.
+      if (life !== this.life || !(await this.observe(life, previous, registered, completed))) {
         pass.failed = true
       }
     } catch (err) {
@@ -468,7 +479,8 @@ export class PreviousAccountWatcher {
     return movePreviousBalance(await moveDeps(previous, registered, cap, signal), signal)
   }
 
-  private async afterMove(outcome: PreviousMoveOutcome): Promise<void> {
+  /** Publishes how a move ended, unless a new session took over while it ran. */
+  private async afterMove(outcome: PreviousMoveOutcome, stale: boolean): Promise<void> {
     let stored = false
     try {
       const previous = this.life && (await this.life.found).previous
@@ -476,7 +488,8 @@ export class PreviousAccountWatcher {
     } catch (err) {
       console.warn("[previousAccount] watch unread after the move", err)
     }
-    this.set({ ...this.state, lastResult: outcome, moving: !!this.running || stored })
+    const moving = !!this.running || stored
+    this.set(stale ? { ...this.state, moving } : { ...this.state, lastResult: outcome, moving })
     void this.refresh()
   }
 

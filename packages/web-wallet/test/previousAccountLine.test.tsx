@@ -233,13 +233,30 @@ describe("PreviousAccountLine", () => {
     expect(buttons()).toEqual([])
     await unmount()
 
+    resetBackupRotationStoreForTests()
     root = createRoot(host)
+    const reads = vi.fn(async () => {
+      throw new Error("storage refused")
+    })
+    h.list = reads
+    await mount()
+    expect(reads).toHaveBeenCalledTimes(1)
+    expect(line()).toContain("$12.34 arrived at your previous account")
+    expect(buttons()).toEqual([])
+  })
+
+  it("reads the rotation store again on the next mount once it could not be read", async () => {
     h.list = async () => {
       throw new Error("storage refused")
     }
     await mount()
-    expect(line()).toContain("$12.34 arrived at your previous account")
     expect(buttons()).toEqual([])
+    await unmount()
+
+    root = createRoot(host)
+    h.list = async () => []
+    await mount()
+    expect(buttons()).toEqual(["Move them"])
   })
 
   it.each([
