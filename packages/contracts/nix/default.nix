@@ -17,6 +17,7 @@ let
     aztecToolchain
     aztecNpmDeps
     manifest
+    safeKey
     gitKey
     closure
     fetchGitDep
@@ -118,6 +119,7 @@ let
 
   gitEntry =
     key:
+    assert safeKey key;
     lock.gitDeps.${key}
       or (throw (
         "nargo git dependency ${key} is not in packages/contracts/nix/lock.json; "

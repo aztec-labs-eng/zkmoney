@@ -41,6 +41,13 @@ let
     path = ./aztec-toolchain;
     filter = path: _: lib.elem (baseNameOf path) [ "package.json" "package-lock.json" ];
   };
+
+  # A build's shell script names each git dependency's directory by its key, so a key from a third-party manifest
+  # must be plain path segments.
+  safeKey =
+    key:
+    lib.assertMsg (builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*" key != null)
+      "nargo git dependency key ${key} is not plain path segments";
 in
 {
   inherit
@@ -48,6 +55,7 @@ in
     lib
     aztecToolchain
     manifest
+    safeKey
     ;
   repo = ../../..;
   lock = lib.importJSON ./lock.json;
@@ -67,8 +75,12 @@ in
   # then the tag. Two spellings of one URL are two clones there, so they are two keys here.
   gitKey =
     dep:
+    let
+      key = "${lib.removeSuffix "/" (lib.last (lib.splitString "://" dep.git))}/${dep.tag}";
+    in
     assert lib.assertMsg (dep ? tag) "nargo git dependency ${dep.git} has no tag";
-    "${lib.removeSuffix "/" (lib.last (lib.splitString "://" dep.git))}/${dep.tag}";
+    assert safeKey key;
+    key;
 
   # The directories a package compiles from (itself and its `path` dependencies, transitively) under root, and the
   # git dependencies their manifests name.
