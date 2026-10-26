@@ -8,7 +8,7 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
@@ -81,6 +81,20 @@ export interface ActivityCsvRow {
 export interface ActivityCsvToken {
   symbol: string
   decimals: number
+}
+
+/**
+ * The Main token the exports report in, once its row's decimals were checked against its
+ * immutables. Its symbol is the wallet token's, whatever an older row stored.
+ */
+export function csvWalletToken(
+  rows: readonly { address: string; decimals: number }[],
+  active: string | undefined,
+  decimalsChecked: boolean,
+): ActivityCsvToken | undefined {
+  if (!decimalsChecked || !active) return undefined
+  const row = rows.find((t) => t.address.toLowerCase() === active.toLowerCase())
+  return row && { symbol: WALLET_TOKEN_SYMBOL, decimals: row.decimals }
 }
 
 export interface ActivityCsvSources {

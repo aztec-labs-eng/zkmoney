@@ -41,11 +41,9 @@ function decodeIdentity(raw: string | null): WalletIdentity | null {
   }
 }
 
-let identity: ReadonlyStore<Sourced<WalletIdentity | null>> | undefined
-
 /** The identity, read again on every write. */
 export function walletIdentity(): ReadonlyStore<Sourced<WalletIdentity | null>> {
-  return (identity ??= legacyStore(
+  return legacyStore(
     {
       read: () => loadWalletIdentity(),
       subscribe: (onChange) =>
@@ -54,7 +52,7 @@ export function walletIdentity(): ReadonlyStore<Sourced<WalletIdentity | null>> 
         }),
     },
     null,
-  ))
+  )
 }
 
 /**

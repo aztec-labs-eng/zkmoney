@@ -4,6 +4,7 @@ export type ErrorCode =
   | "tx.failed"
   | "balance.unread"
   | "scan.incomplete"
+  | "refund.unchecked"
   | "unknown"
 
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */

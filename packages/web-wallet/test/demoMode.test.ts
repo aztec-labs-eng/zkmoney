@@ -20,8 +20,9 @@ import {
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
-// Every test re-imports the aztec + front-core graph; the first one pays the cold transform.
-vi.setConfig({ testTimeout: 30_000 })
+// Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
+// one pays the cold transform.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const originalFetch = globalThis.fetch
 
@@ -86,7 +87,8 @@ beforeEach(async () => {
   vi.spyOn(console, "info").mockImplementation(() => {})
 })
 
-afterEach(() => {
+afterEach(async () => {
+  ;(await import("../src/platform/session")).closeSession()
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
 })
@@ -247,7 +249,7 @@ describe("seeded session", () => {
     const { getConfig } = await import("../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect((await import("../src/platform/storage/activity")).getActivity().rows.get()).toEqual([])
+    expect((await import("../src/platform/session")).session().activity.rows.get()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
@@ -259,7 +261,7 @@ describe("seeded session", () => {
     await WithdrawalStorage.get(adapter).load()
     expect(SIPADepositStore.get().list()).toEqual([])
     expect(WithdrawalStorage.get().list()).toEqual([])
-    expect((await import("../src/platform/storage/activity")).getActivity().rows.get()).toEqual([])
+    expect((await import("../src/platform/session")).session().activity.rows.get()).toEqual([])
   })
 })
 
@@ -452,22 +454,22 @@ describe("activity scenario", () => {
       WithdrawalStorage,
       SEND_SUBMIT_TIMEOUT_MS,
     } = await import("@obsidion/front-core")
-    const { getActivity } = await import("../src/platform/storage/activity")
+    const { session } = await import("../src/platform/session")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
     await SIPADepositStore.get(adapter).load()
     await WithdrawalStorage.get(adapter).load()
 
-    const transactions = getActivity().rows.get()
+    const transactions = session().activity.rows.get()
     expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = getActivity().failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
+    const failed = session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
     expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
     const { walletStorage } = await import("../src/platform/storage/walletStorage")
     await walletStorage.flush()
     expect(
-      getActivity().rows.get().filter(
+      session().activity.rows.get().filter(
         (tx) => tx.status === "pending" && !tx.txHash,
       ),
     ).toHaveLength(1)
@@ -475,8 +477,7 @@ describe("activity scenario", () => {
     expect(SIPADepositStore.get().list().length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
-    const { requestsView } = await import("../src/platform/storage/requests")
-    const requests = requestsView.get()
+    const requests = session().requests.view.get()
     expect(
       new Set(
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
@@ -497,7 +498,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
     const { UNKNOWN_SENDER_ADDRESS } = await import("../src/dev/demoFixtures")
-    const rows = (await import("../src/platform/storage/activity")).getActivity().rows.get().filter(
+    const rows = (await import("../src/platform/session")).session().activity.rows.get().filter(
       (tx) => tx.action === "receive",
     ) as { from?: string; senderL2Address?: string }[]
 
@@ -522,7 +523,7 @@ describe("activity scenario", () => {
     const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../src/dev/demoFixtures")
 
-    const rows = (await import("../src/platform/storage/activity")).getActivity().rows.get().filter(
+    const rows = (await import("../src/platform/session")).session().activity.rows.get().filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)

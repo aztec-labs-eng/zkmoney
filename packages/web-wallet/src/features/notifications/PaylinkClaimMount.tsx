@@ -21,7 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getAccountKv, getActivity } from "../../platform/storage/activity"
+import { useSession } from "../../platform/session"
 
 const SWEEP_MS = 60_000
 
@@ -37,6 +37,7 @@ export function PaylinkClaimMount(): null {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { activity, kv } = useSession()
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
@@ -48,8 +49,6 @@ export function PaylinkClaimMount(): null {
       tokenService,
       contractService,
     )
-    const activity = getActivity()
-    const kv = getAccountKv()
     const reconciler = new PaylinkClaimReconciler({
       checkSpent: checkSpentViaPaylinkService(paylinkService),
       storage: activity,
@@ -105,7 +104,7 @@ export function PaylinkClaimMount(): null {
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined
     }
-  }, [obsidionWallet, obsidionAccount, tokenService, contractService])
+  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, kv])
 
   return null
 }

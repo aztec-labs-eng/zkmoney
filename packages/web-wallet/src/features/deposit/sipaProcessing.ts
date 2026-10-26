@@ -5,19 +5,15 @@ import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import {
   ActivityFeed,
-  derived,
   isStuckSweep,
   sipaReasonShown,
   SIPADepositStore,
-  legacyStore,
   STUCK_SWEEP_MS,
-  type ReadonlyStore,
   type SipaCapacityKey,
   type SipaProcessingObserver,
   type SipaProcessingState,
   UpgradeActivity,
 } from "@obsidion/front-core"
-import { onConfigBooted } from "../../config/env"
 import { onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -25,31 +21,15 @@ import { sipaProcessingObserver } from "./sipaProcessingObserver"
 
 export { sipaProcessingObserver }
 
-let observer: ReadonlyStore<SipaProcessingObserver | undefined> | undefined
-
-/** The observer, from when the config profile has booted. */
-export function processingObserver(): ReadonlyStore<SipaProcessingObserver | undefined> {
-  return (observer ??= derived(
-    [legacyStore({ read: sipaProcessingObserver, subscribe: onConfigBooted }, undefined)],
-    (sourced) => sourced.value,
-  ))
-}
-
 let attached = false
 let upgradesAttached = false
 
 /** The page's one activity feed, with pending deposits annotated by the observer and the account's upgrade batches. */
-export function bridgeActivityFeed(): ActivityFeed {
+export function bridgeActivityFeed(observer: SipaProcessingObserver | undefined): ActivityFeed {
   const feed = ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
-  if (!attached) {
+  if (observer && !attached) {
     attached = true
-    const source = processingObserver()
-    const attach = () => {
-      const current = source.get()
-      if (current) feed.setProcessingSource(current)
-    }
-    source.subscribe(attach)
-    attach()
+    feed.setProcessingSource(observer)
   }
   if (!upgradesAttached) {
     upgradesAttached = true

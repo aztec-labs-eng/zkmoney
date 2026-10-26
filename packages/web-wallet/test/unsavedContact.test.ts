@@ -13,8 +13,10 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
 }))
-vi.mock("../src/platform/storage/activity", () => ({
-  getActivity: () => ({ ready: Promise.resolve(), rows: { get: () => m.transactions } }),
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    activity: { ready: Promise.resolve(), rows: { get: () => m.transactions } },
+  }),
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),

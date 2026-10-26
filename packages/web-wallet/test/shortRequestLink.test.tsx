@@ -18,8 +18,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
-vi.mock("../src/platform/storage/requests", () => ({
-  getRequests: () => ({ setShortLink: h.setShortLink }),
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ requests: { setShortLink: h.setShortLink } }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

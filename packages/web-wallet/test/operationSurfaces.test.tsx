@@ -19,8 +19,8 @@ import {
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
 import { getOperationStore } from "../src/features/operations/operations"
+import { activeAccount, closeSession, openSession, session } from "../src/platform/session"
 import { operationEntry } from "./support/operations"
-import { getNotifications } from "../src/features/notifications/notifications"
 import { NotificationsPanel, useNotificationList } from "../src/ui/NotificationsPanel"
 
 const hash = `0x${"ab".repeat(32)}`
@@ -43,6 +43,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  closeSession()
   clearActiveStorage()
   // Every test starts from an empty panel for the visitor scope.
   await getOperationStore().dismissEnded(null)
@@ -59,8 +60,10 @@ function Unread() {
   return null
 }
 
-const renderPanel = () =>
-  act(async () =>
+// Opened as late as a boot would: the records an earlier page left are saved by then.
+const renderPanel = () => {
+  openSession(activeAccount())
+  return act(async () =>
     root.render(
       <MemoryRouter>
         <Unread />
@@ -68,6 +71,7 @@ const renderPanel = () =>
       </MemoryRouter>,
     ),
   )
+}
 const items = () => [...container.querySelectorAll(".ww-notifications__item")]
 const itemText = (text: string) => items().find((i) => i.textContent?.includes(text))
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLButtonElement).click())
@@ -170,13 +174,13 @@ describe("the panel", () => {
     await act(async () => getOperationStore().markSent("op-dropped", hash))
     await act(async () => getOperationStore().fail("op-dropped", "boom"))
     const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
-    await act(async () => getNotifications().record(notice))
+    await act(async () => openSession(activeAccount()).notifications.record(notice))
     await renderPanel()
     expect(items()).toHaveLength(1)
     await click(items()[0].querySelector('[aria-label="Dismiss"]'))
     expect(getOperationStore().get("op-dropped")?.dismissedAt).toBeDefined()
     expect(items()).toHaveLength(0)
-    await act(async () => getNotifications().retract(notice.id))
+    await act(async () => session().notifications.retract(notice.id))
   })
 
   it("never lists another account's operations", async () => {

@@ -32,10 +32,9 @@ const h = vi.hoisted(() => ({
   route: vi.fn(),
 }))
 
-vi.mock("../src/platform/storage/activity", () => ({
-  getActivity: () => ({ rows: { get: () => [] } }),
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ activity: { rows: { get: () => [] } }, notifications: {} }),
 }))
-vi.mock("../src/features/notifications/notifications", () => ({ getNotifications: () => ({}) }))
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile

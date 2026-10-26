@@ -1,14 +1,16 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { TokenService } from "@obsidion/sdk"
 import {
   activityCsv,
   activityCsvFileName,
+  csvWalletToken,
   formatDateLabel,
   savingsCsv,
   selectActivity,
+  TokenStorage,
   useAssetContext,
+  useStore,
   type ActivityCsvToken,
   type ActivityFilter,
 } from "@obsidion/front-core"
@@ -49,34 +51,11 @@ const DEMO_WALLET_TOKEN: ActivityCsvToken = {
   decimals: DEFAULT_DECIMALS,
 }
 
-/** How long a failed read of the Main token's metadata waits before reading again. */
-const WALLET_TOKEN_RETRY_MS = 10_000
-
-/** The Main token's symbol and decimals, which the exports report in. A failed read is retried. */
-function useWalletToken(
-  tokenService: Pick<TokenService, "fetchTokenInformation"> | null | undefined,
-): ActivityCsvToken | undefined {
-  const [token, setToken] = useState<ActivityCsvToken>()
-  useEffect(() => {
-    setToken(undefined)
-    if (!tokenService) return
-    let live = true
-    let retry: ReturnType<typeof setTimeout> | undefined
-    const read = () =>
-      tokenService.fetchTokenInformation().then(
-        ({ symbol, decimals }) => live && setToken({ symbol, decimals }),
-        (err: unknown) => {
-          console.warn("[activity] token metadata unavailable:", err)
-          if (live) retry = setTimeout(read, WALLET_TOKEN_RETRY_MS)
-        },
-      )
-    void read()
-    return () => {
-      live = false
-      clearTimeout(retry)
-    }
-  }, [tokenService])
-  return token
+/** The Main token the exports report in; saved activity needs no current balance. */
+function useWalletToken(): ActivityCsvToken | undefined {
+  const { tokenService, decimalsChecked } = useAssetContext()
+  const rows = useStore(TokenStorage.get().rows, (r) => r.value)
+  return csvWalletToken(rows, tokenService?.tokenAddressOrNull?.toString(), decimalsChecked)
 }
 
 /**
@@ -93,11 +72,8 @@ export function ActivityScreen() {
 
 function Activity() {
   const { feed } = useActivityHost()
-  const { tokenService } = useAssetContext()
-  // The exports wait for the Main token's metadata.
   const walletToken =
-    useWalletToken(tokenService) ??
-    (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
