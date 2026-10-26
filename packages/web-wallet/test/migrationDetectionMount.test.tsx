@@ -3675,6 +3675,29 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     expect(pending()).toBe(false)
   })
 
+  it("releases the v6 sync only from the probe that runs, through StrictMode's effect replay", async () => {
+    const { upgradeFirst } = await import("../src/features/migration/upgradeFirst")
+    const released = vi.spyOn(upgradeFirst, "probeAnswered")
+    let answer = (_: unknown) => {}
+    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <QueryClientProvider client={client}>
+            <MemoryRouter>
+              <MigrationDetectionMount />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </React.StrictMode>,
+      )
+    })
+    expect(released).not.toHaveBeenCalled()
+
+    await act(async () => answer(null))
+
+    expect(released).toHaveBeenCalledOnce()
+  })
+
   describe("1 Choose while the check runs", () => {
     const choose = () => document.querySelector('[data-testid="cutover-choose"]')
     const card = () => document.querySelector('[data-testid="cutover-balance"]')!

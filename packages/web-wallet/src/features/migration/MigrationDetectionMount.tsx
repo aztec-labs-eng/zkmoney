@@ -429,8 +429,10 @@ export function MigrationDetectionMount() {
         } else setCheckFailed(true)
       })
       .finally(() => {
+        // Only the live effect releases the v6 sync: a cancelled one may not have probed.
+        if (cancelled) return
         upgradeFirst.probeAnswered()
-        if (!cancelled) setRefreshing(false)
+        setRefreshing(false)
       })
     return () => {
       cancelled = true
