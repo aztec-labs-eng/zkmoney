@@ -754,7 +754,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await expect(exit(holder, params)).rejects.toThrow(/No active subscription/i)
       // Refused before anything is built or proven.
       await expect(exit(holder, params, { proverTip: PAYLINK_AMOUNT })).rejects.toThrow(
-        /relayer tip/,
+        /not above the fee/,
       )
     },
     TIMEOUT * 2,
