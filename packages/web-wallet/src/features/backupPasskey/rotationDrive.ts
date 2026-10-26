@@ -1,10 +1,5 @@
 import { useSyncExternalStore } from "react"
-import {
-  moveDeclined,
-  RotationDriver,
-  type BackupRotationRecord,
-  type RotationDrive,
-} from "@obsidion/front-core"
+import { RotationDriver, type BackupRotationRecord, type RotationDrive } from "@obsidion/front-core"
 
 const driver = new RotationDriver()
 
@@ -38,5 +33,5 @@ export function ownsRotation(record: BackupRotationRecord, address: string | und
 /** A step waiting on the user's tap: a chunk's send, or a retry of a paused or declined move. */
 export const awaitsApproval = (drive: RotationDrive) =>
   drive.resume?.wait === "approval" ||
-  drive.record.attention === "move" ||
-  moveDeclined(drive.record)
+  drive.resume?.wait === "declined" ||
+  drive.record.attention === "move"

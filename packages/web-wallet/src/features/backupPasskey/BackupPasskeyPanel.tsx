@@ -257,7 +257,8 @@ export function BackupPasskeyPanel({
   const wait = resume?.wait
   const approving = drive?.approving ?? false
   const checking = record.phase !== "created" && resume === undefined
-  const declinedMove = moveDeclined(record)
+  // A chunk the chain still decides comes first; the decline is offered once the driver says so.
+  const declinedMove = moveDeclined(record) && (resume === undefined || wait === "declined")
   // Worded here so a declined approval names the approver as it stands. A wrong passkey ends the
   // prompt the way a closed one does.
   const stepLine =
@@ -462,7 +463,9 @@ export function BackupPasskeyPanel({
       <Steps
         record={record}
         approver={approver}
-        waiting={wait === "approval" ? moveCopy.line(moveProgress(record)) : undefined}
+        waiting={
+          wait === "approval" || declinedMove ? moveCopy.line(moveProgress(record)) : undefined
+        }
       />
       <p
         className="ww-search__error ww-backup__error"

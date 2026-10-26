@@ -805,6 +805,42 @@ describe("BackupPasskeyPanel", () => {
     expect(made.deps.move.send).toHaveBeenCalledTimes(2)
   })
 
+  it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {
+    const made = makeFlowDeps()
+    const first = word(0x1a0)
+    made.world.receipts.set(first, receipt(TxStatus.PENDING))
+    await made.store.put(
+      signedRecord({
+        phase: "rerooted",
+        ...sent(5, { outcome: "swept" }),
+        move: {
+          runs: [
+            {
+              plannedAt: 1,
+              m: 2,
+              depositBound: false,
+              declined: true,
+              chunks: [
+                { token: "tok", amount: "1", state: "submitted", txHash: first, expiresAtMs: 5000 },
+                { token: "tok", amount: "1", state: "planned" },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+    await render(made, false, NO_POLL)
+    await flush(5)
+    expect(button("Try again")).toBeUndefined()
+    expect(errorText()).toBe("")
+    made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
+    getRotationDriver().check(OWNER)
+    await untilText(DECLINED)
+    expect(button("Try again")).toBeDefined()
+    expect(text()).toContain("Approve moving part 2 of 2 of your balance to your new account.")
+    expect(made.deps.move.send).not.toHaveBeenCalled()
+  })
+
   it("says so when a move's send fails after the tap, and never asks again on its own", async () => {
     const made = makeFlowDeps()
     const send = made.deps.move.send as ReturnType<typeof vi.fn>

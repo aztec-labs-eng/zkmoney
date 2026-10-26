@@ -255,6 +255,35 @@ describe("RotationDriver", () => {
     expect(resume).not.toHaveBeenCalled()
   })
 
+  it("runs no tapped step whose own dependency build outlived the session", async () => {
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "approval" }))
+    let built!: (deps: RotationFlowDeps) => void
+    const deps = vi.fn<RotationDriveSource["deps"]>()
+    deps.mockRejectedValueOnce(new Error("rpc down"))
+    deps.mockImplementationOnce(() => new Promise((resolve) => (built = resolve)))
+    start([funded({ phase: "rerooted" })], { deps })
+    await vi.advanceTimersByTimeAsync(0)
+    const approved = driver.approve(OWNER)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(deps).toHaveBeenCalledTimes(2)
+    driver.stop()
+    built(DEPS)
+    await expect(approved).rejects.toThrow("the session ended")
+    expect(resume).not.toHaveBeenCalled()
+  })
+
+  it("runs no tapped step over a record the store dropped while it waited", async () => {
+    const background = held()
+    resume.mockReturnValueOnce(background.promise)
+    const { store } = start([funded({ phase: "rerooted" })])
+    await vi.advanceTimersByTimeAsync(0)
+    const approved = driver.approve(OWNER)
+    store.set([])
+    background.settle({ record: funded({ phase: "rerooted" }), wait: "approval" })
+    await expect(approved).rejects.toThrow("nothing to drive")
+    expect(resume).toHaveBeenCalledTimes(1)
+  })
+
   it("stops with the session: nothing more runs and a late answer is not shown", async () => {
     const run = held()
     resume.mockReturnValueOnce(run.promise)

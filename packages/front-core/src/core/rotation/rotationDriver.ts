@@ -223,12 +223,12 @@ export class RotationDriver {
     clearTimeout(lane.timer)
     const generation = this.generation
     return this.enqueue(lane, async () => {
-      if (generation !== this.generation) throw new Error("backup rotation: the session ended")
+      this.assertLive(lane, generation)
       lane.ran = resumeKey(lane.drive.record)
       this.update(lane, generation, { approving: true })
       try {
         const deps = await this.depsFor(lane)
-        if (generation !== this.generation) throw new Error("backup rotation: the session ended")
+        this.assertLive(lane, generation)
         const result = await step(deps, lane.drive.record)
         this.answer(lane, generation, { wait: result.wait })
         return result
@@ -240,6 +240,12 @@ export class RotationDriver {
         this.update(lane, generation, { approving: false })
       }
     })
+  }
+
+  /** Throws once the session ended or the store no longer holds the record. */
+  private assertLive(lane: Lane, generation: number): void {
+    if (generation !== this.generation) throw new Error("backup rotation: the session ended")
+    if (!lane.active) throw new Error("backup rotation: nothing to drive")
   }
 
   private depsFor(lane: Lane): Promise<RotationFlowDeps> {
