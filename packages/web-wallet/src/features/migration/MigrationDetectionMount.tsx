@@ -2,6 +2,7 @@ import { upgradeApprovals, type MigrationQueueJob } from "./runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
+import { warmSourceGenerations } from "../../platform/sourceGeneration"
 import { Modal } from "../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
@@ -377,10 +378,16 @@ export function MigrationDetectionMount() {
     let retry: ReturnType<typeof setTimeout> | undefined
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
+    // Another generation's PXE starts while this one syncs; the probe reads through it.
+    warmSourceGenerations(obsidionAccount).catch((error) =>
+      console.warn("[migration] old network start failed:", error),
+    )
     void (async () => {
       await bootPriority.whenReady("migrationProbe")
       if (cancelled) return
+      logStep("probe start")
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      logStep("probe answer")
       if (cancelled) return
       setScanRevision((n) => n + 1)
       setScanned(!!found)
@@ -686,6 +693,7 @@ export function MigrationDetectionMount() {
           )
           if (!(await session.holdings())) unread = true
           if (quoting) next.set(portal, await session.service.quote())
+          logStep(`quote ${tuple.portal}`)
         } catch (error) {
           unread = true
           if (quoting) failed = true
@@ -909,6 +917,7 @@ export function MigrationDetectionMount() {
         () => setManifestUnread(true),
       )
       const needed = await session.service.needsMigration()
+      logStep("registration answer")
       if (!cancelled) setRegistrationAnswer({ ask, needed })
       // Display only: a failed read leaves the sheet without its approvals and never fails the check.
       if (needed)
@@ -1691,6 +1700,21 @@ export function MigrationDetectionMount() {
 
   // Savings the upgrade already moved count too: the old holdings no longer show them.
   const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  // Before the quotes, the probe's figure: fees aside. A deposit or Savings source it cannot value
+  // leaves it loading.
+  const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsBalance(r))
+  const probeBalance =
+    probed &&
+    balanceKnown &&
+    counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
+      ? {
+          main: counted.reduce(
+            (total, r) => total + r.balance + r.waitingAmount,
+            parseUnits(walletBalance, DEFAULT_DECIMALS),
+          ),
+          savings: savings.position?.value,
+        }
+      : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   const ring =
     runActive && queueRecords
@@ -1851,7 +1875,7 @@ export function MigrationDetectionMount() {
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
-        balance={expected ? {} : balance}
+        balance={expected ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
         waiting={networkWait}
         checking={expected}
@@ -2107,6 +2131,9 @@ function planSourceState(record: MetadataMigrationRecord | null): string | undef
     return undefined
   }
 }
+
+const logStep = (step: string) =>
+  console.log(`[migration] ${step} at ${Math.round(performance.now())}ms`)
 
 /** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
 function liveSource(r: HistoricResidualSummary): boolean {

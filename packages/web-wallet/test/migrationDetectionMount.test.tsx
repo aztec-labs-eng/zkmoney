@@ -3510,7 +3510,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })
 
-    it("stands in once the probe finds funds to move, while it reads what moves", async () => {
+    it("stands in once the probe finds funds to move, with its figure, while it reads what moves", async () => {
       withTokenService()
       session()
       let quoted = () => {}
@@ -3526,8 +3526,10 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).not.toBeNull()
-      expect(loading()).toBe(true)
+      expect(loading()).toBe(false)
+      expect(card().textContent).toContain("$1.00")
       expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Withdraw funds instead")!.disabled).toBe(true)
 
       await act(async () => quoted())
 

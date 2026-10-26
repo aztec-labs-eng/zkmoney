@@ -58,7 +58,7 @@ export const BOOT_ORDER = {
   resolverPayments: "notes",
   withdrawalRescan: "restore",
   paylinkRescan: "settled",
-  migrationProbe: "settled",
+  migrationProbe: "notes",
   /** A fresh device's search for registration addresses it has no record of. */
   registrationDiscovery: "settled",
   /** A pool fill is a proof. */
