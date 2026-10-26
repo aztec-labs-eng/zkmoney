@@ -79,8 +79,7 @@ let
     dontFixup = true;
   };
 
-  # bb's CRS, which never changes. A fixed-output fetch's path is named by its hash alone, so it is the same in every
-  # key.
+  # bb's CRS, which never changes, so it adds the same store paths to every key.
   crs =
     lib.mapAttrsToList
       (name: pin: {
