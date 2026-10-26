@@ -2075,6 +2075,31 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(flag()).toBe(true)
   })
 
+  it("checks the registration while the old version is still being quoted", async () => {
+    let quoted!: (value: boolean) => void
+    movable.mockReturnValue(new Promise<boolean>((resolve) => (quoted = resolve)))
+    needsMigration.mockClear()
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(needsMigration).toHaveBeenCalledTimes(1)
+    expect(upgradeStatus().state).toBe("checking")
+    await act(async () => quoted(true))
+    expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
+    expect(needsMigration).toHaveBeenCalledTimes(1)
+  })
+
+  it("counts a failed registration check only once the quotes find nothing to move", async () => {
+    let quoted!: (value: boolean) => void
+    movable.mockReturnValue(new Promise<boolean>((resolve) => (quoted = resolve)))
+    needsMigration.mockRejectedValue(new Error("node down"))
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(needsMigration).toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("checking")
+    await act(async () => quoted(true))
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
   it("asks for it when an old balance can't pay its own exit", async () => {
     stranded = 10n ** 17n
     probe(frozen({ balance: 10n ** 17n }))
@@ -2121,7 +2146,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockRejectedValue(new Error("source node down"))
     await act(async () => retryButton()!.click())
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
-    expect(needsMigration).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("failed")
   })
 
   it("waits for a retry's own movability before asking", async () => {
@@ -2132,11 +2157,10 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     probe(frozen({ balance: 85n * 10n ** 18n }))
     await act(async () => retryButton()!.click())
-    expect(needsMigration).not.toHaveBeenCalled()
+    expect(needsMigration).toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
     await act(async () => settle(true))
     // The record update leads, and the frozen source's funds follow it.
-    expect(needsMigration).toHaveBeenCalled()
     expect(upgradeButton()).toBeDefined()
   })
 
