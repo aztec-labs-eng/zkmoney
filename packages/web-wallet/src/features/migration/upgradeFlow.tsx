@@ -55,6 +55,11 @@ function figures(balance: UpgradeBalance) {
   return { total, spendable, savings }
 }
 
+/** What the run moves, over its steps; nothing when it moves no funds. */
+function moving({ balance, updateOnly }: { balance: UpgradeBalance; updateOnly?: boolean }) {
+  return updateOnly ? undefined : { label: upgradingCopy.moving, value: figures(balance).total }
+}
+
 const account = cutoverAccount
 
 const PILLS = [
@@ -63,9 +68,24 @@ const PILLS = [
   { icon: "arrow-up", label: chooseCopy.pills[2]! },
 ]
 
-/** The run's three steps; a waiting step says why. */
-function runSteps(states: StepState[], waitReason?: string): Step[] {
-  return upgradingCopy.steps.map((title, i) => {
+/**
+ * The run's three steps; a waiting step says why. An upgrade that moves no funds has only the first,
+ * the account's update, which stands where the whole run does.
+ */
+function runSteps(states: StepState[], waitReason?: string, updateOnly = false): Step[] {
+  if (updateOnly) {
+    const state = states.every((s) => s === "done")
+      ? "done"
+      : states.includes("failed")
+      ? "failed"
+      : "active"
+    return stepsFor([state], upgradingCopy.steps.slice(0, 1), waitReason)
+  }
+  return stepsFor(states, upgradingCopy.steps, waitReason)
+}
+
+function stepsFor(states: StepState[], titles: readonly string[], waitReason?: string): Step[] {
+  return titles.map((title, i) => {
     const state = states[i]!
     return {
       title,
@@ -145,12 +165,13 @@ export function UpgradeSign(props: {
   approvals: { approved: number; total: number }
   /** The figures are not read yet, or another flow runs. */
   disabled: boolean
+  updateOnly?: boolean
   onSign: () => void
   onClose: () => void
 }) {
   return (
     <MoveFundsSheet
-      figures={figures(props.balance)}
+      figures={props.updateOnly ? undefined : figures(props.balance)}
       approvals={props.approvals.total - props.approvals.approved}
       disabled={props.disabled}
       onConfirm={props.onSign}
@@ -174,6 +195,7 @@ export function UpgradePreparing(props: {
   leaving?: boolean
   /** Every proof is done; the sends still need this tab. */
   sending?: boolean
+  updateOnly?: boolean
   onSign: () => void
   onCancel: () => void
   onStay: () => void
@@ -187,10 +209,10 @@ export function UpgradePreparing(props: {
       percent={percent}
       caption={caption}
       title={upgradingCopy.title}
-      body={upgradingCopy.body}
+      body={props.updateOnly ? upgradingCopy.updateBody : upgradingCopy.body}
       banner={{ tone: "warn", ...upgradingCopy.keepOpen }}
-      header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
-      steps={runSteps(props.steps, props.waitReason)}
+      header={moving(props)}
+      steps={runSteps(props.steps, props.waitReason, props.updateOnly)}
       footer={upgradingCopy.footer}
       overlay={
         props.leaving ? (
@@ -217,6 +239,7 @@ export function UpgradeMoving(props: {
   steps: [StepState, StepState, StepState]
   /** Why the run waits, in the user's terms. */
   waitReason?: string
+  updateOnly?: boolean
 }) {
   const { percent, caption } = props.ring
   const elapsed = useElapsed(true)
@@ -228,12 +251,19 @@ export function UpgradeMoving(props: {
       percent={percent}
       caption={longer ? upgradingCopy.longerRing : caption}
       title={upgradingCopy.title}
-      body={props.waitReason ?? (longer ? upgradingCopy.longerBody : upgradingCopy.body)}
+      body={
+        props.waitReason ??
+        (longer
+          ? upgradingCopy.longerBody
+          : props.updateOnly
+          ? upgradingCopy.updateBody
+          : upgradingCopy.body)
+      }
       banner={
         longer ? { tone: "warn", ...upgradingCopy.longer } : { tone: "ok", ...upgradingCopy.safe }
       }
-      header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
-      steps={runSteps(props.steps, props.waitReason)}
+      header={moving(props)}
+      steps={runSteps(props.steps, props.waitReason, props.updateOnly)}
       footer={upgradingCopy.sentFooter}
       notify
     />
@@ -241,7 +271,11 @@ export function UpgradeMoving(props: {
 }
 
 /** 5 Done (Figma 389:31770 / 409:35096). */
-export function UpgradeDone(props: { balance: UpgradeBalance; onClose: () => void }) {
+export function UpgradeDone(props: {
+  balance: UpgradeBalance
+  updateOnly?: boolean
+  onClose: () => void
+}) {
   const shown = figures(props.balance)
   return (
     <CutoverPage account={account()} testId="cutover-upgrade-done" center>
@@ -250,14 +284,18 @@ export function UpgradeDone(props: { balance: UpgradeBalance; onClose: () => voi
       </span>
       <div className="ww-cutover__intro">
         <Title>{upgradeDoneCopy.title}</Title>
-        <Lead>{upgradeDoneCopy.body(shown.total)}</Lead>
+        <Lead>
+          {props.updateOnly ? upgradeDoneCopy.updated : upgradeDoneCopy.body(shown.total)}
+        </Lead>
       </div>
-      <DetailsCard
-        rows={[
-          { label: "Spendable", value: shown.spendable },
-          { label: "Savings", value: shown.savings },
-        ]}
-      />
+      {!props.updateOnly && (
+        <DetailsCard
+          rows={[
+            { label: "Spendable", value: shown.spendable },
+            { label: "Savings", value: shown.savings },
+          ]}
+        />
+      )}
       <div className="ww-cutover__intro">
         <Eyebrow>{upgradeDoneCopy.unlocked}</Eyebrow>
         <Pills items={[...PILLS, { icon: "megaphone", label: upgradeDoneCopy.newFeatures }]} />

@@ -44,6 +44,11 @@ export const moveFundsCopy = {
   button: "Confirm with passkey",
   /** No approval is left to give. */
   start: "Upgrade now",
+  /** The upgrade moves no funds: it only updates the account. */
+  update: {
+    title: "Update your account",
+    body: "Use your passkey to update your account on the new zk.money.",
+  },
 }
 
 /** The sheet over a working run (Figma 409:36603, 409:36710). */
@@ -64,6 +69,8 @@ export const upgradingCopy = {
   steps: ["Update your account", "Withdraw from old wallet", "Deposit to new wallet"],
   updating: "Updating",
   withdrawing: "Withdrawing",
+  /** An upgrade that moves no funds: its one step is the first of `steps`. */
+  updateBody: "Updating your account on the new zk.money",
   keepOpen: { title: "Keep zk.money open", body: "Leaving now stops the upgrade." },
   safe: { title: "Safe to close the app", body: "We will finish in the background." },
   footer: "When this finishes it is safe to close the app.",
@@ -99,6 +106,7 @@ export const upgradeDoneCopy = {
   title: "Upgrade complete",
   body: (balance: string) =>
     `You can now use your balance of ${balance} again for private payments.`,
+  updated: "Your account is up to date.",
   unlocked: "NOW UNLOCKED",
   newFeatures: "New features",
   button: "Go to wallet",
