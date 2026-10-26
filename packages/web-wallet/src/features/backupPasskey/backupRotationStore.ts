@@ -36,8 +36,7 @@ export function rereadBackupRotation(): void {
 
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands
- * and `unreadable` while the saved records cannot be read; no add may start in either. The backup
- * flag does not filter it: the flag gates starting an add, never finishing a saved one. With `owner`
+ * and `unreadable` while the saved records cannot be read; no add may start in either. With `owner`
  * only that L1 account's record counts; without it any account's does, for a surface that has not
  * read the account yet.
  */

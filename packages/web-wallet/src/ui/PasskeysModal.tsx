@@ -571,10 +571,9 @@ export function PasskeysModal({
     }
   }, [record, obsidionWallet, depsRun])
 
-  // A pending record shows regardless of the key count or the backup flag, and whether or not the
-  // keys could be read, so it can always be finished or dropped. A new add starts only with the flag
-  // on, on a one-key account whose saved records were read; an unregistered account gets the row
-  // with that condition named.
+  // A pending record shows whatever the account's key count is, and whether or not the keys could
+  // be read, so it can always be finished or dropped. A new add starts only on a one-key account
+  // whose saved records were read; an unregistered account gets the row with that condition named.
   const showEntry =
     backupPasskeySettingsEnabled &&
     obsidionWallet &&

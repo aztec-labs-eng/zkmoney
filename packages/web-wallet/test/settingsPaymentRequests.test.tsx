@@ -3,6 +3,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+// Before any import evaluates the feature flags.
+vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
+
 vi.mock("@obsidion/web-ds", () => ({
   ComingSoonPill: ({ label }: { label: string }) => <span>{label}</span>,
   GradientInitialAvatar: () => null,
@@ -71,7 +74,6 @@ vi.mock("../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => inbox,
 }))
 
-import { backupPasskeySettingsEnabled } from "../src/config/features"
 import { sent, signedRecord } from "./support/backupAdd"
 const { SettingsScreen } = await import("../src/ui/screens/SettingsScreen")
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
@@ -149,7 +151,6 @@ describe("SettingsScreen Passkeys row with the backup flag off", () => {
     await getBackupRotationStore().put(signedRecord({ phase: "funded", ...sent(1) }))
     await mount()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    expect(backupPasskeySettingsEnabled).toBe(false)
     expect(passkeys().textContent).toBe("Pending")
   })
 

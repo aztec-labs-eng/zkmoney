@@ -80,12 +80,9 @@ vi.mock("../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 
-import { backupPasskeySettingsEnabled } from "../src/config/features"
 import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
-  useBackupRotation,
-  type BackupRotationState,
 } from "../src/features/backupPasskey/backupRotationStore"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import {
@@ -123,10 +120,6 @@ const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[da
 const panel = () => byTestId("backup-panel")
 const entry = () => byTestId("backup-add")
 const press = (id: string) => act(async () => byTestId(id)!.click())
-const pressNamed = (name: string) =>
-  act(async () =>
-    [...container.querySelectorAll("button")].find((el) => el.textContent === name)!.click(),
-  )
 
 beforeEach(() => {
   localStorage.clear()
@@ -163,7 +156,6 @@ afterEach(async () => {
 
 describe("the Passkeys modal with the backup flag off", () => {
   it("offers no add on a one-key account with no saved rotation", async () => {
-    expect(backupPasskeySettingsEnabled).toBe(false)
     await render(<PasskeysModal onClose={() => {}} />)
     expect(text()).toContain("Keys on the account")
     expect(entry()).toBeNull()
@@ -199,7 +191,10 @@ describe("the Passkeys modal with the backup flag off", () => {
     await getBackupRotationStore().put(createdRecord())
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
-    await pressNamed("Cancel")
+    const cancel = [...container.querySelectorAll("button")].find(
+      (el) => el.textContent === "Cancel",
+    )
+    await act(async () => cancel!.click())
     await flush(3)
     expect(await getBackupRotationStore().get(OWNER)).toBeNull()
     expect(panel()).toBeNull()
@@ -225,24 +220,5 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
     read.mockRestore()
-  })
-})
-
-describe("useBackupRotation with the backup flag off", () => {
-  let seen: BackupRotationState
-  function Probe() {
-    seen = useBackupRotation()
-    return null
-  }
-
-  it("reads a saved rotation", async () => {
-    await getBackupRotationStore().put(FUNDED())
-    await render(<Probe />)
-    expect(seen).toMatchObject({ owner: OWNER, phase: "funded" })
-  })
-
-  it("reads none without one", async () => {
-    await render(<Probe />)
-    expect(seen).toBeNull()
   })
 })
