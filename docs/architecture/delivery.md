@@ -10,7 +10,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | A merge to `next` deploys infra and the wallet automatically. Backend images and contracts deploy on dispatch. | `staging` GitHub environment branch policy |
+| staging | Dispatch `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
 
@@ -18,9 +18,8 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci.yml"]
   ci --> merge["Merge to next"]
-  merge --> stg["Staging CD<br/>infra, wallet"]
-  merge -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
-  branch["Feature branch"] -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
+  branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
+  branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
   merge --> rel["Release Prod<br/>dispatch on next"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
@@ -39,14 +38,15 @@ For infrastructure, `ci-infra.yml` adds:
 
 Prod is never planned on a pull request. Its only PR coverage is `check` plus the staging plan, which runs the same code.
 
-## Staging on merge
+## Staging deployments
 
-| Workflow | Name | Triggers on `next` when these change | Does |
+AWS staging deployments are manual. Dispatch `Deploy zkMoney` for all layers, or select a layer-specific workflow below. AWS staging workflows require a source ref allowed by the `staging` GitHub environment; `CD — Backend APIs` additionally requires `next`.
+
+| Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
-| `deploy-infra.yml` | CD — App Tier IAC | `iac/zkmoney-app/**`, `iac/modules/**` | Terraform apply of `zkmoney-app` as staging |
-| `deploy-web-wallet.yml` | CD — Web Wallet | Wallet source and its packages | Build the wallet, publish to `wallet.staging.zk.money`, roll the svc proxy Lambda code |
-
-Backend images and contracts do not deploy on merge. Dispatch `Deploy zkMoney` (all layers) or `CD — Backend APIs` (images only, from `next`).
+| `deploy-infra.yml` | CD — App Tier IAC | Select `staging_app`; optionally `plan_only` | Terraform apply or plan of `zkmoney-app` as staging |
+| `deploy-web-wallet.yml` | CD — Web Wallet | No inputs | Build the wallet, publish to `wallet.staging.zk.money`, roll the svc proxy Lambda code |
+| `deploy-backend.yml` | CD — Backend APIs | Run from `next`; optionally select `services` | Build and roll backend images |
 
 ## Deploy zkMoney
 
@@ -184,4 +184,3 @@ Rules that keep this safe:
 
 - No workflow checks `/health` after a deploy. Check by hand: [Operations](../../iac/docs/operations.md#check-a-tier-is-healthy).
 - `CD — App Tier IAC` and a dispatched `Deploy zkMoney` for staging can both apply `iac/zkmoney-app` at once. The second waits two minutes on the state lock, then fails. Re-run it.
-- A change to only the svc proxy Lambda code (`iac/modules/app-tier/modules/web-wallet/lambda/**`) does not trigger `CD — Web Wallet`; it ships with the next wallet publish.

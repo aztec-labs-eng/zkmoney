@@ -14,7 +14,7 @@ For how the pieces fit together at runtime, read [System architecture](../docs/a
 | Campaign region | `eu-west-2` | `us-east-1` | `us-east-1` |
 | DNS zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | Aztec network | testnet | testnet | mainnet |
-| Deploys from | dispatch from any allowed branch | merge to `next`, or dispatch | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `next` |
+| Deploys from | dispatch from any allowed branch | dispatch from an allowed ref | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `next` |
 
 CloudFront certificates and CloudFront WAFs always live in `us-east-1`, whatever the tier's region.
 
@@ -102,7 +102,7 @@ pnpm deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
 > [!IMPORTANT]
-> CI applies `zkmoney-app` on every merge to `next` that touches it. A local staging apply races that job; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
+> Dispatch `CD — App Tier IAC` with `staging_app` selected, or `Deploy zkMoney` with `infra` selected, to apply staging. A local staging apply can race a dispatched run; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
 
 ## I want to…
 
