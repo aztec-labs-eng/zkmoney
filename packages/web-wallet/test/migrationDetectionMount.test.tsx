@@ -457,6 +457,62 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     }
   })
 
+  it("never redraws a finished account update as a new run, or offers it again", async () => {
+    // The finished run's record update succeeded, then the L1 record moved to another address, as a
+    // backup passkey's rotation moves it to the two-key account. This browser still signs in as the
+    // one-key account.
+    withTokenService()
+    h.recordStale.mockResolvedValue(true)
+    const finished = { phase: "done", plan: "signed-plan" }
+    let snapshot: typeof finished | null = null
+    let publish = () => {}
+    const read = webStorage.getItem.bind(webStorage)
+    const saved = vi
+      .spyOn(webStorage, "getItem")
+      .mockImplementation(async (key) =>
+        key === "migration-registration" ? JSON.stringify(finished) : read(key),
+      )
+    h.metadataSession.mockResolvedValue({
+      controller: {
+        load: async () => {
+          snapshot = finished
+          publish()
+        },
+        getSnapshot: () => snapshot,
+        subscribe: (listener: () => void) => {
+          publish = listener
+          return () => {}
+        },
+      },
+      service: registrationService(),
+    })
+    probed()
+    // As the driver does over the finished plan: the update ran and sponsorship is subscribed, so the
+    // record reads settled and the run is done again, with nothing sent. `observed` ends its reads.
+    let observed = () => {}
+    let held = 0
+    h.runMetadata.mockImplementation(
+      async (_c, opts: { onPrepared?: () => void; prepareOnly?: boolean }) => {
+        opts.onPrepared?.()
+        if (!opts.prepareOnly && !held++) await new Promise<void>((resolve) => (observed = resolve))
+        return snapshot
+      },
+    )
+    try {
+      await render()
+      expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
+      await startUpgrade()
+      const ring = () => document.querySelector('[data-testid="cutover-progress"] b')?.textContent
+      expect(ring()).not.toBe("100%")
+      await act(async () => observed())
+      await act(async () => vi.advanceTimersByTimeAsync(1000))
+      expect(upgradeStatus().state).not.toBe("offered")
+    } finally {
+      saved.mockRestore()
+      h.runMetadata.mockReset()
+    }
+  })
+
   it("asks the approval in the user's flow and sends the bootstrap in the background", async () => {
     withTokenService()
     h.metadataSession.mockResolvedValue({
@@ -2893,6 +2949,38 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     h.probe.mockImplementation(() => new Promise(() => {}))
     await startUpgrade()
     expect(upgradeStatus().state).not.toBe("offered")
+  })
+
+  it("draws a reload's second upgrade of a source from its new run, not the finished one", async () => {
+    // Funds reached the old version after its run finished, so the reload offers them again.
+    boot({ phase: "done", plan: "p" })
+    const session = await h.metadataSession()
+    h.metadataSession.mockResolvedValue({
+      ...session,
+      controller: {
+        ...session.controller,
+        load: async () => {
+          snapshot = JSON.parse((await webStorage.getItem("migration-test"))!)
+          publish()
+        },
+      },
+    })
+    await render()
+    expect(upgradeStatus().state).toBe("offered")
+    // As the driver does over a finished plan: the prepare pass returns the saved record, and the
+    // send pass finds the new funds and recovers them.
+    h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { onPrepared?: () => void }) => {
+      o.onPrepared?.()
+      return snapshot
+    })
+    h.runMetadata.mockImplementationOnce(async (_c: unknown, o: { signal: AbortSignal }) => {
+      snapshot = { phase: "recovering", plan: "p" }
+      publish()
+      return untilAborted(o.signal)
+    })
+    await startUpgrade()
+    const ring = () => document.querySelector('[data-testid="cutover-progress"] b')?.textContent
+    expect(ring()).toBe("70%")
   })
 
   it("offers the upgrade on Home only while no run is going", async () => {
