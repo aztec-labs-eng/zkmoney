@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { GasSettings } from "@aztec-labs/stdlib/gas"
 import { planBootstrap, type BootstrapInventory } from "../src/fpc/bootstrapPasswordFpc.js"
 import {
   BOOTSTRAP_CLAIM_FILE,
@@ -159,7 +159,13 @@ describe("fileBootstrapClaimStore", () => {
     const dir = freshDir()
     await fileBootstrapClaimStore(dir).stage(ADDR, claim)
     const onDisk = JSON.parse(readFileSync(filePath(dir), "utf8")).claims[ADDR]
-    for (const value of [...Object.values(onDisk.chain), onDisk.claimAmount, onDisk.claimSecret, onDisk.messageLeafIndex, onDisk.messageHash]) {
+    for (const value of [
+      ...Object.values(onDisk.chain),
+      onDisk.claimAmount,
+      onDisk.claimSecret,
+      onDisk.messageLeafIndex,
+      onDisk.messageHash,
+    ]) {
       expect(typeof value).toBe("string")
     }
   })
@@ -184,7 +190,9 @@ describe("fileBootstrapClaimStore", () => {
   it("refuses a file it cannot open, rather than reporting no record", async () => {
     const dir = freshDir()
     mkdirSync(filePath(dir))
-    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(/refusing to treat it as empty/)
+    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(
+      /refusing to treat it as empty/,
+    )
   })
 
   it("refuses a corrupt file rather than reporting no record", async () => {
@@ -205,15 +213,45 @@ describe("fileBootstrapClaimStore", () => {
     ["claims as an array", JSON.stringify({ claims: [] })],
     ["claims as null", JSON.stringify({ claims: null })],
     ["an empty record", JSON.stringify({ claims: { [ADDR]: {} } })],
-    ["a non-address key", JSON.stringify({ claims: { "0x01": { chain: CHAIN, startedAt: marker.startedAt } } })],
-    ["a record missing a field", JSON.stringify({ claims: { [ADDR]: { chain: CHAIN, claimAmount: "1", claimSecret: claim.claimSecret, messageLeafIndex: "1" } } })],
-    ["a record mixing both variants", JSON.stringify({ claims: { [ADDR]: { ...claim, startedAt: marker.startedAt } } })],
-    ["a record with an extra field", JSON.stringify({ claims: { [ADDR]: { ...claim, note: "x" } } })],
+    [
+      "a non-address key",
+      JSON.stringify({ claims: { "0x01": { chain: CHAIN, startedAt: marker.startedAt } } }),
+    ],
+    [
+      "a record missing a field",
+      JSON.stringify({
+        claims: {
+          [ADDR]: {
+            chain: CHAIN,
+            claimAmount: "1",
+            claimSecret: claim.claimSecret,
+            messageLeafIndex: "1",
+          },
+        },
+      }),
+    ],
+    [
+      "a record mixing both variants",
+      JSON.stringify({ claims: { [ADDR]: { ...claim, startedAt: marker.startedAt } } }),
+    ],
+    [
+      "a record with an extra field",
+      JSON.stringify({ claims: { [ADDR]: { ...claim, note: "x" } } }),
+    ],
     ["a non-string field", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: 1000 } } })],
-    ["a non-decimal amount", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: "0x10" } } })],
+    [
+      "a non-decimal amount",
+      JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: "0x10" } } }),
+    ],
     ["a zero amount", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: "0" } } })],
-    ["a malformed portal address", JSON.stringify({ claims: { [ADDR]: { ...claim, chain: { ...CHAIN, portal: "0x00" } } } })],
-    ["an unparseable timestamp", JSON.stringify({ claims: { [ADDR]: { chain: CHAIN, startedAt: "never" } } })],
+    [
+      "a malformed portal address",
+      JSON.stringify({ claims: { [ADDR]: { ...claim, chain: { ...CHAIN, portal: "0x00" } } } }),
+    ],
+    [
+      "an unparseable timestamp",
+      JSON.stringify({ claims: { [ADDR]: { chain: CHAIN, startedAt: "never" } } }),
+    ],
   ])("refuses %s rather than reporting no record", async (_label, body) => {
     const dir = freshDir()
     writeRaw(dir, body)

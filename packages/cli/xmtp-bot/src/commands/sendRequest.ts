@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"

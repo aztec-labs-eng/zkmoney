@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Forces an L1 reorg on the local-network anvil. Mirrors the pinned @aztec/ethereum
+// Forces an L1 reorg on the local-network anvil. Mirrors the pinned @aztec-labs/ethereum
 // EthCheatCodes.reorg(): pause interval-mining + automine, anvil_rollback(depth), restore.
 // Zero deps on purpose — @aztec/* is not hoisted to the root node_modules.
 //

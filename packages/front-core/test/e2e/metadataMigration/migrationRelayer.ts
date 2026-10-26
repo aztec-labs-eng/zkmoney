@@ -20,17 +20,27 @@ export interface RelayerDeployment {
   withdrawalSubsidy?: string
   plainWithdrawalExecutor?: string
   operationExecutor?: string
+  /** The deployment's features by id, such as a migration executor (`deployMigrationExecutorFeature`). */
+  features?: Record<string, unknown>
 }
 
 export interface RelayerOptions {
   deployment: RelayerDeployment
   /** Earlier deployments on the same rollup; the relayer settles their withdrawals. */
   historical?: RelayerDeployment[]
-  /** Signs withdrawals released from a historical deployment's portal. */
-  teeSigner?: { secret: string; portal: string; l2Token: string; rollupVersion: bigint }
+  /** Signs withdrawals released from a historical deployment's portal: its key and TeeRegistry leaf. */
+  teeSigner?: {
+    secret: string
+    portal: string
+    l2Token: string
+    teeRegistry: string
+    leafIndex: bigint
+  }
   /** Rows to report, by operation id. More can be added while the relayer runs. */
   watch?: Hex[]
   disableSubmission?: boolean
+  /** Runs operations that pay no profit, as mainnet's relayer does: the record update pays none. */
+  allowUnprofitable?: boolean
 }
 
 export type OperationRow = { status: string; reason?: string; attempts: number }
@@ -65,14 +75,17 @@ const entry = (d: RelayerDeployment) => ({
   rollupVersion: String(d.rollupVersion),
 })
 
+/** An entry as a schema 5 deployment: its one bridge's portal and tokens under `bridges`. */
+const deploymentOf = ({ portal, token, l2Token, ...shared }: ReturnType<typeof entry>) => ({
+  ...shared,
+  bridges: [{ portal, token, l2Token }],
+})
+
 /** Oxide's relayer in its own process, restartable over the same SQLite state. */
 export class MigrationRelayer {
   private worker?: ChildProcess
 
-  private constructor(
-    private readonly configPath: string,
-    private readonly statusPath: string,
-  ) {}
+  private constructor(private readonly configPath: string, private readonly statusPath: string) {}
 
   static async start(options: RelayerOptions): Promise<MigrationRelayer> {
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-relayer-"))
@@ -80,11 +93,11 @@ export class MigrationRelayer {
     await writeFile(
       manifest,
       JSON.stringify({
-        schemaVersion: "4",
+        schemaVersion: "5",
         deployments: [
-          entry(options.deployment),
+          deploymentOf(entry(options.deployment)),
           ...(options.historical ?? []).map((d) => ({
-            ...entry(d),
+            ...deploymentOf(entry(d)),
             withdrawalProtocol: "l1-operation",
           })),
         ],
@@ -106,11 +119,11 @@ export class MigrationRelayer {
         deployment: entry(options.deployment),
         teeSigner: options.teeSigner && {
           ...options.teeSigner,
-          rollupVersion: String(options.teeSigner.rollupVersion),
+          leafIndex: String(options.teeSigner.leafIndex),
         },
         watch: options.watch ?? [],
         disableSubmission: options.disableSubmission ?? false,
-        allowUnprofitable: false,
+        allowUnprofitable: options.allowUnprofitable ?? false,
         status: statusPath,
       }),
     )
@@ -119,8 +132,13 @@ export class MigrationRelayer {
     return relayer
   }
 
-  async restart(): Promise<void> {
+  /** Restarts the worker over the same state, with `config` changed from this run on. */
+  async restart(config: { allowUnprofitable?: boolean } = {}): Promise<void> {
     await this.stop()
+    if (Object.keys(config).length) {
+      const current = JSON.parse(await readFile(this.configPath, "utf8"))
+      await writeFile(this.configPath, JSON.stringify({ ...current, ...config }))
+    }
     await writeFile(this.statusPath, "{}")
     await rm(`${this.statusPath}.stored`, { force: true })
     this.worker = spawn(process.execPath, [WORKER, this.configPath], { stdio: "inherit" })
@@ -138,7 +156,8 @@ export class MigrationRelayer {
   }
 
   async status(): Promise<{ ready?: boolean; operations?: Record<string, OperationRow> }> {
-    if (this.worker?.exitCode != null) throw new Error(`Relayer exited with ${this.worker.exitCode}`)
+    if (this.worker?.exitCode != null)
+      throw new Error(`Relayer exited with ${this.worker.exitCode}`)
     return JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
   }
 

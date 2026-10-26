@@ -8,7 +8,7 @@
 # Usage:
 #   ./run.sh
 #   Config comes from .env.sandbox (written by deploySandboxOxide.ts), or from the file
-#   MOCK_TEE_ENV_FILE names (.env.sky.sandbox, written by deploySandboxSky.ts, runs Sky's enclave).
+#   MOCK_TEE_ENV_FILE names. One enclave serves every bridge of the deployment.
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"

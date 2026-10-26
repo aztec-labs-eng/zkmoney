@@ -14,10 +14,10 @@ export default defineConfig({
     // (REORG_DETECT_MS), and a re-confirm wait.
     testTimeout: 900_000,
     hookTimeout: 900_000,
-    // Raw-JSON ESM imports inside @aztec/accounts need vite's transform (same as sdk's config).
+    // Raw-JSON ESM imports inside @aztec-labs/accounts need vite's transform (same as sdk's config).
     server: {
       deps: {
-        inline: [/@aztec\/accounts/],
+        inline: [/@aztec-labs\/accounts/],
       },
     },
   },

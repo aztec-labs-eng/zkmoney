@@ -1,0 +1,119 @@
+name: CI — v5 source generation
+
+# Builds the Aztec v5 source generation bundle from its pinned v5 wallet commit, and checks it
+# against pin.json. It takes the Aztec 5.2.0 toolchain and a full v5 build on a cache miss, so it
+# runs only when an input of the bundle changes, not as a package task.
+#
+# A push to next or v6 publishes the bundle to the source-generations release, for the web deploys
+# to download. Its name holds the wallet commit, the protocol and a hash of the bundle inputs
+# (`assetName` in packages/generation-v5/scripts/check.mjs), so each change to the adapter gets a
+# new name. A published bundle is never replaced. The build job has a read-only token. Only the
+# publish job, which runs no repository code, can write.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next, v6]
+    paths:
+      - ".github/workflows/ci-generation-v5.yml"
+      - ".github/actions/setup-generation-v5/**"
+      - "packages/generation-v5/**"
+      - "packages/core/src/types/sourceGeneration.ts"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/ci-generation-v5.yml"
+      - ".github/actions/setup-generation-v5/**"
+      - "packages/generation-v5/**"
+      - "packages/core/src/types/sourceGeneration.ts"
+
+permissions:
+  contents: read
+
+env:
+  AZTEC_VERSION: 6.0.0
+
+jobs:
+  bundle:
+    name: Build the v5 source generation
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' || !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          mode: build
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Pack the bundle
+        if: github.event_name == 'push'
+        id: pack
+        run: |
+          set -euo pipefail
+          file="$(node --input-type=module -e 'import("./packages/generation-v5/scripts/check.mjs").then(m => console.log(m.assetName))')"
+          mkdir -p "$RUNNER_TEMP/bundle"
+          tar --zstd -cf "$RUNNER_TEMP/bundle/$file" -C packages/generation-v5/dist .
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: generation-v5
+          path: ${{ runner.temp }}/bundle
+          if-no-files-found: error
+          retention-days: 7
+
+    outputs:
+      file: ${{ steps.pack.outputs.file }}
+
+  publish:
+    name: Publish the v5 source generation
+    needs: bundle
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: source-generations-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: generation-v5
+          path: ${{ runner.temp }}/bundle
+
+      # An asset of the same name was built from the same wallet commit, protocol and bundle inputs.
+      - name: Publish without replacing an existing bundle
+        working-directory: ${{ runner.temp }}/bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FILE: ${{ needs.bundle.outputs.file }}
+        run: |
+          set -euo pipefail
+          if ! gh release view source-generations >/dev/null 2>&1; then
+            gh release create source-generations --title "Source generation bundles" \
+              --notes "Bundles of older Aztec releases, named by wallet commit, protocol and inputs hash. Never replace an asset."
+          fi
+          if gh release view source-generations --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then
+            echo "$FILE is already published."
+          else
+            gh release upload source-generations "$FILE"
+          fi

@@ -12,14 +12,14 @@
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 
@@ -29,16 +29,16 @@ import {
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
   waitForPaylinkDepositMined,
-} from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
+} from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   getSponsoredFPCInstance,
-} from "../../../src"
-import { PaylinkService } from "../../../src/services/PaylinkService"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
+} from "../../../src/index.js"
+import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let node: AztecNode
@@ -74,9 +74,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     creatorAddress = senderAccount.getAddress()
 
     const tokenInstance = await node.getContract(token)
-    const tokenArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.oxideToken,
-    )
+    const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
 
     // Fresh paylink_direct artifact (bypasses vitest's cached static import).
     const freshArtifact = loadContractArtifact(
@@ -177,8 +175,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     const balanceAfter = await claimerTokenService.getBalance(claimerAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    expect(
-      await claimerPaylinkService.isPaylinkClaimed(paylinkParams),
-    ).toBe(true)
+    expect(await claimerPaylinkService.isPaylinkClaimed(paylinkParams)).toBe(true)
   }, 600_000)
 })

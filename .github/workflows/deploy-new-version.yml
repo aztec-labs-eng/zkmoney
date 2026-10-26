@@ -39,7 +39,7 @@ on:
       oxide_portal:
         required: false
         type: string
-      susds_portal:
+      v5_archive_node_url:
         required: false
         type: string
       manifest_aztec_version:
@@ -137,8 +137,7 @@ concurrency:
 
 env:
   REQUESTED_TARGET: ${{ inputs.target }}
-  SUSDS_PORTAL: ${{ inputs.susds_portal }}
-  AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
   # profiles/<id>.json is COMMITTED source (tests read it), so the run's
   # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
@@ -235,8 +234,9 @@ jobs:
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
-      node_url: ${{ steps.node.outputs.node_url }}
       previous_generation_profile: ${{ steps.current-pointer.outputs.previous_generation_profile }}
+      node_url: ${{ steps.target.outputs.node_url }}
+      v5_archive_node_url: ${{ steps.target.outputs.v5_archive_node_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -244,16 +244,29 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      - name: Resolve playground node URL
-        if: startsWith(inputs.target, 'playground/')
-        id: node
+      - name: Resolve deployment target
+        id: target
         env:
-          PLYG_V5_NODE_URL: ${{ vars.PLYG_V5_NODE_URL }}
+          PLYG_V6_NODE_URL: ${{ vars.PLYG_V6_NODE_URL }}
+          PLYG_V5_ARCHIVE_NODE_URL: ${{ vars.PLYG_V5_ARCHIVE_NODE_URL }}
+          V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
+          DEPLOY_WEB: ${{ inputs.web_wallet }}
         run: |
           source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
-          : "${NODE_URL:?Set node_url or the playground variable PLYG_V5_NODE_URL}"
-          printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
-          printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
+          if [ -n "$TARGET_DEPLOYMENT" ]; then
+            : "${NODE_URL:?Set node_url or the playground variable PLYG_V6_NODE_URL}"
+            if [ "$DEPLOY_WEB" = true ]; then
+              : "${V5_ARCHIVE_NODE_URL:?Set v5_archive_node_url or the playground variable PLYG_V5_ARCHIVE_NODE_URL}"
+            fi
+            printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
+            printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
+            printf 'v5_archive_node_url=%s\n' "$V5_ARCHIVE_NODE_URL" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: Build the Oxide manifest parser
+        run: pnpm build:core
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -319,10 +332,11 @@ jobs:
       - name: Compose infra profile slice
         if: inputs.infra
         env:
+          PREVIOUS_GENERATION_PROFILE:
+            ${{ steps.current-pointer.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
-          PREVIOUS_GENERATION_PROFILE: ${{ steps.current-pointer.outputs.previous_generation_profile }}
         run: .github/scripts/publish-manifest.sh infra "${REQUESTED_TARGET}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -543,11 +557,11 @@ jobs:
 
       - name: Deploy contract graph + compose slice
         env:
+          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
-          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
         run: .github/scripts/contracts-stage.sh "${REQUESTED_TARGET}"
 
       - name: Prepare artifact release
@@ -583,6 +597,7 @@ jobs:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
+      V5_ARCHIVE_NODE_URL: ${{ needs.prepare.outputs.v5_archive_node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
@@ -652,10 +667,17 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           # The address source; the endpoint vars below are optional per-field overrides.
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
@@ -663,6 +685,8 @@ jobs:
           VITE_NODE_URL:
             ${{ needs.prepare.outputs.node_url || inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT:
@@ -684,6 +708,8 @@ jobs:
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # Optional; "true" shows the add-a-backup-passkey entry in settings.
+          VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
           # Named deployments resolve their own registration mode in the build wrapper.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |

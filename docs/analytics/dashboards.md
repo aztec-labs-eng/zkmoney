@@ -281,7 +281,9 @@ Caveats:
   place before any extension could replace it; `restored` is the browser's method, still on the
   prototype, put back over a wrapper a page script had assigned on the instance before the page's
   own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
-  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  document start and always win the race; a restored Proton Pass wrapper is also kept aside and
+  answers the backup add and the assertions that name this computer, which the props do not show);
+  `skipped_accessor` is an accessor already on the property when the page started,
   whatever its configurability and whoever put it there (1Password installs one before any page
   script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
   to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,
@@ -417,6 +419,28 @@ UPDATE posthog_passkey_cursor
 SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
     attempts = 0, last_error = 'skipped by operator';
 ```
+
+### 7b. Backup passkeys
+
+Two consent-gated wallet usage events, on the `web` channel like the wallet's other usage events and never on the signup stream. `backup_passkey_add` is one per attempt to add a backup passkey, sent when the add step settles. `backup_passkey_sign_in` is one per sign-in whose answering passkey is a backup. A backup add runs on a ceremony the passkey tracker does not watch, so it never writes a `passkey_ceremony` row.
+
+| Prop | Values | Sent on |
+| --- | --- | --- |
+| `outcome` | `succeeded`, `cancelled`, `refused`, `failed` | both |
+| `provider` | the `passkey_ceremony` provider slugs | both |
+| `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
+| `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
+
+Caveats:
+
+- **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
+- **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
+- **Both events carry geography** like the other consented wallet events.
+- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
+- **No panel reads them yet.** The seed lists both as exported without a panel.
 
 ### 8. Wallet geography
 
