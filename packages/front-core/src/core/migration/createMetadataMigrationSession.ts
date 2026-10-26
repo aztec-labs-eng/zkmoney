@@ -6,6 +6,7 @@ import {
   readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
+  recordUpdateNeeded,
   SipaSelfResolver,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -98,15 +99,56 @@ export interface MetadataMigrationSessionOptions {
   ): Promise<MetadataMigrationSource>
 }
 
-/** Shared migration composition. The host supplies signing, storage and source generation. */
-export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
+type RecordTargetOptions = Pick<
+  MetadataMigrationSessionOptions,
+  "account" | "current" | "metadataCurrent" | "network" | "secretKey" | "client"
+>
+
+/** The account's L1 owner and the record it holds once upgraded. L1 reads only. */
+async function recordTarget(o: RecordTargetOptions) {
   // Registration helpers also load AccountStorage. Defer them until composition so exporting
   // this factory from core does not initialize storage through a circular barrel import.
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
+  const destination = await readBridgeDestination(o.client, o.metadataCurrent ?? o.current)
+  const records = await readResolverOperatorRecords(
+    o.client,
+    destination.metadataRegistry,
+    o.current,
+  )
+  const resolver = selectManifestResolverOperator(records, {
+    forwardingTable: destination.forwardingTable,
+    resolverGatewayUrl: o.current.resolverGatewayUrl,
+    ...resolverSelectionPolicy(o.network),
+  })
+  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
+  const owner = await createOxideL1Reader(o.client).predictAccountAddress(
+    resolveOxideAccountFactory({ tuple: o.current }),
+    deriveBootstrapKey(o.secretKey).address,
+  )
+  return {
+    destination,
+    selfResolver,
+    owner,
+    record: {
+      l2Address: o.account.getAddress().toString() as Hex,
+      rollupVersion: destination.rollupVersion,
+      publicKey: selfResolver.userPublicKey,
+      resolverOperator: resolver.owner,
+    },
+  }
+}
+
+/** Whether the account's name record still waits for its upgrade, read from L1 alone. */
+export async function accountRecordStale(o: RecordTargetOptions): Promise<boolean> {
+  return recordUpdateNeeded({ client: o.client, ...(await recordTarget(o)) })
+}
+
+/** Shared migration composition. The host supplies signing, storage and source generation. */
+export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
   const metadataCurrent = o.metadataCurrent ?? o.current
-  const destination = await readBridgeDestination(o.client, metadataCurrent)
+  const { destination, selfResolver, owner, record } = await recordTarget(o)
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
   if (
     separateAsset &&
@@ -127,22 +169,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         depositSubsidy: o.current.depositSubsidy as Address,
       }
     : destination
-  const records = await readResolverOperatorRecords(
-    o.client,
-    destination.metadataRegistry,
-    o.current,
-  )
-  const resolver = selectManifestResolverOperator(records, {
-    forwardingTable: destination.forwardingTable,
-    resolverGatewayUrl: o.current.resolverGatewayUrl,
-    ...resolverSelectionPolicy(o.network),
-  })
-  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
-  const bootstrap = deriveBootstrapKey(o.secretKey)
-  const owner = await createOxideL1Reader(o.client).predictAccountAddress(
-    resolveOxideAccountFactory({ tuple: o.current }),
-    bootstrap.address,
-  )
   const context = {
     ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, o.account.getAddress())),
     selfResolver,
@@ -210,12 +236,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     client: o.client,
     wallet: o.wallet,
     confirmBalance: o.confirmBalance,
-    record: {
-      l2Address: o.account.getAddress().toString() as Hex,
-      rollupVersion: destination.rollupVersion,
-      publicKey: selfResolver.userPublicKey,
-      resolverOperator: resolver.owner,
-    },
+    record,
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)

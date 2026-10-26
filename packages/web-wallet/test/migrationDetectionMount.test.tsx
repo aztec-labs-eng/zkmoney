@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   demo: false,
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
+  recordStale: vi.fn(),
   /** A saved run's storage key by source portal; one key for every source when absent. */
   keyFor: undefined as undefined | ((portal: string) => string),
 }))
@@ -143,6 +144,7 @@ vi.mock("../src/features/migration/createWebMetadataMigration", () => {
         }
       }
     },
+    webAccountRecordStale: () => h.recordStale(),
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -242,6 +244,7 @@ beforeEach(() => {
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
+  h.recordStale.mockResolvedValue(false)
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
@@ -3761,6 +3764,35 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       await reboot()
 
       expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).toBeNull()
+    })
+
+    it("stands in from boot when the account's L1 record still waits for the upgrade", async () => {
+      withTokenService()
+      session()
+      h.recordStale.mockResolvedValue(true)
+
+      const answer = await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(loading()).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(true)
+
+      await act(async () => answer(found))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(loading()).toBe(false)
+    })
+
+    it("gives Home back when the probe finds nothing to move behind a stale record", async () => {
+      h.recordStale.mockResolvedValue(true)
+
+      const answer = await reboot()
+      expect(choose()).not.toBeNull()
+
+      await act(async () => answer({ ...found, historic: [], residuals: [] }))
+
       expect(choose()).toBeNull()
     })
 

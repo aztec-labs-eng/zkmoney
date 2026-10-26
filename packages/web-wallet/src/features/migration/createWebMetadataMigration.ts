@@ -1,4 +1,5 @@
 import {
+  accountRecordStale,
   BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
@@ -25,6 +26,7 @@ import { getConfig } from "../../config/env"
 import {
   getFeeTokenBridgeTuple,
   getOxideDeployment,
+  getOxideTuple,
   getRetiredRollupSources,
   l1MulticallClient,
 } from "../../config/oxideTuple"
@@ -48,6 +50,24 @@ export const webMetadataMigrationKey = (
   account: ObsidionAccount,
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
+
+/** Whether the account's L1 record still waits for its upgrade. L1 reads only, so it answers before the probe. */
+export async function webAccountRecordStale(account: ObsidionAccount): Promise<boolean> {
+  const config = getConfig()
+  const [keys, current, metadataCurrent] = await Promise.all([
+    collectOnboardingKeys(account),
+    getOxideTuple(config),
+    getFeeTokenBridgeTuple(config),
+  ])
+  return accountRecordStale({
+    account,
+    current,
+    metadataCurrent,
+    network: config.network,
+    secretKey: keys.secretKey,
+    client: l1MulticallClient(config),
+  })
+}
 
 /** Browser signing and storage adapters around the shared durable migration session. */
 export async function createWebMetadataMigration(params: {

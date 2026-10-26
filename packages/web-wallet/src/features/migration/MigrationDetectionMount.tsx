@@ -127,6 +127,7 @@ import "./migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
+  webAccountRecordStale,
   webMetadataMigrationKey,
 } from "./createWebMetadataMigration"
 import {
@@ -301,6 +302,22 @@ export function MigrationDetectionMount() {
     return () => {
       live = false
       clearTimeout(timer)
+    }
+  }, [obsidionAccount])
+  // The account's L1 record still waits for its upgrade, so 1 Choose need not wait for the probe.
+  const [recordStale, setRecordStale] = useState(false)
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let live = true
+    setRecordStale(false)
+    webAccountRecordStale(obsidionAccount)
+      .then((stale) => {
+        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
+        if (live) setRecordStale(stale)
+      })
+      .catch((error) => console.warn("[migration] record check failed:", error))
+    return () => {
+      live = false
     }
   }, [obsidionAccount])
   const { walletBalance, balanceKnown } = useBalance()
@@ -1870,7 +1887,8 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
-  // before the probe answers, from what the last answered check here offered; after, from what it found.
+  // before the probe answers, from a stale L1 record or what the last answered check here offered;
+  // after, from what the probe found.
   const expected =
     state === "checking" &&
     !manifestUnread &&
@@ -1878,7 +1896,7 @@ export function MigrationDetectionMount() {
     lock.state === "pending" &&
     (probed
       ? metadataFlow && residuals.some((r) => movableState(r) !== false)
-      : upgradeMovedFunds(obsidionAccount.getAddress().toString()))
+      : recordStale || upgradeMovedFunds(obsidionAccount.getAddress().toString()))
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
