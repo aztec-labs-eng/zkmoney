@@ -27,7 +27,6 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   AppNotificationStore,
   BalanceStorage,
-  bootPriority,
   checkSpentViaPaylinkService,
   useBalance,
   useAccountContext,
@@ -111,6 +110,7 @@ import { notifyIfArmed } from "../cutover/notify"
 import { queueProgress, upgradeProgress, upgradeSteps } from "../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
+import { upgradeFirst } from "./upgradeFirst"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -127,6 +127,7 @@ import "./migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
+  webAccountRecordStale,
   webMetadataMigrationKey,
 } from "./createWebMetadataMigration"
 import {
@@ -278,6 +279,9 @@ export function MigrationDetectionMount() {
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
+  // Whether the run the user started here moves no funds, fixed at its start: a funded run's
+  // sources read empty once its funds land, before Done shows.
+  const [startedUpdateOnly, setStartedUpdateOnly] = useState(false)
   const navigate = useNavigate()
   // The withdrawal opens from 1 Choose, so the upgrade's screens step aside for it.
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
@@ -298,6 +302,29 @@ export function MigrationDetectionMount() {
     return () => {
       live = false
       clearTimeout(timer)
+    }
+  }, [obsidionAccount])
+  // The account's L1 record still waits for its upgrade, so 1 Choose need not wait for the probe.
+  const [recordStale, setRecordStale] = useState(false)
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let live = true
+    setRecordStale(false)
+    // As 1 Choose does, the boot order takes this browser's last answer over the record.
+    const answered = upgradeMovedFunds(obsidionAccount.getAddress().toString())
+    if (answered !== undefined) upgradeFirst.recordChecked(answered)
+    webAccountRecordStale(obsidionAccount)
+      .then((stale) => {
+        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
+        upgradeFirst.recordChecked(stale)
+        if (live) setRecordStale(stale)
+      })
+      .catch((error) => {
+        console.warn("[migration] record check failed:", error)
+        upgradeFirst.recordChecked(false)
+      })
+    return () => {
+      live = false
     }
   }, [obsidionAccount])
   const { walletBalance, balanceKnown } = useBalance()
@@ -378,9 +405,11 @@ export function MigrationDetectionMount() {
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
     void (async () => {
-      await bootPriority.whenReady("migrationProbe")
+      await upgradeFirst.probeMayStart()
       if (cancelled) return
+      logStep("probe start")
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      logStep("probe answer")
       if (cancelled) return
       setScanRevision((n) => n + 1)
       setScanned(!!found)
@@ -405,7 +434,10 @@ export function MigrationDetectionMount() {
         } else setCheckFailed(true)
       })
       .finally(() => {
-        if (!cancelled) setRefreshing(false)
+        // Only the live effect releases the v6 sync: a cancelled one may not have probed.
+        if (cancelled) return
+        upgradeFirst.probeAnswered()
+        setRefreshing(false)
       })
     return () => {
       cancelled = true
@@ -686,6 +718,7 @@ export function MigrationDetectionMount() {
           )
           if (!(await session.holdings())) unread = true
           if (quoting) next.set(portal, await session.service.quote())
+          logStep(`quote ${tuple.portal}`)
         } catch (error) {
           unread = true
           if (quoting) failed = true
@@ -909,6 +942,7 @@ export function MigrationDetectionMount() {
         () => setManifestUnread(true),
       )
       const needed = await session.service.needsMigration()
+      logStep("registration answer")
       if (!cancelled) setRegistrationAnswer({ ask, needed })
       // Display only: a failed read leaves the sheet without its approvals and never fails the check.
       if (needed)
@@ -988,6 +1022,16 @@ export function MigrationDetectionMount() {
   const registers = !!source && source.portal.toLowerCase() === current?.portal.toLowerCase()
   const followers = registers ? fundsOnly.map((r) => r.tuple) : []
   const funded = !registers || followers.length > 0
+  // The upgrade only updates the account: no old version's funds are offered, still being checked,
+  // held by a stopped run or moving in a run that goes on.
+  const oldVersion = (portal: string) => portal.toLowerCase() !== current?.portal.toLowerCase()
+  const oldRunGoesOn = [...following].some(([portal, n]) => n > 0 && oldVersion(portal))
+  const movesNoFunds =
+    metadataFlow &&
+    fundsOnly.length === 0 &&
+    !checkingMovable &&
+    !(resumeSource && oldVersion(resumeSource.portal)) &&
+    !oldRunGoesOn
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // The user's pass only prepares, and each send is a background operation.
@@ -1017,6 +1061,8 @@ export function MigrationDetectionMount() {
       : source
       ? [source]
       : []
+  // Starting now queues only this version's run, which moves nothing.
+  const queuesUpdateOnly = metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const singleSummary: MetadataMigrationSummary | undefined =
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
@@ -1439,6 +1485,7 @@ export function MigrationDetectionMount() {
     grantApproval()
     setFlowRun(metadataFlow)
     setUpdatesAccount(registers || updateFollowed)
+    setStartedUpdateOnly(queuesUpdateOnly)
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
@@ -1695,19 +1742,37 @@ export function MigrationDetectionMount() {
 
   // Savings the upgrade already moved count too: the old holdings no longer show them.
   const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
+  // leaves them out. A deposit or Savings source it cannot value leaves it loading.
+  const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
+  const probeBalance =
+    probed &&
+    balanceKnown &&
+    counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
+      ? {
+          main: counted.reduce(
+            (total, r) => total + r.balance,
+            parseUnits(walletBalance, DEFAULT_DECIMALS),
+          ),
+          savings: savings.position?.value,
+        }
+      : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   const steps = upgradeSteps(
     runActive && queueRecords ? queueRecords.map((record) => record?.phase) : [runPhase],
     !(flowRun ? updatesAccount : updateFollowed),
   )
+  const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
+  const updating = updateOnly || steps[0] === "active"
   const ring =
     runActive && queueRecords
-      ? queueProgress(queueRecords, flowApprovals, steps[0] === "active")
-      : upgradeProgress(runPhase, flowApprovals, steps[0] === "active")
+      ? queueProgress(queueRecords, flowApprovals, updating)
+      : upgradeProgress(runPhase, flowApprovals, updating)
   if (celebrate) {
     return (
       <UpgradeDone
         balance={balance}
+        updateOnly={updateOnly}
         onClose={() => {
           setCelebrate(false)
           navigate("/")
@@ -1727,6 +1792,7 @@ export function MigrationDetectionMount() {
         waitReason={waitReason}
         leaving={leaving}
         sending={prepared}
+        updateOnly={updateOnly}
         onStay={() => setLeaving(false)}
         onLeave={() => {
           abandoned.current = true
@@ -1750,7 +1816,15 @@ export function MigrationDetectionMount() {
     }
     if (preparingShown || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
       return preparing()
-    return <UpgradeMoving balance={balance} ring={ring} steps={steps} waitReason={waitReason} />
+    return (
+      <UpgradeMoving
+        balance={balance}
+        ring={ring}
+        steps={steps}
+        waitReason={waitReason}
+        updateOnly={updateOnly}
+      />
+    )
   }
   if (metadataFlow && state === "running" && !runActive && !actionAsked && !residualsAsked) {
     return (
@@ -1759,6 +1833,7 @@ export function MigrationDetectionMount() {
         ring={ring}
         steps={steps}
         waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
+        updateOnly={updateOnly}
       />
     )
   }
@@ -1771,6 +1846,7 @@ export function MigrationDetectionMount() {
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
       disabled={busy || figurePending || sourceFollowed || !networkReady}
+      updateOnly={queuesUpdateOnly}
       onSign={() => {
         setRequested(false)
         void onMigrate()
@@ -1840,7 +1916,8 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
-  // before the probe answers, from what the last answered check here offered; after, from what it found.
+  // before the probe answers, from what the last answered check here offered, else a stale L1
+  // record; after, from what the probe found.
   const expected =
     state === "checking" &&
     !manifestUnread &&
@@ -1848,17 +1925,19 @@ export function MigrationDetectionMount() {
     lock.state === "pending" &&
     (probed
       ? metadataFlow && residuals.some((r) => movableState(r) !== false)
-      : upgradeMovedFunds(obsidionAccount.getAddress().toString()))
+      : upgradeMovedFunds(obsidionAccount.getAddress().toString()) ?? recordStale)
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
-        balance={expected ? {} : balance}
+        balance={expected ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
         waiting={networkWait}
         checking={expected}
         onUpgrade={() => setSignOpen(true)}
-        onWithdraw={() => navigate("/withdraw")}
+        onWithdraw={
+          updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
+        }
         overlay={!expected && (signOpen || requested) && sign}
       />
     )
@@ -2092,6 +2171,9 @@ function planSourceState(record: MetadataMigrationRecord | null): string | undef
     return undefined
   }
 }
+
+const logStep = (step: string) =>
+  console.log(`[migration] ${step} at ${Math.round(performance.now())}ms`)
 
 /** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
 function liveSource(r: HistoricResidualSummary): boolean {

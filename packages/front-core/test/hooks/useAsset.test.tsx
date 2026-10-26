@@ -195,7 +195,7 @@ const FAKE_SIGNER = {
   signTokenOperation: vi.fn(),
   signWithdrawalFinalization: vi.fn(),
   signFrozenNotesRefundFinalization: vi.fn(),
-  signFrozenDepositRefundFinalization: vi.fn(),
+  signFrozenDepositsRefundFinalization: vi.fn(),
   signUnprocessedDepositRefundFinalization: vi.fn(),
 } as any
 

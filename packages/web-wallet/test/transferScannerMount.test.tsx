@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   syncSource: undefined as unknown,
   account: undefined as unknown,
   balance: undefined as { scope: string } | undefined,
+  v6MayStart: vi.fn(async () => {}),
 }))
 
 /** The page's account, as the mount reads it. */
@@ -71,6 +72,9 @@ vi.mock("../src/features/savings/savingsGateway", () => ({
   savingsRescanToken: () => h.savingsToken(),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/features/migration/upgradeFirst", () => ({
+  upgradeFirst: { v6MayStart: h.v6MayStart },
+}))
 vi.mock("../src/platform/xmtp/adapters", () => ({ createContactsByL2: () => ({}) }))
 
 const { TransferScannerMount } = await import("../src/platform/transactions/TransferScannerMount")
@@ -81,6 +85,7 @@ let root: Root
 beforeEach(() => {
   vi.clearAllMocks()
   h.whenReady.mockImplementation(async () => {})
+  h.v6MayStart.mockImplementation(async () => {})
   h.savingsToken.mockImplementation(async () => undefined)
   h.syncSource = undefined
   h.account = accountAt("0xcomplete")
@@ -114,6 +119,19 @@ describe("TransferScannerMount", () => {
       networkId: NETWORK_ID,
       endpointScope: "digest",
     })
+  })
+
+  it("holds the v6 balance sync until the upgrade's probe lets it start", async () => {
+    let open = () => {}
+    h.v6MayStart.mockReturnValue(new Promise<void>((resolve) => (open = resolve)))
+    await act(async () => {
+      root.render(<TransferScannerMount />)
+    })
+    expect(h.start).not.toHaveBeenCalled()
+
+    await act(async () => open())
+
+    await vi.waitFor(() => expect(h.start).toHaveBeenCalledTimes(1))
   })
 
   it("scans again for the account the page switches to, caching its balance under its own address", async () => {

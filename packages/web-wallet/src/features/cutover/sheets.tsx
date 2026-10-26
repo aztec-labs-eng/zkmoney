@@ -30,25 +30,29 @@ export function MoveFundsSheet({
   onConfirm,
   onClose,
 }: {
-  figures: MoveFigures
+  /** Absent when the upgrade moves no funds and only updates the account. */
+  figures?: MoveFigures
   /** Passkey confirmations still to give. */
   approvals: number
   disabled?: boolean
   onConfirm: () => void
   onClose: () => void
 }) {
+  const { title, body } = figures ? moveFundsCopy : moveFundsCopy.update
   return (
-    <CutoverSheet label={moveFundsCopy.title} testId="cutover-move-funds" onClose={onClose}>
+    <CutoverSheet label={title} testId="cutover-move-funds" onClose={onClose}>
       <Badge icon="key" />
-      <SheetTitle>{moveFundsCopy.title}</SheetTitle>
-      <Lead>{moveFundsCopy.body}</Lead>
-      <DetailsCard
-        header={{ label: moveFundsCopy.moving, value: figures.total }}
-        rows={[
-          { label: "Spendable", value: figures.spendable },
-          { label: "Savings", value: figures.savings },
-        ]}
-      />
+      <SheetTitle>{title}</SheetTitle>
+      <Lead>{body}</Lead>
+      {figures && (
+        <DetailsCard
+          header={{ label: moveFundsCopy.moving, value: figures.total }}
+          rows={[
+            { label: "Spendable", value: figures.spendable },
+            { label: "Savings", value: figures.savings },
+          ]}
+        />
+      )}
       <WhatHappensNext
         title={moveFundsCopy.next}
         eyebrow={moveFundsCopy.nextEyebrow}

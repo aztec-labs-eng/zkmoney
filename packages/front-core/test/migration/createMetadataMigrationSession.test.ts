@@ -10,6 +10,7 @@ type RecordSigner = (userOpHash: Hex, expectedStateHash: Hex) => Promise<unknown
 
 const h = vi.hoisted(() => ({
   services: [] as Array<{ signRecordUpdate: RecordSigner }>,
+  recordNamesOtherAccount: vi.fn(async () => true),
 }))
 
 vi.mock("@obsidion/sdk", () => ({
@@ -18,7 +19,7 @@ vi.mock("@obsidion/sdk", () => ({
       h.services.push(o)
     }
   },
-  readMetadataDestination: async () => ({
+  readBridgeDestination: async () => ({
     metadataRegistry: "0x1",
     forwardingTable: "0x2",
     nameRegistry: "0x3",
@@ -26,6 +27,7 @@ vi.mock("@obsidion/sdk", () => ({
   }),
   metadataMigrationContext: async () => ({}),
   readNameClaimLog: vi.fn(),
+  recordNamesOtherAccount: h.recordNamesOtherAccount,
   SipaSelfResolver: class {
     userPublicKey = "0xpk"
   },
@@ -45,7 +47,7 @@ vi.mock("../../src/oxide/oxideRegistrationDeps", () => ({
   resolveOxideAccountFactory: () => "0xfactory",
 }))
 
-const { createMetadataMigrationSession } = await import(
+const { accountRecordStale, createMetadataMigrationSession } = await import(
   "../../src/core/migration/createMetadataMigrationSession"
 )
 
@@ -136,5 +138,19 @@ describe("the migration session's approvals", () => {
     // The record moved and the nonce did not: the same user operation hash asks again.
     await (await compose(storage, alice)).record(userOpHash, `0x${"dd".repeat(32)}`)
     expect(alice.record).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the account record check", () => {
+  it("asks whether the owner's record names this account on the destination rollup", async () => {
+    const stale = await accountRecordStale({
+      account: { getAddress: () => "0xl2" } as never,
+      current: { portal: "0xportal" } as never,
+      secretKey: {} as never,
+      client: {} as never,
+    })
+
+    expect(stale).toBe(true)
+    expect(h.recordNamesOtherAccount).toHaveBeenCalledWith({}, "0x1", "0xowner", "0xl2", "7")
   })
 })

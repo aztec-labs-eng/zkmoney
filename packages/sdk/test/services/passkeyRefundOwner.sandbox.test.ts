@@ -47,15 +47,15 @@ describe("passkeyRefundOwner", () => {
 
       const strings = (fields: readonly Fr[]) => fields.map((f) => f.toString())
       const viaA = await passkeyRefundOwner(wallet, account)
-      if (viaA.authorizer.kind !== "passkey") throw new Error("expected a passkey owner")
-      expect(strings(viaA.authorizer.passkeySet)).toEqual(strings(slots))
-      expect(viaA.authorizer.signer.publicKey.x.equals(a.pubkeyX)).toBe(true)
+      if (viaA.signer.kind !== "passkey") throw new Error("expected a passkey owner")
+      expect(strings(viaA.signer.passkeySet)).toEqual(strings(slots))
+      expect(viaA.signer.passkeySigner.publicKey.x.equals(a.pubkeyX)).toBe(true)
 
       account.setAuthProvider(b.provider(set))
       const viaB = await passkeyRefundOwner(wallet, account)
-      if (viaB.authorizer.kind !== "passkey") throw new Error("expected a passkey owner")
-      expect(strings(viaB.authorizer.passkeySet)).toEqual(strings(slots))
-      expect(viaB.authorizer.signer.publicKey.x.equals(b.pubkeyX)).toBe(true)
+      if (viaB.signer.kind !== "passkey") throw new Error("expected a passkey owner")
+      expect(strings(viaB.signer.passkeySet)).toEqual(strings(slots))
+      expect(viaB.signer.passkeySigner.publicKey.x.equals(b.pubkeyX)).toBe(true)
 
       account.setAuthProvider(a.provider())
       await expect(passkeyRefundOwner(wallet, account)).rejects.toThrow(/preimage hashes to/)

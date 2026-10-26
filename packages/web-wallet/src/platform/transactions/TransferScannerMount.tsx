@@ -42,6 +42,7 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { importHistoricActivityOnce } from "../../features/migration/historicActivityImport"
+import { upgradeFirst } from "../../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
@@ -136,6 +137,8 @@ export function TransferScannerMount(): null {
       if (disposed || built || building) return
       building = true
       try {
+        await upgradeFirst.v6MayStart()
+        if (disposed) return
         const token = await tokenService.fetchTokenInformation()
         if (disposed) return
         const coordinator = new WalletSyncCoordinator({

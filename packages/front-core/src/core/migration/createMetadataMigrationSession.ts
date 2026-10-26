@@ -6,6 +6,7 @@ import {
   readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
+  recordNamesOtherAccount,
   SipaSelfResolver,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -98,13 +99,43 @@ export interface MetadataMigrationSessionOptions {
   ): Promise<MetadataMigrationSource>
 }
 
-/** Shared migration composition. The host supplies signing, storage and source generation. */
-export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
+/** The account's L1 OxideAccount, which owns its name and record. */
+async function accountOwner(
+  o: Pick<MetadataMigrationSessionOptions, "client" | "current" | "secretKey">,
+) {
   // Registration helpers also load AccountStorage. Defer them until composition so exporting
   // this factory from core does not initialize storage through a circular barrel import.
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
+  return createOxideL1Reader(o.client).predictAccountAddress(
+    resolveOxideAccountFactory({ tuple: o.current }),
+    deriveBootstrapKey(o.secretKey).address,
+  )
+}
+
+/** Whether the account's L1 record still names another account or rollup. L1 reads only. */
+export async function accountRecordStale(
+  o: Pick<
+    MetadataMigrationSessionOptions,
+    "account" | "current" | "metadataCurrent" | "secretKey" | "client"
+  >,
+): Promise<boolean> {
+  const [destination, owner] = await Promise.all([
+    readBridgeDestination(o.client, o.metadataCurrent ?? o.current),
+    accountOwner(o),
+  ])
+  return recordNamesOtherAccount(
+    o.client,
+    destination.metadataRegistry,
+    owner,
+    o.account.getAddress().toString() as Hex,
+    destination.rollupVersion,
+  )
+}
+
+/** Shared migration composition. The host supplies signing, storage and source generation. */
+export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
   const metadataCurrent = o.metadataCurrent ?? o.current
   const destination = await readBridgeDestination(o.client, metadataCurrent)
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
@@ -138,11 +169,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     ...resolverSelectionPolicy(o.network),
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
-  const bootstrap = deriveBootstrapKey(o.secretKey)
-  const owner = await createOxideL1Reader(o.client).predictAccountAddress(
-    resolveOxideAccountFactory({ tuple: o.current }),
-    bootstrap.address,
-  )
+  const owner = await accountOwner(o)
   const context = {
     ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, o.account.getAddress())),
     selfResolver,

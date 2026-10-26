@@ -304,13 +304,15 @@ export interface Step {
 }
 
 /** The steps card with its rail (Figma 389:31563). */
-export function Stepper({ header, steps }: { header: DetailRow; steps: Step[] }) {
+export function Stepper({ header, steps }: { header?: DetailRow; steps: Step[] }) {
   return (
     <div className="ww-cutover__card ww-cutover__steps" data-testid="cutover-steps">
-      <div className="ww-cutover__row ww-cutover__row--head ww-cutover__steps-head">
-        <span>{header.label}</span>
-        <b>{header.value}</b>
-      </div>
+      {header && (
+        <div className="ww-cutover__row ww-cutover__row--head ww-cutover__steps-head">
+          <span>{header.label}</span>
+          <b>{header.value}</b>
+        </div>
+      )}
       <ol>
         {steps.map((step, i) => (
           <li key={step.title} className="ww-cutover__step" data-state={step.state}>
