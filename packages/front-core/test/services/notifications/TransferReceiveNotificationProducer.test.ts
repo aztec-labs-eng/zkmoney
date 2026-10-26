@@ -322,18 +322,4 @@ describe("TransferReceiveNotificationProducer", () => {
       expect(ids).toEqual(["transfer:receive:0xlive", "transfer:receive:0xreconcile"])
     })
   })
-
-  describe("event filter narrowness", () => {
-    it("accountUpdated does not trigger createIfAbsent", async () => {
-      const { producer, notificationStore } = buildProducer()
-      producer.start()
-      await producer.flush()
-
-      globalEventEmitter.emitAccountUpdated({ accountId: "acc" })
-      await producer.flush()
-      await new Promise((r) => setTimeout(r, 10))
-
-      expect(notificationStore.list()).toHaveLength(0)
-    })
-  })
 })

@@ -1,7 +1,6 @@
 import { AccountState, Transaction, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
-import { globalEventEmitter } from "../services"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import type { IStorageAdapter } from "./adapter"
 
@@ -175,7 +174,7 @@ export class AccountStorage {
     await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(accountState))
   }
 
-  /** Persist an update to the current account. Emits `emitAccountUpdated`. */
+  /** Persist an update to the current account. */
   public async updateAccount(accountState: AccountState): Promise<void> {
     const existing = await this.getAccount()
     assert(existing, "No account to update")
@@ -184,7 +183,6 @@ export class AccountStorage {
       "updateAccount cannot change completeAddress",
     )
     await this.setAccount(accountState)
-    globalEventEmitter.emitAccountUpdated({ accountId: accountState.completeAddress })
   }
 
   /** Convenience: add a WebAuthn-backed account. */

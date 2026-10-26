@@ -56,7 +56,7 @@ import type {
   ITagForwardResolver,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
-import { globalEventEmitter } from "../GlobalEventEmitter"
+import { syncCatchUp } from "src/engine/catchUp"
 import { logger } from "src/utils/logger"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 
@@ -308,7 +308,7 @@ export class TransferEventScanner {
 
     // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
     if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
-      this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
+      this.endCatchUp ??= syncCatchUp.begin()
     }
 
     const readTimeoutMs = this.endCatchUp ? this.catchUpTimeoutMs : this.sourceTimeoutMs
