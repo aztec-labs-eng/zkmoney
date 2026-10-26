@@ -20,7 +20,7 @@ import {
 } from "@obsidion/front-core"
 import { getActiveStorageId, onActiveStorageIdChange } from "./activeStorage"
 import { contactsWriteLock } from "./contactsLock"
-import { requestsView } from "./requests"
+import { getRequests, requestsView } from "./requests"
 import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { webStorage } from "./WebStorageAdapter"
 import { walletStorage, walletStoreGeneration } from "./walletStorage"
@@ -32,9 +32,11 @@ function approvePayers(): void {
   approving = true
   const contacts = ContactStorage.get(webStorage, contactsWriteLock)
   watchPayerApprovals({
-    requests: requestsView,
+    requests: {
+      view: requestsView,
+      markPayerApproved: (id) => getRequests().markPayerApproved(id),
+    },
     rows: activityRows,
-    contacts: contacts.rows,
     approve: (address) => contacts.approveAutoAdded(address),
   })
 }

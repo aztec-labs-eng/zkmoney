@@ -8,7 +8,6 @@ import {
   payersToApprove,
   requestTransition,
   watchPayerApprovals,
-  type ApprovalContact,
   resolveRequests,
   type RequestEvent,
   type RequestPayments,
@@ -16,7 +15,6 @@ import {
   type StoredRequest,
 } from "../../src/engine/requests"
 import { memoryStore, derived } from "../../src/engine/store"
-import type { Sourced } from "../../src/engine/legacyStore"
 import type { TokenTransaction, Transaction } from "../../src/types/transactions"
 import { diskKv } from "./diskKv"
 
@@ -93,6 +91,7 @@ describe("requests store", () => {
       kind: "contact",
       status: "paid",
       fulfillmentTxHash: TX,
+      payerApproved: true,
     })
     expect(requests.latest("b")?.status).toBe("declined")
     kv.setItem(REQUEST_STORAGE_KEY, JSON.stringify({ requests: [request({ id: "c" })] }))
@@ -163,6 +162,17 @@ describe("requestTransition", () => {
           if (applies && event.type === "remind") expect(next?.remindedAt).toBe(7)
         }
       }
+    }
+  })
+
+  it("records a payer's approval once, only on a request that reads paid", () => {
+    const approved = { type: "payerApproved" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status }), approved, resolved)
+      expect(next?.payerApproved, `${status}/${resolved}`).toBe(
+        resolved === "fulfilled" ? true : undefined,
+      )
+      if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
 })
@@ -315,73 +325,99 @@ describe("a request paid before payments were read from the chain", () => {
 })
 
 describe("payersToApprove", () => {
-  const added: ApprovalContact = { address: "0xALICE", autoAdded: true }
-  const payers = (requests: StoredRequest[], rows: Transaction[], contacts: ApprovalContact[]) =>
-    payersToApprove(resolveRequests(requests, { rows, deposits: [] }), rows, contacts)
+  const payers = (requests: StoredRequest[], rows: Transaction[]) =>
+    payersToApprove(resolveRequests(requests, { rows, deposits: [] }), rows)
 
-  it("names the wallet-added sender of the receive that paid an outgoing request", () => {
-    expect(payers([request()], [receive()], [added])).toEqual(["0xalice"])
-    expect(payers([request({ status: "cancelled" })], [receive()], [added])).toEqual(["0xalice"])
+  it("names the sender of the receive that paid an outgoing request, per request", () => {
+    expect(payers([request()], [receive()])).toEqual([{ requestId: REQ, payer: "0xalice" }])
+    expect(payers([request({ status: "cancelled" })], [receive()])).toHaveLength(1)
   })
 
-  it("names nobody already a full contact, unpaid, incoming, or paid by a deposit", () => {
-    expect(payers([request()], [receive()], [{ ...added, autoAdded: undefined }])).toEqual([])
-    expect(payers([request()], [receive()], [{ ...added, addressKind: "ethereum-l1" }])).toEqual([])
-    expect(payers([request()], [], [added])).toEqual([])
-    expect(payers([request({ direction: "incoming" })], [receive()], [added])).toEqual([])
+  it("names nobody for a recorded approval, an unpaid, incoming, or deposit-paid request", () => {
+    expect(payers([request({ payerApproved: true })], [receive()])).toEqual([])
+    expect(payers([request()], [])).toEqual([])
+    expect(payers([request({ direction: "incoming" })], [receive()])).toEqual([])
     const link = request({ kind: "link", contactTag: "", sipaAddress: SIPA })
     const claimed = resolveRequests([link], { rows: [], deposits: [deposit()] })
     const sameHash = receive({ txHash: "0xclaim", requestId: undefined })
-    expect(payersToApprove(claimed, [sameHash], [added])).toEqual([])
+    expect(payersToApprove(claimed, [sameHash])).toEqual([])
   })
 })
 
 describe("watchPayerApprovals", () => {
-  function watch(approve: (address: string) => Promise<unknown>) {
-    const requests = memoryStore(resolveRequests([request()], { rows: [], deposits: [] }))
+  const settle = () => new Promise((resolve) => setTimeout(resolve))
+
+  /** A contacts book where `approve` makes a wallet-added contact full, as `approveAutoAdded` does. */
+  function watch(kv: KvStore = createMemoryKv()) {
+    const { requests, payments } = open(kv)
     const rows = memoryStore<readonly Transaction[]>([])
-    const contacts = memoryStore<Sourced<readonly ApprovalContact[]>>({ loaded: false, value: [] })
-    const stop = watchPayerApprovals({
-      requests: requests.readonly,
-      rows: rows.readonly,
-      contacts: contacts.readonly,
-      approve,
+    const autoAdded = new Map<string, boolean>()
+    const approve = vi.fn(async (address: string) => {
+      if (autoAdded.has(address)) autoAdded.set(address, false)
     })
-    const pay = () => {
-      rows.set([receive()])
-      requests.set(resolveRequests([request()], { rows: [receive()], deposits: [] }))
+    const stop = watchPayerApprovals({ requests, rows: rows.readonly, approve })
+    const receiveAll = (txs: Transaction[]) => {
+      rows.set(txs)
+      payments.set({ rows: txs, deposits: [] })
     }
-    const book = (autoAdded?: boolean) =>
-      contacts.set({ loaded: true, value: [{ address: "0xalice", autoAdded }] })
-    return { pay, book, stop }
+    return { requests, receiveAll, autoAdded, approve, stop }
   }
 
-  it("approves a payer once its contacts load, whatever order its sources arrive in", async () => {
-    const approve = vi.fn(async () => undefined)
-    const { pay, book } = watch(approve)
-    pay()
-    expect(approve).not.toHaveBeenCalled()
-    book(true)
-    expect(approve).toHaveBeenCalledWith("0xalice")
-    await Promise.resolve()
-    book(undefined)
+  it("approves a newly paid request's payer once, and records it", async () => {
+    const { requests, receiveAll, autoAdded, approve } = watch()
+    await requests.add(request())
+    autoAdded.set("0xalice", true)
+    receiveAll([receive()])
+    await settle()
+    expect(autoAdded.get("0xalice")).toBe(false)
+    expect(requests.latest(REQ)?.payerApproved).toBe(true)
+    receiveAll([receive(), receive({ id: "b", txHash: "0xb", requestId: undefined })])
+    await settle()
     expect(approve).toHaveBeenCalledTimes(1)
   })
 
+  it("leaves a deleted payer that an unrelated transfer adds back as the wallet added it", async () => {
+    const { requests, receiveAll, autoAdded } = watch()
+    await requests.add(request())
+    autoAdded.set("0xalice", true)
+    receiveAll([receive()])
+    await settle()
+    // Deleted, then added back by a transfer that pays no request.
+    autoAdded.set("0xalice", true)
+    receiveAll([receive(), receive({ id: "b", txHash: "0xb", requestId: undefined })])
+    await settle()
+    expect(autoAdded.get("0xalice")).toBe(true)
+  })
+
   it("approves again on the next change after an approval failed, and stops when told", async () => {
-    const approve = vi.fn().mockRejectedValueOnce(new Error("locked")).mockResolvedValue(undefined)
+    const { requests, receiveAll, approve, stop } = watch()
+    approve.mockRejectedValueOnce(new Error("locked"))
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const { pay, book, stop } = watch(approve)
-    book(true)
-    pay()
-    await new Promise((resolve) => setTimeout(resolve))
-    book(true)
+    await requests.add(request())
+    receiveAll([receive()])
+    await settle()
+    expect(requests.latest(REQ)?.payerApproved).toBeUndefined()
+    receiveAll([receive(), receive({ id: "b", txHash: "0xb", requestId: undefined })])
+    await settle()
     expect(approve).toHaveBeenCalledTimes(2)
+    expect(requests.latest(REQ)?.payerApproved).toBe(true)
     stop()
-    await new Promise((resolve) => setTimeout(resolve))
-    book(true)
+    await requests.add(request({ id: "next" }))
+    receiveAll([receive(), receive({ id: "c", txHash: "0xc", requestId: "next" })])
+    await settle()
     expect(approve).toHaveBeenCalledTimes(2)
     warn.mockRestore()
+  })
+
+  it("never approves the payer of a request paid before the migration", async () => {
+    const kv = createMemoryKv()
+    const paid = { ...request(), status: "fulfilled", fulfillmentTxHash: TX }
+    kv.setItem(REQUEST_STORAGE_KEY, JSON.stringify({ requests: [paid] }))
+    const { requests, receiveAll, approve } = watch(kv)
+    await requests.ready
+    receiveAll([receive()])
+    await settle()
+    expect(approve).not.toHaveBeenCalled()
   })
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
@@ -391,13 +427,7 @@ describe("watchPayerApprovals", () => {
     const requests = createRequests({ kv: disk.kv, payments })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)
-    watchPayerApprovals({
-      requests: requests.view,
-      rows: activity.rows,
-      contacts: memoryStore({ loaded: true, value: [{ address: "0xalice", autoAdded: true }] })
-        .readonly,
-      approve,
-    })
+    watchPayerApprovals({ requests, rows: activity.rows, approve })
     const { txHash, from, senderL2Address, requestId, amountAtomic, token, timestamp } = receive()
     const payment = {
       txHash,

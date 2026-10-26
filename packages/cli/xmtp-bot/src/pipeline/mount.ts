@@ -175,9 +175,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   })
   const requests = botRequests(storage.kv, transactions)
   watchPayerApprovals({
-    requests: requests.view,
+    requests,
     rows: transactions.rows,
-    contacts: contacts.rows,
     approve: (address) => contacts.approveAutoAdded(address),
   })
   if (hooks?.onRequestStatus) watchRequestStatus(requests, hooks.onRequestStatus)
