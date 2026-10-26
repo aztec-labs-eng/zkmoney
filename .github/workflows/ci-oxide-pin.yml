@@ -11,9 +11,6 @@ name: CI — Oxide Pin On main
 # `vendor/oxide` conflict that neither side could resolve — a submodule holds
 # one value, and no single SHA satisfied both branches.
 #
-# `v6` is the long-lived Aztec v6 branch, which tracks oxide's `next`, so a PR
-# into `v6` and a push to it check the pin against oxide's `next` instead.
-#
 # Escape hatch: the `pin-pre-merge` label. It records a deliberate pre-merge pin
 # rather than hiding it, and has to come off before the PR can go in.
 on:
@@ -30,7 +27,7 @@ concurrency:
 
 jobs:
   pin-on-main:
-    name: vendor/oxide pin is on ${{ (github.base_ref || github.ref_name) == 'v6' && 'next' || 'main' }}
+    name: vendor/oxide pin is on main
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Drafts are exempt for the same reason feature branches are: the pin is
@@ -43,9 +40,8 @@ jobs:
       # check reads ancestry from the API, so oxide is never cloned.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Assert the pin is on the oxide branch
+      - name: Assert the pin is on oxide main
         env:
-          OXIDE_BRANCH: ${{ (github.base_ref || github.ref_name) == 'v6' && 'next' || 'main' }}
           # Same org, but the default GITHUB_TOKEN is still scoped to this
           # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
           # the oxide read access every submodule checkout needs, so it is the
