@@ -20,10 +20,11 @@ import {
   type ReadonlyStore,
   type Registrations,
   type Requests,
+  type SipaProcessingObserver,
   type Sourced,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { bridgeActivityFeed, processingObserver } from "../../features/deposit/sipaProcessing"
+import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import {
   getPendingStore,
   replacedRegistrationRecords,
@@ -64,9 +65,13 @@ export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingS
 const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
-export function feedSources(activity: Activity, requests: Requests): ReadonlyStore<FeedSources> {
+export function feedSources(
+  activity: Activity,
+  requests: Requests,
+  observer: SipaProcessingObserver | undefined,
+): ReadonlyStore<FeedSources> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
-  bridgeActivityFeed()
+  bridgeActivityFeed(observer)
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
     get: refundsInFlight,
     subscribe: onRefundInFlightChanged,
@@ -80,7 +85,7 @@ export function feedSources(activity: Activity, requests: Requests): ReadonlySto
       upgradesStore(),
       savingsMoves(),
       oldVersionWithdrawalRecords(),
-      processingStates(depositRecords(), processingObserver()),
+      processingStates(depositRecords(), observer),
       refunds,
       syncCatchUp.status,
       wallClock,

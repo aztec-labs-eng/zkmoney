@@ -25,11 +25,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ rpId: "localhost" }),
-  // A commit opens the session, whose deposit observer waits on the profile.
-  onConfigBooted: () => () => {},
-}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,

@@ -32,14 +32,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {},
 }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ nodeEndpointDigest: "digest" }),
-  onConfigBooted: () => () => {},
-}))
-// The session approves payers from the contact book, which reads this adapter.
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
-  webStorage: { getItem: async () => null },
-}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDigest: "digest" }) }))
 
 const { PaylinkClaimMount } = await import("../src/features/notifications/PaylinkClaimMount")
 const { activeAccount, closeSession, openSession } = await import("../src/platform/session")

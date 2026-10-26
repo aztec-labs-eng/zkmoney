@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { createActivity, createMemoryKv, prefixedKv, type KvStore } from "@obsidion/front-core"
 import { closeSession, openSession, openedSession, session } from "../src/platform/session"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 
-const account = (id: string | null) => ({ id, prefix: id ? `${id}.` : "" })
+// A page serves one account: every test here opens "a" as it.
+const a = { id: "a", prefix: "a." }
+const anonymous = { id: null, prefix: "" }
 
 const token = {
   address: "0xt",
@@ -30,45 +33,73 @@ const commitRow = (kv: KvStore, prefix: string, id: string) =>
     pending(id),
   )
 
-afterEach(closeSession)
+afterEach(() => {
+  closeSession()
+  vi.restoreAllMocks()
+})
 
 describe("openSession", () => {
-  it("keeps each account's rows under its namespace", async () => {
+  it("keeps the account's rows under its namespace", async () => {
     const kv = createMemoryKv()
-    await openSession(account("a"), kv).activity.insertPending(pending("op-a"))
+    await openSession(a, kv).activity.insertPending(pending("op-a"))
     expect(kv.getItem("a.acct/activity/op-a")).not.toBeNull()
     closeSession()
-    expect(openSession(account("b"), kv).activity.rows.get()).toEqual([])
+    expect(openSession(anonymous, kv).activity.rows.get()).toEqual([])
   })
 
   it("returns the open session for the same account", () => {
     const kv = createMemoryKv()
-    const first = openSession(account("a"), kv)
-    expect(openSession(account("a"), kv)).toBe(first)
+    const first = openSession(a, kv)
+    expect(openSession(a, kv)).toBe(first)
     expect(session()).toBe(first)
   })
 
-  it("keeps an account's session open when another account signs in: the page reloads first", () => {
+  it("never opens another account's session on this page, and says so", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
     const kv = createMemoryKv()
-    const a = openSession(account("a"), kv)
-    expect(openSession(account("b"), kv)).toBe(a)
-    expect(openedSession.get()).toBe(a)
+    const first = openSession(a, kv)
+    expect(openSession({ id: "b", prefix: "b." }, kv)).toBe(first)
+    // Signed out in between: the page still served "a".
+    closeSession()
+    const open = openSession(anonymous, kv)
+    expect(openSession({ id: "b", prefix: "b." }, kv)).toBe(open)
+    expect(openedSession.get()?.account.id).toBeNull()
+    expect(error).toHaveBeenCalledTimes(2)
   })
 
   it("replaces the anonymous session with the first account's, and the old one stops hearing", async () => {
     const kv = createMemoryKv()
-    const anonymous = openSession(account(null), kv)
-    await anonymous.activity.ready
-    const a = openSession(account("a"), kv)
-    expect(a).not.toBe(anonymous)
-    expect(session()).toBe(a)
+    const before = openSession(anonymous, kv)
+    await before.activity.ready
+    const after = openSession(a, kv)
+    expect(after).not.toBe(before)
+    expect(session()).toBe(after)
     await commitRow(kv, "", "op-late")
-    expect(anonymous.activity.rows.get()).toEqual([])
+    expect(before.activity.rows.get()).toEqual([])
+  })
+
+  it("starts an anonymous session's bell writer only once its bell is read", async () => {
+    const open = openSession(anonymous, createMemoryKv())
+    open.activity.upsertScanned({
+      action: "receive",
+      txHash: "0xbacc",
+      from: "alice",
+      senderL2Address: "0xa11ce",
+      to: "me",
+      token,
+      amountAtomic: 1_000_000n,
+      timestamp: Date.now(),
+    })
+    await walletStorage.flush()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(open.notifications.state.get().size).toBe(0)
+    expect(open.bell.get().sources.rows).toHaveLength(1)
+    await vi.waitFor(() => expect(open.notifications.state.get().size).toBe(1))
   })
 
   it("hears its namespace until it closes, then throws on every read", async () => {
     const kv = createMemoryKv()
-    const open = openSession(account("a"), kv)
+    const open = openSession(a, kv)
     await open.activity.ready
     await commitRow(kv, "a.", "op-1")
     expect(open.activity.rows.get().map((r) => r.id)).toEqual(["op-1"])
