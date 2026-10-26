@@ -211,16 +211,16 @@ These are the things that cost real time to learn. Several of them are not visib
 **Recovery and privacy**
 
 - **Anything a fresh device needs must be recoverable from the master secret plus chain data.** This is why address-derived contact tagging is held (L2BEAT follow-up).
-- **Classify all local data as authoritative or a rebuildable cache.**
-  - Cache: history, balances, SIPA observations, withdrawals, cursors.
-  - Authoritative: operations, broadcast ledger, pending registration, hand-out stamps, upgrade approvals, contacts, requests, notifications, preferences.
+- **Migrate only what the chain can't give back.**
+  - Rebuildable, so a new schema version migrates it to empty and the scan refills it: history, balances, SIPA observations, withdrawals, cursors.
+  - Carried forward by its store's migration: operations, broadcast ledger, pending registration, hand-out stamps, upgrade approvals, contacts, requests, notifications, preferences.
 
-**Generations**
+**Generations** (§4.2)
 
-- **The chain decides which generation is current** (rollup version cross-checked against the registry); the manifest's status is a hint.
-- **Saved migration records never store the portal, recipient or asset**; they are re-derived each pass.
+- **"Current" comes from the chain and the registry**, never from a date in code or the manifest's status.
+- **Migration records store their coordinates and verify them on every pass.**
 - **A probe that throws means "unknown", never "none".**
-- **Only plain data crosses into another generation's code.**
+- **Only primitive data crosses into another generation's code.**
 - **Refuse stub refund circuits in production.**
 
 **Product**
@@ -248,102 +248,209 @@ Gateways disappear. Domain services take a `Session` (§4.6) as an argument, ins
 
 Before porting anything under `front-core/src/oxide`, check which parts are generic Oxide client logic. Those parts go upstream per the CLAUDE.md rule; only the wallet-specific parts move into the engine.
 
-### 4.2 Generations (first-class from day one)
+### 4.2 Generations
+
+Done last, in its own slice (§10).
+
+- **A generation is an Aztec runtime** (version plus pinned bundle). It holds rollups, and a rollup holds deployments, one per asset: an Oxide portal, its contracts and frozen artifacts. Store and PXE database names derive from the rollup (and the node, for a custom one).
+- **A transition is per portal pair,** source portal to destination portal: DAI goes to Main, sUSDS to Savings. Each account also has one identity step (L1 record update plus FPC bootstrap) that its funds transitions wait on. An account with nothing to move still runs it.
+- **"Current" is four answers, never a date in code.** From the chain: is this portal frozen, is this account's L1 record stale, which runtime does this node need. From the registry: the scheduled freeze time, so the old app stops writing before L1 freezes.
+- **Generations come from a registry agreed with Oxide, pinned by sha256.** It allows transitions published after a release (a destination turns its migration on later).
+- **Each generation has its own account address.** The session holds one address per generation, and sign-in checks each against its own derivation.
+- **Only the canonical generation carries funds.** Retired ones open on demand, to read and to prove refunds.
+- **Artifacts resolve by class id and sha256.**
+- **A generation on another Aztec version runs in its pinned bundle.** Only primitive data crosses, with calls both ways: signing calls back to the page, since WebAuthn does not run in workers. A worker per generation is the target, not yet proven (nested workers and OPFS on Safari).
+- **A migration is a declared transition with one driver.** Funds arrive through the deposit pipeline.
+- **Migration records store coordinates and verify them on every pass** (portal, recipient, asset). Sent operation bytes are stored: proofs are not deterministic, so a re-send must be byte-identical.
+- **A retired generation's history rebuilds only with its own code,** from the master secret, the passkey public key and an archive node. Payment links no transfer announces and per-device approvals cannot be rebuilt.
 
 ```ts
-interface ArtifactPin { name: string; classId: string; sha256: string }
-interface Generation {
-  id: string                                   // "mainnet-v6"
-  runtime: { aztecVersion: string; bundle: "embedded" | { url: string; sha256: string } }
-  rollup: { version: bigint; address: Address; l1ChainId: number }
-  nodeUrls: string[]
-  oxide: { manifestUrl: string; portal: Address }
-  contracts: Record<ContractName, { address?: AztecAddress; classId: string }>
-  artifacts: ArtifactPin[]                     // frozen, content-addressed; bundled copies are a cache
-  status: "canonical" | "live" | "frozen" | "closed"
+const v5: Generation = {
+  id: "mainnet-v5",
+  runtime: { aztecVersion: "5.2.0", bundle: { url: ".../generation-v5.js", sha256: "…" } },
+  rollups: [{
+    version: 1n, address: "0x…", l1ChainId: 1, nodeUrls: ["https://…"],
+    deployments: [
+      { asset: "DAI",   portal: "0x…", artifacts: [{ name: "Token", classId: "0x…", sha256: "…" }] },
+      { asset: "sUSDS", portal: "0x…", artifacts: […] },
+    ],
+  }],
+  freezeAt: 1_793_000_000_000,   // from the registry; the chain confirms each portal froze
 }
-interface Transition { from: string; to: string; kind: "live-same-rollup" | "frozen-same-runtime" | "frozen-cross-runtime" }
-interface GenerationRegistry { generations: Generation[]; transitions: Transition[] }  // fetched at runtime, sha-pinned
-interface OpenGeneration { gen: Generation; node: AztecNode; readOnly: boolean }        // the session holds N
+
+// one identity step per account, then one transition per portal pair
+await upgradeIdentity({ from: v5, to: v6, account })
+await migrate({ from: v5.dai, to: v6.main, account })      // refund proof in v5's bundle → deposit pipeline
+await migrate({ from: v5.susds, to: v6.savings, account })
 ```
 
-- **One registry, fetched at runtime and pinned by sha256,** replaces all eight current notions of a generation.
-- **The storage namespace and the PXE store name derive from `Generation`.** No other code builds them.
-- **Retired generations open lazily:** read-only, and only for residual probes or a migration run.
-- **A frozen generation on another Aztec major runs through the pinned bundle (`feat/v6`'s `generation-v5`),** ideally in a Worker so the secret and the second WASM heap stay out of the page.
-- **Migration is one driver chosen by `Transition.kind`.** It reuses the deposit pipeline for destination SIPAs. Detection becomes "frozen generations that hold residuals", and the UI derives from that.
+Where the v6 branch stands against this model:
+
+| | Point | On v6 |
+|---|---|---|
+| Holds | One driver; funds through the deposit pipeline; artifacts by class id and sha256; pinned bundle; per-pass verification; generations passed in (sdk, front-core) | `advanceMetadataMigration`, `directMigrationDeposits`, `generation-v5` |
+| Cheap | Worker around the typed bundle session; one transition kind for both flows; registry grown from `WalletSourceRollup`; web-wallet globals into a session object; migrate-at-open for run records | seams exist |
+| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into `kv.batch` | future slices |
 
 ### 4.3 Persistence
 
-- **Keep `walletStorage`'s kernel semantics:** in-memory mirror, sync reads, ordered commits, `batch`, `flush`.
-- **Above it, typed collections, one row per record** (no whole-collection blobs):
-
-```ts
-interface Collection<T> {
-  name: string
-  scope: "device" | "account"                  // namespace is structural: acct/<storageId>/<name> | device/<name>
-  kind: "authoritative" | "cache"              // cache: wiped on version change; authoritative: migrated
-  version: number
-  codec: Codec<T>                              // bigint as decimal string, hex lowercased, one helper
-  migrate?: (from: number, row: unknown) => T  // runs once at open, in one transaction
-}
-```
-
-- **One change stream:** `onCommit`, filtered per collection.
+- **Keep `walletStorage`'s kernel:** one OPFS sqlite database per rollup, reads sync from memory, writes committed in call order. A failed write drops out of every read.
+- **A persistent store keeps one key per record** (`acct/‹name›/‹id›` under the account's prefix), with its schema version in `acct/meta/‹name›`. There are no whole-collection blobs.
+- **A persistent store holds saved records only.** It updates when a write lands. A writer reads its latest write, saved or not, through `latest(id)`.
+- **A new schema version runs the store's `migrate` at open, in one transaction.** Data the chain can rebuild migrates to empty (`migrate: () => ({ records: [] })`) and the scan refills it; data it cannot is carried forward. A failed migration runs again until it lands, keeping writes made since. The old key is kept for one release.
+- **Migrate only what the chain can't give back.**
+- **`put` saves in the background.** `kv.batch` saves several writes as one transaction and resolves once they are durable; await it before anything irreversible.
+- **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
 - **Device keys** (≤10) live behind one typed `localStorage` helper. **Cross-navigation stashes** go through one `sessionStorage` helper.
-- **Nothing else touches storage.** A lint rule bans direct `localStorage` and `walletStorage` access outside the kernel, replacing the AST test `rollupStorageScope.test.ts`.
-- **Size:** about 1k LOC, against today's ~3.5–4k of persistence plumbing.
+- **Nothing else touches storage.** A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage.
 
-### 4.4 State: one primitive, one owner per value
+### 4.4 State
+
+**Rules**
+
+1. **One owner per value.** Each value lives in one store, and only that store writes it. `createRequests` keeps its persistent store; the outside gets a view and named actions.
+2. **Screens only read.** A screen reads a view with `useStore` and calls actions.
+3. **Computed values are never stored.** A request's "paid" is computed from its payments.
+4. **React never writes engine state.** A store gets its inputs when it is built (§4.6), never from an effect.
+5. **Each record type changes state through one `<record>Transition`.** A fence (a guard that drops a stale or out-of-order event) lives only there, so every write path gets it.
+6. **A store shows saved records only.** A writer reads its own pending write through `latest(id)`; a failed write never shows anywhere.
+7. **Writes that form one fact save together, in one `kv.batch`.** A scan pass's rows and its cursor land together, or neither does.
+8. **On abort, a run releases everything it holds, and every wait ends.**
+9. **Records hold codes, never English:** `failure: { code: "tx.interrupted" }`.
+10. **Amounts are bigint until they are formatted on screen.**
+11. **A tx hash is durable before the node sees the tx.** After submit, "unsure" means "it exists".
+12. **A fresh device rebuilds from the chain plus the master secret.** Local-only data is named and small.
+13. **One tab, one account per page.** No cross-tab code; switching account reloads the page.
+14. **A generation is passed in, never read from a global.**
+15. **A change deletes what it replaces.** No shims, no parallel paths.
+16. **No accidental complexity.** When a bug class recurs, delete the layer that causes it instead of adding a primitive to patch it.
+
+**How state is built**
+
+One domain, from disk to screen: payment requests. A request is created from a contact chat ("Request"), the Receive screen's code, or a request link. It is paid when funds arrive one of two ways: a private transfer that carries its id (filed as an activity row) or an Ethereum deposit to its address that gets claimed (a SIPA deposit). So "paid" is computed from those two, never stored.
 
 ```ts
-interface Store<T> { get(): T; subscribe(fn: () => void): () => void; readonly hydrated: boolean }
-function useStore<T, S>(store: Store<T>, select: (t: T) => S, eq?: (a: S, b: S) => boolean): S
+// 1. Where an account's data lives: its own slice of the wallet database.
+const kv = prefixedKv(walletStorage, account.prefix)
+
+// 2. The records: one key per request, saved on disk.
+//    saved — a store whose value is the saved requests; a write shows once it lands.
+//    saved.latest(id) — the latest write, saved or not: what a writer reads.
+const saved = persistentStore<StoredRequest>(kv, {
+  scope: "acct", name: "requests", version: 2,
+  migrate: (from, saved, kv) => ({ records: legacyRequests(kv.getItem(REQUEST_STORAGE_KEY)) }),
+})
+
+// 3. What pays a request: the account's activity rows and its SIPA deposits.
+//    derived(inputs, fn) — a store whose value is fn(inputs), recomputed when an input changes.
+const payments = derived([activity.rows, deposits.list], (rows, deposits) => ({ rows, deposits }))
+
+// 4. The view the screens read: every request with its status. Computed, never stored.
+const list = derived([saved], (requests) =>
+  [...requests.values()].sort((a, b) => a.createdAt - b.createdAt))
+const view = derived([list, payments], resolveRequests)
+
+// 5. A write: through the transition, durable when the promise resolves.
+async function cancel(id: string) {
+  const row = saved.latest(id)
+  if (!row) return { applied: false }
+  const paid = row.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
+  const next = requestTransition(row, { type: "cancel" }, paid ? "fulfilled" : row.status)
+  if (!next) return { applied: false }
+  await kv.batch(() => saved.put(id, next))
+  return { applied: true }
+}
+
+// 6. The account's stores are built once per page, after sign-in.
+function openSession(account: Account) {
+  const kv = prefixedKv(walletStorage, account.prefix)
+  const activity = createActivity({ kv })
+  const deposits = createDeposits({ kv })
+  const requests = createRequests({
+    kv,
+    payments: derived([activity.rows, deposits.list], (rows, deposits) => ({ rows, deposits })),
+  })
+  return { kv, activity, deposits, requests }
+}
+
+// 7. A screen: reads a view, calls an action. It never builds or writes a store.
+const { requests } = useSession()
+const all = useStore(requests.view)
+<button onClick={() => requests.cancel(id)}>Cancel</button>
 ```
 
-Rules:
+Steps 1–5 are `createRequests`, trimmed. Steps 6–7 are the target shape: `openSession`, `useSession` and `createDeposits` replace today's wiring (§12).
 
-1. **Each domain has one store, and that store is its only writer:** balances, transactions, operations, deposits, withdrawals, requests, contacts, savings, registration, generations. Stores load from collections and write through them. `hydrated` belongs to the store, never to a hook.
-2. **Derived values are pure selectors, never state:** the activity feed, arriving funds, balance + arriving, notification text, contact chat. They work in bigint end to end. A screen is `useStore(store, selector)` plus local UI state.
-3. **No event bus.** "Something happened" is a record in a store. Analytics subscribes to store transitions in one module.
-4. **Component-local state is limited** to form input, focus and sheet open/closed. Anything two screens read goes in a store.
-5. **Hooks never return JSX.** Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine: `(state, event) → state` plus effect descriptors. Each screen renders one machine state. No library is needed.
-6. **One shared clock store** replaces the six `setNow(Date.now())` intervals.
+**Primitives**
+
+| Primitive | What it is |
+|---|---|
+| `memoryStore(initial)` | A value in memory, gone on reload: `get`, `set`, `subscribe`. Its owner keeps it and hands out `.readonly`. Values are immutable: write a new object. |
+| `derived(inputs, fn)` | A store whose value is `fn(inputs)`. Recomputes only when an input changed; `fn` is pure. |
+| `batch(fn)` | Several store writes, heard as one change. |
+| `persistentStore(kv, spec)` | Records saved on disk, as a store: its value is the saved records by id. `latest(id)` is the writer's read; `put` and `remove` write; `ready` settles once the open's migration is saved. Versioned; migrates at open. |
+| `kv.batch(fn)` | Several disk writes as one transaction; resolves once they are saved. |
+| `useStore(store, select?)` | The React read. Re-renders when the selection changes. |
+
+`memoryStore` or `persistentStore`? If losing it on reload would be wrong, it is persistent. If it is rebuilt every session anyway (a running flag, sync progress, the clock), it is a memory store.
+
+Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
 
 ### 4.5 Task runtime (generalized `bootPriority`)
 
+- **The runtime runs every background job.** A task declares its boot stage, cadence and backoff. The runtime owns timers, visibility, single flight, persisted backoff and the abort signal.
+- **Runs are idempotent.** Running one twice gives the same state.
+- **Progress saves with its records, in one `kv.batch`.**
+- **A watcher that writes, sends or rings acts on saved records only,** which is what every store holds.
+- **Durable jobs are ledgers that check the chain (`landed()`) before every attempt.**
+- **Boot reconciles saved hashes before it fails anything.** A probe that throws means "unknown", never "none".
+- **Every wait inside a run uses `within(work, label, { ms, signal })`,** so it ends on its work, its timeout or the abort.
+
 ```ts
-type Stage = "notes" | "deposits" | "settled" | "history" | "restore"
-interface TaskDef<C = unknown> {
-  id: string
-  stage: Stage                                 // waits are bounded
-  after?: string[]                             // first clean run of these
-  needs: ("unlocked" | "pxeReady" | "online" | "visible")[]
-  cadence: { visible: number; hidden: number | "pause"; idle?: number } | "once" | "onWake"
-  backoff?: { baseMs: number; maxMs: number }  // persisted nextAttemptAt
-  settles?: Stage
-  run(ctx: TaskCtx<C>): Promise<{ active: boolean }>  // idempotent; single-flight + rerun-if-woken
-}
-interface TaskCtx<C> {
-  signal: AbortSignal
-  cursor?: C
-  commit(next: C): Promise<void>               // only after the pass's writes land
-  pxe<T>(prio: "user" | "background", job: () => Promise<T>): Promise<T>  // the one PXE lane
-  wake(id: string): void
-}
+runtime.define({
+  id: "transferScan",
+  cadence: 5_000,                               // while visible; paused while hidden
+  backoff: { baseMs: 10_000, maxMs: 60_000 },   // persisted
+  run: async ({ signal, woken }) => {
+    if (!(await scanner.pass({ full: woken, signal }))) throw new WalletError("scan.incomplete")
+  },
+})
+runtime.wake("transferScan")                    // joins a run in flight
 ```
 
 - **About 18 tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, registration, migration probe, savings, XMTP inbox, XMTP device sync, and others.
-- **No `*Mount` components.** The session starts the runtime on unlock and stops it on lock.
-- **The user's own transaction goes through `ctx.pxe("user")`.** That makes the PXE ordering explicit, instead of four gates plus a comment.
+- **No `*Mount` components.** The session starts the runtime after sign-in.
 - **Task state feeds a store,** so "Syncing deposits" and progress rows are selectors.
-- **Durable jobs** (operations, broadcasts) are tasks over their ledger.
 - **One sponsored-transaction primitive** (`runSponsored(op, build)`) with one stage type replaces the six copies.
 - **Size:** about 1k LOC for the runtime plus ~40 LOC per task definition, against today's ~5.5–6k of plumbing.
 
+**Operation lifecycle.** Every flow shows when the tab can't be closed, shows when it can, and resumes after a reload.
+
+| From | Event | To |
+|---|---|---|
+| local | tx hash saved (durable) | sent: the tab may close |
+| local | never proved, or the tab closed before the hash was saved | dropped |
+| sent | mined | settled |
+| sent | the chain says reverted | failed |
+| settled | a reorg demotes the block | sent |
+
+**PXE and boot**
+
+- **The PXE runs one job at a time.** All PXE work goes through one lane, the user's transaction first and background work second: `ctx.pxe("user", …)`, `ctx.pxe("background", …)`.
+- **One user transaction at a time.** There is no transaction queue.
+- **Boot order is one table, `BOOT_ORDER`.** Each task names its stage, and every stage wait has a timeout.
+- **Boot is done when the app is operational:** the balance is settled and history is loaded.
+
+| Stage | Reached when | Waiting for it | Timeout |
+|---|---|---|---|
+| notes | first balance read | SIPA pass, Savings, broadcasts, reorg sync, XMTP | scan catch-up |
+| restore | notes while catching up, else settled | Savings moves, withdrawal rescan | none of its own |
+| settled | first SIPA pass done | paylink rescan, migration probe, registration discovery | 60 s after notes |
+| history | activity scan reached head | deposit pool fill | 60 s after settled |
+
 ### 4.6 Session
 
-One object passed explicitly: `{ registry, generations: OpenGeneration[], storage, stores, runtime, config, sdk, errors }`. One React context exposes it. This replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
+`openSession(account)` builds the account's stores once per page, after sign-in, and one React context (`useSession`) hands them down. Each store gets its inputs there, as other stores. Switching account reloads the page, so nothing follows an account change: there is no `switched` and no `getX()` getter. The session also carries what was global (registry, open generations, runtime, config, sdk), which replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
 
 ### 4.7 Errors
 
@@ -394,9 +501,12 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
   - tests that grep source (architecture rules become lint or dependency-cruiser rules);
   - copy pinning, snapshots and `*ForTests` exports;
   - test files over 600 lines.
+- **Required tables:** every `<record>Transition` is tested as every event against every state. Every task has a start, hide, stop, restart and show table. Every source a screen waits on has a test where it arrives late.
+- **Every write path has a failed-save test:** a save that fails produces no action, and the retry that lands does (`diskKv` with `fail(true)`).
+- **e2e reads the screen, never storage.** An e2e assertion never changes to make a test pass.
 - **Upstream drift tests are the only allowed reads outside the package**, per CLAUDE.md.
 - **Any suite not in CI is deleted.**
-- **A fix commit adds a test at the lowest layer that would have caught the bug.**
+- **A fix commit adds a test at the lowest layer that would have caught the bug,** and the test fails without the fix.
 
 **Targets**
 
@@ -413,7 +523,7 @@ Source LOC per area. The "Today" column includes wallet-only sdk code: that code
 
 | Area | Today (≈) | Target (≈) |
 |---|---|---|
-| Kernel primitives: storage kernel, `Store<T>`, task runtime, session, errors, generation registry | ~10k of plumbing spread across everything | 3–3.5k |
+| Kernel primitives: storage kernel, stores, task runtime, session, errors, generation registry | ~10k of plumbing spread across everything | 3–3.5k |
 | Onboarding, sign-in, passkeys (incl. passkey-web) | 33k | 13–15k |
 | SIPA deposit + broadcasts | 16k | 7–8k |
 | Withdraw | 11k | 5–6k |
@@ -448,7 +558,7 @@ Domain stores and their selectors count in their feature rows. The overlap betwe
 
 ## 8. Build order
 
-This follows your order. Generations and errors move earlier because storage namespacing and stored records depend on them. Each phase ends with its engine tests green and lint rules on.
+This is the clean-room order. The in-place path in §10 replaces it, and there generations come last, in their own slice. Each phase ends with its engine tests green and lint rules on.
 
 **Phase 0: Ground rules.** Add the ESLint config (no JSX literals, no `.catch(() => {})`, no `vi.mock` of workspace modules, a ban on direct storage access, dependency boundaries) and the test policy. Create the `wallet-engine` package in the graph (`pnpm graph:check`).
 
@@ -458,10 +568,10 @@ This follows your order. Generations and errors move earlier because storage nam
 
 **Phase 2: Persistence kernel.**
 - Port `walletStorage`.
-- Add collections, the codec, schema versions with migrations at open, the authoritative/cache split, and the device and session helpers.
+- Add persistent stores, the codec, schema versions with migrations at open (rebuildable data migrates to empty), and the device and session helpers.
 
 **Phase 3: Store primitive and domain stores.**
-- `Store<T>`, `useStore`, and stores for balances, transactions, operations, contacts, requests, registration and generations.
+- `memoryStore`, `derived`, `useStore`, and stores for balances, transactions, operations, contacts, requests, registration and generations.
 - Selector modules for activity and the balance.
 
 **Phase 4: Task runtime.**
@@ -487,7 +597,7 @@ This follows your order. Generations and errors move earlier because storage nam
 
 **Phase 8: Journeys and cutover.**
 - Playwright journeys.
-- The importer for authoritative collections from the old `wallet_<rollupVersion>` DB, written as a declared migration.
+- The importer for the stores the chain cannot rebuild, from the old `wallet_<rollupVersion>` DB, written as a declared migration.
   - Under option 1 in §9 (v6-native), the new app opens a different DB, so the importer just reads across.
   - Under the alternative (build on v5), both apps would use the same DB name, so the new app needs either a distinct name or an in-place migration.
 - Run both apps in parallel on staging, then cut over.
@@ -499,7 +609,7 @@ Taken 2026-10-22:
 1. **v6-native.** The new wallet targets v6. v5 is the first frozen generation, reached through `generation-v5`.
 2. **No feature cuts.** The source target is the same-surface one (§6): −55–58% on source, about −75% overall.
 3. **Fresh start at cutover.** No importer. Phase 8 drops the importer.
-4. **State tooling: to be investigated.** The vertical slice compares a hand-rolled `Store<T>` with a library behind the same selector API.
+4. **State tooling: to be investigated.** The vertical slice compares the hand-rolled stores (§4.4) with a library behind the same selector API.
 5. **Copy as plain TS.** Each screen gets a colocated `Foo.copy.ts` (`as const`). JSON with a generator was tried first and dropped as extra machinery.
 6. **The generation registry moves in tandem with Oxide.** The schema is agreed with Oxide and extends their manifest; it is not a wallet-only document.
 
@@ -522,10 +632,10 @@ The options as first written:
    - the Electron desktop app (5.4k) sits outside this scope;
    - dropping retired-generation refunds entirely would remove the migration driver (3–4k), which is a product and protocol call.
 3. **Local state at cutover.**
-   - Recommended: one importer for the authoritative collections. Contacts, requests and in-flight operations cannot be rebuilt from chain.
-   - Alternative: require in-flight operations to settle and start caches fresh, as #2107 did.
+   - Recommended: one importer for the stores the chain cannot rebuild. Contacts, requests and in-flight operations cannot be rebuilt from chain.
+   - Alternative: require in-flight operations to settle and start every rebuildable store fresh, as #2107 did.
 4. **State tooling.**
-   - Recommended: a hand-rolled `Store<T>` (~150 LOC) plus typed reducers.
+   - Recommended: hand-rolled stores (~150 LOC) plus typed reducers.
    - Alternatives: zustand or XState.
 5. **Copy format for non-engineers.**
    - `.copy.ts` edited in the GitHub editor (recommended, type-checked);
@@ -546,20 +656,20 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 
 - Storage migrations are forward-only and run at DB open, in one transaction.
 - Old keys stay for one release, so a rollback still reads valid data.
-- A cache can be wiped and rebuilt, which costs one fresh-device replay of about 20 s.
-- Authoritative collections need real migrations here. Decision 3 ("fresh") covers only the v6 cutover.
+- A store the chain can rebuild migrates to empty, which costs one fresh-device replay of about 20 s.
+- Stores the chain cannot rebuild need real migrations here. Decision 3 ("fresh") covers only the v6 cutover.
 
 **Slice order**
 
 1. **Activity, balance and the transfer-scan task.**
    - Size: 9.5k source LOC in 27 files, 138 commits since June. Only 12 of these files (~213 lines) differ on `feat/v6`.
    - Deletes: `TxLifecycleService`, `PendingTxStore`, `TransactionTracker`, `GlobalEventEmitter`, `useTransactions`/`usePendingTx`, the notification producers and the triple `useActivityEntries`.
-   - Builds: the storage collections, `Store<T>` with selectors (where the decision-4 comparison runs), the first runtime task, error codes for stored rows, and JSON copy for the row wording.
+   - Builds: persistent stores, `memoryStore` and `derived` with selectors, the first runtime task, error codes for stored rows, and `Foo.copy.ts` files for the row wording.
 2. **Operations and the single `runSponsored` primitive.** The six copies of the sponsored sequence collapse into it.
 3. **The SIPA gateway, split onto the task runtime.**
 4. **Withdraw, paylinks, contacts/requests/XMTP, then savings.**
 5. **Onboarding and sign-in machines.** This needs coordination with the registration owner.
-6. **Generations.** The registry is designed with Oxide in parallel and lands when the schema is agreed; until then, scopes derive from today's rollup version and `storageId`.
+6. **Generations (§4.2), last and in their own slice.** The registry is designed with Oxide in parallel and lands when the schema is agreed; until then, scopes derive from today's rollup version and `storageId`.
 
 **Slice 1 exit criteria**
 
@@ -584,8 +694,8 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 
 | Shape | What goes wrong | Primitive | Rule |
 |---|---|---|---|
-| **A. Engine state fed by React or by timing** | An effect pushes data into a store, or a store input is read once at first render. A change between that read and the subscribe is lost, and the screen stays on its placeholder. Seen in: the balances' token rows, the feed's upgrade-runs flag, identity and replaced registrations read inside a compute, migration notices written from effects. | `storeFrom(source)` / `storeFromKey(kv, key)`: subscribe first, then read; re-read on every change; the latest read wins | React never writes engine state. Stores derive from stores. A `derived` compute reads only its arguments. |
-| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `kv.batch(write)`: the rows and the cursor save as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact save together. A collection's store holds saved records only; a writer reads its own pending writes through `get`. |
+| **A. Engine state fed by React or by timing** | An effect pushes data into a store, or a store input is read once at first render. A change between that read and the subscribe is lost, and the screen stays on its placeholder. Seen in: the balances' token rows, the feed's upgrade-runs flag, identity and replaced registrations read inside a compute, migration notices written from effects. | A store gets its inputs when it is built, in `openSession`; a source not yet converted enters through `legacyStore`, which subscribes first, then reads | React never writes engine state. Stores derive from stores. A `derived` compute reads only its arguments. |
+| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `kv.batch(write)`: the rows and the cursor save as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact save together. A persistent store holds saved records only; a writer reads its own pending write through `latest(id)`. |
 | **C. Transitions spread across methods** | Each write path re-implements part of a record's rules, so a fence (reorg epoch, terminal state, refund vs claim) holds in some paths and not others. Seen in: activity `settle`/`fail` vs `settleByHash`, a link's claimed/refunded flips, request cancel vs a payment landing, the notification cap re-ringing forgotten entries. | One pure `<record>Transition(record, event)` per record type (`activityTransition`, `requestTransition`, `notificationTransition`), tested as a table of every event against every state | Every write path calls the transition. No method patches a field the transition owns. |
 | **D. Holds and waits across start, stop and abort** | Moving a loop from a component to the runtime changed when things start and stop. An aborted run kept a shared flag held, so Activity stayed loading after a restart. A wait inside a run outlived the run. | `within(work, label, { ms, signal })`: a wait that ends on its work, its timeout or the run's abort | On abort, a run releases everything it holds at once, and every wait ends. Nothing waits on a runtime that hasn't started. Every task has a start, hide, stop, restart and show test table. |
 
@@ -596,7 +706,25 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 **Before opening a PR**, check the diff against A, B, C and D. List any instance found outside the PR's scope in its description, rather than leaving it for review.
 
 **Naming.**
-- `create*` for anything that owns writable state: `createStore`, `createActivity`, `createRequests`.
-- `*From` for adapters that turn a source into a store: `storeFrom`, `storeFromKey`, `storeFromRecords`.
-- `<record>Transition` for each record's one transition function, in a file named after it.
-- `derived`, `batch`, `within`, `wake` and `switched` keep the vocabulary of the libraries people already know.
+- `memoryStore` and `persistentStore` make stores; `create*` builds a domain from them (`createActivity`, `createRequests`).
+- `legacyStore` is the one adapter for a source not yet converted. It is temporary (§12).
+- `<record>Transition` is a record's one transition function, in a file named after it.
+- `select*` is a pure function that computes a view.
+- `commit*` and `batch` are durable writes.
+- `derived`, `within` and `wake` keep their common meaning.
+
+## 12. Debt
+
+What the code holds today against the target. Each row is deleted by the change that reaches its target.
+
+| Today | Target |
+|---|---|
+| Account stores rebuilt behind getters (`getRequests()`, `getActivity()`, `getNotifications()`), followed with `switched` | `openSession(account)` once per page after sign-in, handed down by one context. `switched` and the getters are deleted. |
+| `storeFrom`, `storeFromKey`, `storeFromRecords`: adapters over stores not yet converted | One name, `legacyStore`. Each use is deleted when its source becomes a persistent store: SIPA deposits, withdrawals, Savings moves, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key. |
+| `RequestEvidence` / `evidence` | `payments` |
+| `createStore`; `openCollection` returning `{ records, get(id), put, remove }` | `memoryStore`; `persistentStore`, itself the store of saved records, with `latest(id)`, `put`, `remove` |
+| Collections take `kind: "authoritative" \| "cache"`; nothing uses `cache` | No kind. A store the chain can rebuild migrates to empty. |
+| `AccountStorage`, `TokenStorage`: `writes = createStore(0)`, a counter used as a change signal | Gone when those stores convert. |
+| `useAsset`: `useState(() => createStore(...))`, React creating engine state | Built in `openSession`. |
+| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | Only the coordinator writes balances. |
+| `MigrationDetectionMount`, 2.4k lines | Detection derived from records; see §4.2. |

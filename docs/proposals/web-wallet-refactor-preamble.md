@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -27,17 +27,19 @@ Stop, and report back without implementing, when any of these applies:
 **Engine** (`front-core/src/engine/` and the domain stores)
 - No React, DOM or copy. It must run in plain node.
 - Dependencies are passed in. No new singletons, `getInstance`, module-level mutable state or `*ForTests` exports.
-- State lives only in `createStore`/`ReadonlyStore`, one store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
+- State lives only in stores: `memoryStore` for a value of this page load, `persistentStore` for saved records, `derived` for computed values. One store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
 - Derived values (feeds, totals, "arriving", notification lists, labels) are pure selectors. Never store them.
-- **React never writes engine state.** An async or legacy source enters the engine through an adapter store that subscribes before it reads and carries its own loaded flag. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
+- **React never writes engine state.** A store gets its inputs when it is built. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
+- A source not yet converted enters the engine through `legacyStore`, a temporary adapter that subscribes before it reads and carries its own loaded flag. It is deleted when its source becomes a persistent store.
+- `openSession(account)` builds the account's stores once per page, after sign-in, and hands them down through one context. There is no `switched` and no `getX()` getter: switching account reloads the page.
 - **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
 - Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
 - Domain facts come from record fields, never parsed back out of display strings.
 
 **Storage**
-- Only through typed collections (`collection.ts`): one key per record, a schema version, migration at open, `authoritative` or `cache`.
+- Only through persistent stores: `persistentStore(kv, spec)` keeps one key per record, with a schema version and a migration at open. It is itself the read-only store of saved records. `latest(id)` is the writer's read; `put`, `remove` and `ready` complete it.
 - No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage.
-- Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), make the collection a `cache`: drop it on a version change and rebuild it, with no migration code. Write a migration only for `authoritative` data that the chain cannot give back, and say in the report why a rebuild was not enough.
+- Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), its store migrates to empty with `migrate: () => ({ records: [] })` and the scan refills it. Carry data forward only when the chain cannot give it back, and say in the report why a rebuild was not enough.
 - Legacy keys are read once by the migration and kept for one release; they are never written again.
 
 **Background work**
@@ -59,6 +61,20 @@ Stop, and report back without implementing, when any of these applies:
 
 **Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint enforces the rules above and the repo's Prettier format in one run, inside the package's `typecheck`. Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
 
+**Review findings**
+- Every review finding gets a fix or a reasoned reply.
+- A stack is done only when no review thread on any of its PRs is unanswered. Check every PR's unreplied threads, not just the new comments.
+- Classify a finding before fixing it:
+  - a mishap is a one-off mistake: fix that instance;
+  - an architectural finding is one of the §11 shapes: fix the shape everywhere, in one change.
+- A fix adds a test that fails without it.
+
+**No accidental complexity**
+- When a bug class recurs, delete the layer that causes it instead of adding a primitive to patch it.
+- Fix findings with what exists: stores, transitions, fields, `kv.batch`, `bestEffort`.
+- If a fix needs a new record type, store or abstraction, stop and report. Declining a finding with reasoning is a valid outcome.
+- Do not build an option nothing uses yet, even if the plan names it.
+
 ## Invariants that must survive
 
 These cost real incidents to learn. If your change touches one, preserve it exactly and name it in your report.
@@ -70,7 +86,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an activity row's pending insert and its tx hash commit before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
 - Page exits flush queued writes (`leavePage` / `reloadPage`).
 - A failed read of a store that can be locked is not an empty store. Never overwrite saved records after a failed load.
-- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together, in one `kv.batch`. A collection's store holds saved records only, so a dedupe check (`hasTxHash`, a fire-once event) or a watcher that writes or sends acts on durable state; a writer reads its own pending writes through `get`.
+- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together, in one `kv.batch`. A persistent store holds saved records only, so a dedupe check (`hasTxHash`, a fire-once event) or a watcher that writes or sends acts on durable state; a writer reads its own pending write through `latest(id)`.
 - The MSK cache is installed only after it re-derives and matches.
 
 **Operations and the submit boundary**
@@ -109,14 +125,18 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 **Recovery and privacy**
 - Everything a fresh device needs must be recoverable from the master secret plus chain data.
-- Every collection is either a rebuildable `cache` (history, balances, SIPA observations, withdrawals, cursors) or `authoritative` (operations, broadcast ledger, pending registration, hand-out stamps, approvals, contacts, requests, notification state, preferences).
+- Data the chain can rebuild (history, balances, SIPA observations, withdrawals, cursors) migrates to empty on a new schema version, and the scan refills it. Data it cannot (operations, broadcast ledger, pending registration, hand-out stamps, approvals, contacts, requests, notification state, preferences) is carried forward by its store's migration.
 
-**Generations and migration**
-- The chain decides which generation is current; the manifest status is a hint.
+**Generations and migration** (done last, in their own slice)
+- A generation is an Aztec runtime. It holds rollups, and each rollup holds one deployment per asset.
+- A transition is per portal pair, source portal to destination portal. Each account also has one identity step, which its funds transitions wait on.
+- "Current" is four answers, never a date in code. From the chain: whether a portal is frozen, whether the account's L1 record is stale, and which runtime the node needs. From the registry: the scheduled freeze time.
+- Each generation has its own account address.
+- Only primitive data crosses into another generation's code, with calls both ways.
 - A probe that throws means "unknown", never "none".
-- Only plain data crosses into another generation's code.
 - Production refuses stub refund circuits.
-- Migration records re-derive portal, recipient and asset on every pass.
+- Migration records store their coordinates (portal, recipient, asset) and verify them on every pass. Sent operation bytes are stored, because proofs are not deterministic and a re-send must be byte-identical.
+- A retired generation's history rebuilds only with its own code, and needs the passkey public key and an archive node.
 
 **Product and copy**
 - Copy moves verbatim. Every existing string is human-vetted, so never reword it. New strings for new states are marked proposed.
@@ -138,7 +158,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 ## Process
 
-- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (`storeFrom`, `kv.batch`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
+- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (inputs given when a store is built, `kv.batch`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
 
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
