@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest"
+import packageJson from "../package.json"
 import {
   FREEZE_AT,
   freezesBuild,
@@ -8,6 +9,7 @@ import {
 } from "../src/upgradeFreeze"
 
 it("freezes the v5 build only", () => {
+  expect(freezesBuild(packageJson.dependencies, false)).toBe(false)
   expect(freezesBuild({ "@aztec/aztec.js": "v5.2.0" }, false)).toBe(true)
   expect(freezesBuild({ "@aztec/aztec.js": "v5.2.0" }, true)).toBe(false)
   expect(freezesBuild({ "@aztec/aztec.js": "v6.0.0" }, false)).toBe(false)

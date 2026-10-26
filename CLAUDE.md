@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — web wallet, backend, and smart contracts. Aztec SDK
-version: `v5.2.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
+version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
@@ -51,6 +51,19 @@ Changes under `.github/**` run the repository invariants only and never widen pa
 
 The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
 
+## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
+
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. Do not copy artifacts from a sibling worktree; they may come from other sources.
+
+## Workflow rule: run the narrow tests first and the full suite once
+
+Several agents share one host, and a package's full suite uses every core: the web-wallet suite takes about 2 minutes alone and 5 to 7 minutes under load.
+
+- While you iterate, run only the test files your change touches, through the package's own runner. For a Vitest package: `pnpm exec vitest run test/a.test.ts test/b.test.tsx`. `packages/core` uses `node --test`, and SDK sandbox tests run through `pnpm test:sandbox <path>`.
+- Run the package's full `pnpm test` once, after the narrow tests pass.
+- Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
+- If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
@@ -89,7 +102,7 @@ pnpm build                 # Build backend (alias for build:backend)
 pnpm graph:check           # Verify declared edges, cycles, local task boundaries, and Oxide adapter reachability
 pnpm build:sdk             # Build the SDK dependency closure in topological order
 pnpm build:front-core      # Build the front-core dependency closure in topological order
-pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle
+pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle (includes the front-core closure; do not also run build:front-core)
 pnpm build:backend         # Build every backend workspace package and its dependency closure
 pnpm build:tooling         # Build the L2 deployer and sandbox tooling with their dependencies
 pnpm build:packages        # Build every workspace package
@@ -112,6 +125,8 @@ cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
+cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
+cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
@@ -163,6 +178,7 @@ packages/
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)

@@ -9,6 +9,17 @@ import {
 } from "./fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
+// Boot reads the executor's fee off L1; the fixture deployment's executor charges this.
+vi.mock("../src/clients.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/clients.js")>()),
+  createL1PublicClient: () => ({
+    readContract: async ({ functionName }: { functionName: string }) => {
+      if (functionName !== "FEE") throw new Error(`unexpected L1 read ${functionName}`)
+      return 10n ** 17n
+    },
+  }),
+}))
+
 const PROFILE_URL = "https://config.example/profiles/staging.json"
 
 const bothDocuments = () =>

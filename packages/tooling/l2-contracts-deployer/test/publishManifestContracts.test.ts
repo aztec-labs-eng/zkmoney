@@ -29,9 +29,7 @@ const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
-const SKY_PORTAL: string = JSON.parse(
-  readFileSync(join(REPO_ROOT, "targets", `${TARGET}.json`), "utf8"),
-).assets[0].portal
+const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
 const SKY_SHA = "5".repeat(40)
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
@@ -71,7 +69,6 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
-    PREVIOUS_GENERATION_PROFILE: "",
     ...overrides,
   }
   const env: Record<string, string> = {}
@@ -100,12 +97,13 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // Staging lists sUSDS, so the publish reads the manifest to pin it: the DAI entry as the deploy
-  // read it, and the Sky entry.
+  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
+  // and a Sky entry for a target that lists sUSDS.
   const manifest = join(dir, "staging.v4.json")
   writeFileSync(
     manifest,
     JSON.stringify({
+      schemaVersion: "4",
       deployments: [
         { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
         { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
@@ -245,15 +243,6 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 })
 
 describe("contracts publish: composition", () => {
-  it("keeps the previous-generation URL when resuming an existing composition", () => {
-    const previousProfile = "https://config.example/profiles/v5/0.0.9.json"
-    write(envelope())
-    expect(runPublish({ PREVIOUS_GENERATION_PROFILE: previousProfile }).status).toBe(0)
-    const { status, stderr } = runPublish()
-    expect(status, stderr).toBe(0)
-    expect(composed().shared.previousGenerationProfile).toBe(previousProfile)
-  })
-
   it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
     write(envelope())
     const { status, stderr } = runPublish()
@@ -503,29 +492,32 @@ esac`,
       expect(stdout).toContain("promoted: current → 0.1.0")
     })
 
-    it.each([TARGET, "playground/migr-a"])(
-      "publishes and promotes a first profile for %s",
-      (target) => {
-        stubStore({ state: "absent" })
-        if (target.startsWith("playground/")) {
-          const profile = fullProfile()
-          profile.profileId = "plyg-migr-a-v5"
-          Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
-          writeFileSync(join(outDir, "plyg-migr-a-v5.json"), JSON.stringify(profile))
-        }
-        const { status, stderr } = runFinalize(
-          {
-            PROMOTE: "true",
-            EXPECTED_CURRENT_ETAG: "ABSENT",
-          },
-          target,
-        )
-        expect(status, stderr).toBe(0)
-        expect(recorded("put-args")).toContain("--if-none-match\n*")
-        expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
-        expect(recorded("copy-args")).toContain("--if-none-match\n*")
-      },
-    )
+    it.each([
+      [TARGET, "v5"],
+      ["playground/migr-a", "v6"],
+    ])("publishes and promotes a first profile for %s", (target, generation) => {
+      stubStore({ state: "absent" })
+      if (target.startsWith("playground/")) {
+        const profile = fullProfile()
+        profile.profileId = `plyg-migr-a-${generation}`
+        Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
+        writeFileSync(join(outDir, `plyg-migr-a-${generation}.json`), JSON.stringify(profile))
+      }
+      const { status, stderr } = runFinalize(
+        {
+          PROMOTE: "true",
+          EXPECTED_CURRENT_ETAG: "ABSENT",
+          MANIFEST_AZTEC_VERSION: generation,
+        },
+        target,
+      )
+      expect(status, stderr).toBe(0)
+      expect(recorded("put-args")).toContain("--if-none-match\n*")
+      expect(recorded("copy-args")).toContain(
+        `--copy-source\ntest-bucket/${VERSION_KEY.replace("/v5/", `/${generation}/`)}`,
+      )
+      expect(recorded("copy-args")).toContain("--if-none-match\n*")
+    })
   })
 })
 
