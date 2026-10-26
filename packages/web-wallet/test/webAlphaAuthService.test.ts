@@ -12,6 +12,7 @@ import {
   sealMasterKey,
   selectRecoveredMsk,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
@@ -5179,5 +5180,31 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
       service.createBackupPasskey(driver, ceremony, { userName: "x", signal: abort.signal }),
     ).rejects.toThrow()
     expect(driver).not.toHaveBeenCalled()
+  })
+})
+
+describe("WebAlphaAuthService providerFor", () => {
+  it("asks under the signal it reads, and asks nothing once that signal has aborted", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    let signal: AbortSignal | undefined
+    const provider = service.providerFor({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+      passkeys: [created.pubkey],
+      signal: () => signal,
+    })
+    const screen = new AbortController()
+    signal = screen.signal
+    await signWith(provider)
+    expect(ceremony.assertRequests.at(-1)!.signal).toBe(screen.signal)
+
+    const asked = ceremony.assertRequests.length
+    const started = vi.spyOn(provingProgress, "emitSigningStart")
+    screen.abort()
+    await expect(signWith(provider)).rejects.toBe(screen.signal.reason)
+    expect(ceremony.assertRequests).toHaveLength(asked)
+    expect(started).not.toHaveBeenCalled()
+    started.mockRestore()
   })
 })

@@ -147,8 +147,11 @@ export interface MoveDeps {
   deposits(token: string, shape: SpendShape): Promise<MoveDeposits>
   cap: bigint
   usesLeft(): Promise<boolean>
-  /** One sponsored transfer of `amount` to the two-key account; the root key signs it. */
-  send(token: string, amount: bigint, onTxHash: TxHashCallback): Promise<void>
+  /**
+   * One sponsored transfer of `amount` to the two-key account; the root key signs it. Once `signal`
+   * aborts, the root key is not asked and the send rejects with its reason.
+   */
+  send(token: string, amount: bigint, onTxHash: TxHashCallback, signal?: AbortSignal): Promise<void>
   /** Whether `send` failed because the user closed the root key's prompt. */
   declined(err: unknown): boolean
 }
@@ -843,10 +846,13 @@ async function sendNextChunk(
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
   }
+  let withdrawn = false
   try {
-    await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash)
+    await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
   } catch (err) {
-    const declined = deps.move.declined(err)
+    // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
+    withdrawn = !!signal?.aborted && err === signal.reason
+    const declined = !withdrawn && deps.move.declined(err)
     // A chunk that got its hash is past the claim; the write over it declines.
     await patchHeld(
       { state: "planned", claim: undefined },
@@ -855,11 +861,14 @@ async function sendNextChunk(
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined) throw err
+    if (!declined && !withdrawn) throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
-  return { record: after, wait: moveDeclined(after) ? "declined" : "chunk" }
+  return {
+    record: after,
+    wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : "chunk",
+  }
 }
 
 /**
