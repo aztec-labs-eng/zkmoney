@@ -28,7 +28,17 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Icon: () => null,
+  IconCircle: () => null,
   Spinner: () => null,
+  StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
+}))
+
+/** The explorer links read the booted app's config, which a unit test has none of. */
+vi.mock("../src/ui/detailRows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/ui/detailRows")>()),
+  l1TxUrl: () => undefined,
+  l1AddressUrl: () => undefined,
+  whenLabel: () => "19 August, 12:00",
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
@@ -53,6 +63,7 @@ vi.mock("../src/features/deposit/DepositExitModal", () => ({
 
 import { BackupPasskeyPanel, errorLine } from "../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../src/features/backupPasskey/backupPasskeyAdd"
+import { EmptyDepositError } from "../src/features/deposit/emptyDepositError"
 import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskeyRuntime"
 import {
   OWNER,
@@ -203,6 +214,7 @@ const row = (label: string) =>
     ?.querySelector("b")?.textContent
 const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
+const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
 const DONE_LINE = "Your backup passkey is ready."
@@ -572,7 +584,7 @@ describe("BackupPasskeyPanel", () => {
       [
         signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
         pending,
-        "Your funding is held at the deposit address. Recover it to an Ethereum address",
+        "Adding this backup stopped. Your funding is safe at its deposit address.",
         ["Recover funds"],
       ],
       [
@@ -584,13 +596,13 @@ describe("BackupPasskeyPanel", () => {
           ...sent(),
         }),
         pending,
-        "Recovery sent.",
-        ["Recover funds"],
+        "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+        ["Check the address"],
       ],
       [
         signedRecord({ phase: "attention", attention: "corrupt", suspended: "funded", ...sent() }),
         { ...pending, ...corrupt },
-        "This attempt's record is damaged, and your funding is held at its deposit address.",
+        "This attempt's record is damaged. Its funding is safe at the deposit address.",
         ["Recover funds"],
       ],
       [
@@ -715,11 +727,15 @@ describe("BackupPasskeyPanel", () => {
       }),
       { world: { balance: 1400n } },
     )
-    await untilText("Your funding is held at the deposit address.")
+    await untilText("Adding this backup stopped.")
+    expect(container.querySelector(".ww-backup__step")).toBeNull()
+    expect(badge()).toBe("Needs recovery")
     await click("Recover funds")
     expect(made.deps.strandedDeposit).toHaveBeenCalledTimes(1)
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
+    expect(badge()).toBe("Recovering")
+    expect(button("Recover funds")).toBeUndefined()
     expect(await made.store.get(OWNER)).toMatchObject({
       phase: "attention",
       recovery: { txHash: `0x${"ab".repeat(32)}` },
@@ -735,7 +751,9 @@ describe("BackupPasskeyPanel", () => {
       recipient: SIPA,
     })
     await untilPhase(made.store, "recovered")
-    await untilText("This attempt ended and its funding was recovered.")
+    await untilText("Your funds were sent back.")
+    expect(badge()).toBe("Recovered")
+    expect(container.querySelector(".ww-backup__step")).toBeNull()
     await click("Done")
     expect(await made.store.get(OWNER)).toBeNull()
     const add = makeBackupAddDeps({ store: made.store })
@@ -757,7 +775,7 @@ describe("BackupPasskeyPanel", () => {
         },
       },
     )
-    await untilText("This attempt's record is damaged, and your funding is held")
+    await untilText("This attempt's record is damaged. Its funding is safe")
     await click("Recover funds")
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
@@ -781,11 +799,46 @@ describe("BackupPasskeyPanel", () => {
     )
     await flush(2)
     vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new Error("This deposit address holds none of that token."),
+      new Error("That address is not an ERC-20 token on this network."),
     )
     await click("Recover funds")
-    expect(errorText()).toBe("This deposit address holds none of that token.")
+    expect(errorText()).toBe("That address is not an ERC-20 token on this network.")
     expect(button("Recover 1.4 DAI")).toBeUndefined()
+  })
+
+  it("says plainly when the deposit address holds nothing, without an error", async () => {
+    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
+    const held = await mount(
+      signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
+      { world: pending },
+      NO_POLL,
+    )
+    await flush(2)
+    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Recover funds")
+    expect(errorText()).toBe("")
+    expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
+    expect(button("Recover funds")).toBeDefined()
+    await act(async () => root.unmount())
+    container.remove()
+
+    const sentBack = await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        recovery: { txHash: word(0xab) },
+        ...sent(),
+      }),
+      { world: pending },
+      NO_POLL,
+    )
+    await flush(2)
+    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Check the address")
+    expect(errorText()).toBe("")
+    expect(text()).toContain("Nothing new at the deposit address.")
+    expect(button("Check the address")).toBeUndefined()
   })
 
   it("drops a finished record on Done", async () => {

@@ -66,6 +66,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
+import { EmptyDepositError } from "./emptyDepositError"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
 import { recoveryProbeTokens } from "./loadDepositFacts"
@@ -536,7 +537,7 @@ export async function readStrandedToken(sipa: Address, token: Address): Promise<
     .catch(() => {
       throw new Error("That address is not an ERC-20 token on this network.")
     })
-  if (balance === 0n) throw new Error("This deposit address holds none of that token.")
+  if (balance === 0n) throw new EmptyDepositError()
   const [symbol, decimals] = await Promise.all([
     client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
     client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),

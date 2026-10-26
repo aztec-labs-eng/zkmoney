@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   cancelRotation,
@@ -19,10 +19,12 @@ import {
 import { isPasskeyCancelled, passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
+import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal"
+import { EmptyDepositError } from "../deposit/emptyDepositError"
 import type { StrandedToken } from "../deposit/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
@@ -31,10 +33,13 @@ import {
   entryCopy,
   fundCopy,
   panelCopy,
+  recoveryCopy,
+  recoveryState,
   rotationSteps,
   stepDetail,
   stepIndex,
   type NamedLine,
+  type RecoveryState,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import "./backupPasskey.css"
@@ -213,6 +218,161 @@ function FundScreen({
   )
 }
 
+/** An address or a hash, linked to its explorer where the L1 has one. */
+function ExplorerValue({ value, url }: { value: string; url?: string }) {
+  return url ? (
+    <a href={url} target="_blank" rel="noreferrer">
+      {shortAddr(value)}
+      <Icon name="share-box" size={12} color="currentColor" />
+    </a>
+  ) : (
+    <b>{shortAddr(value)}</b>
+  )
+}
+
+/** The card's own action, sized like the Activity row's so the card reads as one object. */
+function CardAction({
+  label,
+  busy,
+  onClick,
+  testId,
+}: {
+  label: string
+  busy: boolean
+  onClick: () => void
+  testId: string
+}) {
+  // The action bar wrapper gives the button its height: alone in the card's column, its flex basis
+  // of 0 would collapse it.
+  return (
+    <div className="zkm-activity-row__actions">
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--gradient"
+        disabled={busy}
+        aria-busy={busy || undefined}
+        aria-label={busy ? label : undefined}
+        onClick={onClick}
+        data-testid={testId}
+      >
+        {busy ? <Spinner size={16} color="#fff" /> : label}
+      </button>
+    </div>
+  )
+}
+
+const RECOVERY_BADGE = { held: "failed", sent: "pending", recovered: "cancelled" } as const
+
+/**
+ * An attempt whose funding has to go back, shown in place of the steps: none of the five steps is
+ * true of an attempt that will not add its backup. The card keeps its shape from held to recovered;
+ * only the badge, the line, the last fact and the action change. Sent offers no main button, so it
+ * does not read as "press again", but a link still recovers funding that lands later.
+ */
+function RecoveryCard({
+  record,
+  state,
+  busy,
+  empty,
+  onRecover,
+  onDone,
+}: {
+  record: BackupRotationRecord
+  state: RecoveryState
+  busy: boolean
+  /** The address held nothing when the user last asked to recover it. */
+  empty: boolean
+  onRecover: () => void
+  onDone: () => void
+}) {
+  // A funding that landed after the backup was added: the backup stands, only that funding is held.
+  const extra = record.suspended === "done"
+  const line =
+    state !== "held"
+      ? recoveryCopy.line[state]
+      : extra
+      ? recoveryCopy.line.extra
+      : record.attention === "corrupt"
+      ? recoveryCopy.line.damaged
+      : recoveryCopy.line.held
+  const sipa = record.rotation?.sipa
+  const recovery = state !== "held" ? record.recovery?.txHash : undefined
+  return (
+    <div className="zkm-activity-row ww-backup__recovery" data-testid="backup-recovery">
+      <div className="zkm-activity-row__top">
+        <IconCircle name="shield-exclamation" size={44} />
+        <div className="zkm-activity-row__who">
+          <span className="zkm-activity-row__name">
+            {extra ? recoveryCopy.extraTitle : recoveryCopy.title}
+          </span>
+          <span className="zkm-activity-row__time">
+            {extra ? recoveryCopy.extraSubtitle : recoveryCopy.started(whenLabel(record.createdAt))}
+          </span>
+        </div>
+        <StatusBadge label={recoveryCopy.badge[state]} badgeStyle={RECOVERY_BADGE[state]} />
+      </div>
+      <p className="ww-backup__recovery-line">{line}</p>
+      <div className="ww-backup__recovery-facts">
+        {record.plan && (
+          <DepositFact label={recoveryCopy.funding}>
+            <b>{formatDai(BigInt(record.plan.fundingAmount))}</b>
+          </DepositFact>
+        )}
+        {recovery ? (
+          <DepositFact label={recoveryCopy.recovery}>
+            <ExplorerValue value={recovery} url={l1TxUrl(recovery)} />
+          </DepositFact>
+        ) : (
+          sipa && (
+            <DepositFact label={recoveryCopy.depositAddress}>
+              <ExplorerValue value={sipa} url={l1AddressUrl(sipa)} />
+            </DepositFact>
+          )
+        )}
+      </div>
+      {state === "held" && (
+        <>
+          <p className="ww-backup__recovery-note" aria-live="polite">
+            {empty ? recoveryCopy.nothingYet : recoveryCopy.gas}
+          </p>
+          <CardAction
+            label={recoveryCopy.recover}
+            busy={busy}
+            onClick={onRecover}
+            testId="backup-recover"
+          />
+        </>
+      )}
+      {state === "sent" && (
+        <p className="ww-backup__recovery-note" aria-live="polite">
+          {empty ? (
+            <span className="ww-backup__recovery-checked">
+              <Icon name="check-circle" size={14} color="currentColor" />
+              {recoveryCopy.nothingNew}
+            </span>
+          ) : (
+            <>
+              {recoveryCopy.later}{" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                onClick={onRecover}
+                disabled={busy}
+                data-testid="backup-recover-later"
+              >
+                {recoveryCopy.checkAddress}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {state === "recovered" && (
+        <CardAction label={recoveryCopy.done} busy={busy} onClick={onDone} testId="backup-done" />
+      )}
+    </div>
+  )
+}
+
 /** A step's way out, under its primary action. */
 function SecondaryButton({
   label,
@@ -260,6 +420,8 @@ export function BackupPasskeyPanel({
   const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
   const [resumeRun, setResumeRun] = useState(0)
   const [recovering, setRecovering] = useState<StrandedToken>()
+  // The recovery the address was found empty under, so the note clears once another is sent.
+  const [emptyUnder, setEmptyUnder] = useState<string>()
   const latest = useRef(record)
   latest.current = record
   const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
@@ -352,11 +514,19 @@ export function BackupPasskeyPanel({
       onCancelled()
     })
   const retry = () => run(() => retryMove(deps, record))
+  const recovery = recoveryState(record)
+  const recoveryKey = record.recovery?.txHash ?? "held"
   const recover = () =>
     run(async () => {
-      const found = await deps.strandedDeposit(record).catch((err: unknown) => {
+      setEmptyUnder(undefined)
+      let found: StrandedToken
+      try {
+        found = await deps.strandedDeposit(record)
+      } catch (err) {
+        // Nothing to recover is not a failure: the card says so in its own neutral line.
+        if (err instanceof EmptyDepositError) return setEmptyUnder(recoveryKey)
         throw new RecoveryReadError(err instanceof Error ? err.message : String(err))
-      })
+      }
       setRecovering(found)
     })
   const finish = () =>
@@ -369,7 +539,18 @@ export function BackupPasskeyPanel({
   // The error is part of the line where the step itself is the check.
   let errorInline = false
   let body: React.ReactNode
-  if (record.phase === "created") {
+  if (recovery) {
+    body = (
+      <RecoveryCard
+        record={record}
+        state={recovery}
+        busy={busy}
+        empty={emptyUnder === recoveryKey}
+        onRecover={recover}
+        onDone={finish}
+      />
+    )
+  } else if (record.phase === "created") {
     body = (
       <div className="ww-backup__actions">
         <PrimaryGradientButton
@@ -434,12 +615,10 @@ export function BackupPasskeyPanel({
         </>
       )
     }
-  } else if (record.phase === "done" || record.phase === "recovered") {
+  } else if (record.phase === "done") {
     body = (
       <>
-        <p className="ww-sheet__note">
-          {record.phase === "done" ? panelCopy.doneLine : panelCopy.recoveredLine}
-        </p>
+        <p className="ww-sheet__note">{panelCopy.doneLine}</p>
         <PrimaryGradientButton title={panelCopy.done} onClick={finish} testId="backup-done" />
       </>
     )
@@ -452,7 +631,7 @@ export function BackupPasskeyPanel({
         )}
       </>
     )
-  } else if (record.phase === "attention" && record.attention) {
+  } else if (record.phase === "attention" && record.attention && record.attention !== "stranded") {
     const copy = attentionCopy(record.attention, record)
     // A recheck that could not complete says so; the parked verdict is not repeated as current.
     errorInline = record.attention === "route"
@@ -476,14 +655,6 @@ export function BackupPasskeyPanel({
                 isLoading={busy || checking}
                 onClick={retry}
                 testId="backup-move-retry"
-              />
-            ) : action === "recover" ? (
-              <PrimaryGradientButton
-                key={action}
-                title={panelCopy.recover}
-                isLoading={busy}
-                onClick={recover}
-                testId="backup-recover"
               />
             ) : (
               <SecondaryButton
@@ -518,7 +689,7 @@ export function BackupPasskeyPanel({
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
       <span className="ww-contacts__label">Backup passkey</span>
-      <Steps record={record} approver={approver} />
+      {!recovery && <Steps record={record} approver={approver} />}
       <p
         className="ww-search__error ww-backup__error"
         aria-live="assertive"

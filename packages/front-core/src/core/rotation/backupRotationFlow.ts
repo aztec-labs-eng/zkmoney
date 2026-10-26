@@ -1278,8 +1278,10 @@ async function lateFunding(
 /**
  * Whether the user may send the deposit address's money back out: from a stranded record, or a
  * damaged one that cannot be cancelled. A damaged record that can be cancelled is started over.
+ * The panel shows its recovery card on the same test, so it never offers what `noteRecovery`
+ * would refuse.
  */
-const recoverable = (record: BackupRotationRecord) =>
+export const recoverable = (record: BackupRotationRecord): boolean =>
   record.phase === "attention" &&
   (record.attention === "stranded" || (record.attention === "corrupt" && !cancellable(record)))
 
