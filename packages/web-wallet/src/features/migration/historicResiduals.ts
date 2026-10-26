@@ -55,6 +55,10 @@ export interface HistoricResidualSummary {
   waitingDeposits: number
   /** What those deposits hold (raw units). */
   waitingAmount: bigint
+  /** Savings deposits another key's memo made: on the frozen portal, not refundable from this device. */
+  unreadableDeposits?: number
+  /** What those deposits hold (raw units). */
+  unreadableAmount?: bigint
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
@@ -114,7 +118,14 @@ export interface HistoricResidualDeps {
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
   ): Promise<
-    | { notes: bigint; links: bigint; deposits: number; waiting: number; waitingAmount: bigint }
+    | {
+        notes: bigint
+        links: bigint
+        deposits: number
+        waiting: number
+        waitingAmount: bigint
+        unreadable?: { deposits: number; amount: bigint }
+      }
     | undefined
   >
   /**
@@ -163,6 +174,8 @@ export async function probeHistoricResiduals(
       let inTransitAmount = 0n
       let waitingDeposits = 0
       let waitingAmount = 0n
+      let unreadableDeposits = 0
+      let unreadableAmount = 0n
       // One observation of the deployment's portal over its whole life.
       const target = async () => {
         const range = await deps.sipaDiscovery!.scanRange(tuple)
@@ -193,6 +206,8 @@ export async function probeHistoricResiduals(
           sweptDeposits = refundable.deposits
           waitingDeposits = refundable.waiting
           waitingAmount = refundable.waitingAmount
+          unreadableDeposits = refundable.unreadable?.deposits ?? 0
+          unreadableAmount = refundable.unreadable?.amount ?? 0n
           const { inTransit } = await sweptScan()
           inTransitDeposits = inTransit.length
           inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
@@ -281,6 +296,8 @@ export async function probeHistoricResiduals(
         inTransitAmount,
         waitingDeposits,
         waitingAmount,
+        unreadableDeposits,
+        unreadableAmount,
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,
@@ -292,6 +309,7 @@ export async function probeHistoricResiduals(
           sweptDeposits > 0 ||
           inTransitDeposits > 0 ||
           waitingDeposits > 0 ||
+          unreadableDeposits > 0 ||
           paylinkEscrows > 0 ||
           paylinkCandidates.length > 0,
       }

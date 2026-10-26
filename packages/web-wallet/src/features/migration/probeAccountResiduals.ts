@@ -212,6 +212,8 @@ export async function probeAccountResiduals(
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)
+      // Savings deposits another key's memo made: on the portal, not refundable from this device.
+      const otherKey = new Map<string, bigint>()
       const allDescriptors = async () => [
         ...(await depositDescriptors()),
         ...(await sourceSavingsDeposits({
@@ -221,11 +223,21 @@ export async function probeAccountResiduals(
           publicClient,
           masterSecret: msk,
           scanHead,
+          onOtherKey: (d) => otherKey.set(d.messageKey.toLowerCase(), d.amount),
         })),
       ]
+      const unreadable = () =>
+        otherKey.size
+          ? {
+              unreadable: {
+                deposits: otherKey.size,
+                amount: [...otherKey.values()].reduce((sum, amount) => sum + amount, 0n),
+              },
+            }
+          : {}
       const paylinkRows = () => sourceLinkRows({ tuple, current, storageId })
-      if (chain.kind === "pxe")
-        return frozenSourceSummary({
+      if (chain.kind === "pxe") {
+        const summary = await frozenSourceSummary({
           client: publicClient,
           ...chain,
           tuple,
@@ -233,6 +245,8 @@ export async function probeAccountResiduals(
           escrows: async () =>
             sourceFrozenEscrows({ chain, tuple, masterSecret: msk, rows: await paylinkRows() }),
         })
+        return summary && { ...summary, ...unreadable() }
+      }
       const summary = await chain.session.frozenSummary({
         tuple,
         depositDescriptors: allDescriptors,
@@ -244,6 +258,7 @@ export async function probeAccountResiduals(
           notes: BigInt(summary.notes),
           links: BigInt(summary.links),
           waitingAmount: BigInt(summary.waitingAmount),
+          ...unreadable(),
         }
       )
     },

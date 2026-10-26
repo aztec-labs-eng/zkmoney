@@ -6,6 +6,13 @@ import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitmen
 import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"
 import { readSkyFactoryPortals } from "../core/services/savings/savingsDeployment"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
+import { logger } from "src/utils/logger"
+
+/** A Savings deposit whose memo another master secret wrote: on the portal, but not refundable with this one. */
+export interface OtherKeySavingsDeposit {
+  messageKey: Hex
+  amount: bigint
+}
 
 /** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {
@@ -16,6 +23,7 @@ export async function refundableSavingsDeposits(o: {
   moves: readonly SourceSavingsMove[]
   fromBlock: bigint
   head: bigint
+  onOtherKey?: (deposit: OtherKeySavingsDeposit) => void
 }): Promise<FrozenDepositDescriptor[]> {
   const factories = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
   const descriptors = new Map<string, FrozenDepositDescriptor>()
@@ -33,8 +41,11 @@ export async function refundableSavingsDeposits(o: {
       salt,
       AztecAddress.fromStringUnsafe(o.recipient),
     )
-    if (commitment.toString().toLowerCase() !== move.recipientCommitment.toLowerCase())
-      throw new Error("The Savings deposit commitment does not match the source account")
+    const ours = commitment.toString().toLowerCase() === move.recipientCommitment.toLowerCase()
+    if (!ours)
+      logger.warn(
+        `[migration] a Savings move's commitment is not this key's; its deposits are reported, not refunded`,
+      )
     const logs = (await chunkedContractEvents(
       o.publicClient,
       {
@@ -49,6 +60,10 @@ export async function refundableSavingsDeposits(o: {
     for (const log of logs) {
       const { key, index, amount } = log.args
       if (log.removed) continue
+      if (!ours) {
+        if (key !== undefined) o.onOtherKey?.({ messageKey: key, amount: amount ?? 0n })
+        continue
+      }
       if (
         key === undefined ||
         index === undefined ||

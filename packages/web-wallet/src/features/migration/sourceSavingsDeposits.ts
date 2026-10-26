@@ -4,6 +4,7 @@ import {
   savingsRoute,
   refundableSavingsDeposits,
   type FieldLike,
+  type OtherKeySavingsDeposit,
 } from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
@@ -18,6 +19,7 @@ export async function sourceSavingsDeposits(o: {
   publicClient: PublicClient
   masterSecret: FieldLike
   scanHead: bigint
+  onOtherKey?: (deposit: OtherKeySavingsDeposit) => void
 }) {
   const moves: SourceSavingsMove[] = []
   for (const tuple of o.sourceTuples) {
@@ -75,5 +77,6 @@ export async function sourceSavingsDeposits(o: {
     moves,
     fromBlock: range.fromBlock,
     head: range.toBlock,
+    onOtherKey: o.onOtherKey,
   })
 }

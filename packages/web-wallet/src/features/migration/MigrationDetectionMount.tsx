@@ -2114,7 +2114,11 @@ type ResidualItem =
   | { kind: "other"; amount: number }
   /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
   | { kind: "awaiting" | "awaitingFeature"; amount?: number; deposits: number }
-  | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
+  | {
+      kind: "unclaimed" | "transit" | "waiting" | "link" | "otherKey"
+      count: number
+      amount?: number
+    }
   | { kind: "locked"; count: number; amount?: number; until: string }
 
 const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
@@ -2175,6 +2179,10 @@ function residualItems(
     const amount = waiting > 0n ? dollars(v.value(waiting)) : undefined
     items.push({ kind: "waiting", count: r.waitingDeposits, amount })
   }
+  if (r.unreadableDeposits) {
+    const amount = r.unreadableAmount ? dollars(v.value(r.unreadableAmount)) : undefined
+    items.push({ kind: "otherKey", count: r.unreadableDeposits, amount })
+  }
   // With the chain clock unread, a still-escrowed link is neither refundable nor locked yet.
   const open = r.paylinkCandidates.filter((row) => !r.lockedPaylinks.includes(row))
   if (open.length > 0) items.push({ kind: "link", count: open.length, amount: linkTotal(open) })
@@ -2216,6 +2224,10 @@ function itemNote(item: ResidualItem): string {
         : `${item.count} deposit(s) waiting on the old network`
     case "link":
       return sum ? `${sum} in open paylink(s)` : `${item.count} open paylink(s)`
+    case "otherKey":
+      return sum
+        ? `${sum} in Savings deposits made with another key`
+        : `${item.count} Savings deposit(s) made with another key`
     case "locked":
       return `${sum ? `${sum} in` : item.count} paylink(s) locked until ${item.until}`
   }
@@ -2261,6 +2273,10 @@ function itemLine(item: ResidualItem): string {
       return sum
         ? `${sum} is still in ${links(item.count)} on the old version`
         : `Funds are still in ${links(item.count)} on the old version`
+    case "otherKey":
+      return `${sum ?? deposits(item.count)} from a Savings move can't be moved from this device: ${
+        one ? "it was" : "they were"
+      } made with another key`
     case "locked":
       return sum
         ? `${sum} in ${links(item.count)} locked until ${item.until}`
