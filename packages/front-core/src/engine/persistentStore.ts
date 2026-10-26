@@ -3,14 +3,13 @@ import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * Typed records, one key per record (`<scope>/<name>/<id>`), loaded into memory at open. The
- * version lives at `<scope>/meta/<name>`. On a version change a `cache` store starts empty
- * and an `authoritative` one runs `migrate`; either way the result is saved in one transaction.
+ * version lives at `<scope>/meta/<name>`. A version change runs `migrate` and saves its result in
+ * one transaction.
  */
 export interface PersistentStoreSpec<T> {
   scope: string
   name: string
   version: number
-  kind: "authoritative" | "cache"
   /** `from` is the saved version, undefined before the store first opened. */
   migrate?: (
     from: number | undefined,
@@ -163,7 +162,6 @@ function upgrade<T>(
   saved: ReadonlyMap<string, unknown>,
   kv: KvStore,
 ): Migrated<T> {
-  if (spec.kind === "cache") return { records: [] }
   if (spec.migrate) return spec.migrate(from, saved, kv)
   if (from === undefined) return { records: [] }
   throw new Error(`${spec.name}: no migration from version ${from} to ${spec.version}`)

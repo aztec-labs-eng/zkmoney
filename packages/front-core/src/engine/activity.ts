@@ -114,7 +114,6 @@ export function createActivity(deps: ActivityDeps): Activity {
     scope: "acct",
     name: "activity",
     version: 1,
-    kind: "authoritative",
     migrate: (from, saved, kv) => {
       if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
       // Records saved after an import whose version write was lost win over a second import.

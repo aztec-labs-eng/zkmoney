@@ -9,7 +9,6 @@ const spec = (over: Partial<Parameters<typeof persistentStore<Row>>[1]> = {}) =>
   scope: "acct",
   name: "rows",
   version: 1,
-  kind: "authoritative" as const,
   ...over,
 })
 
@@ -56,16 +55,7 @@ describe("persistentStore", () => {
     expect(migrate).toHaveBeenCalledTimes(1)
   })
 
-  it("starts a cache empty on a version change", async () => {
-    const kv = createMemoryKv()
-    persistentStore<Row>(kv, spec({ kind: "cache" })).put("a", { n: 1 })
-    const next = persistentStore<Row>(kv, spec({ kind: "cache", version: 2 }))
-    await next.ready
-    expect(next.records.get().size).toBe(0)
-    expect(kv.keys()).toEqual(["acct/meta/rows"])
-  })
-
-  it("refuses an authoritative version change it cannot migrate", () => {
+  it("refuses a version change it cannot migrate", () => {
     const kv = createMemoryKv()
     persistentStore<Row>(kv, spec())
     expect(() => persistentStore<Row>(kv, spec({ version: 2 }))).toThrow(/no migration/)
