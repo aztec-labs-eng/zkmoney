@@ -253,7 +253,8 @@ export function MigrationDetectionMount() {
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
     ask: object
-    needed: boolean
+    needed?: boolean
+    failed?: boolean
     approvals?: number
   }>()
   const railPending = useSponsoredRailPending()
@@ -907,25 +908,34 @@ export function MigrationDetectionMount() {
   const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : []
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
-  const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
+  const probeIncomplete = residuals.some((r) => r.incomplete)
+  const scanFailed = probeIncomplete || !!quoted?.failed
   // Only a complete inventory with nothing to move or resume falls through to the registration
   // update, so an unreadable source never reads as an empty one.
   const nothingToMove =
     scanned && recordChecked && !scanFailed && !checkingMovable && !migratable && !resumeSource
-  // The registration check this inventory asks for; none when there is nothing to move.
+  // The registration check for this scan. Its answer does not depend on the quotes, so it runs
+  // alongside them; it counts only once they find nothing to move.
   const registrationAsk = useMemo(
     () =>
-      nothingToMove &&
+      scanned &&
+      recordChecked &&
+      !probeIncomplete &&
+      !resumeSource &&
       metadataFlow &&
       obsidionWallet &&
       obsidionAccount &&
       current &&
       tokenService &&
       contractService
-        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService }
+        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService, scanRevision }
         : undefined,
     [
-      nothingToMove,
+      scanned,
+      recordChecked,
+      probeIncomplete,
+      resumeSource,
+      scanRevision,
       metadataFlow,
       obsidionWallet,
       obsidionAccount,
@@ -935,13 +945,19 @@ export function MigrationDetectionMount() {
     ],
   )
   // The account still has to update its registration on this version. Undefined until this
-  // inventory's own check answers, so an earlier answer never stands in.
+  // scan's own check answers, so an earlier answer never stands in.
   const registrationNeeded =
     nothingToMove && metadataFlow
       ? registrationAnswer?.ask === registrationAsk
         ? registrationAnswer?.needed
         : undefined
       : false
+  // Like its answer, a failed check counts only once the quotes find nothing to move.
+  const registrationFailed =
+    nothingToMove &&
+    metadataFlow &&
+    registrationAnswer?.ask === registrationAsk &&
+    !!registrationAnswer?.failed
   useEffect(() => {
     if (!registrationAsk) return
     const ask = registrationAsk
@@ -974,7 +990,7 @@ export function MigrationDetectionMount() {
         })().catch((error) => console.warn("[migration] approvals read failed:", error))
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
-      if (!cancelled) setCheckFailed(true)
+      if (!cancelled) setRegistrationAnswer({ ask, failed: true })
     })
     return () => {
       cancelled = true
@@ -1257,7 +1273,7 @@ export function MigrationDetectionMount() {
     : followingRun
     ? "running"
     : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-    checkFailed || holdingsMissing
+    checkFailed || registrationFailed || holdingsMissing
     ? "failed"
     : // A movable source waits until the saved runs are read, so no run is started over one.
     source && (recordChecked || resumeSource)
@@ -1786,8 +1802,13 @@ export function MigrationDetectionMount() {
     )
   }
 
-  // Savings the upgrade already moved count too: the old holdings no longer show them.
-  const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  // Savings the upgrade already moved count too: the old holdings no longer show them. While the
+  // lock is held, its figure stands: arrivals land before the old holdings are read again.
+  const held = lock.state === "held" ? lock : undefined
+  const balance = {
+    main: held?.main ?? heldMain,
+    savings: held?.savings ?? heldSavings ?? savings.position?.value,
+  }
   // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
   // leaves them out. A deposit or Savings source it cannot value leaves it loading.
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
@@ -1804,16 +1825,17 @@ export function MigrationDetectionMount() {
         }
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  // A queue's records stand until its dialog closes: the check after the run reads no phase.
+  const queued = flowRun ? queueRecords : undefined
   const steps = upgradeSteps(
-    runActive && queueRecords ? queueRecords.map((record) => record?.phase) : [runPhase],
+    queued ? queued.map((record) => record?.phase) : [runPhase],
     !(flowRun ? updatesAccount : updateFollowed),
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
-  const drawn =
-    runActive && queueRecords
-      ? queueProgress(queueRecords, flowApprovals, updating)
-      : upgradeProgress(runPhase, flowApprovals, updating)
+  const drawn = queued
+    ? queueProgress(queued, flowApprovals, updating)
+    : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
   if (celebrate) {
@@ -2170,7 +2192,9 @@ export function MigrationDetectionMount() {
                 <PrimaryGradientButton
                   title="Try again"
                   isDisabled={refreshing}
-                  onClick={() => (checkFailed ? retryChecks() : void refresh())}
+                  onClick={() =>
+                    checkFailed || registrationFailed ? retryChecks() : void refresh()
+                  }
                 />
               )
             )}

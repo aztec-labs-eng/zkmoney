@@ -1028,6 +1028,49 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       expect(detectedModal()?.textContent).toContain("93%")
     })
 
+    it("never moves the steps back while the check after the last run's arrival answers", async () => {
+      const registrationRun = registration({
+        phase: "needsApproval",
+        error: "needs you",
+        bootstrapTx: undefined,
+      })
+      const oldVersionRun = { ...oldRun }
+      both(registrationRun, oldVersionRun)
+      const { sending, send } = await sendingRuns()
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      let arrive!: () => void
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly && c.historic.portal === old.portal) {
+            await new Promise<void>((resolve) => (arrive = resolve))
+            return { plan: "signed", phase: "done" }
+          }
+          if (opts.observeOnly || opts.promptless) return untilAborted(opts.signal)
+          if (opts.prepareOnly) return { plan: "signed", phase: "broadcasting" }
+          if (c.historic.portal === current.portal) {
+            send(current.portal, "done")
+            return sending[current.portal]
+          }
+          send(old.portal, "arriving")
+          return sending[old.portal]
+        },
+      )
+      await render()
+      await continueStopped()
+      h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+      service.needsMigration = () => new Promise(() => {})
+      // Both runs saved as done, as the real runs save them.
+      Object.assign(registrationRun, { phase: "done" })
+      Object.assign(oldVersionRun, { phase: "done" })
+      await act(async () => arrive())
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "done"],
+        ["Withdraw from old wallet", "done"],
+        ["Deposit to new wallet", "active"],
+      ])
+    })
+
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
       both(registration(), { ...oldRun, phase: "waiting" })
       let release!: () => void
@@ -2032,6 +2075,31 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(flag()).toBe(true)
   })
 
+  it("checks the registration while the old version is still being quoted", async () => {
+    let quoted!: (value: boolean) => void
+    movable.mockReturnValue(new Promise<boolean>((resolve) => (quoted = resolve)))
+    needsMigration.mockClear()
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(needsMigration).toHaveBeenCalledTimes(1)
+    expect(upgradeStatus().state).toBe("checking")
+    await act(async () => quoted(true))
+    expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
+    expect(needsMigration).toHaveBeenCalledTimes(1)
+  })
+
+  it("counts a failed registration check only once the quotes find nothing to move", async () => {
+    let quoted!: (value: boolean) => void
+    movable.mockReturnValue(new Promise<boolean>((resolve) => (quoted = resolve)))
+    needsMigration.mockRejectedValue(new Error("node down"))
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(needsMigration).toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("checking")
+    await act(async () => quoted(true))
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
   it("asks for it when an old balance can't pay its own exit", async () => {
     stranded = 10n ** 17n
     probe(frozen({ balance: 10n ** 17n }))
@@ -2078,7 +2146,7 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockRejectedValue(new Error("source node down"))
     await act(async () => retryButton()!.click())
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
-    expect(needsMigration).not.toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("failed")
   })
 
   it("waits for a retry's own movability before asking", async () => {
@@ -2089,11 +2157,10 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     movable.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     probe(frozen({ balance: 85n * 10n ** 18n }))
     await act(async () => retryButton()!.click())
-    expect(needsMigration).not.toHaveBeenCalled()
+    expect(needsMigration).toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
     await act(async () => settle(true))
     // The record update leads, and the frozen source's funds follow it.
-    expect(needsMigration).toHaveBeenCalled()
     expect(upgradeButton()).toBeDefined()
   })
 
@@ -2534,6 +2601,41 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     ])
     expect(movingHeader()).toBe(true)
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
+  })
+
+  it("keeps Moving at the figure the upgrade started with once the funds land", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    await BalanceStorage.get(webStorage).updateBalance(
+      oldVersionScope(source.portal, "0xabc"),
+      source.l2Token,
+      20n * 10n ** 18n,
+    )
+    const header = () =>
+      document.querySelector('[data-testid="cutover-upgrading"] .ww-cutover__steps-head b')
+        ?.textContent
+    try {
+      prepares()
+      runTo({ phase: "arriving", plan: "p" })
+      runTo(null, false)
+      await move()
+      await act(async () => openMigrationDialog())
+      expect(header()).toBe("$20.00")
+
+      // The old version's record still holds the funds until the next check reads it.
+      h.balance = { walletBalance: "20.00", balanceKnown: true }
+      await render({ request: false })
+      expect(header()).toBe("$20.00")
+    } finally {
+      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      walletStorage.removeItem("webwallet.identity")
+      walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+      await BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(source.portal, "0xabc"),
+        source.l2Token,
+        0n,
+      )
+    }
   })
 
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
