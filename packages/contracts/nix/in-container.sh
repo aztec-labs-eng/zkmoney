@@ -69,8 +69,8 @@ npm_deps_hash() {
   local recorded log
   recorded="$(nix eval --raw -f "$nix_dir/common.nix" lock.aztecToolchainNpmDeps)"
   echo "noir-nix: checking the Aztec toolchain's npm dependencies" >&2
-  if log="$(nix-build --no-out-link -E "let c = import $nix_dir/common.nix; in
-      c.aztecNpmDeps (if \"$recorded\" == \"\" then c.lib.fakeHash else \"$recorded\")" 2>&1)"; then
+  if log="$(nix-build --no-out-link --argstr recorded "$recorded" -E "{ recorded }: let c = import $nix_dir/common.nix;
+      in c.aztecNpmDeps (if recorded == \"\" then c.lib.fakeHash else recorded)" 2>&1)"; then
     echo "$recorded"
   else
     grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' <<<"$log" | grep -oE 'sha256-.+' || {
@@ -81,31 +81,33 @@ npm_deps_hash() {
 }
 
 lock() {
-  local dirs="$1" entries=() missing key owner repo tag sparse hash npm_hash
-  local fields='ms: builtins.concatStringsSep "" (map (m:
-    "${m.gitKey} ${m.owner} ${m.repo} ${m.tag} ${builtins.concatStringsSep "," m.sparseCheckout}\n") ms)'
+  local dirs="$1" entries=() missing entry hash npm_hash
+  # One clone a line, as JSON, which escapes any newline in its fields.
+  local lines='ms: builtins.concatStringsSep "" (map (m: builtins.toJSON m + "\n") ms)'
+  # A clone's fields come from third-party manifests, so they reach Nix as a string argument, never as source: this
+  # evaluation runs outside the sandbox, where NIMBUS_AUTH_TOKEN is in the environment. The fake hash's mismatch names
+  # the real one.
+  local probe="{ entry }: let c = import $nix_dir/common.nix;
+    in c.fetchGitDep (builtins.fromJSON entry // { hash = c.lib.fakeHash; })"
   found() {
     local IFS=,
-    printf '{%s}' "${entries[*]}"
+    printf '[%s]' "${entries[*]}"
   }
   npm_hash="$(npm_deps_hash)"
   # Each round hashes the clones reached so far without one; their manifests may name more.
   while :; do
     missing="$(nix eval --raw -f "$nix_dir/lock.nix" missing --argstr dirs "$dirs" --argstr found "$(found)" \
-      --apply "$fields")"
+      --apply "$lines")"
     [ -n "$missing" ] || break
-    while read -r key owner repo tag sparse; do
-      echo "noir-nix: hashing $key" >&2
-      hash="$(nix-build --no-out-link -E "let c = import $nix_dir/common.nix; in c.fetchGitDep {
-          owner = \"$owner\"; repo = \"$repo\"; tag = \"$tag\"; hash = c.lib.fakeHash;
-          sparseCheckout = c.lib.filter (s: s != \"\") (c.lib.splitString \",\" \"$sparse\"); }" 2>&1 |
+    while read -r entry; do
+      echo "noir-nix: hashing $entry" >&2
+      hash="$(nix-build --no-out-link --argstr entry "$entry" -E "$probe" 2>&1 |
         grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' | grep -oE 'sha256-.+')" || true
       [ -n "$hash" ] || {
-        echo "noir-nix: could not fetch $key" >&2
+        echo "noir-nix: could not fetch $entry" >&2
         exit 1
       }
-      entries+=("$(printf '"%s":{"owner":"%s","repo":"%s","tag":"%s","hash":"%s","sparseCheckout":[%s],"deps":[]}' \
-        "$key" "$owner" "$repo" "$tag" "$hash" "${sparse:+\"${sparse//,/\",\"}\"}")")
+      entries+=("${entry%\}},\"hash\":\"$hash\"}")
     done <<<"$missing"
   done
   printf '{"aztecToolchainNpmDeps":"%s","gitDeps":%s}\n' "$npm_hash" \

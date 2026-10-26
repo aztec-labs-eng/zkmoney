@@ -3,8 +3,8 @@
 {
   # JSON list of repo-relative package directories.
   dirs,
-  # JSON object of entries hashed since lock.json was read, keyed like its gitDeps.
-  found ? "{}",
+  # JSON list of the clones hashed since lock.json was read: entries of missing, each with its hash.
+  found ? "[]",
 }:
 let
   common = import ./common.nix;
@@ -16,7 +16,11 @@ let
     fetchGitDep
     ;
 
-  lock = common.lock.gitDeps // builtins.fromJSON found;
+  lock =
+    common.lock.gitDeps
+    // lib.listToAttrs (
+      map (e: lib.nameValuePair e.gitKey (lib.removeAttrs e [ "gitKey" ] // { deps = [ ]; })) (builtins.fromJSON found)
+    );
 
   coordinate =
     dep:
