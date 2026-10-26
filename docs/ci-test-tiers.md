@@ -37,7 +37,7 @@ Two facts follow. First, every web-wallet change pays about 25 minutes for 32 su
 | Tier | When | Web E2E | Metadata migration |
 | --- | --- | --- | --- |
 | `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. | `bootstrap` and `settlement` |
-| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | All five modes, adding `live-source`, `frozen-source` and `two-rollup-frozen` |
+| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | Every mode, adding `frozen-source`, `two-rollup-frozen` and `v5-frozen` |
 
 Only these two suites change between tiers. Package tasks, Postgres, SDK sandbox, FPC and front-core anvil keep their existing graph selection in both tiers. Every environment suite, metadata migration included, still runs only when the diff reaches its `@obsidion/ci-*` owner.
 
@@ -104,7 +104,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | --- | --- | --- |
 | 1 | Add the `pr`/`full` tier, smoke matrix, changed-suite selection, `ci-full` label, `merge_group` trigger and this document. | Push and dispatch runs keep the complete inventory. |
 | 2 | Add the nightly full run on `next` and `v6` without the Noir package store, and the `ci-full-red` issue. | It adds coverage and reporting. It removes nothing. |
-| 3 | Run two metadata-migration modes on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep all five modes. |
+| 3 | Run two metadata-migration modes on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 
