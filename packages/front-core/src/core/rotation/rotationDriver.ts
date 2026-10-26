@@ -15,8 +15,8 @@ import {
 /** How long the driver waits before asking the chain again while a step is pending on it. */
 export const RESUME_POLL_MS = 15_000
 
-/** Waits only the user ends: the funding send and the approval of a chunk's send. */
-const USER_WAITS: ReadonlySet<FlowWait> = new Set(["funding", "approval"])
+/** Waits only the user ends: the funding send, a chunk's send, and a retry after a declined prompt. */
+const USER_WAITS: ReadonlySet<FlowWait> = new Set(["funding", "approval", "declined"])
 
 /** What a resume answered. */
 export interface ResumeAnswer {
@@ -203,7 +203,9 @@ export class RotationDriver {
     lane.ran = resumeKey(record)
     this.update(lane, generation, { resume: undefined })
     try {
-      const result = await resumeRotation(await this.depsFor(lane), record)
+      const deps = await this.depsFor(lane)
+      if (generation !== this.generation || !lane.active) return
+      const result = await resumeRotation(deps, record)
       this.answer(lane, generation, { wait: result.wait })
     } catch (err) {
       if (recordMoved(err)) return this.answer(lane, generation, undefined)
@@ -225,7 +227,9 @@ export class RotationDriver {
       lane.ran = resumeKey(lane.drive.record)
       this.update(lane, generation, { approving: true })
       try {
-        const result = await step(await this.depsFor(lane), lane.drive.record)
+        const deps = await this.depsFor(lane)
+        if (generation !== this.generation) throw new Error("backup rotation: the session ended")
+        const result = await step(deps, lane.drive.record)
         this.answer(lane, generation, { wait: result.wait })
         return result
       } catch (err) {

@@ -65,6 +65,26 @@ describe("RotationApprovalLine", () => {
     expect(line()).not.toBeNull()
   })
 
+  it("asks for the retry of a move whose prompt was closed", async () => {
+    const record = signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) })
+    await show({
+      ...record,
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: 1,
+            depositBound: false,
+            declined: true,
+            chunks: [{ token: "tok", amount: "1", state: "planned" }],
+          },
+        ],
+      },
+    })
+    expect(getRotationDriver().getSnapshot().values().next().value?.resume?.wait).toBe("declined")
+    expect(line()).not.toBeNull()
+  })
+
   it("says nothing while the rotation waits on the chain", async () => {
     await show(signedRecord({ phase: "funded", ...sent() }))
     expect(getRotationDriver().getSnapshot().size).toBe(1)

@@ -123,6 +123,7 @@ describe("RotationDriver", () => {
       [{ phase: "attention", attention: "stranded", suspended: "funded" }, undefined, true],
       [{ phase: "published" }, "funding", false],
       [{ phase: "rerooted" }, "approval", false],
+      [{ phase: "rerooted" }, "declined", false],
       [{ phase: "attention", attention: "move", suspended: "rerooted" }, undefined, false],
     ]
     for (const [over, answer, polls] of cases) {
@@ -239,6 +240,19 @@ describe("RotationDriver", () => {
     await vi.advanceTimersByTimeAsync(POLL * 3)
     expect(resume).toHaveBeenCalledTimes(1)
     expect(driver.drive(OWNER)).toBeUndefined()
+  })
+
+  it("runs nothing whose dependencies arrive after the session ended", async () => {
+    let built!: (deps: RotationFlowDeps) => void
+    const deps = vi.fn(() => new Promise<RotationFlowDeps>((resolve) => (built = resolve)))
+    start([funded({ phase: "rerooted" })], { deps })
+    await vi.advanceTimersByTimeAsync(0)
+    const approved = driver.approve(OWNER)
+    driver.stop()
+    built(DEPS)
+    await expect(approved).rejects.toThrow("the session ended")
+    await vi.advanceTimersByTimeAsync(POLL * 3)
+    expect(resume).not.toHaveBeenCalled()
   })
 
   it("stops with the session: nothing more runs and a late answer is not shown", async () => {

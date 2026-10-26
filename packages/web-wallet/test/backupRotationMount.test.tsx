@@ -1,4 +1,4 @@
-import { act } from "react"
+import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -113,6 +113,22 @@ describe("BackupRotationMount", () => {
     await flush(5)
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
     expect(deps.move.send).not.toHaveBeenCalled()
+  })
+
+  it("publishes once under StrictMode, where the mount's effect runs twice", async () => {
+    boot.status = "ready"
+    await boot.made.store.put(signedRecord())
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <BackupRotationMount />
+        </StrictMode>,
+      ),
+    )
+    await untilPhase("published")
+    await flush(3)
+    expect(boot.made.deps.publish).toHaveBeenCalledTimes(1)
+    expect(boot.made.deps.verify).toHaveBeenCalledTimes(2)
   })
 
   it("leaves a record of another account alone", async () => {

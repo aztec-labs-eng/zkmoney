@@ -520,6 +520,8 @@ describe("BackupPasskeyPanel", () => {
     send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
     await made.store.put(rerooted())
     await render(made, false)
+    await untilText("Approve moving")
+    await act(async () => approveMove()!.click())
     await untilText(DECLINED)
     const checks = (made.deps.verify as ReturnType<typeof vi.fn>).mock.calls.length
     await flush(5)
@@ -551,6 +553,8 @@ describe("BackupPasskeyPanel", () => {
     })
     await made.store.put(rerooted())
     await render(made, false)
+    await untilText("Approve moving")
+    await act(async () => approveMove()!.click())
     await untilText(DECLINED)
     await click("Try again")
     expect(send).toHaveBeenCalledTimes(2)
@@ -801,15 +805,15 @@ describe("BackupPasskeyPanel", () => {
     expect(made.deps.move.send).toHaveBeenCalledTimes(2)
   })
 
-  it("says so when the move's prompt is closed, and never asks again on its own", async () => {
+  it("says so when a move's send fails after the tap, and never asks again on its own", async () => {
     const made = makeFlowDeps()
     const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockRejectedValueOnce(new Error("proving failed"))
     await made.store.put(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
     await render(made, false)
     await untilText("Approve moving")
     await act(async () => approveMove()!.click())
-    await untilText("The passkey request was closed or timed out.")
+    await untilText("Could not check, try again")
     await flush(10)
     expect(send).toHaveBeenCalledTimes(1)
     expect(approveMove()?.disabled).toBe(false)
