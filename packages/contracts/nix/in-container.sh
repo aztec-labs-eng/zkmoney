@@ -6,17 +6,17 @@ set -euo pipefail
 nix_dir=/repo/packages/contracts/nix
 
 sandbox=true
-[ "${OBSIDION_NIX_SANDBOX:-1}" != 0 ] || sandbox=false
+[ "${DISABLE_NIX_SANDBOX:-0}" != 1 ] || sandbox=false
 NIX_CONFIG="extra-experimental-features = nix-command
 sandbox = $sandbox
 sandbox-fallback = false
 max-jobs = auto"
 
 nimbus=
-if [ "${OBSIDION_NIMBUS:-0}" = 1 ]; then
+if [ "${ENABLE_NIMBUS:-0}" = 1 ]; then
   for var in NIMBUS_ENDPOINT NIMBUS_CACHE NIMBUS_CACHE_PUBLIC_KEY NIMBUS_AUTH_TOKEN; do
     [ -n "${!var:-}" ] || {
-      echo "noir-nix: OBSIDION_NIMBUS=1 needs $var" >&2
+      echo "noir-nix: ENABLE_NIMBUS=1 needs $var" >&2
       exit 1
     }
   done
@@ -42,7 +42,7 @@ build() {
   nix-build "$nix_dir" -A contracts --argstr spec "$1" --out-link /tmp/result >&2
   tar -C /tmp/result -ch --mode=u+w --owner=0 --group=0 .
 
-  [ -n "$nimbus" ] && [ "${OBSIDION_NIMBUS_PUSH:-1}" != 0 ] || return 0
+  [ -n "$nimbus" ] && [ "${DISABLE_NIMBUS_PUSH:-0}" != 1 ] || return 0
   # An unsandboxed build may have read inputs its key does not name, so it never reaches the shared cache.
   if [ "$sandbox" != true ]; then
     echo "noir-nix: not pushing an unsandboxed build to the Nimbus cache" >&2

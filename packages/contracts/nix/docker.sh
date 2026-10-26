@@ -9,16 +9,16 @@ nix_container() {
   local repo volume="$NIX_VOLUME"
   repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
   # An unsandboxed build gets its own store, so a later sandboxed run never finds it and pushes it.
-  [ "${OBSIDION_NIX_SANDBOX:-1}" != 0 ] || volume+="-unsandboxed"
+  [ "${DISABLE_NIX_SANDBOX:-0}" != 1 ] || volume+="-unsandboxed"
   # Names without values pass the caller's settings through and keep the token off the command line.
   local args=(
     --rm --platform linux/amd64
     -v "$volume:/nix" -v "$repo:/repo:ro"
-    -e OBSIDION_NIX_SANDBOX -e OBSIDION_NIMBUS -e OBSIDION_NIMBUS_PUSH
+    -e DISABLE_NIX_SANDBOX -e ENABLE_NIMBUS -e DISABLE_NIMBUS_PUSH
   )
-  [ "${OBSIDION_NIMBUS:-0}" != 1 ] ||
+  [ "${ENABLE_NIMBUS:-0}" != 1 ] ||
     args+=(-e NIMBUS_ENDPOINT -e NIMBUS_CACHE -e NIMBUS_CACHE_PUBLIC_KEY -e NIMBUS_AUTH_TOKEN)
   # The Nix sandbox needs namespaces Docker grants only a privileged container.
-  [ "${OBSIDION_NIX_SANDBOX:-1}" = 0 ] || args+=(--privileged)
+  [ "${DISABLE_NIX_SANDBOX:-0}" = 1 ] || args+=(--privileged)
   docker run "${args[@]}" "$NIX_IMAGE" bash /repo/packages/contracts/nix/in-container.sh "$@"
 }
