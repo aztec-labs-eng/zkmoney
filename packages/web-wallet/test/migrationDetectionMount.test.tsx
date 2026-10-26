@@ -730,6 +730,27 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     expect(runs()).toHaveLength(1)
   })
 
+  it("reads the saved runs once a follower can start, and is still checking until then", async () => {
+    snapshot = registration({ phase: "arriving" })
+    saved(snapshot)
+    await acquireUpgradeLock("0xabc")
+    h.runMetadata.mockImplementationOnce((_c: unknown, opts: RunOptions) =>
+      untilAborted(opts.signal),
+    )
+    h.asset.current = { tokenService: undefined, loadAssets: async () => {} }
+    await render()
+    expect(upgradeStatus().state).toBe("checking")
+    expect(detectedModal()?.textContent ?? document.body.textContent).toContain(
+      "Still checking your funds on an old version.",
+    )
+    expect(document.body.textContent).not.toContain("Nothing is left")
+
+    withTokenService()
+    await render({ request: false })
+    expect(runs()).toHaveLength(1)
+    expect(upgradeStatus().state).toBe("running")
+  })
+
   it("leaves an old version's run to the user when this version has none", async () => {
     const old = { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) }
     h.keyFor = (portal) => `migration-test/${portal.toLowerCase()}`
