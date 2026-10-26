@@ -15,6 +15,7 @@ export const chooseCopy = {
   waitingStamp: "Waiting for network",
   waitingNote: "Your balance is safe and will be waiting on v6.",
   balance: "Your balance",
+  /** Always shown, whether or not the account had open paylinks. */
   note: "Unclaimed paylinks have been refunded to your balance.",
   /** The link at the end of the note (Figma 489:38760). */
   seeTransactions: "See all transactions",

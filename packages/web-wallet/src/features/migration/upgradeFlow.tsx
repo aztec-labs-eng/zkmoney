@@ -107,8 +107,6 @@ function stepsFor(states: StepState[], titles: readonly string[], waitReason?: s
 /** 1 · Choose (Figma 350:23847 / 409:33893). */
 export function UpgradeChoose(props: {
   balance: UpgradeBalance
-  /** The account had open paylinks, which the upgrade refunds. */
-  paylinks: boolean
   onUpgrade: () => void
   /** Absent while a stopped run holds the funds. */
   onWithdraw?: () => void
@@ -150,9 +148,9 @@ export function UpgradeChoose(props: {
         <BalanceCard
           label={chooseCopy.balance}
           {...shown}
-          note={waiting ? chooseCopy.waitingNote : props.paylinks ? chooseCopy.note : undefined}
+          note={waiting ? chooseCopy.waitingNote : chooseCopy.note}
           noteAction={
-            !waiting && props.paylinks
+            !waiting
               ? {
                   label: chooseCopy.seeTransactions,
                   testId: "cutover-see-transactions",
