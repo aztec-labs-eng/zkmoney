@@ -31,6 +31,7 @@ vi.mock("../src/errors/errorModal", async (importOriginal) => ({
 
 const { ActionGate, ContactRoute } = await import("../src/App")
 const { useActionGuard } = await import("../src/features/actionGate")
+const { useBalanceMovingPause } = await import("../src/features/backupPasskey/balanceMovingPause")
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../src/features/backupPasskey/backupRotationStore"
 )
@@ -210,6 +211,25 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       expect.objectContaining({ title: "Moving your balance" }),
     )
     act(() => guard("deposit", run))
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it("holds a payment link refund's press until the move is done", async () => {
+    await save(moving())
+    let pause!: ReturnType<typeof useBalanceMovingPause>
+    function Probe() {
+      pause = useBalanceMovingPause()
+      return null
+    }
+    await render(<Probe />)
+    const run = vi.fn()
+    act(() => pause(run))
+    expect(run).not.toHaveBeenCalled()
+    expect(showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Moving your balance" }),
+    )
+    await save(record({ phase: "done" }))
+    act(() => pause(run))
     expect(run).toHaveBeenCalledOnce()
   })
 })

@@ -39,10 +39,7 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
 import { usdFigure } from "../format"
 import { useL2TxUrl } from "../useL2TxUrl"
-import { showErrorModal } from "../../errors/errorModal"
-import { balanceMovingCopy } from "../../features/backupPasskey/backupPasskeyCopy"
-import { useBalanceMoving } from "../../features/backupPasskey/backupRotationStore"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
 import {
   creatorLinkAction,
   getActiveNetworkId,
@@ -103,7 +100,7 @@ export function TxDetailModal({
   const deps = usePaylinkDeps()
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
   // A refund spends through the sponsor like a send, so it waits for a backup passkey's move too.
-  const moving = useBalanceMoving(loadWalletIdentity()?.address)
+  const pauseForMove = useBalanceMovingPause()
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
@@ -362,17 +359,20 @@ export function TxDetailModal({
               title={recovery === "reclaim" ? "Reclaim funds" : "Cancel link"}
               buttonStyle="danger"
               isDisabled={checking}
-              onClick={() => {
-                if (moving) return showErrorModal(balanceMovingCopy)
-                const token = row.paylinkRow?.token
-                setRecovering({
-                  action: recovery,
-                  fragment,
-                  paylinkRow: row.paylinkRow!,
-                  amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
-                  createdMs: row.timestampMs,
+              onClick={() =>
+                pauseForMove(() => {
+                  const token = row.paylinkRow?.token
+                  setRecovering({
+                    action: recovery,
+                    fragment,
+                    paylinkRow: row.paylinkRow!,
+                    amount: token
+                      ? usdFigure(String(token.amount))
+                      : row.amount.replace(/^[+-]/, ""),
+                    createdMs: row.timestampMs,
+                  })
                 })
-              }}
+              }
             />
           )}
         </>
