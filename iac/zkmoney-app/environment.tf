@@ -172,8 +172,8 @@ module "app_tier" {
   config_service_bucket_name = var.config_service_bucket_name
   # The generation selects profiles/<generation>/current.json and matches the tier's
   # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
-  config_profile_generation  = var.environment == "prod" ? "v5" : "v6"
-  config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "${var.environment}-v6"
+  config_profile_generation  = "v6"
+  config_expected_profile_id = "${var.environment}-v6"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.
