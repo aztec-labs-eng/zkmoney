@@ -2,7 +2,6 @@ import { upgradeApprovals, type MigrationQueueJob } from "./runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { warmSourceGenerations } from "../../platform/sourceGeneration"
 import { Modal } from "../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
@@ -378,10 +377,6 @@ export function MigrationDetectionMount() {
     let retry: ReturnType<typeof setTimeout> | undefined
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
-    // Another generation's PXE starts while this one syncs; the probe reads through it.
-    warmSourceGenerations(obsidionAccount).catch((error) =>
-      console.warn("[migration] old network start failed:", error),
-    )
     void (async () => {
       await bootPriority.whenReady("migrationProbe")
       if (cancelled) return

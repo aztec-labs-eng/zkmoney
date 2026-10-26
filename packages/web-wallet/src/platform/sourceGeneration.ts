@@ -135,15 +135,6 @@ export function openSourceGenerationSession(
   return session
 }
 
-/** Opens every other generation's session, so the probe finds it started. */
-export async function warmSourceGenerations(account: ObsidionAccount): Promise<void> {
-  await Promise.all(
-    (getConfig().sourceRollups ?? []).map(async ({ nodeUrl }) => {
-      if (await isOtherGeneration(nodeUrl)) await openSourceGenerationSession(nodeUrl, account)
-    }),
-  )
-}
-
 async function open(nodeUrl: string, account: ObsidionAccount) {
   const config = getConfig()
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
