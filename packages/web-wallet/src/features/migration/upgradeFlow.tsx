@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
+import { useWakeLock } from "../../ui/hooks"
 import {
   chooseCopy,
   finishCopy,
@@ -214,6 +215,8 @@ export function UpgradePreparing(props: {
   onLeave: () => void
 }) {
   const { percent } = props.ring
+  // The proofs run in this tab, and a phone that sleeps suspends them.
+  useWakeLock(true)
   return (
     <ProgressScreen
       account={account()}
