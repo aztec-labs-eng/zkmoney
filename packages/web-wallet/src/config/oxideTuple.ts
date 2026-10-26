@@ -11,6 +11,7 @@ import {
 } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS, readDeploymentTable } from "@obsidion/sdk"
 import {
+  deploymentScanRange,
   fetchSignupResolverRecord,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
@@ -299,6 +300,34 @@ export function getManifestDeployments(config: WebWalletConfig): Promise<OxideDe
     })
   }
   return deploymentsCached.deployments
+}
+
+/**
+ * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
+ * rollup sent is older, so a log scan about the rollup starts here. Undefined when the manifest cannot be read.
+ */
+export async function rollupScanFloor(
+  config: WebWalletConfig,
+  publicClient: PublicClient,
+  rollupVersion: string,
+): Promise<bigint | undefined> {
+  try {
+    const [deployments, head] = await Promise.all([
+      getManifestDeployments(config),
+      publicClient.getBlockNumber({ cacheTime: 0 }),
+    ])
+    const tuples = deployments
+      .flatMap((deployment) => deployment.bridges.map((bridge) => bridge.tuple))
+      .filter((tuple) => tuple.rollupVersion === rollupVersion)
+    if (!tuples.length) return undefined
+    const starts = await Promise.all(
+      tuples.map(async (tuple) => (await deploymentScanRange(publicClient, tuple, head)).fromBlock),
+    )
+    return starts.reduce((low, start) => (start < low ? start : low))
+  } catch (error) {
+    console.warn("[oxide] the rollup's first deployment block could not be read:", error)
+    return undefined
+  }
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */

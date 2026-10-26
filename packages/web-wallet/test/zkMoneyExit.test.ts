@@ -75,6 +75,7 @@ function source(name: string, savings: boolean, amounts: bigint[]) {
       open: async () => ({ source: frozen }),
       registration: async () => ({ controller: { load: async () => {} } }),
     } as never,
+    read: { candidates } as never,
     frozen,
   }
 }
@@ -154,7 +155,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP])
     const stages: string[] = []
 
-    expect(await zkMoneyExit().fee([main.ws])).toEqual({
+    expect(await zkMoneyExit().fee([main])).toEqual({
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
@@ -168,7 +169,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP, TIP, 2n * TIP])
     const savings = source("s", true, [5n * TIP])
 
-    expect(await zkMoneyExit().fee([main.ws, savings.ws])).toEqual({
+    expect(await zkMoneyExit().fee([main, savings])).toEqual({
       moving: { main: 5n * TIP, savings: 5n * TIP },
       tips: { main: 2n * TIP, savings: TIP },
     })
