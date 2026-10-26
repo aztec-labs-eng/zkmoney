@@ -56,7 +56,7 @@ The canaries are the manifest entries marked `canary`: `onboarding-claim` and `b
 A PR gets the full web E2E inventory without a label when:
 
 - the plan selects the whole graph: a workspace-global input, an unknown input that fails open, or an unestablished diff;
-- the diff changes E2E infrastructure: the harness package, or a file under `packages/web-wallet/e2e/` that is not a scheduled spec;
+- the diff changes E2E infrastructure: the harness package, the sandbox bring-up scripts under `scripts/dev-env/`, the fixture coordinator under `packages/sdk/test/shared-stack/`, or a file under `packages/web-wallet/e2e/` that is not a scheduled spec;
 - the diff moves the Oxide pin (`vendor/oxide`), which changes the runtime under every suite.
 
 Any other PR can opt in with the `ci-full` label. Use it for a change whose risk the canaries do not cover, such as expiry logic, a migration step, or a fee change.

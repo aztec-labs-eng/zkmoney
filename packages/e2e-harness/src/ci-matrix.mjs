@@ -23,6 +23,9 @@ const shared = () => [
 
 const isE2eInfrastructure = (path, scheduled) =>
   path.startsWith("packages/e2e-harness/") ||
+  // Sandbox bring-up and the fixture coordinator, which owns the clock warps expiry suites use.
+  path.startsWith("scripts/dev-env/") ||
+  path.startsWith("packages/sdk/test/shared-stack/") ||
   path === "packages/web-wallet/playwright.config.ts" ||
   (path.startsWith("packages/web-wallet/e2e/") && !scheduled.has(path)) ||
   path === "vendor/oxide" ||
