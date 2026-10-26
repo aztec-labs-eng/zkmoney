@@ -1,7 +1,7 @@
 # Compiles Noir contracts with the pinned Aztec toolchain's own `aztec compile`, one derivation per package. A
 # package's output path is named after everything that decides its artifacts: its Nargo.toml and src/**/*.nr and
-# those of every local path dependency, its git dependencies by content hash, the toolchain, the CRS and the compile
-# arguments. Nothing else in the repository reaches it. See docs/conventions/noir-nix-build.md.
+# those of every local path dependency, its git dependencies by content hash, the toolchain and the compile arguments.
+# Nothing else in the repository reaches it. See docs/conventions/noir-nix-build.md.
 {
   # JSON list of { dir, args }: a repo-relative package directory and its `aztec compile` arguments, as
   # scripts/build_contracts.sh decides them.
@@ -79,26 +79,40 @@ let
     dontFixup = true;
   };
 
-  # The CRS bb derives verification keys from, as scripts/dev-env/bb-crs.manifest pins it.
-  crs = map (
-    line:
-    let
-      field = lib.elemAt (lib.filter (s: s != "") (lib.splitString " " line));
-    in
-    {
-      name = field 0;
-      file = pkgs.fetchurl {
-        name = field 0;
-        url = "https://crs.aztec-cdn.foundation/${field 1}";
-        # A header, not --range: fetchurl's own --continue-at excludes that flag.
-        curlOptsList = [
-          "--header"
-          "Range: bytes=0-${toString (lib.toInt (field 2) - 1)}"
-        ];
-        sha256 = field 3;
+  # bb's CRS, which never changes. A fixed-output fetch's path is named by its hash alone, so it is the same in every
+  # key.
+  crs =
+    lib.mapAttrsToList
+      (name: pin: {
+        inherit name;
+        file = pkgs.fetchurl {
+          inherit name;
+          url = "https://crs.aztec-cdn.foundation/${pin.remote}";
+          # A header, not --range: fetchurl's own --continue-at excludes that flag.
+          curlOptsList = [
+            "--header"
+            "Range: bytes=0-${toString (pin.bytes - 1)}"
+          ];
+          inherit (pin) sha256;
+        };
+      })
+      {
+        "bn254_g1_compressed.dat" = {
+          remote = "g1_compressed.dat";
+          bytes = 16777216;
+          sha256 = "1d03ebeb73e1a6d426e44a2ccc88b04125ca185ab9d1679817380502a723fa80";
+        };
+        "bn254_g2.dat" = {
+          remote = "g2.dat";
+          bytes = 128;
+          sha256 = "01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f";
+        };
+        "grumpkin_g1_v2.flat.dat" = {
+          remote = "grumpkin_g1_v2.dat";
+          bytes = 4194304;
+          sha256 = "64236c9455e75aeea77a94587ea607eed2e978d2609a421d66bf10bb9698b8fd";
+        };
       };
-    }
-  ) (lib.filter (line: line != "") (lib.splitString "\n" (builtins.readFile (repo + "/scripts/dev-env/bb-crs.manifest"))));
 
   gitEntry =
     key:

@@ -23,8 +23,9 @@ Each package is one derivation, and Nix names its output after every input that 
 - the package's `Nargo.toml` and `src/**/*.nr`, and those of each local `path` dependency, transitively, read from the manifests at evaluation;
 - each git dependency nargo clones, by content hash, with the git dependencies its own manifests name (`gitDeps` in `lock.json`);
 - the toolchain: the `@aztec/aztec` and `@aztec/bb.js` releases `aztec-toolchain/package-lock.json` resolves, fetched as one fixed-output derivation (`aztecToolchainNpmDeps`), the nargo release, Node and the pinned nixpkgs;
-- the CRS bb derives verification keys from, as `scripts/dev-env/bb-crs.manifest` pins it;
 - the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths.
+
+bb's CRS is an input too, but it never changes, and a fixed-output fetch's path is named by its hash alone, so it is the same in every key. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
 
 `target/`, codegen leftovers, other files in a package and the rest of the repository stay out, so a frontend change or another contract's change leaves a key alone. These are the per-package closures `.github/scripts/noir-cache.mjs` keys CI's artifact cache on, with the toolchain added by content rather than by version string.
 
