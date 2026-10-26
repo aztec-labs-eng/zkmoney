@@ -16,6 +16,8 @@ export interface AiCallEntry {
   target: Hex
   recipient: Hex
   outputSymbol: string
+  /** The output token's decimals. 18 when absent. */
+  outputDecimals?: number
   minOut: string
   /** Secret of the fallback commitment. */
   fallbackSalt: string

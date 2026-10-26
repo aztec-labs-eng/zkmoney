@@ -1147,6 +1147,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../sdk
+      '@oxide/experiments':
+        specifier: workspace:*
+        version: link:../../../vendor/oxide/yarn-project/experiments
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts

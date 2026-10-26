@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import { FakePlanner, PLACEHOLDERS, type CallProposal } from "@oxide/experiments/ai_call/planner.js"
+import { SANDBOX_INTERACTIONS } from "@oxide/experiments/ai_call/sandbox_interactions.js"
+import type { AiCallSandboxDefi } from "@oxide/experiments/ai_call/sandbox_registry.js"
 import type { SimulateExecute, SimulationResult } from "@oxide/experiments/ai_call/verifier.js"
 import {
   ANY_VAULT,
@@ -45,8 +47,7 @@ const EXECUTOR = getAddress("0x6000000000000000000000000000000000000006")
 const USER: Address = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const ONE = 10n ** 18n
 const REGISTRY = sandboxRegistry(DAI, DEMO, {
-  "morpho-dai-prime": 450n,
-  "morpho-dai-high-yield": 800n,
+  apyBps: { "morpho-dai-prime": 450n, "morpho-dai-high-yield": 800n },
 })
 const USDC = REGISTRY.tokens.find((t) => t.symbol === "USDC")!
 
@@ -178,11 +179,12 @@ describe("planAndVerify", () => {
         token: USDC.address,
         account: USER,
         minDelta: (((maxSpend * 99n) / 100n) * 9950n) / 10_000n,
+        query: "0x",
       },
     ])
     const review = result.verdict!.review.join("\n")
-    expect(review).toContain(`_to (address) = ${USER} (your address)`)
-    expect(review).toContain("_deadline (uint256) = 2000000000")
+    expect(review).toContain(`  to (address) = ${USER} (your address)`)
+    expect(review).toContain("  deadline (uint256) = 2000000000")
     expect(review).toContain(`(curated USDC)`)
     expect(simulate.calls).toBe(2)
   })
@@ -228,6 +230,73 @@ describe("planAndVerify", () => {
 
     expect(result.error).toContain("has no verified source")
     expect(planner.plan).not.toHaveBeenCalled()
+  })
+})
+
+describe("the DeFi registry", () => {
+  let next = 0x100
+  const address = () => getAddress(`0x${(next++).toString(16).padStart(40, "0")}`)
+  const defi: AiCallSandboxDefi = {
+    weth: address(),
+    wsteth: address(),
+    usds: address(),
+    uniswapV2: { factory: address(), router: address(), daiUsdcPair: address() },
+    uniswapV3: {
+      factory: address(),
+      swapRouter: address(),
+      positionManager: address(),
+      daiUsdcPool: address(),
+    },
+    permit2: address(),
+    universalRouter: address(),
+    daiUsds: address(),
+    aave: { pool: address(), aToken: address() },
+    comet: address(),
+    curve: address(),
+    sdai: address(),
+    litePsm: address(),
+    balancer: { vault: address(), daiUsdcPoolId: `0x${"11".repeat(32)}` },
+    pendle: { router: address(), market: address(), pt: address() },
+    v2Zap: address(),
+    morpho: {
+      morpho: address(),
+      market: {
+        loanToken: DAI,
+        collateralToken: address(),
+        oracle: address(),
+        irm: address(),
+        lltv: "860000000000000000",
+      },
+      marketId: `0x${"22".repeat(32)}`,
+    },
+    airdrop: {
+      distributor: address(),
+      token: address(),
+      claims: [{ account: USER, amount: "1000000000000000000000" }],
+    },
+  }
+
+  it("curates the output and the protocol of each of the 20 interactions", () => {
+    const registry = sandboxRegistry(DAI, { ...DEMO, defi }, { daiUsdcTick: -3 })
+    const env = { spendable: 49n * ONE, daiUsdcTick: -3, daiIsToken0: true }
+    for (const interaction of SANDBOX_INTERACTIONS) {
+      expect(registry.tokens.map((t) => t.symbol)).toContain(interaction.output)
+      const proposal = interaction.proposal(env)
+      const protocol = registry.protocols.find((p) => p.id === proposal.protocol)
+      expect(protocol?.actions).toContain(proposal.functionSignature)
+    }
+    expect(registry.protocols.find((p) => p.id === "uniswap-v3")?.name).toContain("tick -3")
+  })
+
+  it("hands the verifier the request data that the wallet fills, such as an airdrop proof", async () => {
+    const requestData = vi.fn(() => ({ claimProof: [`0x${"33".repeat(32)}`] }))
+    const result = await planAndVerify(inputs({ output: USDC }), {
+      ...environment(routerSwap()),
+      requestData,
+    })
+
+    expect(requestData).toHaveBeenCalledWith("uniswap-v2", USER)
+    expect(result.context?.requestData).toEqual({ claimProof: [`0x${"33".repeat(32)}`] })
   })
 })
 

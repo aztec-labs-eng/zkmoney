@@ -12,6 +12,7 @@ export default defineConfig({
       "test/sandbox/skySavings.relayer.test.ts",
       "test/sandbox/forwardingTable.relayer.test.ts",
       "test/sandbox/aiCall.relayer.test.ts",
+      "test/sandbox/aiCall.defi.relayer.test.ts",
     ],
     exclude: [],
     // The shared stack is reached over loopback, but the canonical no-network guard stays off here.

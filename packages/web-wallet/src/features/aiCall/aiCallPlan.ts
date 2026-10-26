@@ -18,77 +18,18 @@ import {
   type Verdict,
   type VerifyContext,
 } from "@oxide/experiments/ai_call/verifier.js"
-import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
-import { AiCallMockRouterAbi } from "@oxide/l1-contracts/abis/AiCallMockRouter.js"
+import type { AiCallSandboxDemo } from "@oxide/experiments/ai_call/sandbox_registry.js"
 import { AiCallToggleSwapAbi } from "@oxide/l1-contracts/abis/AiCallToggleSwap.js"
 import { withdrawalExecutionAmount } from "@oxide/oxide-lib/executor.js"
 
-/** A Morpho-style ERC-4626 vault over DAI. The vault contract is also its share token. */
-export interface AiCallDemoVault {
-  id: string
-  name: string
-  symbol: string
-  vault: Address
-  market: Address
-}
-
-/** What the sandbox deploy writes on the DAI manifest entry as `aiCallDemo`. */
-export interface AiCallDemoContracts {
-  router: Address
-  toggle: Address
-  usdc: Address
-  usdt: Address
-  vaults?: AiCallDemoVault[]
-}
+export type { AiCallSandboxDemo as AiCallDemoContracts } from "@oxide/experiments/ai_call/sandbox_registry.js"
+export { sandboxRegistry } from "@oxide/experiments/ai_call/sandbox_registry.js"
 
 export const ROUTER_SWAP = "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)"
 export const VAULT_DEPOSIT = "deposit(uint256,address)"
 
 /** The "Receive" choice that lets the model pick one of the curated vaults. */
 export const ANY_VAULT = "Vault shares"
-
-function percent(bps: bigint): string {
-  return `${(Number(bps) / 100).toFixed(2)}%`
-}
-
-/**
- * The sandbox's curated list. Mock USDC and USDT have 18 decimals there. Each vault's share token is curated, so the
- * output check of a deposit is a share balance delta. `apyBps` holds each vault's current APY, which the wallet reads
- * from the chain. The model sees it in the vault's name, so it can pick the highest-yield vault.
- */
-export function sandboxRegistry(
-  dai: Address,
-  demo: AiCallDemoContracts,
-  apyBps: Record<string, bigint> = {},
-): Registry {
-  const vaults = demo.vaults ?? []
-  return {
-    tokens: [
-      { symbol: "DAI", address: getAddress(dai), decimals: 18 },
-      { symbol: "USDC", address: getAddress(demo.usdc), decimals: 18 },
-      { symbol: "USDT", address: getAddress(demo.usdt), decimals: 18 },
-      ...vaults.map((v) => ({ symbol: v.symbol, address: getAddress(v.vault), decimals: 18 })),
-    ],
-    protocols: [
-      {
-        id: "uniswap-v2",
-        name: "Uniswap V2 router (sandbox mock)",
-        address: getAddress(demo.router),
-        abi: AiCallMockRouterAbi as Abi,
-        actions: [ROUTER_SWAP],
-      },
-      ...vaults.map((v) => ({
-        id: v.id,
-        name:
-          `${v.name} (ERC-4626 vault for DAI, shares ${v.symbol}` +
-          (apyBps[v.id] === undefined ? ")" : `, current APY ${percent(apyBps[v.id])})`),
-        address: getAddress(v.vault),
-        abi: AiCallCuratorVaultAbi as Abi,
-        actions: [VAULT_DEPOSIT],
-      })),
-    ],
-  }
-}
 
 /** The share token of a registry protocol that is a curated vault: a protocol whose address is a curated token. */
 export function vaultShareToken(registry: Registry, protocolId: string): CuratedToken | undefined {
@@ -100,7 +41,7 @@ export function vaultShareToken(registry: Registry, protocolId: string): Curated
 }
 
 /** A stand-in for Sourcify, which does not serve chain 31337: the sandbox contracts with a known ABI. */
-export function sandboxAbiSources(demo: AiCallDemoContracts): AbiSource[] {
+export function sandboxAbiSources(demo: AiCallSandboxDemo): AbiSource[] {
   return [
     {
       address: getAddress(demo.toggle),
@@ -175,6 +116,8 @@ export interface PlanEnvironment {
   simulate: SimulateExecute
   /** The asset value of `shares` of a curated vault, for the review. */
   quoteShares?: (vault: Address, shares: bigint) => Promise<bigint>
+  /** The data that the wallet fills for one request, such as the recipient's airdrop proof. */
+  requestData?: (protocolId: string, recipient: Address) => Record<string, unknown> | undefined
 }
 
 export interface PlanResult {
@@ -254,6 +197,7 @@ export async function planAndVerify(
     postFreezeFallbackRecipient: inputs.recipient,
     deadline: env.deadline,
     minGas: env.minGas,
+    requestData: env.requestData?.(proposal.protocol, inputs.recipient),
   }
   const verdict = await verifyProposal(env.simulate, proposal, context)
   let outputValue: PlanResult["outputValue"]

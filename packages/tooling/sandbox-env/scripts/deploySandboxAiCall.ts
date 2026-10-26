@@ -1,20 +1,16 @@
 /**
  * Deploys the AI call demo beside the sandbox's DAI deployment: the generic `CallExecutor` of the vendored oxide
- * `ai_call` experiment, a mock Uniswap V2 router that the wallet curates as Tier A, a toggle swap that an attacker
- * account owns, and two Morpho-style ERC-4626 vaults over DAI, each on its own mock lending market. Names the executor
- * on the DAI entry as `callExecutor`, and the demo contracts as `aiCallDemo`. A live deployment is kept. A live
- * deployment without vaults gets them. The relayer finalizes a withdrawal through any executor, so its env does not
- * change.
+ * `ai_call` experiment, a toggle swap that an attacker account owns, two Morpho-style ERC-4626 vaults over DAI, each on
+ * its own mock lending market, and the DeFi contracts of the 20 sandbox interactions (deploySandboxAiCallDefi.ts).
+ * Names the executor on the DAI entry as `callExecutor`, and the demo contracts as `aiCallDemo`. Each live part is
+ * kept, and each missing part is added. A `CallExecutor` whose bytecode changed is replaced. The relayer finalizes a
+ * withdrawal through any executor, so its env does not change.
  *
  *   pnpm oxide:sandbox:deploy-ai-call
  */
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { TestERC20Abi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
-import {
-  AiCallMockRouterAbi,
-  AiCallMockRouterBytecode,
-} from "@oxide/l1-contracts/abis/AiCallMockRouter.js"
 import {
   AiCallToggleSwapAbi,
   AiCallToggleSwapBytecode,
@@ -28,10 +24,12 @@ import {
   AiCallLendingMarketAbi,
   AiCallLendingMarketBytecode,
 } from "@oxide/l1-contracts/abis/AiCallLendingMarket.js"
+import type { AiCallSandboxDemo } from "@oxide/experiments/ai_call/sandbox_registry.js"
 import {
   createPublicClient,
   createWalletClient,
   http,
+  keccak256,
   maxUint256,
   type Abi,
   type Address,
@@ -39,6 +37,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
+import { deployAiCallDefi } from "./deploySandboxAiCallDefi.js"
 import { DEFAULT_L1_RPC_URL, atomicWrite } from "./deploySandboxOxide.js"
 import {
   readSandboxManifest,
@@ -55,9 +54,9 @@ export const DEFAULT_OWNER_KEY =
 export const DEFAULT_ATTACKER_KEY =
   "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
 
-/** The mock 3pool's rate, so the router quotes as the swap-on-withdraw routes do. */
-const ROUTER_RATE = 99n * 10n ** 16n
 const LIQUIDITY = 1_000_000n * 10n ** 18n
+/** Identifies the `CallExecutor` build, so a deploy replaces an executor whose code changed. */
+const CALL_EXECUTOR_CODE_HASH = keccak256(CallExecutorBytecode)
 
 /** The DAI the owner mints to each lending market. It pays the market's interest. */
 const MARKET_RESERVE = 1_000_000n * 10n ** 18n
@@ -77,13 +76,11 @@ export type AiCallDemoVault = {
   market: Address
 }
 
-export type AiCallDemo = {
-  router: Address
-  toggle: Address
-  usdc: Address
-  usdt: Address
+export type AiCallDemo = AiCallSandboxDemo & {
   attacker: Address
   vaults?: AiCallDemoVault[]
+  /** keccak256 of the deployed `CallExecutor`'s creation bytecode. */
+  callExecutorCodeHash?: Hex
 }
 
 type Entry = Record<string, unknown> & { portal: string }
@@ -156,17 +153,11 @@ async function deployVaults(l1RpcUrl: string, dai: Entry): Promise<AiCallDemoVau
   return vaults
 }
 
-async function deployAiCall(
+async function escrowStables(
   l1RpcUrl: string,
   dai: Entry,
-): Promise<{ callExecutor: Address; demo: AiCallDemo }> {
-  const { owner, publicClient, wallet, waitFor, deploy, mint } = deployer(l1RpcUrl)
-  const attacker = privateKeyToAccount(
-    (process.env.AI_CALL_ATTACKER_KEY || DEFAULT_ATTACKER_KEY) as Hex,
-  )
-
-  const portal = l1(dai, "portal")
-  const token = l1(dai, "token")
+): Promise<{ usdc: Address; usdt: Address }> {
+  const { publicClient } = deployer(l1RpcUrl)
   const implementation = (await publicClient.readContract({
     address: l1(dai, "swapEscrowFactoryV2"),
     abi: SwapEscrowFactoryAbi,
@@ -179,44 +170,36 @@ async function deployAiCall(
       functionName: getter,
     } as never) as Promise<Address>
   const [usdc, usdt] = await Promise.all([escrowToken("USDC"), escrowToken("USDT")])
+  return { usdc, usdt }
+}
 
-  console.log("Deploying the AI call demo contracts...")
-  const callExecutor = await deploy(
+async function deployExecutor(l1RpcUrl: string, dai: Entry): Promise<Address> {
+  const { owner, deploy } = deployer(l1RpcUrl)
+  console.log("Deploying the CallExecutor...")
+  return deploy(
     owner,
     CallExecutorAbi as Abi,
     CallExecutorBytecode,
-    [portal],
+    [l1(dai, "portal")],
     "CallExecutor",
   )
-  const router = await deploy(
-    owner,
-    AiCallMockRouterAbi as Abi,
-    AiCallMockRouterBytecode,
-    [],
-    "router",
+}
+
+async function deployToggle(l1RpcUrl: string, dai: Entry, usdc: Address): Promise<Address> {
+  const { deploy, mint } = deployer(l1RpcUrl)
+  const attacker = privateKeyToAccount(
+    (process.env.AI_CALL_ATTACKER_KEY || DEFAULT_ATTACKER_KEY) as Hex,
   )
-  for (const out of [usdc, usdt]) {
-    await waitFor(
-      await wallet(owner).writeContract({
-        address: router,
-        abi: AiCallMockRouterAbi,
-        functionName: "setRate",
-        args: [out, ROUTER_RATE],
-      }),
-      "router setRate",
-    )
-    await mint(out, router)
-  }
+  console.log("Deploying the toggle...")
   const toggle = await deploy(
     attacker,
     AiCallToggleSwapAbi as Abi,
     AiCallToggleSwapBytecode,
-    [token, usdc, maxUint256],
+    [l1(dai, "token"), usdc, maxUint256],
     "toggle",
   )
   await mint(usdc, toggle)
-  const vaults = await deployVaults(l1RpcUrl, dai)
-  return { callExecutor, demo: { router, toggle, usdc, usdt, attacker: attacker.address, vaults } }
+  return toggle
 }
 
 async function hasCode(l1RpcUrl: string, address: unknown): Promise<boolean> {
@@ -226,34 +209,49 @@ async function hasCode(l1RpcUrl: string, address: unknown): Promise<boolean> {
   return !!code && code !== "0x"
 }
 
-async function main(): Promise<void> {
+/** Deploys each part of the demo that is not live, and writes the demo into the sandbox manifest. */
+export async function deployAiCallDemo(): Promise<void> {
   const l1RpcUrl = process.env.L1_RPC_URL || DEFAULT_L1_RPC_URL
   const manifestPath = resolve(process.env.OXIDE_SANDBOX_MANIFEST_PATH || SANDBOX_MANIFEST_PATH)
   const manifest = readSandboxManifest(manifestPath)
   const daiPortal = sandboxPortal()
   const dai = manifest.deployments.find((d) => d.portal.toLowerCase() === daiPortal.toLowerCase())
   if (!dai) throw new Error(`sandbox manifest has no deployment ${daiPortal}`)
+  const live = (address: unknown) => hasCode(l1RpcUrl, address)
+  const previous = (dai.aiCallDemo ?? {}) as Partial<AiCallDemo>
 
-  let callExecutor: Address
-  let demo: AiCallDemo
-  if (await hasCode(l1RpcUrl, dai.callExecutor)) {
-    callExecutor = dai.callExecutor as Address
-    demo = dai.aiCallDemo as AiCallDemo
-    console.log(`AI call demo already deployed: CallExecutor ${callExecutor}`)
-    const vaultsLive =
-      !!demo.vaults?.length &&
-      (await Promise.all(demo.vaults.map((v) => hasCode(l1RpcUrl, v.vault)))).every(Boolean)
-    if (vaultsLive) {
-      console.log("AI call demo vaults already deployed")
-    } else {
-      demo = { ...demo, vaults: await deployVaults(l1RpcUrl, dai) }
-      console.log(JSON.stringify(demo.vaults, null, 2))
-    }
+  let callExecutor = dai.callExecutor as Address | undefined
+  if (!(await live(callExecutor)) || previous.callExecutorCodeHash !== CALL_EXECUTOR_CODE_HASH) {
+    callExecutor = await deployExecutor(l1RpcUrl, dai)
   } else {
-    const deployed = await deployAiCall(l1RpcUrl, dai)
-    callExecutor = deployed.callExecutor
-    demo = deployed.demo
-    console.log(JSON.stringify(demo, null, 2))
+    console.log(`CallExecutor already deployed: ${callExecutor}`)
+  }
+  const { usdc, usdt } =
+    previous.usdc && previous.usdt
+      ? { usdc: previous.usdc, usdt: previous.usdt }
+      : await escrowStables(l1RpcUrl, dai)
+  const toggle = (await live(previous.toggle))
+    ? previous.toggle!
+    : await deployToggle(l1RpcUrl, dai, usdc)
+  const attacker = privateKeyToAccount(
+    (process.env.AI_CALL_ATTACKER_KEY || DEFAULT_ATTACKER_KEY) as Hex,
+  ).address
+  const vaultsLive =
+    !!previous.vaults?.length &&
+    (await Promise.all(previous.vaults.map((v) => live(v.vault)))).every(Boolean)
+  const vaults = vaultsLive ? previous.vaults! : await deployVaults(l1RpcUrl, dai)
+  const defi = (await live(previous.defi?.universalRouter))
+    ? previous.defi!
+    : await deployAiCallDefi(l1RpcUrl, l1(dai, "token"), usdc)
+  const demo: AiCallDemo = {
+    router: defi.uniswapV2.router,
+    toggle,
+    usdc,
+    usdt,
+    attacker,
+    vaults,
+    defi,
+    callExecutorCodeHash: CALL_EXECUTOR_CODE_HASH,
   }
   // Every bridge of a deployment carries its deployment fields, so the label's bridges all name the demo.
   const next = sandboxManifest(
@@ -265,8 +263,26 @@ async function main(): Promise<void> {
   console.log(`Wrote AI call demo (CallExecutor ${callExecutor}) into ${manifestPath}`)
 }
 
+/** Reads the demo of the sandbox's DAI deployment, applies `update`, and writes it back. */
+export async function updateAiCallDemo(
+  update: (demo: AiCallDemo) => AiCallDemo | Promise<AiCallDemo>,
+): Promise<AiCallDemo> {
+  const manifestPath = resolve(process.env.OXIDE_SANDBOX_MANIFEST_PATH || SANDBOX_MANIFEST_PATH)
+  const manifest = readSandboxManifest(manifestPath)
+  const daiPortal = sandboxPortal().toLowerCase()
+  const dai = manifest.deployments.find((d) => d.portal.toLowerCase() === daiPortal)
+  if (!dai?.aiCallDemo)
+    throw new Error("the sandbox has no AI call demo; run pnpm oxide:sandbox:deploy-ai-call")
+  const demo = await update(dai.aiCallDemo as AiCallDemo)
+  const next = sandboxManifest(
+    manifest.deployments.map((d) => (d.label === dai.label ? { ...d, aiCallDemo: demo } : d)),
+  )
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(next), null, 2)}\n`)
+  return demo
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  deployAiCallDemo().catch((error) => {
     console.error(error instanceof Error ? error.stack || error.message : error)
     process.exit(1)
   })

@@ -8,6 +8,13 @@ This log records the build of the AI call demo: the web wallet, an assistant pan
 
 ## Status
 
+**Phase 2 summary (2026-10-26, machine `megapc`).** All 20 scripted DeFi interactions settle through the planner interface, the verifier, an L2 burn and the running relayer on the v6 sandbox. See "Phase 2: 20 DeFi interactions" for the table. Nothing is pushed, and no PR was touched.
+
+- Branch heads, all local: wallet `db/ai-call-demo`: one commit on `1f4b5aaa4` that adds this section (it pins `vendor/oxide` at `469dfd0b`). `vendor/oxide` `db/ai-call-executor-v6`: `df6d4c56` (E4, the bytes gap), `48451d3a` (executor and verifier extensions, DeFi mocks, real artifacts), `469dfd0b` (sandbox registry and interactions). PoC `db/ai-call-executor-poc`: `42e6e8778` (the same executor change), in the oxide worktree `~/.herdr/worktrees/oxide/db-ai-call-executor-poc`.
+- Pass or fail: 20 of 20 pass in simulation (`pnpm ai-call simulate all`) and through the relayer (`aiCall.defi.relayer.test.ts`, 433 s). The swap, toggle fallback and vault cases still pass.
+- Real bytecode: Uniswap V2, Uniswap v3, Universal Router, Permit2, Morpho Blue and MerkleDistributor. Faithful mocks: Aave v3, Compound v3, Curve NG, sDAI, LitePSM, Balancer V2, Pendle and Sky DaiUsds. The V2 zap is a new curated contract.
+- Open questions: Ollama is not installed here, so no live model run happened; the browser flow is still untested on v6. See "Open questions" in the Phase 2 section.
+
 - Wallet branch `db/ai-call-demo` on `origin/next` (71bf40458, aztec 6.0.0). It pins `vendor/oxide` to branch `db/ai-call-executor-v6` (from `bd000ccdf`). Before 2026-10-26 it was on 7f63a862e with `db/ai-call-executor-v5` (from `18def5023`). See "Update to v6".
 - Works end to end on the sandbox, without a browser: a curated router swap settles through the running relayer, and a toggle that its owner flips after review falls back and the redeposit is claimed (`packages/sdk/test/sandbox/aiCall.relayer.test.ts`, 60 s). On chain, `CallSettled` landed in `0x4aa42b36…` and `FellBack` in `0xa74dfd18…` on the first run.
 - The browser flow (passkey onboarding, planning with the local model, review, burn, status, claim) is built but not yet tested in a browser.
@@ -34,6 +41,7 @@ This log records the build of the AI call demo: the web wallet, an assistant pan
 4. Open `http://localhost:5174/claim`, enter an unused handle, and create the account with a passkey.
 5. Fund it. A claimed tag is a pending registration until its first deposit, so `--tag` fails right after onboarding. Fund the registration deposit address that the wallet shows: `pnpm fund:sipa --sipa <address> --amount 1000`. Wait for the credit (1 to 2 minutes). See "Browser test findings" for how to read the address.
 6. Open Withdraw, then "Withdraw with the assistant". The card shows only when the manifest names a `callExecutor`.
+7. To set up, run and reset a scripted DeFi interaction without a browser, run `pnpm --dir packages/tooling/sandbox-env ai-call <id>`. `ai-call list` names the 20 ids, and `ai-call simulate all` checks them in seconds.
 
 ### Prompts to try
 
@@ -252,3 +260,155 @@ Live planner runs, from node, with `gpt-oss:20b` and `eth_simulateV1` on the v6 
 - The browser flow is still untested on v6.
 - The first planner run failed: the kernel stopped Ollama's model server for lack of memory (13.7 GB). The run passed after Vite was stopped for its duration and started again.
 - `pnpm sandbox:up` prints `SKY_ENCLAVE_TARGET` in its hint, but the Vite config does not read it, and nothing listens on 5072.
+
+## Phase 2: 20 DeFi interactions (2026-10-26)
+
+Phase 2 ran on a second machine (`megapc`), on a new sandbox stack. The goal was about 20 unique DeFi interactions that the assistant can plan, that the verifier checks, and that settle through the relayer and `CallExecutor`. Each interaction has a scripted proposal and a test.
+
+### Baseline on this machine
+
+The stack started with the aztec 6.0.0 foundry, as "Update to v6" describes. Before any change, `aiCall.relayer.test.ts` passed: the swap and the toggle fallback with its claim in 88 s, and the vault deposit in 58 s.
+
+### The bytes gap (E4)
+
+The verifier accepted any hex that the model wrote for a `bytes` or `bytesN` argument. Such hex can hide an address, for example the hops of a Uniswap v3 path. The verifier now refuses model-written hex. `"0x"` is the only literal bytes value. The wallet builds every other bytes value from a typed placeholder:
+
+- `$V3_PATH:DAI,500,WETH,100,wstETH` packs a v3 path. Each token must be curated, and each fee must be a v3 fee tier.
+- `$COMMANDS:V3_SWAP_EXACT_IN` packs the command bytes of a curated protocol, such as the Universal Router.
+- `{"$encode": "V3_SWAP_EXACT_IN", "args": [...]}` encodes a curated encoding. The same placeholder rules apply to each argument inside it.
+- `$DATA:<name>` is a value that the registry curates for the protocol, such as a Balancer pool id or a Morpho market.
+
+The model sees only the names. The review line of each built value says what it holds, for example `v3 path built by the wallet: DAI -> 0.05% -> WETH -> 0.01% -> wstETH`. Argument filling moved to `call_arguments.ts`.
+
+### Extensions
+
+| Id | Extension | Where |
+| --- | --- | --- |
+| E1 | Tuples, from a JSON object keyed by field name. Each field takes the placeholder rules. | verifier, planner prompt |
+| E2 | A payable function is allowed. The executor calls it with no ETH, and the review says so. | verifier, planner |
+| E3 | ETH as a curated output at the zero address. | registry only. It also fixed a latent bug, see "Issues and bugs" |
+| E4 | Wallet-built bytes, see above. | verifier |
+| E5 | Signed integers. Every integer width is range-checked. | verifier |
+| E6 | `kind: 'count'` outputs (ERC-721). The minimum is the whole simulated count. | verifier |
+| E7 | An output check with a `query` reads the first word of a view call instead of a balance, for example Morpho Blue `position(id, user)`. The wallet encodes the query, never the model. | `CallExecutor`, verifier, both simulations |
+| E8 | A payload with a `permit2` address approves Permit2 instead of the target, and gives the target a Permit2 allowance of `maxSpend` that expires in the same block. Both approvals end at 0. Only a curated protocol sets it. | `CallExecutor`, verifier |
+| E9 | A curated zap is a registry entry. | registry, mock zap |
+| E10 | `requestData`: data that the wallet fills for each request, such as a Merkle proof for the recipient. The model writes `$DATA:<name>`. | verifier, wallet |
+
+Also: `$NONE` fills an unused address with zero, and a protocol can raise the forwarded gas (`minGas`). The executor changes are in the v6 port only (`db/ai-call-executor-v6`). The PoC branch is not changed.
+
+### Contracts: real bytecode and mocks
+
+| Contract | Source |
+| --- | --- |
+| Uniswap V2 factory and pair | real, `@uniswap/v2-core` 1.0.1 |
+| Uniswap V2 Router02, WETH9 | real, `@uniswap/v2-periphery` 1.1.0-beta.0 build |
+| Uniswap v3 factory, SwapRouter, NonfungiblePositionManager | real, `@uniswap/v3-core` 1.0.1 and `@uniswap/v3-periphery` 1.4.4 |
+| Universal Router | real, `@uniswap/universal-router` 2.1.0 |
+| Permit2 | real source (the commit that `@uniswap/v4-periphery` 1.0.3 pins), compiled with its own settings (solc 0.8.17, via-ir, 1,000,000 runs) |
+| Morpho Blue, its OracleMock and IrmMock | real source, `@morpho-org/morpho-blue` 1.0.0, compiled with its build profile (solc 0.8.19, via-ir, 999,999 runs) |
+| MerkleDistributor | real, `@uniswap/merkle-distributor` 1.0.1 build |
+| Sky DaiUsds | existing mock `MockDaiUsds` |
+| Aave v3 Pool and aToken, Compound v3 Comet, Curve stableswap-ng pool, sDAI with referral, LitePSM, Balancer V2 vault, Pendle router | faithful mocks in `AiCallDefiMocks.sol`. Each keeps the real function signature, the real argument order and who receives the output. |
+| V2 zap | new curated contract over the real V2 router |
+| wstETH, USDS, PT-sUSDe, OXA, the Pendle market | `TestERC20` |
+
+The ABIs and bytecode come from `@oxide/l1-contracts/abis/*`. `gen_abis.mjs` reads the Uniswap v3 and Universal Router artifacts from `l1-contracts/node_modules`, and the others from `l1-contracts/test/periphery/experiments/ai_call/external/`, which `external/build.sh` rebuilds from the pinned npm releases.
+
+Anvil #7 deploys and owns the DeFi contracts, because no other sandbox component signs with it. Anvil #0 only mints the sandbox DAI and USDC. The deploy writes `aiCallDemo.defi` on each bridge of the DAI deployment, and `aiCallDemo.router` is now the real V2 router. The deploy replaces a `CallExecutor` whose bytecode changed (`aiCallDemo.callExecutorCodeHash`).
+
+### Tooling
+
+`pnpm --dir packages/tooling/sandbox-env ai-call <command>`:
+
+| Command | What it does |
+| --- | --- |
+| `list` | Lists the 20 interactions, their source and their extensions. |
+| `<id>` or `all` | Runs `setup`, then `run`, then `reset`. |
+| `setup <id\|all> [--recipient <address>]` | Deploys each missing part, tops up the liquidity that the run uses, and deploys a new airdrop that includes the recipient. |
+| `simulate <id\|all> [--recipient <address>]` | Runs the scripted proposal through `FakePlanner`, the verifier and `eth_simulateV1` on the live chain. It sends nothing. All 20 take a few seconds. Set `AI_CALL_VERBOSE=1` to print each review. |
+| `run <id\|all>` | Runs `aiCall.defi.relayer.test.ts` for the interactions: an L2 burn into the executor, the relayer, and the on-chain check. |
+| `reset <id\|all>` | Tops up the liquidity, and deploys an airdrop with the default claims. |
+
+An `<id>` is the interaction id or its number in `list`.
+
+### The 20 interactions
+
+The shared registry is `sandbox_registry.ts` in the experiment. The wallet, the SDK relayer test and the tooling all use it. The scripted proposals are in `sandbox_interactions.ts`. The proposal reaches the verifier through the `Planner` interface (`FakePlanner`).
+
+| # | Id | Interaction | Source | Extensions | Output | Simulated output | `CallSettled` tx | Relayer test (s) | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `v2-multihop` | Uniswap V2 `swapExactTokensForTokens` DAI→WETH→USDC | real | - | USDC | 49.596 | `0x1ec13af0…` | 14 | pass |
+| 2 | `vault-deposit` | ERC-4626 `deposit` (Morpho DAI Prime) | mock | - | mDAI-prime | 49.899 | `0x6b8c2a06…` | 10 | pass |
+| 3 | `sky-dai-to-usds` | Sky `daiToUsds` | mock | - | USDS | 49.9 | `0x350d69c4…` | 12 | pass |
+| 4 | `aave-supply` | Aave v3 `supply` | mock | - | aEthDAI | 49.9 | `0x42f7d432…` | 23 | pass |
+| 5 | `v2-exact-out` | Uniswap V2 `swapTokensForExactTokens` (45 USDC out) | real | - | USDC | 45 (spent 45.14 DAI) | `0x5e453254…` | 23 | pass |
+| 6 | `curve-exchange` | Curve NG `exchange(int128,int128,…)` | mock | - | USDC | 49.880 | `0x4f1993e3…` | 13 | pass |
+| 7 | `curve-add-liquidity` | Curve NG single-sided `add_liquidity` | mock | - | DAIUSDC-ng | 49.890 | `0xd821a103…` | 24 | pass |
+| 8 | `sdai-referral` | sDAI `deposit(uint256,address,uint16)` | mock | - | sDAI | 49.9 | `0xecd9524b…` | 23 | pass |
+| 9 | `psm-buy-gem` | LitePSM `buyGem` (45 USDC out) | mock | - | USDC | 45 (spent 45 DAI) | `0xee6861a1…` | 23 | pass |
+| 10 | `comet-supply` | Compound v3 `supplyTo` | mock | - | cDAIv3 | 49.9 | `0x65f03669…` | 13 | pass |
+| 11 | `v2-to-eth` | Uniswap V2 `swapExactTokensForETH` | real | E3 | ETH | 0.02487 | `0x2ee22efb…` | 22 | pass |
+| 12 | `v3-exact-input-single` | Uniswap v3 `exactInputSingle` | real | E1, E2 | USDC | 49.893 | `0xf3725633…` | 24 | pass |
+| 13 | `v3-exact-input-path` | Uniswap v3 `exactInput` DAI→WETH→wstETH | real | E1, E2, E4 | wstETH | 0.02078 | `0xb2ac7c60…` | 14 | pass |
+| 14 | `v2-lp-zap` | Curated zap into the V2 DAI/USDC LP | real V2, new zap | E9 | UNI-V2-DAI-USDC | 24.874 | `0xc1166f5c…` | 25 | pass |
+| 15 | `balancer-swap` | Balancer V2 `Vault.swap` | mock | E1, E2, E4 | USDC | 49.825 | `0x8d7c73cf…` | 14 | pass |
+| 16 | `morpho-blue-supply` | Morpho Blue `supply` | real | E1, E4, E7 | mb-DAI-wstETH (position) | 49.9 (shares/1e6) | `0x0dda3e5f…` | 12 | pass |
+| 17 | `v3-range-mint` | Uniswap v3 NPM `mint`, DAI-only range | real | E1, E2, E5, E6 | UNI-V3-POS | 1 NFT | `0xfee493c2…` | 25 | pass |
+| 18 | `pendle-buy-pt` | Pendle `swapExactTokenForPt` | mock | E1, E2, E10 | PT-sUSDe | 52.526 | `0x8f4ef6bd…` | 15 | pass |
+| 19 | `merkle-claim` | MerkleDistributor `claim` (spends no DAI) | real | E10 | OXA | 1000 | `0x856309cb…` | 33 | pass |
+| 20 | `universal-router` | Universal Router `execute` V3_SWAP_EXACT_IN via Permit2 | real | E2, E4, E8 | USDC | 49.888 | `0x64bab969…` | 26 | pass |
+
+Each case burned 50 DAI from one funded L2 account. The minimum of each check is the simulated output less 0.5%, except the position NFT, whose minimum is the whole count (1). After each case the test also checks that the recipient holds at least the minimum, and that the executor holds no DAI and no output token. `ai-call simulate all` approved all 20 before the relayer run.
+
+### Test results
+
+| Command | Result |
+| --- | --- |
+| `./l1-contracts/bootstrap.sh test --match-path 'test/periphery/experiments/ai_call/*'` in `vendor/oxide` | 40 passed, 2 fork tests skipped. New: 6 executor tests for Permit2 and view-call checks, 7 mock tests |
+| `./l1-contracts/bootstrap.sh lint` and `aztec-forge fmt` in `vendor/oxide` | pass |
+| `jest src/ai_call` in `vendor/oxide/yarn-project/experiments` (anvil 1.2.3 nightly from `~/.foundry/bin`) | 50 passed. New: 16 argument tests (bytes, tuples, integers, request data), 4 verifier tests on both simulations (payable tuple swap with curated data, model hex refused, Permit2, view-call check), 2 Merkle tests |
+| prettier 3.5.3 with oxide's `.prettierrc.cjs` on `experiments/src/ai_call` | pass |
+| `pnpm --dir packages/sdk test:paylink-relayer test/sandbox/aiCall.defi.relayer.test.ts` | 20 passed in 433 s |
+| `pnpm --dir packages/sdk test:paylink-relayer test/sandbox/aiCall.relayer.test.ts` (on the new executor and the real V2 router) | 2 passed in 157 s: swap and toggle fallback with claim, then vault 52 s |
+| `pnpm --dir packages/web-wallet exec vitest run test/aiCallPlan.test.ts` | 16 passed (2 new) |
+| `pnpm --dir packages/web-wallet typecheck`, `pnpm --dir packages/tooling/sandbox-env typecheck`, `pnpm graph:check` | pass |
+| `pnpm --dir packages/tooling/sandbox-env exec vitest run test/sandboxManifest.test.ts` | 22 passed |
+| PoC `db/ai-call-executor-poc`: `./l1-contracts/bootstrap.sh test --match-path 'test/periphery/experiments/ai_call/*'`, `lint` | 22 passed, 2 fork tests skipped; lint passes |
+
+Not run: oxide's own `./bootstrap.sh lint` (eslint) and `./bootstrap.sh format --check`, because the vendored subset has no oxide yarn toolchain. The PoC worktree has no `yarn-project` install, so its jest suite and `tsc` did not run. The experiment's jest suite with the aztec 6.0.0 anvil did not run (it took 226 s on the laptop).
+
+### Learnings
+
+- Uniswap v3-core 1.0.1 enables only the 0.05%, 0.3% and 1% fee tiers. The 0.01% tier needs `enableFeeAmount(100, 1)`, as mainnet governance did later. Without it, `createAndInitializePoolIfNecessary` reverts with no reason.
+- The npm builds of v2-core 1.0.1 and v2-periphery 1.1.0-beta.0 agree on the pair init code hash, and the v3-core 1.0.1 and v3-periphery 1.4.4 artifacts agree on the pool init code hash. The real routers work against the real factories with no patch.
+- Universal Router 2.1.0 takes a `RouterParameters` struct that includes `spokePool`. Zero addresses for the v4 contracts and `spokePool` are accepted.
+- Permit2 and Morpho Blue pin exact solc versions (0.8.17, 0.8.19). The l1-contracts build pins 0.8.30 with `auto_detect_solc = false`, so `external/build.sh` compiles them in a scratch project and keeps only the ABI and bytecode.
+- A balance check cannot assert a Morpho Blue supply, because the position is not a token. The view-call check covers it, and the same pattern fits Comet collateral or Aave debt.
+- The relayer finalized each DeFi withdrawal 10 to 33 s after the burn, faster than on the laptop. The airdrop case is the slowest, because the test deploys a new distributor first.
+- Anvil #7 is the only dev key that no sandbox component uses. The DeFi deploy and its owner use it, so their transactions do not race the relayer on anvil #0.
+- On this machine, the sandbox launcher built the relayer runtime again during bring-up, because the vendor HEAD moved while it ran. That rebuild deleted `@oxide/l1-contracts/dest` for a moment, and the resolver funding step failed. A second `pnpm sandbox:up` finished the stack. Do not commit in `vendor/oxide` while the stack starts.
+
+### Issues and bugs
+
+- Fixed: `rpcSimulation`'s stand-in ETH balance reader had an address with a wrong checksum (`0x…0BA1a5`). viem refused it, so every ETH output check failed in simulation. No test covered an ETH output before. It now uses the lowercase address.
+- The wallet showed every output with 18 decimals. A position NFT showed as `0.000000000000000001`. The review and the status card now use the curated token's decimals, which the call record keeps.
+
+### Deviations
+
+- E10 uses one placeholder, `$DATA:<name>`, for curated values and for values that the wallet fills per request (`requestData`). The handoff proposed `$PROOF` and `$QUOTE`.
+- The LitePSM mock uses the sandbox USDC, which has 18 decimals, so `buyGem` does not test a 6-decimal conversion. Its review line asks the model for the gem amount in USDC base units.
+- The sDAI, Aave, Comet and Curve mocks hold the asset with no Vat, Pot or interest model. Aave and Comet accrue a fixed rate with the chain clock. The Curve mock prices 1:1 with a 4 bps fee instead of the stableswap invariant.
+- The Balancer mock prices each pool at a fixed rate less 5 bps. Its pool id has the real layout (vault address, specialization, nonce).
+- The Pendle mock prices PT at a fixed 0.95 DAI and refuses an aggregator swap and limit orders, as the wallet always sends none.
+- The v3 range position (#17) used positive ticks, because DAI is `token0` and the range is above the price. Unit tests cover negative ticks (E5). With other token addresses the range is below the price and the ticks are negative.
+- `aiCallDemo.router` is now the real Uniswap V2 Router02. `AiCallMockRouter` stays in the experiment for its jest tests only.
+- The executor change (E7, E8) is also on the PoC branch (`42e6e8778`), so `CallExecutor.sol` and `call_payload.ts` stay the same in both. The PoC's verifier sets neither mode.
+
+### Open questions
+
+- Ollama is not installed on this machine, so no live planner run happened here. The scripted proposals reach the verifier through the `Planner` interface. Installing Ollama in user space and pulling `gpt-oss:20b` (about 13 GB) needs the user's approval. The request texts in `sandbox_interactions.ts` are ready for a live run.
+- The browser flow is still untested on v6. It needs passkey onboarding by a person and, for planning, the model.
+- `$DATA` values for a protocol tuple, such as the Morpho market and the Pendle defaults, reach the encoder without the per-field placeholder rules, because the registry supplies them. A wrong registry entry is a wrong trust root, as before.
+- The model must write the v3 range ticks itself (#17). The registry shows the current tick in the protocol name, as it shows the vault APY. A wallet-computed range would be safer.
+- Integer arguments can still carry an address when an ABI types an address as an integer. Curated actions must use the `address` type (see the experiment README).

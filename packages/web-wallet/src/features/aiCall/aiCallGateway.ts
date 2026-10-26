@@ -1,7 +1,7 @@
 /**
  * The wallet side of an assistant call: the deployment it runs against, the burn through the
- * existing sponsored withdraw pipeline, and the L1 outcome. Sandbox only: the executor, the router,
- * the toggle and the vaults come from the sandbox manifest.
+ * existing sponsored withdraw pipeline, and the L1 outcome. Sandbox only: the executor, the toggle,
+ * the vaults and the DeFi contracts come from the sandbox manifest.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -10,6 +10,8 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { nextOperationId } from "@obsidion/sdk"
 import { buildCallPayload, type CallPayload } from "@oxide/experiments/ai_call/call_payload.js"
+import { readSandboxLive } from "@oxide/experiments/ai_call/sandbox_interactions.js"
+import { sandboxRequestData } from "@oxide/experiments/ai_call/sandbox_registry.js"
 import { rpcSimulation } from "@oxide/experiments/ai_call/verifier.js"
 import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
 import { CallExecutorAbi } from "@oxide/l1-contracts/abis/CallExecutor.js"
@@ -43,7 +45,7 @@ import {
 } from "./aiCallPlan"
 import { aiCallStore, type AiCallEntry } from "./aiCallStore"
 
-/** The gas the executor forwards to the call. A mock router swap takes about 100k. */
+/** The gas the executor forwards to the call. A curated protocol can ask for more (a v3 mint takes about 500k). */
 const MIN_GAS = 400_000n
 /** How long the call may wait for its relay. The sandbox chain clock runs ahead of the wall clock. */
 const DEADLINE_SECONDS = 7n * 24n * 60n * 60n
@@ -71,9 +73,9 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
   const dai = getAddress(requireTupleField(tuple, "token"))
   const demo = await readDemoContracts(config.oxideProfile.manifestUrl, portal)
   const l1 = l1PublicClient(config)
-  const [block, apyBps] = await Promise.all([
+  const [block, live] = await Promise.all([
     l1.getBlock({ blockTag: "latest" }),
-    readVaultApys(l1, demo),
+    readSandboxLive(l1, dai, demo),
   ])
   const fallbackSalt = Fr.random()
   const commitment = await computeRecipientCommitment(fallbackSalt, deps.account.getAddress())
@@ -84,7 +86,7 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
     demo,
     fallbackSalt,
     environment: {
-      registry: sandboxRegistry(dai, demo, apyBps),
+      registry: sandboxRegistry(dai, demo, live),
       abiSources: sandboxAbiSources(demo),
       executor,
       asset: { address: dai, symbol: "DAI", decimals: DEFAULT_DECIMALS },
@@ -94,6 +96,7 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
       deadline: block.timestamp + DEADLINE_SECONDS,
       minGas: MIN_GAS,
       simulate: rpcSimulation(l1),
+      requestData: (protocolId, recipient) => sandboxRequestData(demo, protocolId, recipient),
       quoteShares: (vault, shares) =>
         l1.readContract({
           address: vault,
@@ -103,20 +106,6 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
         }),
     },
   }
-}
-
-/** Each demo vault's current APY, read from its market on chain. The model never supplies it. */
-async function readVaultApys(
-  l1: PublicClient,
-  demo: AiCallDemoContracts,
-): Promise<Record<string, bigint>> {
-  const vaults = demo.vaults ?? []
-  const apys = await Promise.all(
-    vaults.map((v) =>
-      l1.readContract({ address: v.vault, abi: AiCallCuratorVaultAbi, functionName: "apyBps" }),
-    ),
-  )
-  return Object.fromEntries(vaults.map((v, i) => [v.id, apys[i]]))
 }
 
 /** The demo contracts on the raw manifest entry; the typed tuple does not carry them. */
@@ -143,6 +132,7 @@ export interface AiCallSubmission {
   executor: Address
   tier?: string
   outputSymbol: string
+  outputDecimals: number
   fallbackSalt: Fr
 }
 
@@ -177,6 +167,7 @@ export function submitAiCall(
         target: payload.target,
         recipient,
         outputSymbol: submission.outputSymbol,
+        outputDecimals: submission.outputDecimals,
         minOut: check.minDelta.toString(),
         fallbackSalt: submission.fallbackSalt.toString(),
         fallbackCommitment: payload.fallbackRecipientCommitment,

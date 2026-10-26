@@ -52,8 +52,8 @@ const STAGE_COPY: Record<WithdrawStage, string> = {
   submitting: "Sending the withdrawal…",
 }
 
-function units(value: bigint, symbol: string): string {
-  return `${formatUnits(value, DEFAULT_DECIMALS)} ${symbol}`
+function units(value: bigint, symbol: string, decimals = DEFAULT_DECIMALS): string {
+  return `${formatUnits(value, decimals)} ${symbol}`
 }
 
 /**
@@ -175,6 +175,7 @@ export function AssistantScreen() {
           executor: setup.environment.executor,
           tier: result.verdict?.tier,
           outputSymbol: result.output?.symbol ?? "",
+          outputDecimals: result.output?.decimals ?? DEFAULT_DECIMALS,
           fallbackSalt: setup.fallbackSalt,
         },
         (stage) => setStep({ kind: "working", stage }),
@@ -412,7 +413,11 @@ function Review({
         <Fact label="Recipient" value={shortAddr(inputs.recipient)} />
         <Fact
           label="Minimum"
-          value={check ? units(check.minDelta, symbol) + worth(result.outputValue?.min) : "—"}
+          value={
+            check
+              ? units(check.minDelta, symbol, token?.decimals) + worth(result.outputValue?.min)
+              : "—"
+          }
         />
       </section>
       <section className="ww-aicall__card">
@@ -424,7 +429,10 @@ function Review({
         {simulation?.deltas[0] !== undefined && (
           <Fact
             label="You would get"
-            value={units(simulation.deltas[0], symbol) + worth(result.outputValue?.simulated)}
+            value={
+              units(simulation.deltas[0], symbol, token?.decimals) +
+              worth(result.outputValue?.simulated)
+            }
           />
         )}
         {simulation?.spent !== undefined && (
@@ -565,13 +573,17 @@ function EntryStatus({
         value={record ? PHASE_COPY[record.phase] ?? record.phase : "Not sent"}
       />
       <Fact label="Tier" value={entry.tier ?? "—"} />
-      <Fact label="Minimum" value={units(BigInt(entry.minOut), entry.outputSymbol)} />
+      <Fact
+        label="Minimum"
+        value={units(BigInt(entry.minOut), entry.outputSymbol, entry.outputDecimals)}
+      />
       {record?.error && <span className="ww-pay__error">{record.error}</span>}
       {outcome?.kind === "settled" && (
         <Warning
           title={`The call settled. ${shortAddr(entry.recipient as Address)} got at least ${units(
             BigInt(entry.minOut),
             entry.outputSymbol,
+            entry.outputDecimals,
           )}.`}
           tone="success"
         />
