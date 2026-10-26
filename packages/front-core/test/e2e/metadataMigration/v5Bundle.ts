@@ -28,7 +28,7 @@ const ISOLATION = {
 const REBUILD = "pnpm --filter @obsidion/generation-v5 build:bundle (or fetch:bundle)"
 
 /** Stops on a `dist/` that holds no bundle or a bundle of another protocol than this checkout's. */
-function assertBundleProtocol() {
+function assertBundleProtocol(dist: string) {
   const manifestFile = join(dist, "manifest.json")
   if (!existsSync(manifestFile))
     throw new Error(`No v5 bundle at ${dist}: build it with ${REBUILD}`)
@@ -44,7 +44,12 @@ function assertBundleProtocol() {
  * The source's node, the L1 and the enclave are proxied under the same origin, so the page needs no
  * CORS from servers that a test starts.
  */
-async function serveBundle(upstreams: Record<string, string>): Promise<Server> {
+async function serveBundle(
+  dist: string,
+  upstreams: Record<string, string>,
+  onRpc?: (route: string, body: Buffer) => void,
+  failing?: () => string | undefined,
+): Promise<Server> {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname
     const route = Object.keys(upstreams).find(
@@ -53,6 +58,8 @@ async function serveBundle(upstreams: Record<string, string>): Promise<Server> {
     try {
       if (route) {
         const body = req.method === "POST" ? await readBody(req) : undefined
+        if (body) onRpc?.(route, body)
+        if (failing?.() === route) return res.writeHead(503).end("injected outage")
         const upstream = await fetch(upstreams[route]! + path.slice(route.length), {
           method: req.method,
           headers: { "content-type": req.headers["content-type"] ?? "application/json" },
@@ -105,6 +112,8 @@ type PageWindow = typeof globalThis & {
  * `deposits` and the account's payment link rows from `paylinkRows`.
  */
 export async function startV5Bundle(o: {
+  /** The bundle to serve. The checkout's `dist/` by default. */
+  dist?: string
   nodeUrl: string
   l1RpcUrl: string
   enclaveUrl: string
@@ -112,13 +121,22 @@ export async function startV5Bundle(o: {
   deposits: () => Promise<FrozenDepositDescriptor[]>
   paylinkRows?: () => Promise<unknown[]>
 }) {
-  assertBundleProtocol()
+  const bundleDist = o.dist ?? dist
+  assertBundleProtocol(bundleDist)
   const enclave = new URL(o.enclaveUrl)
-  const server = await serveBundle({
-    "/node": o.nodeUrl,
-    "/l1": o.l1RpcUrl,
-    "/enclave": enclave.origin,
-  })
+  const reads = new BundleReads()
+  // A proxied route that answers 503 while set.
+  let outage: string | undefined
+  const server = await serveBundle(
+    bundleDist,
+    {
+      "/node": o.nodeUrl,
+      "/l1": o.l1RpcUrl,
+      "/enclave": enclave.origin,
+    },
+    (route, body) => reads.rpc(route, body),
+    () => outage,
+  )
   const { port } = server.address() as { port: number }
   const origin = `http://127.0.0.1:${port}`
   let browser: Browser | undefined
@@ -128,6 +146,7 @@ export async function startV5Bundle(o: {
     page.setDefaultTimeout(30 * 60_000)
     page.on("pageerror", (error) => console.error(`[v5 page] ${error.message}`))
     page.on("console", (message) => {
+      reads.log(message.text())
       if (message.type() === "error") console.error(`[v5 page] ${message.text()}`)
     })
     await page.exposeFunction("v5Sign", async (challenge: string) => {
@@ -149,6 +168,12 @@ export async function startV5Bundle(o: {
     })
 
     return {
+      /** What the bundle's PXE and node client did since the last `reads.reset()`. */
+      reads,
+      /** Fails every call through `route` (`/node`, `/l1`) until called with `undefined`. */
+      outage: (route: string | undefined) => {
+        outage = route
+      },
       aztecVersion: () =>
         page.evaluate(() => (globalThis as PageWindow).v5.module.aztecVersion as string),
       accountAddress: (params: { secretKey: string; network: string; contracts: unknown }) =>
@@ -266,3 +291,57 @@ export async function startV5Bundle(o: {
 }
 
 export type V5Bundle = Awaited<ReturnType<typeof startV5Bundle>>
+
+/**
+ * Counts the v5 PXE's work from its console log and the node calls its page makes: each simulation
+ * by function selector with its time, and each node RPC by method.
+ */
+export class BundleReads {
+  simulations = new Map<string, number>()
+  simulationMs: number[] = []
+  maxQueuedJobs = 0
+  nodeCalls = new Map<string, number>()
+
+  reset() {
+    this.simulations.clear()
+    this.simulationMs = []
+    this.maxQueuedJobs = 0
+    this.nodeCalls.clear()
+  }
+
+  log(text: string) {
+    const simulating = /Simulating transaction execution request to (0x[0-9a-f]{8})/.exec(text)
+    if (simulating) bump(this.simulations, simulating[1]!)
+    const completed = /Simulation completed for \S+ in ([0-9.]+)\s*ms/.exec(text)
+    if (completed) this.simulationMs.push(Number(completed[1]))
+    const queued = /PXE is already processing (\d+) jobs/.exec(text)
+    if (queued) this.maxQueuedJobs = Math.max(this.maxQueuedJobs, Number(queued[1]))
+  }
+
+  rpc(route: string, body: Buffer) {
+    if (route !== "/node") return
+    try {
+      const parsed = JSON.parse(body.toString()) as { method?: string } | { method?: string }[]
+      for (const call of Array.isArray(parsed) ? parsed : [parsed])
+        if (call.method) bump(this.nodeCalls, call.method)
+    } catch {
+      bump(this.nodeCalls, "unparsed")
+    }
+  }
+
+  snapshot() {
+    const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
+    return {
+      simulations: sum(this.simulations),
+      bySelector: Object.fromEntries(this.simulations),
+      simulationMs: this.simulationMs.reduce((a, b) => a + b, 0),
+      maxQueuedJobs: this.maxQueuedJobs,
+      nodeCalls: sum(this.nodeCalls),
+      byNodeMethod: Object.fromEntries(this.nodeCalls),
+    }
+  }
+}
+
+function bump(counts: Map<string, number>, key: string) {
+  counts.set(key, (counts.get(key) ?? 0) + 1)
+}
