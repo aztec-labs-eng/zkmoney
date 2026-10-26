@@ -171,8 +171,9 @@ const l1Chain = (id: number): Chain =>
   }
 
 /**
- * `node` with its chain tips held at the tip given to `hold`. A frozen source refunds what its freeze
- * archive holds, so its PXE stops there, and its synced state and cached node reads stay valid.
+ * `node` with its chain held at the tip given to `hold`. A frozen source refunds what its freeze
+ * archive holds, so its PXE stops there, and its synced state and cached node reads stay valid. The
+ * blocks past the hold are hidden too, so a PXE synced past it prunes back and drops their notes.
  */
 function holdableNode(node: AztecNode) {
   let held: L2TipId | undefined
@@ -194,6 +195,13 @@ function holdableNode(node: AztecNode) {
         return async (tip?: L2BlockTag) => {
           const number = await target.getBlockNumber(tip)
           return held && number > held.block.number ? held.block.number : number
+        }
+      if (key === "getBlock")
+        return async (...args: Parameters<AztecNode["getBlock"]>) => {
+          const block = await target.getBlock(...args)
+          return held && block && block.header.globalVariables.blockNumber > held.block.number
+            ? undefined
+            : block
         }
       return Reflect.get(target, key, receiver)
     },
