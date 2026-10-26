@@ -1,8 +1,9 @@
 /**
- * The production `ObsidionAccountAlpha` (WebAuthn P-256) against a real PXE with a software
- * authenticator. The key committed into the address signs; a different key with an otherwise valid
- * signature is refused by the commitment check on every validating entrypoint. The other
- * alpha-account suites run the K256 test class and cannot prove any of this.
+ * The production `ObsidionAccountAlpha` (WebAuthn P-256) against a real PXE with software
+ * authenticators. Any member of the passkey set committed into the address signs; `entrypoint`
+ * refuses, one check at a time, a witness over another set, a key outside the set, and a member's
+ * key with another member's signature, and the intent entrypoints refuse a witness over another
+ * set. The other alpha-account suites run the K256 test class and cannot prove any of this.
  *
  * A send that lands is also the stub-parity check: `sendTx` simulates against the stub class,
  * declares that estimate as the limits (no send here supplies its own), then proves against this
@@ -12,14 +13,14 @@
  *   pnpm test:sandbox test/alpha_account/productionKeyBinding.sandbox.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { Contract } from "@aztec/aztec.js/contracts"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { createPXE, getPXEConfig } from "@aztec/pxe/server"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { createPXE, getPXEConfig } from "@aztec-labs/pxe/server"
 import type { ContractName } from "@obsidion/contracts"
 import {
   ContractService,
@@ -30,13 +31,16 @@ import {
   getSponsoredFeePaymentMethod,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
+import { WebAuthnAlphaAuthProvider } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
+import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
 import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/sponsoredCall.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { ForeignKeyAlphaAuthProvider, SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
 
 /** The test wallet, re-pointed at the production WebAuthn account class. */
 class ProductionAccountWallet extends ObsidionWalletTest {
@@ -76,13 +80,26 @@ async function productionWallet(label: string) {
   return { wallet, sponsored }
 }
 
+/**
+ * Two software keys committed together, ordered by slot: `first` hashes lowest and `second`
+ * takes the next slot, so signing with `second` exercises a non-first member.
+ */
+async function committedPair() {
+  const a = new SoftwareWebauthnKey()
+  const b = new SoftwareWebauthnKey()
+  const set = [a.pubkeyHex, b.pubkeyHex]
+  const { keys } = await alphaPasskeySet(set)
+  const [first, second] = keys[0] === a.pubkeyHex ? [a, b] : [b, a]
+  return { first, second, set, provider: (key: SoftwareWebauthnKey) => key.provider(set) }
+}
+
 /** A cheap sponsored protocol call through the account's `entrypoint`. */
 async function sendThrough(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
   paymentMethod: SponsoredFeePaymentMethod,
 ) {
-  const feeJuice = FeeJuiceContract.at((await node.getProtocolContractAddresses()).feeJuice, wallet)
+  const feeJuice = FeeJuiceContract.withWallet(wallet)
   await feeJuice.methods.check_balance(0n).send({ from, fee: { paymentMethod } })
 }
 
@@ -91,12 +108,12 @@ async function authorizeThrough(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
   paymentMethod: SponsoredFeePaymentMethod,
-  innerSigner: SoftwareWebauthnKey,
+  innerSigner: AlphaAuthProvider,
 ) {
   const intents = padIntentHashes([Fr.random()])
-  const innerWitness = await innerSigner
-    .provider()
-    .createAuthWit(await computeIntentsOnlyAuthWitHash(from, await wallet.getChainInfo(), intents))
+  const innerWitness = await innerSigner.createAuthWit(
+    await computeIntentsOnlyAuthWitHash(from, await wallet.getChainInfo(), intents),
+  )
   const artifact = await ContractService.getInstance().getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
@@ -115,60 +132,90 @@ afterAll(() => {
   pointContractServiceAt(k256Wallet)
 })
 
-describe("ObsidionAccountAlpha binds the committed key", () => {
+describe("ObsidionAccountAlpha validates against the committed passkey set", () => {
   it(
-    "entrypoint: the committed key sends, a different key with a valid signature is refused",
+    "entrypoint: either member sends; another set, a key outside the set, and another member's signature are each refused",
     async () => {
       const { wallet, sponsored } = await productionWallet("entrypoint")
-      const committed = new SoftwareWebauthnKey()
+      const { first, second, set, provider } = await committedPair()
+      const account = await wallet.createObsidionAccount(Fr.random(), provider(first))
+      const from = account.getAddress()
+
+      await sendThrough(wallet, from, sponsored)
+      account.setAuthProvider(provider(second))
+      await sendThrough(wallet, from, sponsored)
+
+      // Another set: the set-hash check fires before membership.
       const other = new SoftwareWebauthnKey()
-      const account = await wallet.createObsidionAccount(Fr.random(), committed.provider())
-
-      await sendThrough(wallet, account.getAddress(), sponsored)
-
       account.setAuthProvider(other.provider())
-      await expect(sendThrough(wallet, account.getAddress(), sponsored)).rejects.toThrow(
-        /committed key/,
+      await expect(sendThrough(wallet, from, sponsored)).rejects.toThrow(
+        /passkey set does not match/,
+      )
+
+      // The account's real slots with a key outside the set: the membership check fires.
+      account.setAuthProvider(new ForeignKeyAlphaAuthProvider(other, await account.getPasskeySet()))
+      await expect(sendThrough(wallet, from, sponsored)).rejects.toThrow(
+        /key is not in the account's passkey set/,
+      )
+
+      // A member's key and slots with the other member's signature: the signature check fires.
+      account.setAuthProvider(
+        new WebAuthnAlphaAuthProvider(first.pubkeyX, first.pubkeyY, (c) => second.sign(c), set),
+      )
+      await expect(sendThrough(wallet, from, sponsored)).rejects.toThrow(
+        /entrypoint validation failed/,
+      )
+
+      // A provider over a set without its own key is refused before any witness exists.
+      await expect(
+        wallet.createObsidionAccount(
+          Fr.random(),
+          first.provider([second.pubkeyHex, other.pubkeyHex]),
+        ),
+      ).rejects.toThrow(/not in its passkey set/)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "entrypoint_with_intent and authorize_intents: either member passes both; another set fails whichever signer carries it",
+    async () => {
+      const { wallet, sponsored } = await productionWallet("intents")
+      const { first, second, provider } = await committedPair()
+      const account = await wallet.createObsidionAccount(Fr.random(), provider(first))
+      const from = account.getAddress()
+
+      await authorizeThrough(wallet, from, sponsored, provider(first))
+      account.setAuthProvider(provider(second))
+      await authorizeThrough(wallet, from, sponsored, provider(second))
+      await authorizeThrough(wallet, from, sponsored, provider(first))
+
+      // The outer entrypoint still signs with a member; only the inner witness is over another set.
+      const other = new SoftwareWebauthnKey()
+      await expect(authorizeThrough(wallet, from, sponsored, other.provider())).rejects.toThrow(
+        /passkey set does not match/,
+      )
+
+      // The inner witness is right; only the outer `entrypoint_with_intent` signer is over another set.
+      account.setAuthProvider(other.provider())
+      await expect(authorizeThrough(wallet, from, sponsored, provider(first))).rejects.toThrow(
+        /passkey set does not match/,
       )
     },
     TIMEOUT,
   )
 
   it(
-    "entrypoint_with_intent and authorize_intents: the committed key passes both, a different inner key fails authorize_intents",
-    async () => {
-      const { wallet, sponsored } = await productionWallet("intents")
-      const committed = new SoftwareWebauthnKey()
-      const other = new SoftwareWebauthnKey()
-      const account = await wallet.createObsidionAccount(Fr.random(), committed.provider())
-
-      await authorizeThrough(wallet, account.getAddress(), sponsored, committed)
-
-      // The outer entrypoint still signs with the committed key; only the inner witness is wrong.
-      await expect(
-        authorizeThrough(wallet, account.getAddress(), sponsored, other),
-      ).rejects.toThrow(/committed key/)
-
-      // The inner witness is right; only the outer `entrypoint_with_intent` signer is wrong.
-      account.setAuthProvider(other.provider())
-      await expect(
-        authorizeThrough(wallet, account.getAddress(), sponsored, committed),
-      ).rejects.toThrow(/committed key/)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "a cold second PXE rebuilds the same account from the secret and the key, and sends",
+    "a cold second PXE rebuilds the same account from the secret and the set, and sends with the other member",
     async () => {
       const first = await productionWallet("cold-a")
-      const key = new SoftwareWebauthnKey()
+      const { first: keyA, second: keyB, provider } = await committedPair()
       const secret = Fr.random()
-      const account = await first.wallet.createObsidionAccount(secret, key.provider())
+      const account = await first.wallet.createObsidionAccount(secret, provider(keyA))
       await sendThrough(first.wallet, account.getAddress(), first.sponsored)
 
       const second = await productionWallet("cold-b")
-      const rebuilt = await second.wallet.createObsidionAccount(secret, key.provider())
+      const rebuilt = await second.wallet.createObsidionAccount(secret, provider(keyB))
       expect(rebuilt.getAddress().equals(account.getAddress())).toBe(true)
       await sendThrough(second.wallet, rebuilt.getAddress(), second.sponsored)
     },

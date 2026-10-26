@@ -96,7 +96,7 @@ The fee is shown on the sheet before you confirm, and is added on top of the amo
 
 ## What to watch for
 
-- **Each withdrawal must stay below $2,500, fees included.** zk.money checks this before anything
+- **Each withdrawal must stay below $5,000, fees included.** zk.money checks this before anything
   is signed and refuses a withdrawal over the cap. MAX on the sheet is your balance less the fee,
   capped at the limit. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is

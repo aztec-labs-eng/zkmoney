@@ -33,6 +33,7 @@ import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
 import { useSavingsAvailable } from "../features/savings/savingsGateway"
+import { UpgradeKeepOpenBanner } from "../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -92,6 +93,7 @@ const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
+  [REQUESTS_PATH]: "requests",
   "/withdraw": "withdraw",
 }
 
@@ -474,6 +476,7 @@ export function SidebarLayout({
                 </div>
               </div>
             )}
+            <UpgradeKeepOpenBanner />
             <Outlet />
           </div>
         </main>

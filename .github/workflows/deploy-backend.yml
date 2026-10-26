@@ -2,11 +2,8 @@
 # task-def revision per service and roll it.
 #
 # This layer-specific workflow deploys staging from next and refuses every other ref. Production
-# backend deployments run only through Deploy zkMoney from a protected release tag. The staging
-# path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
-# tier mutex for 13+ minutes. It comes back once the build and roll are fast. Until then the wallet
-# auto-publishes to staging and the backend does not, so dispatch this alongside a wallet change
-# that moves a route.
+# backend deployments run through Deploy zkMoney from a protected release tag or code-only next
+# dispatch. Dispatch this alongside a wallet change that moves a route.
 #
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
@@ -45,7 +42,7 @@ concurrency:
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
 # coordinated change across both.
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
   AWS_REGION: eu-west-2
 
 jobs:
@@ -81,6 +78,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - id: source
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -111,6 +112,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       # pnpm install walks pnpm-workspace.yaml, which lists
       # vendor/oxide/yarn-project/* as workspace members.
       - name: Init oxide submodule
@@ -120,9 +125,6 @@ jobs:
 
       # 24, not 22: the fallback aztec installer refuses node < 24.12, and the
       # gantry AMI's system node is 24.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false
@@ -200,6 +202,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
       - name: Init oxide submodule
         env:
@@ -235,7 +241,7 @@ jobs:
         env:
           REQUESTED_SERVICES: ${{ inputs.services }}
         run: |
-          scripts/deployctl backend deploy \
+          packages/tooling/deployctl/bin/deployctl backend deploy \
             --target staging \
             ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
             --build-only
@@ -265,13 +271,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --roll-only
+        run: >-
+          packages/tooling/deployctl/bin/deployctl backend deploy --target staging
+          --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()

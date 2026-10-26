@@ -23,18 +23,28 @@ elif [ -n "${2:-}" ]; then
 fi
 
 MANIFEST="${REPO_ROOT}/iac/secrets/manifest.json"
-TARGET_FILE="${REPO_ROOT}/targets/${ENV_NAME}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown env '${ENV_NAME}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${ENV_NAME}"
+ENV_NAME="${TARGET_ENVIRONMENT}"
+# Playground uses the existing dev secret surface, with independent values and paths.
+SECRET_POLICY="${ENV_NAME}"
+[ "${ENV_NAME}" != playground ] || SECRET_POLICY=dev
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
+
+if [ "${ENV_NAME}" = playground ]; then
+  source_manifest="$MANIFEST"
+  MANIFEST="$(mktemp)"
+  trap 'rm -f "$MANIFEST"' EXIT
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+fi
 
 for cmd in aws jq openssl; do
   command -v "$cmd" >/dev/null || { echo "required tool not found: $cmd" >&2; exit 1; }
 done
 
 if [ -n "${ROTATE_PATH}" ]; then
-  jq -e --arg env "${ENV_NAME}" --arg p "${ROTATE_PATH}" \
+  jq -e --arg env "${SECRET_POLICY}" --arg p "${ROTATE_PATH}" \
     '.entries[] | select(.path == $p and (.tiers | index($env)))' \
     "${MANIFEST}" >/dev/null ||
     { echo "--rotate ${ROTATE_PATH}: no such seedable ${ENV_NAME} entry in the manifest" >&2; exit 1; }
@@ -69,6 +79,9 @@ seeded=0 skipped=0
 while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
   [ -z "${ROTATE_PATH}" ] || [ "${path}" = "${ROTATE_PATH}" ] || continue
   name="${SSM_PREFIX}/${path}"
+  if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${path}" = "web-wallet/PROXY_ROUTES" ]; then
+    default="$(jq -c 'del(.usage)' <<< "$default")"
+  fi
 
   current="$(aws ssm get-parameter --name "${name}" --with-decryption \
     --query Parameter.Value --output text 2>/dev/null || true)"
@@ -136,7 +149,7 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
     echo "  set   ${name}"
   fi
   seeded=$((seeded + 1))
-done 3< <(jq -r --arg env "${ENV_NAME}" '
+done 3< <(jq -r --arg env "${SECRET_POLICY}" '
   .entries[] | select(.tiers | index($env)) |
   [.path, .class, .source, (.required | tostring),
    (if (.default | type) == "object" then .default[$env] // "" else .default // "" end),

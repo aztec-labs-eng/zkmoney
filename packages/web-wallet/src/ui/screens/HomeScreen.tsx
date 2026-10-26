@@ -53,6 +53,7 @@ import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
 import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
@@ -263,6 +264,7 @@ export function HomeScreen() {
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
+  const savingsFrozen = frozen && lock.savings !== undefined
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -286,6 +288,7 @@ export function HomeScreen() {
     savingsHydrated,
     savingsLedger,
     arriving,
+    oldVersionLeft,
     upgradesLoaded,
     hydrated,
     requestsUnavailable,
@@ -298,7 +301,11 @@ export function HomeScreen() {
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
-  const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
+  const savingsShown = savingsFrozen
+    ? lock.savings
+    : oldHoldings.pending || estimate.value === undefined
+    ? undefined
+    : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -358,7 +365,9 @@ export function HomeScreen() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings ? savings.hydrated : mainKnown
+  const balanceShown = onSavings
+    ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
+    : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balanceSyncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
@@ -498,7 +507,7 @@ export function HomeScreen() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing}
           >
-            {onSavings && !hideBal && savingsValueText !== undefined ? (
+            {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
               <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
             ) : (
               balanceText
@@ -539,7 +548,7 @@ export function HomeScreen() {
           </div>
         )}
       </div>
-      {!onSavings && <UpgradeBanner />}
+      <UpgradeBanner />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsEntries.length === 0 ? (
@@ -557,6 +566,10 @@ export function HomeScreen() {
       ) : (
         <>
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
+          {/* Until the account is upgraded, the upgrade still moves these funds. */}
+          {hydrated && lock.state === "released" && (
+            <OldVersionLeftoversNotice left={oldVersionLeft} />
+          )}
           {hydrated &&
             requestEntries.map((e) => (
               <div key={e.id} className="ww-home__request">

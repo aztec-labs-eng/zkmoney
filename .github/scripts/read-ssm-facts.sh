@@ -15,8 +15,7 @@ TARGET="${1:?target required}"
 shift
 [ $# -gt 0 ] || { echo "at least one fact key required" >&2; exit 1; }
 
-TARGET_FILE="${REPO_ROOT}/targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 
 REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"

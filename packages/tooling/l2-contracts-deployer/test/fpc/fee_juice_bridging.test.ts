@@ -1,10 +1,10 @@
 // Test for FeeJuiceBridgeHandler - demonstrates bridging fee juice from L1 to L2
 
 import { beforeAll, it, describe, expect } from "vitest"
-import type { BaseAccount } from "@aztec/aztec.js/account"
-import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { FPCPaymentType } from "@obsidion/sdk"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
@@ -142,7 +142,10 @@ describe("FeeJuiceBridgeHandler", () => {
       )
 
       expect(depositContract).toBeDefined()
-      console.log("Deposit contract deployed using Aztec's FPC:", depositContract.address.toString())
+      console.log(
+        "Deposit contract deployed using Aztec's FPC:",
+        depositContract.address.toString(),
+      )
     }, 60000)
   })
 

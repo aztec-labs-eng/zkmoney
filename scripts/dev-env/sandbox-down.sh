@@ -67,7 +67,6 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$SANDBOX_DEPLOY_STATE"
   rm -f "$BACKEND_DIR/account-service/.env.sandbox"
   rm -f "$SANDBOX_ENV_DIR"/{oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
-  rm -f "$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
   rm -f "$SANDBOX_ENV_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null
   # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on

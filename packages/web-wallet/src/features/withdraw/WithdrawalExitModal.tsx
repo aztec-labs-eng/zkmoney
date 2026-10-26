@@ -10,9 +10,10 @@ import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import type { Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { TeeSigner } from "@obsidion/sdk"
+import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import {
   truncateMiddle,
+  useAccountContext,
   useAssetContext,
   useAztecContext,
   withdrawalRecipients,
@@ -73,7 +74,7 @@ export function WithdrawalExitModal({
 }: {
   record: WithdrawalRecord
   /** The deployment and co-signer the burn was made on; Main's when absent. */
-  deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }>
+  deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
   const config = getConfig()
@@ -83,6 +84,7 @@ export function WithdrawalExitModal({
   const swap = viaEscrow ? record.swapOutput : undefined
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { teeSigner } = useAssetContext()
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
@@ -125,7 +127,15 @@ export function WithdrawalExitModal({
       // the dev demo, whose stubbed builder needs no wallet at all.
       const own = deployment ? await deployment() : undefined
       const signer = own?.signer ?? teeSigner
-      const wallet = obsidionWallet && signer ? { node: obsidionWallet.node, signer } : null
+      const wallet =
+        obsidionWallet && obsidionAccount && signer
+          ? {
+              node: obsidionWallet.node,
+              signer,
+              wallet: obsidionWallet,
+              owner: obsidionAccount.getAddress(),
+            }
+          : null
       const hash = await selfFinalize(record, wallet, {
         tuple: own?.tuple,
         from: l1.account ?? undefined,

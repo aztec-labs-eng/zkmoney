@@ -171,12 +171,13 @@ shape; the view carries the number.
 ### 6. Activation (cross-flow)
 
 Across flows: does a device reach funding and a send, and how fast. Real
-per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
+per-device reads — every step carries the persistent anonymous device id, except the signup screen loads in Wallet page loads. Week-active devices anchor
 on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
 streams out of the denominator. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup steps are on the Signup funnel dashboard (§1c). "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Wallet page loads (lower bound) | Trends formula `A + B`, daily: Create wallet screen loads (`entry` ≠ `ticket`), sent without consent and with no identifier, plus wallet boots from consenting browsers. Event counts, not devices: the two streams cannot be joined, so this is a sum, not a funnel. A lower bound: a visit from a browser without consent that skips the Create wallet screen sends nothing, and a consenting browser with no wallet counts twice there. Before 2026-10-15 the signup loads also needed consent, so a range across that date jumps | `onboarding_started`, `pxe_boot_completed` |
 | Wallet boot → deposit → send (30 days) | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence, per device; funding and the send can lag the boot by days, so the steps can span several visits and this is not a session. A send is a contact send or a request payment; a paylink or a withdrawal does not count. A new wallet is seen from its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
 | First observed send share   | HogQL: devices that booted that week whose first observed send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                          | `send_submitted`, `pxe_boot_completed`                    |
 | Time to first observed funding | HogQL: per device, first observed `pxe_boot_completed` → first observed `deposit_funded` (p50/p90 hours), with the time to the first swept deposit alongside, by week of funding — ULT-354's headline metric, reframed boot→funded since the web has no install; a device funded before its first observed boot is excluded | `pxe_boot_completed`, `deposit_funded`, `deposit_swept` |
@@ -280,7 +281,9 @@ Caveats:
   place before any extension could replace it; `restored` is the browser's method, still on the
   prototype, put back over a wrapper a page script had assigned on the instance before the page's
   own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
-  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  document start and always win the race; a restored Proton Pass wrapper is also kept aside and
+  answers the backup add and the assertions that name this computer, which the props do not show);
+  `skipped_accessor` is an accessor already on the property when the page started,
   whatever its configurability and whoever put it there (1Password installs one before any page
   script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
   to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,
@@ -416,6 +419,28 @@ UPDATE posthog_passkey_cursor
 SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
     attempts = 0, last_error = 'skipped by operator';
 ```
+
+### 7b. Backup passkeys
+
+Two consent-gated wallet usage events, on the `web` channel like the wallet's other usage events and never on the signup stream. `backup_passkey_add` is one per attempt to add a backup passkey, sent when the add step settles. `backup_passkey_sign_in` is one per sign-in whose answering passkey is a backup. A backup add runs on a ceremony the passkey tracker does not watch, so it never writes a `passkey_ceremony` row.
+
+| Prop | Values | Sent on |
+| --- | --- | --- |
+| `outcome` | `succeeded`, `cancelled`, `refused`, `failed` | both |
+| `provider` | the `passkey_ceremony` provider slugs | both |
+| `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
+| `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
+
+Caveats:
+
+- **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
+- **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
+- **Both events carry geography** like the other consented wallet events.
+- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
+- **No panel reads them yet.** The seed lists both as exported without a panel.
 
 ### 8. Wallet geography
 

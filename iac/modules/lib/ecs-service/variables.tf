@@ -54,9 +54,10 @@ variable "desired_count" {
 variable "autoscale" {
   description = "CPU-target autoscaling bounds. Set min == max to disable scaling."
   type = object({
-    min        = number
-    max        = number
-    target_cpu = number
+    min                = number
+    max                = number
+    target_cpu         = number
+    cpu_policy_enabled = optional(bool, true)
   })
   default = {
     min        = 1

@@ -96,7 +96,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   expect(cp1.sipaAddress).toMatch(/^0x[0-9a-fA-F]{40}$/)
 
   // ── Crash: reopen the wallet in a fresh document. The record must survive with the SAME
-  //    deposit address.
+  //    deposit address. The reads above see the in-memory store, so wait for its writes to land.
+  await page.evaluate(() => window.__zkmWalletStorage?.flush())
   await page.goto("/")
   const reloaded = await pendingRecord(page)
   expect(reloaded?.sipaAddress).toBe(cp1.sipaAddress)

@@ -39,7 +39,7 @@
   "dependencies": {
     "@aws-sdk/client-kms": "^3.658.0",
     "@aws-sdk/client-ssm": "^3.620.0",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@types/node": "^22.19.6",

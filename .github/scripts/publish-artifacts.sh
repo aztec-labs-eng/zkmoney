@@ -24,11 +24,10 @@ TARGET="${2:?target required}"
 case "${ACTION}" in preflight|prepare|publish) ;; *) echo "unknown action '${ACTION}' (preflight|prepare|publish)" >&2; exit 1 ;; esac
 [ "${ACTION}" = preflight ] || SHA="${3:?full commit sha required}"
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish artifacts}"
-PROFILE_ID="${TARGET}-${GENERATION}"
+PROFILE_ID="${TARGET_PROFILE_PREFIX}-${GENERATION}"
 STORE_PREFIX="profiles/${GENERATION}"
 CURRENT_KEY="${STORE_PREFIX}/current.json"
 OUT_DIR="${MANIFEST_DIR:-packages/backend/config-service/profiles}"
