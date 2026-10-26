@@ -9,3 +9,14 @@ export class EmptyDepositError extends Error {
     this.name = "EmptyDepositError"
   }
 }
+
+/**
+ * The Settings recovery's read of a deposit address failed. Its messages are written for the user, so
+ * a caller can show them as is.
+ */
+export class DepositReadError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "DepositReadError"
+  }
+}

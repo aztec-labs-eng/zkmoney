@@ -10,6 +10,7 @@ import {
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import { DepositReadError, EmptyDepositError } from "../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -283,20 +284,21 @@ describe("the move's send", () => {
 })
 
 describe("the stranded deposit's recovery", () => {
-  it("reads the latest recovery at the deposit address, and seeds its origin from the deployment's factories", async () => {
-    const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
-    const secretKey = new Fr(5n)
-    // The account the bootstrap key predicts under the factory the recovery checks.
-    const owner = predictAccountAddressLocally(
-      ACCOUNT_FACTORY as Address,
-      deriveBootstrapKey(secretKey).address,
-    )
-    const record = signedRecord({
-      owner,
-      phase: "attention",
-      attention: "stranded",
-      suspended: "funded",
-    })
+  const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
+  const secretKey = new Fr(5n)
+  // The account the bootstrap key predicts under the factory the recovery checks.
+  const owner = predictAccountAddressLocally(
+    ACCOUNT_FACTORY as Address,
+    deriveBootstrapKey(secretKey).address,
+  )
+  const record = signedRecord({
+    owner,
+    phase: "attention",
+    attention: "stranded",
+    suspended: "funded",
+  })
+
+  const setup = async (envFactory = ACCOUNT_FACTORY) => {
     const store = new BackupRotationStore(new MemoryStorage())
     await store.put(record)
     const root = storedRotation().expectedKeys[0]!.key
@@ -309,10 +311,16 @@ describe("the stranded deposit's recovery", () => {
     }
     fakes.client = { getBlockNumber: async () => 99n }
     fakes.tuple = tuple
+    fakes.envFactory = envFactory
+    fakes.seed.mockReset().mockResolvedValue({ sipaAddress: SIPA })
+    fakes.readStrandedToken.mockReset().mockResolvedValue({ balance: "1.4" })
+    fakes.generations.mockReset()
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
-    const build = () => buildBackupFlowDeps({ wallet: {} as ObsidionWallet, owner })
-    const deps = await build()
+    return buildBackupFlowDeps({ wallet: {} as ObsidionWallet, owner })
+  }
 
+  it("reads the latest recovery at the deposit address", async () => {
+    const deps = await setup()
     fakes.observe.mockResolvedValue({
       observed: new Map([
         [
@@ -338,9 +346,10 @@ describe("the stranded deposit's recovery", () => {
     })
     fakes.observe.mockResolvedValue({ observed: new Map(), strays: [] })
     await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
+  })
 
-    fakes.seed.mockResolvedValue({ sipaAddress: SIPA })
-    fakes.readStrandedToken.mockResolvedValue({ balance: "1.4" })
+  it("seeds the deposit's origin from the tuple's factory before reading what it holds", async () => {
+    const deps = await setup()
     expect(await deps.strandedDeposit(record)).toEqual({ balance: "1.4" })
     expect(fakes.seed).toHaveBeenCalledWith({
       record,
@@ -351,18 +360,36 @@ describe("the stranded deposit's recovery", () => {
     })
     expect(fakes.readStrandedToken).toHaveBeenCalledWith(SIPA, tuple.token)
     expect(fakes.generations).not.toHaveBeenCalled()
+  })
 
-    // An account an earlier generation's factory made: the catalog names the factory that predicts it.
-    fakes.envFactory = addr(0x01)
+  it("keeps the read's own words for the user, and passes an empty address through", async () => {
+    const deps = await setup()
+    fakes.readStrandedToken.mockRejectedValueOnce(new Error("Switch networks and try again."))
+    const failed = deps.strandedDeposit(record)
+    await expect(failed).rejects.toBeInstanceOf(DepositReadError)
+    await expect(failed).rejects.toThrow("Switch networks and try again.")
+    fakes.readStrandedToken.mockRejectedValueOnce(new EmptyDepositError())
+    await expect(deps.strandedDeposit(record)).rejects.toBeInstanceOf(EmptyDepositError)
+    fakes.seed.mockRejectedValueOnce(new Error("nothing signed to publish"))
+    await expect(deps.strandedDeposit(record)).rejects.not.toBeInstanceOf(DepositReadError)
+  })
+
+  it("names the factory of an account an earlier generation made from the deployment's catalog, once", async () => {
+    const deps = await setup(addr(0x01))
     fakes.generations.mockResolvedValue({
       catalog: [{ accountFactory: addr(0x02) }, { accountFactory: ACCOUNT_FACTORY }],
     })
-    fakes.seed.mockClear()
-    await (await build()).strandedDeposit(record)
-    expect(fakes.seed).toHaveBeenCalledWith(
+    await deps.strandedDeposit(record)
+    await deps.strandedDeposit(record)
+    expect(fakes.seed).toHaveBeenLastCalledWith(
       expect.objectContaining({ accountFactory: ACCOUNT_FACTORY }),
     )
+    expect(fakes.generations).toHaveBeenCalledTimes(1)
+
+    const missing = await setup(addr(0x01))
     fakes.generations.mockResolvedValue({ catalog: [{ accountFactory: addr(0x02) }] })
-    await expect((await build()).strandedDeposit(record)).rejects.toThrow("no account factory")
+    await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
+    await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
+    expect(fakes.generations).toHaveBeenCalledTimes(2)
   })
 })

@@ -63,7 +63,7 @@ vi.mock("../src/features/deposit/DepositExitModal", () => ({
 
 import { BackupPasskeyPanel, errorLine } from "../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../src/features/backupPasskey/backupPasskeyAdd"
-import { EmptyDepositError } from "../src/features/deposit/emptyDepositError"
+import { DepositReadError, EmptyDepositError } from "../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskeyRuntime"
 import {
   OWNER,
@@ -799,11 +799,16 @@ describe("BackupPasskeyPanel", () => {
     )
     await flush(2)
     vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new Error("That address is not an ERC-20 token on this network."),
+      new DepositReadError("That address is not an ERC-20 token on this network."),
     )
     await click("Recover funds")
     expect(errorText()).toBe("That address is not an ERC-20 token on this network.")
     expect(button("Recover 1.4 DAI")).toBeUndefined()
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
+      new Error("no account factory predicts the account from this wallet's keys"),
+    )
+    await click("Recover funds")
+    expect(errorText()).toBe("Could not check, try again")
   })
 
   it("says plainly when the deposit address holds nothing, without an error", async () => {

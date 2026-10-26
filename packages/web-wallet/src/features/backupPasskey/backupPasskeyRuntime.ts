@@ -64,6 +64,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/sipaRecovery"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
@@ -302,7 +303,7 @@ export async function buildBackupFlowDeps(input: {
    * this session's bootstrap key, and the tuple's factory does not predict an account an earlier
    * generation's factory made.
    */
-  const ownerFactory = async (): Promise<Address> => {
+  const resolveOwnerFactory = async (): Promise<Address> => {
     const bootstrap = deriveBootstrapKey(keys.secretKey).address
     const predicts = (factory: Address) =>
       sameHex(predictAccountAddressLocally(factory, bootstrap), owner)
@@ -312,6 +313,12 @@ export async function buildBackupFlowDeps(input: {
     if (!found) throw new Error("no account factory predicts the account from this wallet's keys")
     return found
   }
+  let factory: Promise<Address> | undefined
+  const ownerFactory = () =>
+    (factory ??= resolveOwnerFactory().catch((err: unknown) => {
+      factory = undefined
+      throw err
+    }))
   const depositInput = async (record: BackupRotationRecord) => ({
     record,
     l1ChainId: config.l1ChainId,
@@ -530,7 +537,10 @@ export async function buildBackupFlowDeps(input: {
       publishRotationAddress({ ...(await depositInput(record)), owner, rotation }),
     strandedDeposit: async (record) => {
       const { sipaAddress } = await seedRotationDeposit(await depositInput(record))
-      return readStrandedToken(sipaAddress, tuple.token)
+      return readStrandedToken(sipaAddress, tuple.token).catch((err: unknown) => {
+        if (err instanceof EmptyDepositError) throw err
+        throw new DepositReadError(err instanceof Error ? err.message : String(err))
+      })
     },
     republish: async (record) => {
       await republishRotationAddress(owner, record, async () =>

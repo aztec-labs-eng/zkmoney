@@ -24,7 +24,7 @@ import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal"
-import { EmptyDepositError } from "../deposit/emptyDepositError"
+import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import type { StrandedToken } from "../deposit/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
@@ -88,14 +88,8 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
   "not-cancellable": panelCopy.notCancellable,
 }
 
-/**
- * The read before the recovery sheet opens failed. Its message comes from the Settings recovery and
- * is written for the user, so the panel shows it as is.
- */
-class RecoveryReadError extends Error {}
-
 function failureLine(error: unknown): string {
-  if (error instanceof RecoveryReadError) return error.message
+  if (error instanceof DepositReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
@@ -265,9 +259,8 @@ const RECOVERY_BADGE = { held: "failed", sent: "pending", recovered: "cancelled"
 
 /**
  * An attempt whose funding has to go back, shown in place of the steps: none of the five steps is
- * true of an attempt that will not add its backup. The card keeps its shape from held to recovered;
- * only the badge, the line, the last fact and the action change. Sent offers no main button, so it
- * does not read as "press again", but a link still recovers funding that lands later.
+ * true of an attempt that will not add its backup. Once sent there is no main button, so it does not
+ * read as "press again"; a link still recovers funding that lands later.
  */
 function RecoveryCard({
   record,
@@ -525,7 +518,7 @@ export function BackupPasskeyPanel({
       } catch (err) {
         // Nothing to recover is not a failure: the card says so in its own neutral line.
         if (err instanceof EmptyDepositError) return setEmptyUnder(recoveryKey)
-        throw new RecoveryReadError(err instanceof Error ? err.message : String(err))
+        throw err
       }
       setRecovering(found)
     })

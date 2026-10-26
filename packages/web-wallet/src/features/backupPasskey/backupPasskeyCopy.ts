@@ -203,7 +203,6 @@ export function attentionCopy(
           ? ["checkAgain", "cancel"]
           : ["checkAgain"],
       }
-    // Only a cancellable damaged record reaches here; one that cannot be cancelled shows the recovery card.
     case "corrupt":
       return { line: "This attempt's record is damaged.", actions: ["startOver"] }
     case "move":
