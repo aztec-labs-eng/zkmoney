@@ -85,6 +85,8 @@ import {
   upgradeRunValue,
   type UpgradePricing,
   type UpgradeRun,
+  type OldVersionRefund,
+  type OldVersionWithdrawal,
 } from "@obsidion/front-core"
 import { ensClient } from "../../lib/ens"
 import { declineRequestById } from "../../features/contacts/requestActions"
@@ -130,6 +132,7 @@ import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import {
+  oldVersionRefundOffer,
   useOldVersionWithdrawals,
   withdrawalSent,
 } from "../../features/withdraw/oldVersionWithdrawals"
@@ -140,6 +143,7 @@ import {
 } from "../../features/migration/oldVersionLeftovers"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
+import { OldVersionRefundExitModal } from "../../features/withdraw/OldVersionRefundExitModal"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -473,6 +477,7 @@ type BridgeExit =
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
   | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
+  | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
 
 /** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on
  *  a link. Cancelling a link only drops the local row: nothing can revoke a minted link. */
@@ -1246,6 +1251,7 @@ export function useActivityEntries(): ActivityEntriesState {
     ),
     ...oldVersionWithdrawals.map((record): ActivityEntry => {
       const url = record.refunds.at(-1)?.l1TxHash && l1TxUrl(record.refunds.at(-1)!.l1TxHash!)
+      const stuck = oldVersionRefundOffer(record)
       return {
         id: `old-version-withdrawal:${record.id}`,
         ts: record.startTime,
@@ -1256,12 +1262,23 @@ export function useActivityEntries(): ActivityEntriesState {
             key={record.id}
             counterparty={shortL1Addr(record.to)}
             counterpartyBadge="Old version"
-            timestamp={rowTimestamp(record.startTime)}
+            timestamp={stuck ? STUCK_SUBLINE : rowTimestamp(record.startTime)}
             amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
             statusLabel={record.phase === "done" ? undefined : "Releasing"}
             avatarIcon="arrow.up.right"
             onClick={() => url && window.open(url, "_blank", "noopener")}
             ariaLabel="Open the withdrawal on Ethereum"
+            actions={
+              stuck
+                ? [
+                    {
+                      title: "Process manually",
+                      actionStyle: "gradient" as const,
+                      onClick: () => setExit({ kind: "oldVersion", record, refund: stuck }),
+                    },
+                  ]
+                : []
+            }
           />
         ),
       }
@@ -1673,6 +1690,13 @@ export function useActivityEntries(): ActivityEntriesState {
                 ? () => savingsFinalizeDeployment(exit.record)
                 : undefined
             }
+            onClose={() => setExit(null)}
+          />
+        )}
+        {exit?.kind === "oldVersion" && (
+          <OldVersionRefundExitModal
+            record={exit.record}
+            refund={exit.refund}
             onClose={() => setExit(null)}
           />
         )}

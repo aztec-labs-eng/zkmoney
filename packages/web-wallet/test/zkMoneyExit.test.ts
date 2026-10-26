@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   pending: [] as Record[],
   notify: vi.fn(),
   settle: vi.fn(),
+  producing: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", () => ({ runMetadataMigration: m.register }))
 vi.mock("@obsidion/sdk", () => ({
@@ -45,6 +46,7 @@ vi.mock("../src/features/withdraw/oldVersionWithdrawals", () => ({
   withdrawalSent: (record: Record) => record.refunds.reduce((sum, f) => sum + BigInt(f.usd), 0n),
   notifyOldVersionWithdrawal: m.notify,
   settleOldVersionWithdrawal: m.settle,
+  setProducingOldVersionWithdrawal: m.producing,
 }))
 
 const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
@@ -73,6 +75,7 @@ function source(name: string, savings: boolean, amounts: bigint[]) {
       open: async () => ({ source: frozen }),
       registration: async () => ({ controller: { load: async () => {} } }),
     } as never,
+    read: { candidates } as never,
     frozen,
   }
 }
@@ -85,6 +88,7 @@ beforeEach(() => {
   m.saved = []
   m.pending = []
   m.notify.mockReset()
+  m.producing.mockReset()
   m.register.mockReset().mockImplementation(async () => {
     m.order.push("register")
     return { phase: "done" }
@@ -124,12 +128,14 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       allSent: true,
       feeUsd: String(TIP + 2n * TIP),
       refunds: [
-        { ids: ["m0"], usd: String(2n * TIP) },
-        { ids: ["s0"], usd: String(2n * 4n * TIP) },
+        { ids: ["m0"], usd: String(2n * TIP), sentAt: expect.any(Number) },
+        { ids: ["s0"], usd: String(2n * 4n * TIP), sentAt: expect.any(Number) },
       ],
     })
     expect(m.notify).toHaveBeenCalledTimes(2)
     expect(result).toEqual({ sent: 2n * TIP + 8n * TIP, left: 3n + 6n, hash: "0xl11" })
+    // Process manually stays off the record only while the run sends.
+    expect(m.producing.mock.calls).toEqual([[m.saved[0]!.id], [undefined]])
   })
 
   it("sends nothing when the name claim stops", async () => {
@@ -149,7 +155,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP])
     const stages: string[] = []
 
-    expect(await zkMoneyExit().fee([main.ws])).toEqual({
+    expect(await zkMoneyExit().fee([main])).toEqual({
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
@@ -163,7 +169,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP, TIP, 2n * TIP])
     const savings = source("s", true, [5n * TIP])
 
-    expect(await zkMoneyExit().fee([main.ws, savings.ws])).toEqual({
+    expect(await zkMoneyExit().fee([main, savings])).toEqual({
       moving: { main: 5n * TIP, savings: 5n * TIP },
       tips: { main: 2n * TIP, savings: TIP },
     })

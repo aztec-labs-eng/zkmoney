@@ -24,6 +24,7 @@ vi.mock("@obsidion/front-core", () => ({
   },
   AppNotificationStore: { get: () => ({ load: async () => {}, upsert: m.upsert }) },
   useCachedRecords: () => ({ records: [], hydrated: true }),
+  SWAP_STUCK_THRESHOLD_MS: 5 * 60 * 1000,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -38,9 +39,12 @@ vi.mock("../src/config/oxideTuple", () => ({
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/savings/savingsMoveStore", () => ({ noteRefundedSavingsMoves: m.noted }))
 
-const { settleOldVersionWithdrawal } = await import(
-  "../src/features/withdraw/oldVersionWithdrawals"
-)
+const {
+  noteSelfRefunded,
+  oldVersionRefundOffer,
+  setProducingOldVersionWithdrawal,
+  settleOldVersionWithdrawal,
+} = await import("../src/features/withdraw/oldVersionWithdrawals")
 
 const TO = `0x${"f1".repeat(20)}`
 const record = {
@@ -119,5 +123,84 @@ describe("following a withdrawal of old-version funds", () => {
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xbbb" }, { ids: ["d"] }],
     })
+  })
+})
+
+describe("processing an old-version withdrawal manually", () => {
+  const WAIT = 5 * 60 * 1000
+  const late = record.startTime + WAIT
+
+  it("offers the first refund no relayer ran once a swap's wait passed since it was sent", () => {
+    const sent = {
+      ...record,
+      refunds: [
+        { ...record.refunds[0], sentAt: 100 },
+        { ...record.refunds[1], sentAt: 100 + 3 * 60 * 1000 },
+      ],
+    }
+    expect(oldVersionRefundOffer(sent as never, 100 + WAIT - 1)).toBeUndefined()
+    expect(oldVersionRefundOffer(sent as never, 100 + WAIT)).toMatchObject({ l2TxHash: "0x01" })
+    const ran = { ...sent, refunds: [{ ...sent.refunds[0], l1TxHash: "0xaaa" }, sent.refunds[1]] }
+    expect(oldVersionRefundOffer(ran as never, 100 + WAIT)).toBeUndefined()
+    expect(oldVersionRefundOffer(ran as never, sent.refunds[1].sentAt + WAIT)).toMatchObject({
+      l2TxHash: "0x02",
+    })
+  })
+
+  it("times a refund saved without its send time from the withdrawal's start", () => {
+    expect(oldVersionRefundOffer(record as never, late - 1)).toBeUndefined()
+    expect(oldVersionRefundOffer(record as never, late)).toMatchObject({ l2TxHash: "0x01" })
+  })
+
+  it("offers nothing on a withdrawal that ended, or whose refunds ran or were dropped", () => {
+    expect(oldVersionRefundOffer({ ...record, phase: "done" } as never, late)).toBeUndefined()
+    const refunds = [
+      { ...record.refunds[0], l1TxHash: "0xaaa" },
+      { ...record.refunds[1], dropped: true },
+    ]
+    expect(oldVersionRefundOffer({ ...record, refunds } as never, late)).toBeUndefined()
+  })
+
+  it("offers nothing while this tab's zk.money run is still sending it", () => {
+    setProducingOldVersionWithdrawal("w1")
+    expect(oldVersionRefundOffer(record as never, late)).toBeUndefined()
+    setProducingOldVersionWithdrawal(undefined)
+    expect(oldVersionRefundOffer(record as never, late)).toBeDefined()
+  })
+
+  it("ends the withdrawal once the user sent its last refund, even after L2 dropped its broadcast", async () => {
+    // The run that sent it stopped before it saved its last send.
+    const { allSent: _, ...stopped } = record
+    m.records.set("w1", {
+      ...stopped,
+      refunds: [
+        { ...record.refunds[0], l1TxHash: "0xaaa" },
+        { ...record.refunds[1], dropped: true },
+      ],
+    })
+    expect(await noteSelfRefunded("w1", record.refunds[1] as never, "0xself")).toMatchObject({
+      phase: "done",
+      allSent: true,
+      refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xself", dropped: undefined }],
+    })
+    expect(m.noted).toHaveBeenCalledWith([], TO, "0xself")
+    expect(m.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Withdrawn to Ethereum", pending: false }),
+    )
+  })
+
+  it("keeps a refund the user sent counted when a check that read L2 before it lands after", async () => {
+    m.records.set("w1", {
+      ...record,
+      refunds: [{ ...record.refunds[0], l1TxHash: "0xaaa" }, record.refunds[1]],
+    })
+    const dropped = async () => {
+      // The user's refund is saved while the check waits on L2.
+      await noteSelfRefunded("w1", record.refunds[1] as never, "0xself")
+      return "dropped" as const
+    }
+    const settled = await settleOldVersionWithdrawal("w1", dropped)
+    expect(settled).toMatchObject({ phase: "done", refunds: [{}, { l1TxHash: "0xself" }] })
+    expect(settled!.refunds[1]!.dropped).toBeFalsy()
   })
 })

@@ -29,6 +29,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => CURRENT_TUPLE,
   l1PublicClient: () => L1_CLIENT,
+  rollupScanFloor: async () => 7_000n,
 }))
 const { createOxideL1Reader, predictAccountAddress, readNameOf } = vi.hoisted(() => ({
   createOxideL1Reader: vi.fn(),
@@ -206,6 +207,8 @@ describe("the registration message a sponsored subscribe rides on", () => {
     expect(registrationInbox.mock.calls[0][0]).toBe(L1_CLIENT)
     expect(registrationInbox.mock.calls[0][1].toString()).toBe(INBOX)
     expect(findRegistrationMessage.mock.calls[0][0]).toBe(INBOX_SOURCE)
+    // From the rollup's first deployment, not a walk back from the head.
+    expect(findRegistrationMessage.mock.calls[0][3]).toEqual({ fromBlock: 7_000n })
   })
 
   it("sponsors on a held subscription note without looking for a message at all", async () => {
