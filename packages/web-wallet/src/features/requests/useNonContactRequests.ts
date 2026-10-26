@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useState } from "react"
 import {
   RequestStorage,
-  TransactionStorage,
   approvedContactTags,
-  globalEventEmitter,
   nonContactInbox,
   useConfigValue,
   useContactsDirectory,
   type PaymentRequest,
-  type Transaction,
 } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useActivityRows } from "../../platform/storage/activity"
 
-const TRANSACTIONS_RETRY_MS = 5_000
 const MAX_TIMEOUT_MS = 2_147_483_647
 
 /** The earliest expiry not yet passed among pending requests. */
@@ -28,7 +24,7 @@ function nextExpiry(requests: readonly PaymentRequest[], now: number): number | 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(): {
   requests: PaymentRequest[]
-  /** The contacts or the sends could not be read, so no request is listed. The hooks retry. */
+  /** The contacts could not be read, so no request is listed. The hook retries. */
   unavailable: boolean
   allowed: boolean
   setAllowed: (allowed: boolean) => Promise<void>
@@ -36,9 +32,7 @@ export function useNonContactRequests(): {
   const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
   const { contacts, hydrated: contactsHydrated, failed: contactsFailed } = useContactsDirectory()
   const [all, setAll] = useState<PaymentRequest[]>([])
-  /** The last good read. A failed read keeps it, so its sends still hide the requests they answered. */
-  const [transactions, setTransactions] = useState<Transaction[] | null>(null)
-  const [transactionsFailed, setTransactionsFailed] = useState(false)
+  const transactions = useActivityRows()
   /** Changes when a request expires. */
   const [clock, setClock] = useState(0)
 
@@ -63,39 +57,6 @@ export function useNonContactRequests(): {
   }, [])
 
   useEffect(() => {
-    let active = true
-    let reads = 0
-    let retry: ReturnType<typeof setTimeout> | undefined
-    const load = () => {
-      clearTimeout(retry)
-      const read = ++reads
-      const current = () => active && read === reads
-      TransactionStorage.get(webStorage)
-        .getTransactions()
-        .then(
-          (rows) => {
-            if (!current()) return
-            setTransactions(rows)
-            setTransactionsFailed(false)
-          },
-          (error) => {
-            if (!current()) return
-            console.warn(error)
-            setTransactionsFailed(true)
-            retry = setTimeout(load, TRANSACTIONS_RETRY_MS)
-          },
-        )
-    }
-    load()
-    globalEventEmitter.onTransactionsUpdated(load)
-    return () => {
-      active = false
-      clearTimeout(retry)
-      globalEventEmitter.offTransactionsUpdated(load)
-    }
-  }, [])
-
-  useEffect(() => {
     const now = Date.now()
     const next = nextExpiry(all, now)
     if (next === undefined) return
@@ -105,16 +66,15 @@ export function useNonContactRequests(): {
 
   // Without a current read of the contacts a requester can be classified wrongly.
   const contactsCurrent = contactsHydrated && !contactsFailed
-  const unavailable = allowed && (transactionsFailed || contactsFailed)
+  const unavailable = allowed && contactsFailed
   const requests = useMemo(
-    // Without a good read of the sends an answered request reads as unanswered.
     () =>
-      allowed && contactsCurrent && transactions && !transactionsFailed
+      allowed && contactsCurrent
         ? nonContactInbox(all, transactions, approvedContactTags(contacts), Date.now())
         : [],
     // `clock` re-runs the expiry check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allowed, contactsCurrent, all, transactions, transactionsFailed, contacts, clock],
+    [allowed, contactsCurrent, all, transactions, contacts, clock],
   )
   return { requests, unavailable, allowed, setAllowed }
 }

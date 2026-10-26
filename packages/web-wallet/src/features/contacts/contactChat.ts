@@ -48,7 +48,7 @@ export function selectedContactOf(entry: Contact): SelectedContact {
 
 /** The web data sources the contact chat merges. Paylink rows arrive through `transactions`. */
 export interface ContactChatSources {
-  transactions?: Transaction[]
+  transactions?: readonly Transaction[]
   requests?: PaymentRequest[]
   sipaDeposits?: SIPADepositRecord[]
   withdrawals?: WithdrawalRecord[]
@@ -89,7 +89,7 @@ export function chatMessageSource(
   const id = message.id
   if (sources.requests?.some((r) => r.id === id)) return { kind: "request", id }
   const transaction = sources.transactions?.find(
-    (tx) => (tx.txHash || tx.queueId || String(tx.timestamp)) === id,
+    (tx) => (tx.txHash || tx.id) === id,
   )
   if (transaction) return { kind: "transaction", transaction }
   const deposit = sources.sipaDeposits?.find((d) => d.sipaAddress === id)

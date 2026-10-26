@@ -18,7 +18,6 @@ import {
   RequestStorage,
   SIPADepositStore,
   TokenStorage,
-  TRANSACTIONS_STORAGE_KEY,
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
@@ -34,6 +33,7 @@ import { contactsWriteLock, requestsWriteLock } from "../platform/storage/contac
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
+import { getActivity } from "../platform/storage/activity"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -140,13 +140,10 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   for (const record of records) await store.create(record)
 }
 
-/**
- * `TransactionStorage.addTokenTransaction` stamps `Date.now()`, which would pile every fixture row
- * onto the same minute. The persisted shape is a plain `Transaction[]`, so past-dated history is
- * written directly — typed, so a schema change surfaces at compile time.
- */
+/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  await new WebStorageAdapter().setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(rows))
+  const activity = getActivity()
+  for (const row of rows) await activity.insertPending(row)
 }
 
 async function seedContactsAndRequests(

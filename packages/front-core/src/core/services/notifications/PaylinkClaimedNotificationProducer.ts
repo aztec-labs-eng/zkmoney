@@ -34,7 +34,7 @@ function claimedNotificationId(txHash: string): string {
 export interface PaylinkClaimedNotificationProducerOptions {
   notificationStore: AppNotificationStore
   /** Active account's `transactions[]` — for lookup-by-txHash and startup replay. */
-  accountTransactions: () => Promise<Transaction[] | null>
+  accountTransactions: () => Promise<readonly Transaction[] | null>
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -138,7 +138,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
   }
 
   private async findPaylinkRow(txHash: string): Promise<PaylinkTransaction | null> {
-    let transactions: Transaction[] | null
+    let transactions: readonly Transaction[] | null
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {
@@ -193,7 +193,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
   }
 
   private async reconcile(): Promise<void> {
-    let transactions: Transaction[] | null
+    let transactions: readonly Transaction[] | null
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {

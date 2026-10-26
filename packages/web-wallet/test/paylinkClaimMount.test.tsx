@@ -27,7 +27,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     reconcile = h.reconcile
     reconcileTxHash = async () => {}
   },
-  TransactionStorage: { get: () => ({}) },
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

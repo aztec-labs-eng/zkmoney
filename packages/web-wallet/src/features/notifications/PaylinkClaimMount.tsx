@@ -9,7 +9,6 @@
 import { useEffect } from "react"
 import {
   PaylinkClaimReconciler,
-  TransactionStorage,
   bootPriority,
   checkSpentViaPaylinkService,
   createTransferEventSource,
@@ -22,7 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getAccountKv, getActivity } from "../../platform/storage/activity"
 
 const SWEEP_MS = 60_000
 
@@ -49,8 +48,11 @@ export function PaylinkClaimMount(): null {
       tokenService,
       contractService,
     )
+    const activity = getActivity()
+    const kv = getAccountKv()
     const reconciler = new PaylinkClaimReconciler({
       checkSpent: checkSpentViaPaylinkService(paylinkService),
+      storage: activity,
       getActiveAccount: () => accountAddress,
     })
     active = reconciler
@@ -81,8 +83,8 @@ export function PaylinkClaimMount(): null {
         signal: controller.signal,
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-        store: TransactionStorage.get(webStorage),
-        storage: webStorage,
+        store: activity,
+        kv,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
     }

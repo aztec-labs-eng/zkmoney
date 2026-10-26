@@ -32,6 +32,9 @@ const h = vi.hoisted(() => ({
   route: vi.fn(),
 }))
 
+vi.mock("../src/platform/storage/activity", () => ({
+  getActivity: () => ({ rows: { get: () => [] } }),
+}))
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
@@ -45,7 +48,6 @@ vi.mock("@obsidion/front-core", () => ({
   AppNotificationStore: { get: () => ({}) },
   bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
-  TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,

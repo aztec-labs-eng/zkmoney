@@ -19,18 +19,15 @@ import {
   RequestStorage,
   getActiveNetworkId,
   RequestBroadcaster,
-  TransactionStorage,
+  toFailure,
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
-  type TokenTransaction,
-  type Transaction,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { QueueStatus } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { isFlowCancelled, runOperation } from "../operations/operations"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getActivity } from "../../platform/storage/activity"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -94,9 +91,8 @@ async function resolveContact(tag: string) {
  *
  * The transaction row is written before the proof rather than after the mine, and advanced in
  * place, because the screen can close mid-flight and the contact chat is where the user lands. Its
- * three states are the tx's own: no hash while proving, the real hash the wallet emits at `Mining`
- * (computed from the proven tx just before submission) once it is in the mempool, then `success`.
- * The chat draws them as a spinner, one tick, two ticks.
+ * three states are the tx's own: no hash while proving, the real hash, saved before the node takes
+ * the tx, then `success`. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
   deps: ContactPayDeps,
@@ -182,46 +178,32 @@ async function sendResolved(
   ])
 
   onStage("proving")
-  const store = TransactionStorage.get(webStorage)
+  const activity = getActivity()
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
-  const rowToken = {
-    address: token.address,
-    name: token.name,
-    symbol: token.symbol,
-    decimals: token.decimals,
-    logo: walletAsset.logo,
-    price: walletAsset.price,
-    amount: Number(args.amountDisplay),
-  }
-  const patchRow = (updater: (tx: Transaction) => void) =>
-    store.updateTransaction((tx) => tx.queueId === operationId, updater)
-
-  await store.addTokenTransaction(
-    "send",
-    rowToken,
-    "pending",
-    undefined,
-    l2Address,
+  await activity.insertPending({
+    id: operationId,
     operationId,
-    undefined,
-    args.note,
-    args.tag,
-  )
-  // Lets the feed hide the request this send pays while the row is pending.
-  if (args.requestId) {
-    const requestId = args.requestId
-    await patchRow((tx) => {
-      ;(tx as TokenTransaction).requestId = requestId
-    })
-  }
-  // A missing row saved nothing, so it must not read as saved.
-  const submission = trackSubmission(operationId, async (txHash) => {
-    const saved = await patchRow((tx) => {
-      tx.txHash = txHash
-      tx.detailedStatus = QueueStatus.MINING
-    })
-    if (!saved) throw new Error("send row missing")
+    action: "send",
+    token: {
+      address: token.address,
+      name: token.name,
+      symbol: token.symbol,
+      decimals: token.decimals,
+      logo: walletAsset.logo,
+      price: walletAsset.price,
+      amount: Number(args.amountDisplay),
+    },
+    amountAtomic: parseUnits(args.amountDisplay, token.decimals),
+    timestamp: Date.now(),
+    status: "pending",
+    txHash: "",
+    to: l2Address,
+    toTag: args.tag,
+    ...(args.note ? { memo: args.note } : {}),
+    // Lets the feed hide the request this send pays while the row is pending.
+    ...(args.requestId ? { requestId: args.requestId } : {}),
   })
+  const submission = trackSubmission(operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -239,6 +221,10 @@ async function sendResolved(
         senderTag: args.senderTag,
         recipientTag: args.tag,
         memo: args.note,
+        // A missing row saved nothing, so the send must not go out.
+        onTxHash: async (txHash) => {
+          if (!(await activity.setHash(operationId, txHash))) throw new Error("send row missing")
+        },
       },
     )
   } catch (err) {
@@ -247,30 +233,18 @@ async function sendResolved(
     const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    if (isFlowCancelled(err)) {
-      await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
-    } else {
-      await patchRow((tx) => {
-        tx.status = "failed"
-        tx.detailedStatus = QueueStatus.FAILED
-        tx.error = err instanceof Error ? err.message : String(err)
-      }).catch(() => {})
-    }
+    if (isFlowCancelled(err)) activity.remove(operationId)
+    else activity.fail(operationId, toFailure(err, "tx.failed"))
     throw err
   } finally {
-    await submission.stop()
+    submission.stop()
   }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")
 
-  // Mined: a failed write leaves the row at its hash for the chain to settle, not the send failed.
-  await patchRow((tx) => {
-    tx.status = "success"
-    tx.txHash = txHash
-    tx.detailedStatus = QueueStatus.SUCCESS
-  }).catch(console.warn)
+  activity.settle(operationId, txHash)
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
   else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)

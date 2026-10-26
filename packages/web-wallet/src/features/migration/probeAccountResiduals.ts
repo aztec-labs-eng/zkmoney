@@ -16,7 +16,6 @@ import {
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   retiredDatabaseOf,
-  TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
@@ -38,6 +37,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { getActivity } from "../../platform/storage/activity"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -54,13 +54,13 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const transactions = TransactionStorage.get(webStorage)
+  const activity = getActivity()
   return {
-    transactions,
+    activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
       notificationStore: AppNotificationStore.get(webStorage),
-      accountTransactions: () => transactions.getTransactions(),
+      accountTransactions: async () => activity.rows.get(),
       checkSpent,
       ownsStorage: () => getActiveStorageId() === storageId,
     }),
@@ -182,7 +182,7 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { transactions, pendingPaylinks } = pendingPaylinkService(storageId)
+  const { activity, pendingPaylinks } = pendingPaylinkService(storageId)
   const chainSec = await chainSeconds(wallet)
   const msk = await getAuthService().getSecretKey()
   if (!msk || !storageId) {
@@ -207,7 +207,7 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: await transactions.getTransactions(),
+    rows: activity.rows.get(),
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)

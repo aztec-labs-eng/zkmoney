@@ -14,6 +14,7 @@ import { startRequestFulfillmentReconciler } from "@obsidion/front-core/dist/xmt
 import type {
   ITagForwardResolver,
   NewIncomingTokenTx,
+  TransactionStoreWrites,
 } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
 import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
 import { createTransferEventSource } from "@obsidion/sdk"
@@ -23,7 +24,9 @@ import type {
   RequestTerminalStatus,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { TransactionStorage } from "@obsidion/front-core/dist/core/storages/TransactionStorage.js"
+import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
+import { globalEventEmitter } from "@obsidion/front-core/dist/core/services/GlobalEventEmitter.js"
+import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
 import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
 import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
@@ -52,7 +55,7 @@ export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
   scanner: TransferEventScanner
   contacts: ContactStorage
-  transactions: TransactionStorage
+  transactions: Activity
   requests: RequestStorage
   issuedConnects: IssuedConnectStorage
   resolveTag(tag: string): Promise<RegistryTagResolution>
@@ -96,6 +99,29 @@ function tagForwardResolver(
   }
 }
 
+/** The scan's activity writes; `onStored` hears each transfer once its row is saved. */
+function scanWrites(
+  activity: Activity,
+  onStored: (input: NewIncomingTokenTx) => void,
+): TransactionStoreWrites {
+  const waiting = new Map<string, NewIncomingTokenTx>()
+  activity.rows.subscribe(() => {
+    for (const [hash, input] of waiting) {
+      if (!activity.hasTxHash(hash)) continue
+      waiting.delete(hash)
+      onStored(input)
+    }
+  })
+  return {
+    hasTxHash: (txHash) => activity.hasTxHash(txHash),
+    upsertScanned(input) {
+      // Before the write: one that lands at once is heard as it lands.
+      waiting.set(input.txHash.toLowerCase(), input)
+      return activity.upsertScanned(input)
+    },
+  }
+}
+
 export interface BuildPipelineOptions {
   wallet: AztecWallet
   xmtp: NodeXmtpClient
@@ -111,7 +137,11 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = TransactionStorage.get(storage)
+  const transactions = createActivity({
+    kv: storage.kv,
+    networkId: getActiveNetworkId,
+    onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+  })
   const requests = new RequestStorage(storage)
   const issuedConnects = IssuedConnectStorage.get(storage)
 
@@ -130,15 +160,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       tokenAddress: wallet.defaultTokenAddress,
       accountAddress: wallet.l2Address,
     }),
-    storage,
-    transactionStore: {
-      hasTxHash: (txHash) => transactions.hasTxHash(txHash),
-      addIncomingTokenTransaction: async (input) => {
-        const row = await transactions.addIncomingTokenTransaction(input)
-        hooks?.onTransferStored?.(input)
-        return row
-      },
-    },
+    kv: storage.kv,
+    transactionStore: scanWrites(transactions, (input) => hooks?.onTransferStored?.(input)),
     tags: tagForwardResolver(resolveTag),
     contacts: {
       async findByL2Address(addr: string) {
@@ -200,7 +223,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       applyStatus: (id, status, txHash) =>
         requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
     },
-    transactions,
+    transactions.rows,
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

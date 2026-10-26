@@ -10,8 +10,12 @@ import {
   RequestReceiver,
   RequestStorage,
   TagValidationError,
-  TransactionStorage,
   TransferEventScanner,
+  createActivity,
+  createMemoryKv,
+  type KvStore,
+  type Activity,
+  type TokenTransaction,
   XmtpInboxReceiverDriver,
   approvedContactTags,
   contactRowFromEntry,
@@ -55,11 +59,15 @@ function memStorage(): IStorageAdapter {
   }
 }
 
-/** Fresh TransactionStorage over in-memory storage, pre-seeded to skip the legacy migration. */
-async function freshTxStorage(storage: IStorageAdapter): Promise<TransactionStorage> {
-  ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
-  await storage.setItem("obsidion_transactions", "[]")
-  return TransactionStorage.get(storage)
+/** Each test store's database, which its scan cursor shares. */
+const kvOf = new WeakMap<Activity, KvStore>()
+
+/** A fresh activity store over memory. */
+async function freshTxStorage(_storage: IStorageAdapter): Promise<Activity> {
+  const kv = createMemoryKv()
+  const activity = createActivity({ kv, networkId: () => undefined })
+  kvOf.set(activity, kv)
+  return activity
 }
 
 const tags = { resolveL2: async () => ({ l2Address: SENDER_L2 }) }
@@ -77,10 +85,9 @@ function scannedEvent(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
 }
 
 function scannerOver(
-  txStorage: TransactionStorage,
+  txStorage: Activity,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
-  storage: IStorageAdapter,
 ): TransferEventScanner {
   return new TransferEventScanner({
     source: {
@@ -88,7 +95,7 @@ function scannerOver(
       listIncoming: async () => events,
       blockTimestampMs: async (b) => b * 1000,
     },
-    storage,
+    kv: kvOf.get(txStorage)!,
     transactionStore: txStorage,
     tags,
     contacts,
@@ -148,12 +155,12 @@ describe("web chain-native transfer ingest", () => {
     const storage = memStorage()
     const txStorage = await freshTxStorage(storage)
     const contacts = contactStoreFake([])
-    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()], storage)
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()])
     await scanner.start(scanContext)
     scanner.stop()
 
-    const row = await txStorage.findByTxHash(TX_HASH)
-    expect(row).not.toBeNull()
+    const row = txStorage.byHash(TX_HASH) as TokenTransaction | undefined
+    expect(row).toBeDefined()
     expect(row!.to).toBe("bob")
     // Unknown sender attributes by the registry-verified meta tag and auto-adds to the contact book.
     expect(row!.from).toBe("alice")
@@ -173,17 +180,13 @@ describe("web chain-native transfer ingest", () => {
   it("re-scanning the same event is idempotent (one transaction write)", async () => {
     const storage = memStorage()
     const txStorage = await freshTxStorage(storage)
-    const scanner = scannerOver(
-      txStorage,
-      createContactsByL2(contactStoreFake([])),
-      [scannedEvent()],
-      storage,
-    )
+    const scanner = scannerOver(txStorage, createContactsByL2(contactStoreFake([])), [
+      scannedEvent(),
+    ])
     await scanner.start(scanContext)
     await scanner.tickNow()
     scanner.stop()
-    const rows = JSON.parse((await storage.getItem("obsidion_transactions"))!) as unknown[]
-    expect(rows).toHaveLength(1)
+    expect(txStorage.rows.get()).toHaveLength(1)
   })
 })
 
@@ -220,15 +223,12 @@ describe("createContactsByL2", () => {
     const entries: Contact[] = [
       { name: "ally", address: SENDER_L2, tag: "ally", addressKind: "aztec-l2" },
     ]
-    const scanner = scannerOver(
-      txStorage,
-      createContactsByL2(contactStoreFake(entries)),
-      [scannedEvent()],
-      storage,
-    )
+    const scanner = scannerOver(txStorage, createContactsByL2(contactStoreFake(entries)), [
+      scannedEvent(),
+    ])
     await scanner.start(scanContext)
     scanner.stop()
-    expect((await txStorage.findByTxHash(TX_HASH))!.from).toBe("ally")
+    expect((txStorage.byHash(TX_HASH) as TokenTransaction).from).toBe("ally")
   })
 })
 
@@ -361,7 +361,7 @@ describe("requests from a sender added from a transfer", () => {
     )
     const txStorage = await freshTxStorage(storage)
     const events = [scannedEvent({ amount: "10000" })]
-    const scanner = scannerOver(txStorage, createContactsByL2(contacts), events, storage)
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), events)
     await scanner.start(scanContext)
     scanner.stop()
     expect(await contacts.findByTag("alice")).toMatchObject({ autoAdded: true })

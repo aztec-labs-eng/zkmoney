@@ -246,6 +246,11 @@ export function walletStoreIsPersistent(): boolean {
   return store.db?.persistent ?? false
 }
 
+/** Changes whenever the store closes, so a reader can tell a reopened store from the one it read. */
+export function walletStoreGeneration(): number {
+  return store.generation
+}
+
 function view(): Map<string, string | null> {
   const merged = new Map<string, string | null>(store.committed)
   for (const { ops } of store.pending) for (const [key, value] of ops) merged.set(key, value)
@@ -327,7 +332,7 @@ export const walletStorage = {
     }
     return store.committed.get(key) ?? null
   },
-  /** Called with each transaction's writes once they are saved. */
+  /** Called with each transaction's writes once they are saved, all in one store `batch`. */
   onCommit(listener: (ops: readonly WalletOp[]) => void): () => void {
     commitListeners.add(listener)
     return () => commitListeners.delete(listener)
