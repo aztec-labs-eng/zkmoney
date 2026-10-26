@@ -50,6 +50,7 @@ it("makes the loaded Savings position available to the upgrade dialog", async ()
     isDemoMode: () => true,
     XmtpMount: Empty,
     NotificationsMount: Empty,
+    ReorgMonitorMount: Empty,
     SponsoredRailReadinessMount: Empty,
     PaylinkClaimMount: Empty,
     TransferScannerMount: Empty,

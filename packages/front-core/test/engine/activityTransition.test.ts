@@ -183,10 +183,10 @@ const linkStates: Record<string, Partial<PaylinkTransaction>> = {
 }
 
 const claimEvents: Record<string, ActivityEvent> = {
-  "claimed": { type: "claimed", refundInFlight: false },
-  "claimed in flight": { type: "claimed", refundInFlight: true },
-  "claimed own": { type: "claimed", refundInFlight: false, ownClaim: true },
-  "claimed@1": { type: "claimed", epoch: 1, refundInFlight: false },
+  "claimed": { type: "claimed", at: 5, refundInFlight: false, by: "chain" },
+  "claimed in flight": { type: "claimed", at: 5, refundInFlight: true, by: "chain" },
+  "claimed own": { type: "claimed", at: 5, refundInFlight: false, by: "self" },
+  "claimed@1": { type: "claimed", at: 5, epoch: 1, refundInFlight: false, by: "chain" },
   "unclaimed": { type: "unclaimed" },
   "refundSubmitted": { type: "refundSubmitted", refundTxHash: "0xr2", refundKind: "reclaim" },
   "refunded": { type: "refunded", refundTxHash: "0xr" },
@@ -216,7 +216,7 @@ const claimExpected: Record<string, Record<string, string>> = {
   },
   "claimed own": {
     open: "C 0",
-    claimed: "-",
+    claimed: "C 0",
     refunding: "-",
     refunded: "-",
     reorged: "-",
@@ -297,6 +297,39 @@ describe("activity transition: a created link's claim state", () => {
       })
     }
   }
+})
+
+describe("activity transition: claimedAt and claimedBy", () => {
+  const claim = (at: number, epoch?: number) =>
+    ({ type: "claimed", at, epoch, refundInFlight: false, by: "chain" } as const)
+
+  it("stamps the first claim and its claimer, and a claim after a reorg keeps both", () => {
+    const own = activityTransition(link, { ...claim(5), by: "self" }) as PaylinkTransaction
+    expect(own).toMatchObject({ claimedAt: 5, claimedBy: "self" })
+    const reverted = activityTransition(own, { type: "unclaimed" }) as PaylinkTransaction
+    expect(activityTransition(reverted, claim(9, 1))).toMatchObject({
+      claimedAt: 5,
+      claimedBy: "self",
+    })
+  })
+
+  it("stamps a claim the chain showed as the chain's", () => {
+    expect(activityTransition(link, claim(5))).toMatchObject({ claimedBy: "chain" })
+  })
+
+  it("lets this account's claim correct one the chain showed first, and never the reverse", () => {
+    const chain = activityTransition(link, claim(5)) as PaylinkTransaction
+    const own = activityTransition(chain, { ...claim(7), by: "self" }) as PaylinkTransaction
+    expect(own).toMatchObject({ isClaimed: true, claimedAt: 5, claimedBy: "self" })
+    expect(own.paylink).toBeUndefined()
+    expect(activityTransition(own, claim(9))).toBeUndefined()
+    expect(activityTransition(own, { ...claim(9), by: "self" })).toBeUndefined()
+    const reverted = activityTransition(chain, { type: "unclaimed" }) as PaylinkTransaction
+    expect(activityTransition(reverted, { ...claim(9, 1), by: "self" })).toMatchObject({
+      claimedAt: 5,
+      claimedBy: "self",
+    })
+  })
 })
 
 describe("keepOwned", () => {

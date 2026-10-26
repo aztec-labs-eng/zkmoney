@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/storage/activity", () => ({
   getActivity: () => ({ rows: { get: () => [] } }),
 }))
+vi.mock("../src/features/notifications/notifications", () => ({ getNotifications: () => ({}) }))
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
@@ -45,7 +46,6 @@ vi.mock("@obsidion/front-core", () => ({
     }
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  AppNotificationStore: { get: () => ({}) },
   bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },

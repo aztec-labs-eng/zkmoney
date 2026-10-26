@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
   useAccountContext,
@@ -25,7 +26,6 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { requestLinkOperationId } from "../operations/operationEntries"
 import { getOperationStore, runOperation } from "../operations/operations"
 import {
   claimSponsorContext,

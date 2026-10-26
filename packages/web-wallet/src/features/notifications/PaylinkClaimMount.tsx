@@ -2,8 +2,8 @@
  * Creator-side paylink upkeep: rebuilds the sent paylink rows this browser never had from the
  * account's own funding `Transfer` copies, then sweeps sent rows against the on-chain nullifier —
  * once the wallet is live, whenever the tab becomes visible, and on a timer while it stays visible.
- * The reconciler owns the isClaimed write and the `paylinkClaimed` event the notification producer
- * listens to.
+ * The reconciler flips sent rows to claimed, which stamps the `claimedAt` the bell's entry reads,
+ * and fires the `paylinkClaimed` event an open detail sheet listens to.
  */
 
 import { useEffect } from "react"

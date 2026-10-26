@@ -396,9 +396,10 @@ export function markCreateRowClaimed(secret: string, flavor: LinkFlavor, account
   const match = createRowMatcher(secret, flavor, account)
   activity.apply(match, {
     type: "claimed",
+    at: Date.now(),
     epoch: activity.rows.get().find(match)?.reorgEpoch,
     refundInFlight: isRefundInFlight(secret),
-    ownClaim: true,
+    by: "self",
   })
 }
 

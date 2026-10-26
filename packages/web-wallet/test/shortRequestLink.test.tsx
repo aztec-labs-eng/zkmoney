@@ -49,7 +49,7 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "mainnet" }) 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../src/features/requests/shortRequestLink")
 const { getOperationStore } = await import("../src/features/operations/operations")
-const { operationEntry } = await import("../src/features/operations/operationEntries")
+const { operationEntry } = await import("./support/operations")
 
 /** The bell's record of the latest publish. */
 const lastPublish = () =>

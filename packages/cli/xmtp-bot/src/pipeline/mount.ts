@@ -23,7 +23,6 @@ import type {
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
-import { globalEventEmitter } from "@obsidion/front-core/dist/core/services/GlobalEventEmitter.js"
 import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
 import {
   createRequests,
@@ -171,7 +170,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const transactions = createActivity({
     kv: storage.kv,
     networkId: getActiveNetworkId,
-    onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
   })
   const requests = botRequests(storage.kv, transactions)
   watchPayerApprovals({
