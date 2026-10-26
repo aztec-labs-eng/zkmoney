@@ -10,11 +10,11 @@ The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packa
 
 ## Where it runs
 
-Only where `ENABLE_NIX=1` is set: development machines, such as Conductor cloud workspaces with the variable in their environment. CI and the staging and production deploy workflows compile on the host, so the artifacts they deploy never come from Nimbus. `build_contracts.sh` refuses `ENABLE_NIX=1` when `CI` or `GITHUB_ACTIONS` is set.
+Only where `ENABLE_NIX=1` is set: development machines, such as Conductor cloud workspaces with the variable in their environment. CI and the staging and production deploy workflows compile on the host, so the artifacts they deploy never come from Nimbus. `build_contracts.sh` refuses `ENABLE_NIX=1` when `CI` or `GITHUB_ACTIONS` is set. Nothing else checks where artifacts came from: a deploy run by hand uses whatever that machine built or fetched, and anyone holding `NIMBUS_AUTH_TOKEN` can push to the cache, so deploy to testnet and mainnet from the workflows or from a build without `ENABLE_NIX`.
 
 ## Which packages
 
-Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. That check knows each locked clone's dependencies only from the parts of it the locked packages use, so a dependency named from another part, such as a new aztec-packages crate, instead fails nargo's clone in the sandbox; `update-lock.sh` fixes that too. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
+Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. That check knows each locked clone's dependencies only from the parts of it the locked packages use, so a dependency named from another part, such as a new aztec-packages crate, instead fails nargo's clone in the sandbox; `update-lock.sh` fixes that too. Of aztec-packages only `noir-projects/` is checked out (`sparseCheckout` in `lock.nix`), so a dependency elsewhere in it needs that list widened first. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
 
 ## The cache key
 
@@ -22,7 +22,7 @@ Each package is one derivation, and Nix names its output after every input that 
 
 - the package's `Nargo.toml` and `src/**/*.nr`, and those of each local `path` dependency, transitively, read from the manifests at evaluation;
 - each git dependency nargo clones, by content hash, with the git dependencies its own manifests name (`gitDeps` in `lock.json`);
-- the toolchain: the `@aztec/aztec` and `@aztec/bb.js` releases `aztec-toolchain/package-lock.json` resolves, fetched as one fixed-output derivation (`aztecToolchainNpmDeps`), the nargo release, Node and the pinned nixpkgs;
+- the toolchain: the `@aztec/aztec` and `@aztec/bb.js` releases `aztec-toolchain/package-lock.json` resolves, fetched as one fixed-output derivation whose hash `lock.json` records as `aztecToolchainNpmDeps`, the nargo release, Node and the pinned nixpkgs;
 - the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths.
 
 bb's CRS is an input too, but it never changes, so it adds the same store paths to every key. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
@@ -63,4 +63,4 @@ The rest runs on the host: codegen and the transform, about 2 s a contract, and 
 ## Updating
 
 - New git dependency: `packages/contracts/nix/update-lock.sh <package dir>...` with the packages that name it. Existing entries keep their hashes.
-- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix`, run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/` (npm, not pnpm: `fetchNpmDeps` reads npm's `package-lock.json`, and the directory is no pnpm workspace member), then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
+- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix` and the two versions in `aztec-toolchain/package.json`, which `update-versions` does not rewrite, then run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/` (npm, not pnpm: `fetchNpmDeps` reads npm's `package-lock.json`, and the directory is no pnpm workspace member), then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
