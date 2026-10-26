@@ -24,8 +24,8 @@ let
 
   # A fetch's store path is its name and hash, so each fetch is named after its version: a bump that misses a hash
   # fails instead of reusing the previous release's download.
-  aztecVersion = "5.2.0";
-  noirVersion = "1.0.0-beta.25";
+  aztecVersion = "6.0.0";
+  noirVersion = "1.0.0-rc.3";
   nodejs = pkgs.nodejs_24;
 
   # The toolchain release's own pins, and the repo's: a bump that misses one fails evaluation instead of compiling
@@ -34,16 +34,16 @@ let
     pkgs.fetchurl {
       name = "aztec-${aztecVersion}-versions";
       url = "https://install.aztec-labs.com/${aztecVersion}/versions";
-      hash = "sha256-Hv/e4+ALBeYTUfwVd5CN+XtqxpOA5G0txJRaBwdQJ80=";
+      hash = "sha256-IZk9x3H9hUOcp28u+YCBJXN9miEwaa8LpoIlwUnnji8=";
     }
   );
   toolchainLock = lib.importJSON ./aztec-toolchain/package-lock.json;
   updateVersions = (lib.importJSON (repo + "/package.json")).scripts.update-versions;
   pinsAgree =
-    assert lib.assertMsg (lib.hasInfix "noir: v${noirVersion}\n" aztecPins)
+    assert lib.assertMsg (lib.hasInfix "noir: ${noirVersion}\n" aztecPins)
       "nix/default.nix pins nargo ${noirVersion}, Aztec ${aztecVersion} does not";
-    assert lib.assertMsg (toolchainLock.packages."node_modules/@aztec/aztec".version == aztecVersion)
-      "nix/aztec-toolchain/package-lock.json does not resolve @aztec/aztec ${aztecVersion}";
+    assert lib.assertMsg (toolchainLock.packages."node_modules/@aztec-labs/aztec".version == aztecVersion)
+      "nix/aztec-toolchain/package-lock.json does not resolve @aztec-labs/aztec ${aztecVersion}";
     assert lib.assertMsg (builtins.match ".*--newVersion v${lib.escapeRegex aztecVersion}( .*)?" updateVersions != null)
       "nix/default.nix pins Aztec ${aztecVersion}, the root package.json does not";
     true;
@@ -53,9 +53,9 @@ let
     pname = "nargo";
     version = noirVersion;
     src = pkgs.fetchurl {
-      name = "nargo-${noirVersion}-x86_64-unknown-linux-gnu.tar.gz";
-      url = "https://github.com/noir-lang/noir/releases/download/v${noirVersion}/nargo-x86_64-unknown-linux-gnu.tar.gz";
-      hash = "sha256-vzQQq5STOkrr0fmItnrpdMbCJ/lFbtDx5KNxa7ijD+k=";
+      name = "noir-${noirVersion}-x86_64-unknown-linux-gnu.tar.gz";
+      url = "https://github.com/noir-lang/noir/releases/download/v${noirVersion}/noir-x86_64-unknown-linux-gnu.tar.gz";
+      hash = "sha256-V5Ldlir84e7YNFcPldn3LMSgnUXNhG07gLelc5JzKXM=";
     };
     sourceRoot = ".";
     nativeBuildInputs = [ pkgs.autoPatchelfHook ];
@@ -63,7 +63,7 @@ let
     installPhase = "install -Dm755 nargo $out/bin/nargo";
   };
 
-  # The npm packages aztec-up installs, at the versions aztec-toolchain/package-lock.json resolves.
+  # The npm packages aztec-up installs, from the release's own lock (aztec-toolchain/, copied from its packages.tar.gz).
   aztec = pkgs.buildNpmPackage {
     pname = "aztec-toolchain";
     version = aztecVersion;
@@ -76,7 +76,7 @@ let
     installPhase = ''
       mkdir -p $out
       mv node_modules $out/
-      autoPatchelf $out/node_modules/@aztec/bb.js/build/amd64-linux/bb
+      autoPatchelf $out/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
     '';
     dontFixup = true;
   };

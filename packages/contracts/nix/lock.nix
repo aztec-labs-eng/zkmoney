@@ -32,8 +32,8 @@ let
       owner = lib.elemAt path 1;
       repo = repoName;
       inherit (dep) tag;
-      # Every aztec-packages dependency lies under noir-projects/.
-      sparseCheckout = lib.optional (repoName == "aztec-packages") "noir-projects";
+      # Every aztec-packages and aztec-node dependency lies under noir-projects/.
+      sparseCheckout = lib.optional (lib.elem repoName [ "aztec-packages" "aztec-node" ]) "noir-projects";
     };
 
   # One node per (clone, directory), since two directories of one clone can name different dependencies.

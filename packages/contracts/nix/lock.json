@@ -1,18 +1,32 @@
 {
-  "aztecToolchainNpmDeps": "sha256-68VoUuoK59k52RRUm0Vr/eUPDZD/Oqn3lpelrZRIJ2c=",
+  "aztecToolchainNpmDeps": "sha256-R7fDZixXi92/xJY9w8RF7kWp3US3+dsk9jisWtTzGs8=",
   "gitDeps": {
-    "github.com/AztecProtocol/aztec-packages/v5.2.0": {
+    "github.com/AztecProtocol/aztec-packages/v6.0.0": {
       "deps": [
-        "github.com/noir-lang/poseidon/v0.3.0",
+        "github.com/noir-lang/poseidon/v0.4.0",
         "github.com/noir-lang/sha256/v0.3.0"
       ],
-      "hash": "sha256-qwH/XJPllTdr8vRoX7nG/08OSuw7g8ISLcIUDfXTN5o=",
+      "hash": "sha256-wyajL1IDIfPSQWNCvvX8+7CLBFJWF8qWLpyD4hKr5Ew=",
       "owner": "AztecProtocol",
       "repo": "aztec-packages",
       "sparseCheckout": [
         "noir-projects"
       ],
-      "tag": "v5.2.0"
+      "tag": "v6.0.0"
+    },
+    "github.com/aztec-labs-eng/aztec-node/v6.0.0": {
+      "deps": [
+        "github.com/AztecProtocol/aztec-packages/v6.0.0",
+        "github.com/noir-lang/poseidon/v0.3.0",
+        "github.com/noir-lang/sha256/v0.3.0"
+      ],
+      "hash": "sha256-tFEEFtitTb+7+oONXBqkYbt3xZbWn+nZ9RVj6goSCQI=",
+      "owner": "aztec-labs-eng",
+      "repo": "aztec-node",
+      "sparseCheckout": [
+        "noir-projects"
+      ],
+      "tag": "v6.0.0"
     },
     "github.com/madztheo/noir-date.git/v0.5.6": {
       "deps": [],
@@ -40,13 +54,13 @@
       "sparseCheckout": [],
       "tag": "v0.10.0"
     },
-    "github.com/noir-lang/noir_base64/v0.5.0": {
+    "github.com/noir-lang/noir_base64/v0.5.1": {
       "deps": [],
-      "hash": "sha256-0Nyy8hXOFQALmDpuVUMEjb0POXgt8Gx/3wi8RCMO3Y8=",
+      "hash": "sha256-BpifzGvnOkAZWtaf2a5VtC5lQ7nWO29Wi0PDvvX6TNE=",
       "owner": "noir-lang",
       "repo": "noir_base64",
       "sparseCheckout": [],
-      "tag": "v0.5.0"
+      "tag": "v0.5.1"
     },
     "github.com/noir-lang/poseidon/v0.3.0": {
       "deps": [],
@@ -55,6 +69,14 @@
       "repo": "poseidon",
       "sparseCheckout": [],
       "tag": "v0.3.0"
+    },
+    "github.com/noir-lang/poseidon/v0.4.0": {
+      "deps": [],
+      "hash": "sha256-aHZZE2qtNJUf/jKjgzzo588TQYAZCKrn8Jn81JmHh3c=",
+      "owner": "noir-lang",
+      "repo": "poseidon",
+      "sparseCheckout": [],
+      "tag": "v0.4.0"
     },
     "github.com/noir-lang/schnorr/v0.4.0": {
       "deps": [
