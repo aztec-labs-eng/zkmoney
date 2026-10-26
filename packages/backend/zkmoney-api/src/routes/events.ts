@@ -247,7 +247,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
-    // A request for the upgrade dialog that reached boot's 1 Choose, which none should.
+    // A wallet bug: the upgrade dialog was asked for while boot's loading 1 Choose page showed.
     "upgrade:open",
     "withdraw:submit",
     "withdrawal:self-finalize",
