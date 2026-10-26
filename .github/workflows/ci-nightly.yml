@@ -23,16 +23,22 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
+            // A branch whose ci.yml predates an input rejects it, so drop inputs newest first.
+            // With none, ci.yml's default is a warm full run.
+            const attempts = [
+              { tier: 'full', cold: 'true', coverage: 'true' },
+              { tier: 'full', cold: 'true' },
+              undefined,
+            ];
             for (const ref of ['next', 'v6']) {
-              try {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner, repo, workflow_id: 'ci.yml', ref, inputs: { tier: 'full', cold: 'true', coverage: 'true' },
-                });
-                core.info(`Dispatched a cold full run with coverage on ${ref}`);
-              } catch (error) {
-                // A branch whose ci.yml predates the tier inputs rejects them; its default is full.
-                if (error.status !== 422) throw error;
-                core.warning(`${ref} rejected the tier inputs (${error.message}); dispatching a warm full run`);
-                await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'ci.yml', ref });
+              for (const inputs of attempts) {
+                try {
+                  await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'ci.yml', ref, inputs });
+                  core.info(`Dispatched a full run on ${ref} with ${JSON.stringify(inputs ?? {})}`);
+                  break;
+                } catch (error) {
+                  if (error.status !== 422 || !inputs) throw error;
+                  core.warning(`${ref} rejected ${JSON.stringify(inputs)}: ${error.message}`);
+                }
               }
             }

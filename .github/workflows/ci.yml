@@ -170,6 +170,8 @@ jobs:
     name: E2E coverage map
     needs: sandbox-tests
     if: always() && inputs.coverage == true && contains(fromJSON('["success", "failure"]'), needs.sandbox-tests.result)
+    # A failed measurement must not turn a green nightly run red.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

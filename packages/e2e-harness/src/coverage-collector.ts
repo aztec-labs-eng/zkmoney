@@ -77,13 +77,23 @@ export function startCoverageCollector(port: number) {
   let nextId = 1
   const pending = new Map<number, (message: Message) => void>()
 
+  // A request that gets no answer resolves empty, so a lost browser never hangs teardown.
   const send = (method: string, params: object = {}, sessionId?: string) =>
     new Promise<Message>((resolve) => {
       if (socket?.readyState !== WebSocket.OPEN) return resolve({})
       const id = nextId++
-      pending.set(id, resolve)
+      const timer = setTimeout(() => settle({}), 10_000)
+      const settle = (message: Message) => {
+        clearTimeout(timer)
+        pending.delete(id)
+        resolve(message)
+      }
+      pending.set(id, settle)
       socket.send(JSON.stringify({ id, method, params, sessionId }))
     })
+  const settleAll = () => {
+    for (const settle of [...pending.values()]) settle({})
+  }
 
   const record = (result: ScriptCoverage[] = []) => {
     for (const script of result) {
@@ -122,7 +132,6 @@ export function startCoverageCollector(port: number) {
     const message: Message = JSON.parse(String(event.data))
     if (message.id !== undefined) {
       pending.get(message.id)?.(message)
-      pending.delete(message.id)
       return
     }
     if (message.method === "Target.attachedToTarget") void attach(message.params)
@@ -143,15 +152,20 @@ export function startCoverageCollector(port: number) {
           socket!.onerror = () => reject(new Error("CDP socket failed"))
         })
         socket.onmessage = onMessage
-        const closed = new Promise<void>((resolve) => (socket!.onclose = () => resolve()))
+        const closed = new Promise<void>(
+          (resolve) =>
+            (socket!.onclose = () => {
+              settleAll()
+              resolve()
+            }),
+        )
         await autoAttach()
         await closed
       } catch {
         await sleep(100)
       }
       sessions.clear()
-      for (const resolve of pending.values()) resolve({})
-      pending.clear()
+      settleAll()
     }
   }
   const loop = connectLoop()
