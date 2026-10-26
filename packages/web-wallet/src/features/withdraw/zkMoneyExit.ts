@@ -11,6 +11,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { pause } from "../migration/freezeWatch"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
+import type { FrozenExitRead } from "./frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
   notifyOldVersionWithdrawal,
@@ -39,7 +40,7 @@ export interface ZkMoneyQuote {
 
 export interface ZkMoneyExit {
   /** What the refunds move and what the relayers take, leaving out refunds already on their way. */
-  fee(sources: readonly WithdrawableSource[]): Promise<ZkMoneyQuote>
+  fee(reads: readonly { ws: WithdrawableSource; read: FrozenExitRead }[]): Promise<ZkMoneyQuote>
   /**
    * Claims the name if it is not claimed, then broadcasts every refund to `to`, saving each one as
    * sent. Resolves once Ethereum ran every refund, with what was sent and what is left, in USD.
@@ -93,25 +94,22 @@ async function settled(id: string) {
 
 export function zkMoneyExit(): ZkMoneyExit {
   return {
-    async fee(sources) {
+    async fee(reads) {
       const quote: ZkMoneyQuote = {
         moving: { main: 0n, savings: 0n },
         tips: { main: 0n, savings: 0n },
       }
       const skip = await inFlight()
-      await Promise.all(
-        sources.map(async (ws) => {
-          const read = await (await openSource(ws)).runtime.candidates({})
-          const batches = planFrozenSelfRefunds({
-            ...read,
-            candidates: read.candidates.filter((c) => !skip.has(c.id)),
-            minimumAmount: WITHDRAW_RELAYER_TIP + 1n,
-          })
-          const account = ws.savings ? "savings" : "main"
-          quote.moving[account] += batches.reduce((sum, batch) => sum + batch.amount, 0n)
-          quote.tips[account] += BigInt(batches.length) * WITHDRAW_RELAYER_TIP
-        }),
-      )
+      for (const { ws, read } of reads) {
+        const batches = planFrozenSelfRefunds({
+          ...read,
+          candidates: read.candidates.filter((c) => !skip.has(c.id)),
+          minimumAmount: WITHDRAW_RELAYER_TIP + 1n,
+        })
+        const account = ws.savings ? "savings" : "main"
+        quote.moving[account] += batches.reduce((sum, batch) => sum + batch.amount, 0n)
+        quote.tips[account] += BigInt(batches.length) * WITHDRAW_RELAYER_TIP
+      }
       return quote
     },
 

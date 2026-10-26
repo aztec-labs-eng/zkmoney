@@ -75,7 +75,7 @@ vi.mock("../src/features/operations/operations", () => ({
   runOperation: (_op: unknown, fn: () => Promise<unknown>) => fn(),
 }))
 vi.mock("../src/features/withdraw/frozenExitRun", () => ({
-  frozenExitSummary: async () => ({ refundable: 10n * 10n ** 18n, links: 0n, waiting: 0n }),
+  frozenExitSummary: () => ({ refundable: 10n * 10n ** 18n, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
 vi.mock("../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
