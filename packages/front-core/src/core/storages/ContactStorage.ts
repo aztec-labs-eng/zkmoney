@@ -603,18 +603,23 @@ export class ContactStorage {
   }
 
   /**
-   * Adds another book's contacts, skipping each one this book already holds by address or tag. An
-   * L2 contact whose name another contact holds falls back to its tag; wallet names may repeat.
-   * Returns how many were added.
+   * Adds another book's contacts, skipping each one this book already holds by address or tag. A
+   * skipped L2 contact's addresses join the held contact's `retiredAddresses`, so its history still
+   * shows. An L2 contact whose name another contact holds falls back to its tag; wallet names may
+   * repeat. Returns how many were added.
    */
   public importContacts(entries: readonly unknown[]): Promise<number> {
     return this.mutate(async () => {
       let added = 0
+      let merged = false
       for (const candidate of entries) {
         if (!this.isValidEntry(candidate)) continue
-        if (this.entries.some((e) => sameAddressIdentity(e, candidate) || sameTag(e, candidate))) {
+        const heldIndex = this.entries.findIndex((e) => sameTag(e, candidate))
+        if (heldIndex !== -1) {
+          merged = this.mergeRetiredAddresses(heldIndex, candidate) || merged
           continue
         }
+        if (this.entries.some((e) => sameAddressIdentity(e, candidate))) continue
         const taken = (name: string) =>
           this.entries.some((e) => normalizeName(e.name) === normalizeName(name))
         let entry = candidate
@@ -625,9 +630,28 @@ export class ContactStorage {
         this.entries.push(entry)
         added++
       }
-      if (added > 0) await this.saveToStorage()
+      if (added > 0 || merged) await this.saveToStorage()
       return added
     })
+  }
+
+  /** Adds `from`'s L2 addresses to the retired ones of the L2 row at `index`; true when any was new. */
+  private mergeRetiredAddresses(index: number, from: Contact): boolean {
+    const held = this.entries[index]
+    if (addressKindOf(held) !== "aztec-l2" || addressKindOf(from) !== "aztec-l2") return false
+    const known = new Set([held.address, ...(held.retiredAddresses ?? [])].map(normalizeAddress))
+    const fresh: string[] = []
+    for (const address of [from.address, ...(from.retiredAddresses ?? [])]) {
+      if (known.has(normalizeAddress(address))) continue
+      known.add(normalizeAddress(address))
+      fresh.push(address)
+    }
+    if (fresh.length === 0) return false
+    this.entries[index] = {
+      ...held,
+      retiredAddresses: [...(held.retiredAddresses ?? []), ...fresh],
+    }
+    return true
   }
 
   /**

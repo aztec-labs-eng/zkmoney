@@ -62,11 +62,19 @@ describe("importHistoricContacts", () => {
     expect(await contacts.getEntries()).toEqual([])
   })
 
-  it("keeps a contact the active book already holds by tag", async () => {
+  it("keeps a held tag's row and adds the imported address to its retired ones", async () => {
     const upgraded = { ...alice, name: "Alice", address: V6_ALICE }
     await contacts.addEntry(upgraded)
     expect(await run([book("5", [{ ...alice, tag: "Alice" }])])).toBe(0)
-    expect(await contacts.getEntries()).toEqual([upgraded])
+    expect(await contacts.getEntries()).toEqual([{ ...upgraded, retiredAddresses: [V5_ALICE] }])
+  })
+
+  it("keeps every retired address of a tag held in several books", async () => {
+    const V4_ALICE = "0x" + "a4".repeat(32)
+    await run([book("4", [{ ...alice, address: V4_ALICE }]), book("5", [alice])])
+    expect(await contacts.getEntries()).toEqual([
+      { ...alice, address: V4_ALICE, retiredAddresses: [V5_ALICE] },
+    ])
   })
 
   it("names a contact by its tag when another contact holds its name", async () => {
