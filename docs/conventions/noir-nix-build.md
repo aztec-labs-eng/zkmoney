@@ -52,17 +52,16 @@ Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NI
 
 The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 
-Measured on an 8-core Linux VM, `pnpm build-contracts` with `SKIP_CONTRACTS_DIST_REBUILD=1`, in seconds:
+Measured on an 8-core Linux VM with Aztec 6.0.0, `pnpm build-contracts` with `SKIP_CONTRACTS_DIST_REBUILD=1`, in seconds:
 
 | Run | Whole build | Nix step |
 | --- | --- | --- |
-| Without `ENABLE_NIX` | 385 | — |
-| Empty Nix volume, Nimbus off: the toolchain built and all sixteen packages compiled | 183 | 158 |
-| Empty Nix volume, the thirteen contracts from Nimbus, the toolchain built and the three circuits compiled | 125 | 97 |
-| Empty Nix volume, all sixteen from Nimbus | 48 | 24 |
-| All sixteen in the local store | 25 | 2 |
+| Without `ENABLE_NIX` | 506 | — |
+| Empty Nix volume, nothing in Nimbus: the toolchain built, all sixteen compiled and pushed | 182 | 158 |
+| Empty Nix volume, all sixteen from Nimbus | 58 | 28 |
+| All sixteen in the local store | 31 | 2 |
 
-The rest runs on the host: codegen and the transform, about 2 s a contract, and the two verification-key pins, about 0.1 s each. On an empty volume Docker first copies the image's `/nix` into it, about 12 s of the Nix step.
+The rest runs on the host: codegen and the transform, about 2.5 s a contract, and the two verification-key pins, about 0.1 s each. On an empty volume Docker first copies the image's `/nix` into it, about 10 s of the Nix step.
 
 ## Updating
 
