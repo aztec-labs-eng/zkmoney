@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
     state: null as Record<string, unknown> | null,
   },
 }))
+const LANDLORD = `0x${"2d".repeat(32)}`
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => state.navigate,
@@ -26,6 +27,9 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   useContactsDirectory: () => ({
     contacts: [{ id: "ada", tag: "ada", name: "Ada", addressKind: "aztec-l2" }],
+    nicknames: [
+      { id: LANDLORD, tag: "", name: "Landlord", address: LANDLORD, addressKind: "aztec-l2" },
+    ],
     refresh: vi.fn(),
   }),
 }))
@@ -106,6 +110,11 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       expect(results()).not.toBeNull()
       act(() => results()!.querySelector("button")!.click())
       expect(state.navigate).toHaveBeenCalledWith("/contacts/ada")
+    })
+    it("finds a nickname contact by its name", () => {
+      fill("land")
+      act(() => results()!.querySelector("button")!.click())
+      expect(state.navigate).toHaveBeenCalledWith(`/contacts/${LANDLORD}`)
     })
     it("opens an unsaved tag without saving it, through a null-target blur", async () => {
       state.addOffer = true

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { normalizeTag, useContactsDirectory } from "@obsidion/front-core"
+import { normalizeTag, truncateMiddle, useContactsDirectory } from "@obsidion/front-core"
 import {
   ContactRow,
   GradientSpinner,
@@ -37,7 +37,7 @@ export function TagSearchBar({
   const location = useLocation()
   const input = useRef<HTMLInputElement>(null)
   const consumed = useRef<string | undefined>(undefined)
-  const { contacts, refresh } = useContactsDirectory()
+  const { contacts, nicknames, refresh } = useContactsDirectory()
   const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
   const resultId = useId()
@@ -96,7 +96,7 @@ export function TagSearchBar({
     navigate(`/contacts/${encodeURIComponent(id)}`)
   }
 
-  const filtered = query.trim() ? filterContacts(contacts, query) : []
+  const filtered = query.trim() ? filterContacts([...contacts, ...nicknames], query) : []
   const panel = inline.panel
   const open = focused && (filtered.length > 0 || panel.kind !== "none")
 
@@ -147,7 +147,8 @@ export function TagSearchBar({
               tag={c.tag}
               name={c.name}
               isL1={c.addressKind === "ethereum-l1"}
-              colors={avatarColors(c.tag)}
+              address={c.tag ? undefined : truncateMiddle(c.address, 15)}
+              colors={avatarColors(c.tag || c.id)}
               trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined}
               onClick={() => go(c.id)}
             />
