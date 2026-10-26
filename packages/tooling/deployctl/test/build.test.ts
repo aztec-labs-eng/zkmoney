@@ -31,7 +31,7 @@ test("the build wrapper uses the playground node default or override instead of 
       cpSync(join(repository, file), join(root, file))
     }
     write("package.json", '{"type":"module"}')
-    write("packages/contracts/package.json", '{"dependencies":{"@aztec/aztec.js":"v5.2.0"}}')
+    write("packages/contracts/package.json", '{"dependencies":{"@aztec-labs/aztec.js":"v6.0.0"}}')
     write("scripts/passkeys/assert-target.mjs", "")
     write(
       "bin/pnpm",
@@ -43,9 +43,11 @@ test("the build wrapper uses the playground node default or override instead of 
       PATH: `${root}/bin:${process.env.PATH}`,
       PLYG_AWS_ACCOUNT_ID: "123456789012",
       PLYG_STATE_BUCKET: "plyg-state",
-      MANIFEST_AZTEC_VERSION: "v5",
+      MANIFEST_AZTEC_VERSION: "v6",
       NODE_URL: "",
-      PLYG_V5_NODE_URL: "https://v5.example.com",
+      PLYG_V6_NODE_URL: "https://v6.example.com",
+      V5_ARCHIVE_NODE_URL: "",
+      PLYG_V5_ARCHIVE_NODE_URL: "https://v5-archive.example.com",
       VITE_NODE_URL: "https://wrong-dev.example.com",
       VITE_ZKMONEY_API_URL: "/svc/usage",
       VITE_PASSKEY_RP_ID: "dev.zk.money",
@@ -60,8 +62,9 @@ test("the build wrapper uses the playground node default or override instead of 
       return JSON.parse(readFileSync(join(root, "build-env.json"), "utf8"))
     }
     const baked = build("")
-    assert.equal(baked.NODE_URL, "https://v5.example.com")
+    assert.equal(baked.NODE_URL, "https://v6.example.com")
     assert.equal(baked.VITE_NODE_URL, baked.NODE_URL)
+    assert.equal(baked.VITE_V5_ARCHIVE_NODE_URL, "https://v5-archive.example.com")
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
     assert.equal(baked.VITE_ZKMONEY_API_URL, "")

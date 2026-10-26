@@ -38,7 +38,7 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 ## What to watch for
 
-- **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
+- **Each deposit must stay below $5,000.** All deposits share a daily system limit as well. Read
   [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice. A second payment lowers your privacy.

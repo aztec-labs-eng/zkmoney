@@ -4,7 +4,7 @@
 #
 # Built and run from a SELF-CONTAINED COPY of vendor/oxide/yarn-project under ./runtime
 # (gitignored) — see ../oxide-relayer/run.sh for why: an in-tree yarn build mixes
-# pnpm's and yarn's copies of @aztec/foundation and `instanceof EthAddress` checks fail at runtime.
+# pnpm's and yarn's copies of @aztec-labs/foundation and `instanceof EthAddress` checks fail at runtime.
 # This directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
@@ -71,7 +71,7 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
   done
   # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
   # the resolver never exercises the frozen-archive refund path.
-  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/resolver-service run build)
   echo "$VENDOR_SHA" > "$STAMP"

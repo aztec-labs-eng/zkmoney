@@ -22,6 +22,8 @@ export const readdirSync = () => []
 export const statSync = () => ({ isDirectory: () => false })
 export const mkdtempSync = () => "/tmp/mock-temp-dir"
 export const cpSync = () => {}
+export const realpathSync = (p: string) => p
+export const utimesSync = () => {}
 export const appendFileSync = () => {}
 export const access = () => Promise.resolve()
 export const unlink = () => Promise.resolve()

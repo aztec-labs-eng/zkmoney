@@ -3,13 +3,9 @@ import { join } from "node:path"
 import { hkdf } from "@noble/hashes/hkdf"
 import { sha256 } from "@noble/hashes/sha256"
 import { bytesToHex } from "@noble/hashes/utils"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
-import {
-  deriveXmtpSigner,
-  deriveTaggingSecretKey,
-  type XmtpSignerMaterial,
-} from "@obsidion/sdk"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { deriveXmtpSigner, deriveTaggingSecretKey, type XmtpSignerMaterial } from "@obsidion/sdk"
 import type { Hex } from "viem"
 
 const IDENTITY_FILE_VERSION = 1

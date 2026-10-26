@@ -23,20 +23,26 @@
 
 import { beforeAll, afterAll, describe, it, expect } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { ContractService } from "@obsidion/contracts"
-import { setupTest, setupJwtMocking, createJwtPayload, GOOGLE_CLIENT_ID, APPLE_AUD } from "../utils"
-import { STATIC_APPLE_JWKS } from "../utils/appleJwtGenerator"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService"
+import {
+  setupTest,
+  setupJwtMocking,
+  createJwtPayload,
+  GOOGLE_CLIENT_ID,
+  APPLE_AUD,
+} from "../utils/index.js"
+import { STATIC_APPLE_JWKS } from "../utils/appleJwtGenerator.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService.js"
 import {
   APPLE_OIDC_ISSUER,
   GOOGLE_OIDC_ISSUER,
   PublicKeyRegistry,
   SUPPORTED_OIDC_ISSUERS,
-} from "../../src/email/PublicKeyRegistry"
-import { processIssuer, processAud } from "../../src/email/utils"
+} from "../../src/email/PublicKeyRegistry.js"
+import { processIssuer, processAud } from "../../src/email/utils.js"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 
 // pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts

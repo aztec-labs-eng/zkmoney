@@ -7,9 +7,9 @@
  * `PasswordFPCPaymentMethod` per transaction.
  */
 
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
