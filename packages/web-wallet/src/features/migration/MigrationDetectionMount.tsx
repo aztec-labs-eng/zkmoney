@@ -253,7 +253,8 @@ export function MigrationDetectionMount() {
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
     ask: object
-    needed: boolean
+    needed?: boolean
+    failed?: boolean
     approvals?: number
   }>()
   const railPending = useSponsoredRailPending()
@@ -951,6 +952,12 @@ export function MigrationDetectionMount() {
         ? registrationAnswer?.needed
         : undefined
       : false
+  // Like its answer, a failed check counts only once the quotes find nothing to move.
+  const registrationFailed =
+    nothingToMove &&
+    metadataFlow &&
+    registrationAnswer?.ask === registrationAsk &&
+    !!registrationAnswer?.failed
   useEffect(() => {
     if (!registrationAsk) return
     const ask = registrationAsk
@@ -983,7 +990,7 @@ export function MigrationDetectionMount() {
         })().catch((error) => console.warn("[migration] approvals read failed:", error))
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
-      if (!cancelled) setCheckFailed(true)
+      if (!cancelled) setRegistrationAnswer({ ask, failed: true })
     })
     return () => {
       cancelled = true
@@ -1266,7 +1273,7 @@ export function MigrationDetectionMount() {
     : followingRun
     ? "running"
     : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-    checkFailed || holdingsMissing
+    checkFailed || registrationFailed || holdingsMissing
     ? "failed"
     : // A movable source waits until the saved runs are read, so no run is started over one.
     source && (recordChecked || resumeSource)
@@ -2184,7 +2191,9 @@ export function MigrationDetectionMount() {
                 <PrimaryGradientButton
                   title="Try again"
                   isDisabled={refreshing}
-                  onClick={() => (checkFailed ? retryChecks() : void refresh())}
+                  onClick={() =>
+                    checkFailed || registrationFailed ? retryChecks() : void refresh()
+                  }
                 />
               )
             )}

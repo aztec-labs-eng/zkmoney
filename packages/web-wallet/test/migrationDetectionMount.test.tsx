@@ -2045,6 +2045,18 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(needsMigration).toHaveBeenCalledTimes(1)
   })
 
+  it("counts a failed registration check only once the quotes find nothing to move", async () => {
+    let quoted!: (value: boolean) => void
+    movable.mockReturnValue(new Promise<boolean>((resolve) => (quoted = resolve)))
+    needsMigration.mockRejectedValue(new Error("node down"))
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    expect(needsMigration).toHaveBeenCalled()
+    expect(upgradeStatus().state).toBe("checking")
+    await act(async () => quoted(true))
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
   it("asks for it when an old balance can't pay its own exit", async () => {
     stranded = 10n ** 17n
     probe(frozen({ balance: 10n ** 17n }))
