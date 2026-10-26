@@ -163,6 +163,7 @@ export function UpgradeSign(props: {
 export function UpgradePreparing(props: {
   balance: UpgradeBalance
   ring: UpgradeRing
+  steps: [StepState, StepState, StepState]
   /** The run waits for this approval's tap. */
   ask?: { number: number; total: number } | null
   /** The browser's passkey prompt is open. */
@@ -189,7 +190,7 @@ export function UpgradePreparing(props: {
       body={upgradingCopy.body}
       banner={{ tone: "warn", ...upgradingCopy.keepOpen }}
       header={{ label: upgradingCopy.moving, value: figures(props.balance).total }}
-      steps={runSteps(["active", "todo", "todo"], props.waitReason)}
+      steps={runSteps(props.steps, props.waitReason)}
       footer={upgradingCopy.footer}
       overlay={
         props.leaving ? (
@@ -307,8 +308,8 @@ export function UpgradeLeft(props: {
 
 /** S2: the run started moving funds, and a later step stopped (Figma 401:2054 / 425:2030). */
 export function UpgradeFinish(props: { balance: UpgradeBalance; onResume: () => void }) {
-  const steps = runSteps(["done", "failed", "todo"])
-  steps[0]!.status = finishCopy.started
+  const steps = runSteps(["done", "done", "failed"])
+  steps[1]!.status = finishCopy.started
   return (
     <ProgressScreen
       account={account()}

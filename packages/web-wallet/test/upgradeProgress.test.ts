@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
-import { queueProgress } from "../src/features/cutover/upgradeProgress"
+import { queueProgress, upgradeSteps } from "../src/features/cutover/upgradeProgress"
 
 const run = (phase: MetadataMigrationPhase) => ({ phase })
 
@@ -28,5 +28,38 @@ describe("the ring over a queued upgrade", () => {
 
   it("shows the upgrade's approvals while a run has yet to approve", () => {
     expect(queueProgress([run("arriving"), null], { approved: 1, total: 3 }).percent).toBe(11)
+  })
+})
+
+describe("the Upgrading page's steps", () => {
+  it("follow a queued upgrade in the order it runs: the account's update, then the old version's funds", () => {
+    const phases: MetadataMigrationPhase[][] = [
+      ["preparing", "preparing"],
+      ["broadcasting", "broadcasting"],
+      ["subscribing", "broadcasting"],
+      ["recovering", "broadcasting"],
+      ["arriving", "waiting"],
+      ["arriving", "recovering"],
+      ["arriving", "arriving"],
+      ["done", "done"],
+    ]
+    expect(phases.map((runs) => upgradeSteps(runs, false))).toEqual([
+      ["active", "todo", "todo"],
+      ["active", "todo", "todo"],
+      ["active", "todo", "todo"],
+      ["done", "active", "todo"],
+      ["done", "active", "todo"],
+      ["done", "active", "todo"],
+      ["done", "done", "active"],
+      ["done", "done", "done"],
+    ])
+  })
+
+  it("keep the account's update open while a run waits for it", () => {
+    expect(upgradeSteps(["waiting"], false)).toEqual(["active", "todo", "todo"])
+  })
+
+  it("start at the withdrawal for an account already updated", () => {
+    expect(upgradeSteps(["preparing"], true)).toEqual(["done", "active", "todo"])
   })
 })
