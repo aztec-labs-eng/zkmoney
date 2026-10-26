@@ -11,4 +11,10 @@ describe("l2ExplorerTxEffectsBase", () => {
       "https://v5.testnet.aztecscan.xyz/tx-effects/",
     )
   })
+
+  it("ignores a major that is not a number, so a node cannot change the host", () => {
+    expect(l2ExplorerTxEffectsBase(Network.MAINNET, "", "5@attacker.example/")).toBe(
+      "https://aztecscan.xyz/tx-effects/",
+    )
+  })
 })

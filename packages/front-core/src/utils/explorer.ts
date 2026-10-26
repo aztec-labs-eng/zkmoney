@@ -10,7 +10,7 @@ export function l2ExplorerTxEffectsBase(
   nodeUrl: string,
   retiredMajor?: string,
 ): string {
-  const prefix = retiredMajor ? `v${retiredMajor}.` : ""
+  const prefix = retiredMajor && /^\d+$/.test(retiredMajor) ? `v${retiredMajor}.` : ""
   switch (network) {
     case Network.MAINNET:
       return `https://${prefix}aztecscan.xyz/tx-effects/`
