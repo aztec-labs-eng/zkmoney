@@ -48,9 +48,8 @@ export async function retiredRollupMajor(rollupAddress: string): Promise<string 
   for (const { nodeUrl } of getConfig().sourceRollups ?? []) {
     const identity = await nodeIdentity(nodeUrl).catch(() => undefined)
     if (identity?.rollupAddress !== address) continue
-    return identity.major !== (await nodeAztecMajor(getConfig().nodeUrl))
-      ? identity.major
-      : undefined
+    const active = await nodeAztecMajor(getConfig().nodeUrl).catch(() => undefined)
+    return identity.major !== active ? identity.major : undefined
   }
   return undefined
 }

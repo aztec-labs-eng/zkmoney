@@ -81,6 +81,21 @@ describe("retiredRollupMajor", () => {
     await expect(retiredRollupMajor("0x6666")).resolves.toBeUndefined()
     await expect(retiredRollupMajor("0x7777")).resolves.toBeUndefined()
   })
+
+  it("still names the source rollup's major when the active node does not answer", async () => {
+    vi.resetModules()
+    const fresh = await import("../src/platform/sourceGeneration")
+    h.versions.set("https://v5r.rpc.example", "5.2.0")
+    h.rollups.set("https://v5r.rpc.example", "0x5555")
+    h.getNodeInfo.mockImplementation(async (url: string) => {
+      if (url === "https://v6.rpc.example") throw new Error("down")
+      return {
+        nodeVersion: h.versions.get(url),
+        l1ContractAddresses: { rollupAddress: h.rollups.get(url) ?? "0x00" },
+      }
+    })
+    await expect(fresh.retiredRollupMajor("0x5555")).resolves.toBe("5")
+  })
 })
 
 describe("the probe's API key", () => {
