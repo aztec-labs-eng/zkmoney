@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/contacts/contactPay"
-import { ContactStorage, RequestStorage, TransactionStorage } from "@obsidion/front-core"
+import { ContactStorage, RequestStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { getActivity } from "../../../src/platform/storage/activity"
 import { fixtureState, inOperation, operation } from "./control"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "../../../src/features/contacts/contactPay"
@@ -21,7 +21,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
     await requestFromContact(args.deps, { tag: args.tag, requesterTag: args.senderTag, amountDisplay: args.amountDisplay, note: args.note })
     return {}
   }
-  const store = TransactionStorage.get(webStorage)
+  const store = getActivity()
   const entry = (await ContactStorage.get().getEntries()).find((entry) => entry.tag === args.tag)
   const id = `capture-send-${++sequence}`
   let rowCreated = false
@@ -31,15 +31,19 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
       await operation("send", onStage, true, {
         operationId: id,
         onPrepared: async () => {
-          await store.addTokenTransaction("send", { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" }, "pending", undefined, entry?.address ?? args.tag, id, undefined, args.note)
+          await store.insertPending({
+            id, operationId: id, action: "send", token: { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" },
+            amountAtomic: parseUnits(args.amountDisplay, 18), timestamp: Date.now(), status: "pending", txHash: "",
+            to: entry?.address ?? args.tag, memo: args.note,
+          })
           rowCreated = true
         },
       })
-      await store.updateTransaction((tx) => tx.queueId === id, (tx) => { tx.status = "success"; tx.txHash = TX_HASH })
+      store.settle(id, TX_HASH)
       if (args.request) await RequestStorage.get().applyStatus(args.request.id, "fulfilled")
       return { txHash: TX_HASH }
     } catch (error) {
-      if (rowCreated) await store.updateTransaction((tx) => tx.queueId === id, (tx) => { tx.status = "failed"; tx.error = String(error) })
+      if (rowCreated) store.fail(id, { code: "tx.failed", detail: String(error) })
       throw error
     }
   }

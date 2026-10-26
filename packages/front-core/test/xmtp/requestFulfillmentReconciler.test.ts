@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from "vitest"
 
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
-import type { TokenTransaction } from "../../src/types/transactions"
-import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
+import type { TokenTransaction, Transaction } from "../../src/types/transactions"
+import { memoryStore } from "../../src/engine/store"
 import {
   reconcileRequestFulfillments,
   startRequestFulfillmentReconciler,
@@ -23,6 +23,10 @@ function memoryAdapter(): IStorageAdapter {
     clear: async () => map.clear(),
   }
 }
+
+const rowsOf = (txs: TokenTransaction[]) => memoryStore<readonly Transaction[]>(txs)
+/** The rows changed in place; publish them as the activity store would. */
+const publish = (rows: ReturnType<typeof rowsOf>) => rows.set([...rows.get()])
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
@@ -184,7 +188,7 @@ describe("payer of a request becomes a full contact", () => {
     const payers = { approveAutoAdded: vi.fn(async () => undefined) }
     const stop = startRequestFulfillmentReconciler(
       store,
-      { findReceivesByRequestId: async () => [paid()] },
+      rowsOf([paid()]),
       payers,
     )
     await vi.waitFor(async () => expect((await store.findById(REQ))?.status).toBe("fulfilled"))
@@ -207,10 +211,7 @@ describe("payer of a request becomes a full contact", () => {
 })
 
 describe("startRequestFulfillmentReconciler reverse join", () => {
-  const receivesWith = (tx: TokenTransaction | null) => ({
-    findReceivesByRequestId: async (id: string) =>
-      tx && tx.requestId?.toLowerCase() === id.toLowerCase() ? [tx] : [],
-  })
+  const receivesWith = (tx: TokenTransaction) => rowsOf([tx])
   const settle = () => new Promise((r) => setTimeout(r, 0))
 
   it("flips a pending row already fulfilled by a stored receive at start", async () => {
@@ -240,12 +241,13 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     const store = new RequestStorage(memoryAdapter())
     await store.add(pendingRow())
     const receive = verifiedTx({}, { status: "failed" })
-    const stop = startRequestFulfillmentReconciler(store, receivesWith(receive))
+    const rows = receivesWith(receive)
+    const stop = startRequestFulfillmentReconciler(store, rows)
     await settle()
     expect((await store.findById(REQ))?.status).toBe("pending")
-    // The reorg monitor writes the row back to success; only the transactions event says so.
+    // The reorg monitor writes the row back to success; only the row write says so.
     receive.status = "success"
-    globalEventEmitter.emitTransactionsUpdated()
+    publish(rows)
     await settle()
     expect((await store.findById(REQ))?.status).toBe("fulfilled")
     stop()
@@ -256,24 +258,23 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     await store.add(pendingRow())
     const first = verifiedTx()
     const second = verifiedTx({}, { txHash: "0x" + "cd".repeat(32), status: "failed" })
-    const stop = startRequestFulfillmentReconciler(store, {
-      findReceivesByRequestId: async () => [first, second],
-    })
+    const rows = rowsOf([first, second])
+    const stop = startRequestFulfillmentReconciler(store, rows)
     await settle()
     expect((await store.findById(REQ))?.fulfillmentTxHash).toBe(TX)
 
     // A reverted receive that did not pay the request leaves it paid.
-    globalEventEmitter.emitTransactionsUpdated()
+    publish(rows)
     await settle()
     expect((await store.findById(REQ))?.status).toBe("fulfilled")
 
     first.status = "failed"
-    globalEventEmitter.emitTransactionsUpdated()
+    publish(rows)
     await settle()
     expect((await store.findById(REQ))?.status).toBe("pending")
 
     second.status = "success"
-    globalEventEmitter.emitTransactionsUpdated()
+    publish(rows)
     await settle()
     const row = await store.findById(REQ)
     expect(row?.status).toBe("fulfilled")
@@ -287,9 +288,7 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     await store.applyStatus(REQ, "fulfilled", TX)
     const reverted = verifiedTx({}, { status: "failed" })
     const other = verifiedTx({}, { txHash: "0x" + "cd".repeat(32) })
-    const stop = startRequestFulfillmentReconciler(store, {
-      findReceivesByRequestId: async () => [reverted, other],
-    })
+    const stop = startRequestFulfillmentReconciler(store, rowsOf([reverted, other]))
     await settle()
     await settle()
     const row = await store.findById(REQ)
@@ -327,9 +326,7 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     await store.add(pendingRow())
     const short = verifiedTx({}, { txHash: "0xshort", amountAtomic: "1" })
     const sufficient = verifiedTx({}, { amountAtomic: "1000000" })
-    const stop = startRequestFulfillmentReconciler(store, {
-      findReceivesByRequestId: async () => [short, sufficient],
-    })
+    const stop = startRequestFulfillmentReconciler(store, rowsOf([short, sufficient]))
     await expect.poll(async () => (await store.findById(REQ))?.status).toBe("fulfilled")
     expect((await store.findById(REQ))?.fulfillmentTxHash).toBe(TX)
     stop()

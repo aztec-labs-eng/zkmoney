@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
+import { memoryStore } from "../../../src/engine/store"
+import { createMemoryKv } from "../../../src/engine/kv"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
@@ -47,7 +48,8 @@ function harness(
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
   }
-  const transactions = { getTransactions: vi.fn(async () => txs as never) }
+  const transactions = memoryStore<readonly never[]>([])
+  const publish = () => transactions.set([...txs] as never[])
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
   const balanceStore = {
     updateBalance: vi.fn(
@@ -62,12 +64,13 @@ function harness(
   }
   const scheduler = makeScheduler()
   const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
+  const kv = createMemoryKv()
   const coordinator = new WalletSyncCoordinator({
     source,
-    storage: memStorage(),
+    kv,
     transactionStore: {
-      hasTxHash: async () => false,
-      addIncomingTokenTransaction: async (input) => ({
+      hasTxHash: () => false,
+      upsertScanned: (input) => ({
         tx: fakeIncomingTokenTx(input),
         inserted: true,
       }),
@@ -80,7 +83,7 @@ function harness(
       scope: "net:me",
       tokenAddress: "0xtok",
     },
-    transactions,
+    transactions: transactions.readonly,
     withdrawals: {
       list: () => [],
       onListChanged: (l) => {
@@ -103,7 +106,7 @@ function harness(
     scheduler,
     withdrawalListeners,
     source,
-    transactions,
+    publish,
     tags,
     balanceStore,
   }
@@ -167,19 +170,19 @@ describe("WalletSyncCoordinator", () => {
     expect(h.readBalance).toHaveBeenCalledTimes(1)
 
     h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
-    globalEventEmitter.emitTransactionsUpdated()
+    h.publish()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
 
     // The tick's own receive insert must not re-trigger the tick.
     h.txs.push({ status: "success", action: "receive", txHash: "0x2", timestamp: 2 })
-    globalEventEmitter.emitTransactionsUpdated()
+    h.publish()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
 
     h.txs[0].status = "success"
-    globalEventEmitter.emitTransactionsUpdated()
-    globalEventEmitter.emitTransactionsUpdated() // race legs collapse into one refresh
+    h.publish()
+    h.publish() // race legs collapse into one refresh
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
     h.coordinator.stop()
@@ -199,10 +202,10 @@ describe("WalletSyncCoordinator", () => {
     const h = harness()
     await h.coordinator.start(h.ctx)
     h.txs.push({ status: "success", txHash: "0x1", timestamp: 1 })
-    globalEventEmitter.emitTransactionsUpdated()
+    h.publish()
     h.coordinator.stop()
     await flushRefresh()
-    globalEventEmitter.emitTransactionsUpdated()
+    h.publish()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
   })
@@ -248,19 +251,6 @@ describe("WalletSyncCoordinator", () => {
     late.resolve(100n)
     await started
     expect(h.writes).toEqual([])
-  })
-
-  it("does not restart or subscribe after stop during baseline hydration", async () => {
-    const h = harness()
-    const baseline = deferred<never>()
-    h.transactions.getTransactions.mockImplementationOnce(() => baseline.promise)
-    const started = h.coordinator.start(h.ctx)
-    h.coordinator.stop()
-    baseline.resolve([] as never)
-    await started
-    expect(h.source.readSnapshot).not.toHaveBeenCalled()
-    expect(h.withdrawalListeners.size).toBe(0)
-    expect(h.scheduler.pendingCount()).toBe(0)
   })
 
   it("publishes balance even when transfer attribution fails", async () => {

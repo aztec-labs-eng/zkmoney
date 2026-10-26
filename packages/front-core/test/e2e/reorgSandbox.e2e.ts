@@ -12,14 +12,14 @@ import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
-import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import { createActivity, type Activity } from "../../src/engine/activity"
+import { createMemoryKv } from "../../src/engine/kv"
 import {
   ReorgMonitor,
   type ConfirmationOutcome,
 } from "../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
-import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -117,7 +117,7 @@ describe("reorg e2e (sandbox)", () => {
   let wallet: any
   let adminAddress: any
   let sendOptions: any
-  let storage: TransactionStorage
+  let storage: Activity
   let rollupAddress: string
 
   const txHashObjs = new Map<string, unknown>()
@@ -253,8 +253,7 @@ describe("reorg e2e (sandbox)", () => {
   }
 
   const rowFor = async (hash: string) => {
-    const rows = await storage.getTransactions()
-    const row = rows.find((tx) => (tx.txHash ?? "").toLowerCase() === hash)
+    const row = storage.byHash(hash)
     if (!row) throw new Error(`no row for ${hash}`)
     return row
   }
@@ -293,7 +292,7 @@ describe("reorg e2e (sandbox)", () => {
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
-    storage = TransactionStorage.get(adapter)
+    storage = createActivity({ kv: createMemoryKv(), networkId: () => rollupAddress })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
@@ -317,15 +316,19 @@ describe("reorg e2e (sandbox)", () => {
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
     if (kind === "send") {
-      await storage.addTokenTransaction(
-        "send",
-        tokenInTx(25),
-        TRANSACTION_STATUS.SUCCESS,
-        hash,
-        "0xrecipient",
-      )
+      await storage.insertPending({
+        id: hash,
+        action: "send",
+        token: tokenInTx(25),
+        amountAtomic: 25n,
+        timestamp: Date.now(),
+        status: "success",
+        txHash: hash,
+        to: "0xrecipient",
+      })
     } else {
-      await storage.addIncomingTokenTransaction({
+      storage.upsertScanned({
+        amountAtomic: 25n,
         txHash: hash,
         from: "reorg-sender",
         senderL2Address: adminAddress.toString(),
@@ -530,7 +533,7 @@ describe("reorg e2e (sandbox)", () => {
           return false
         }
         const row = await rowFor(tx.hash)
-        return row.status === TRANSACTION_STATUS.SUCCESS && row.blockHash === receipt.blockHash
+        return row.status === "success" && row.blockHash === receipt.blockHash
       },
       180_000,
     )
@@ -552,7 +555,7 @@ describe("reorg e2e (sandbox)", () => {
 
     const row = await waitForCanonicalReinclusion(tx)
     expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
-    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.status).toBe("success")
     expect(row.blockHash).toBeDefined()
     expect(row.blockHash).not.toBe(anchorHash)
     expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: false, reorgEpoch: 1 })
@@ -592,7 +595,7 @@ describe("reorg e2e (sandbox)", () => {
     expect(alert).toMatchObject({ type: "grace-expired", reorgEpoch: 1 })
     expect(notificationIdFor(alert)).toBe(`reorg:failed:${tx.hash}:1`)
     expect(await rowFor(tx.hash)).toMatchObject({
-      status: TRANSACTION_STATUS.PENDING,
+      status: "pending",
       reorgEpoch: 1,
     })
 
@@ -602,7 +605,7 @@ describe("reorg e2e (sandbox)", () => {
     expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: true, reorgEpoch: 1 })
     expect(notificationIdFor(reconfirmed)).toBe(`reorg:reconfirmed:${tx.hash}:1`)
     expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
-    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.status).toBe("success")
     expect(row.blockHash).not.toBe(anchorHash)
     expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([
       `reorg:failed:${tx.hash}:1`,

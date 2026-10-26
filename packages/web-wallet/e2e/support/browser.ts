@@ -427,3 +427,28 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
       return null // a navigation mid-read is not a failure
     }) as Promise<T | null>
 }
+
+/** The account's activity rows: one record per key under `acct/activity/`. */
+export async function readActivityRows<T>(page: Page): Promise<T[]> {
+  await waitForWalletHook(page)
+  return page
+    .evaluate(
+      async ({ noHook }) => {
+        const store = window.__zkmWalletStorage
+        if (!store) throw new Error(noHook)
+        await store.ready
+        const id = store.read("webwallet.storageId")
+        if (!id) return []
+        const prefix = `obsidion.${id}.acct/activity/`
+        return store
+          .keys()
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => JSON.parse(store.read(key) ?? "null") as unknown)
+      },
+      { noHook: NO_HOOK },
+    )
+    .catch((e: unknown) => {
+      if (String(e).includes(NO_HOOK)) throw e
+      return [] // a navigation mid-read is not a failure
+    }) as Promise<T[]>
+}

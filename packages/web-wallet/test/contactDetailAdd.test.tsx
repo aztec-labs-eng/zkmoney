@@ -36,10 +36,8 @@ vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/validate")),
   ...(await import("../../front-core/src/utils/amountInput")),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries, onChange: () => () => {} }) },
-  TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
   getActiveNetworkId: () => "net",
-  globalEventEmitter: { onTransactionsUpdated: () => {}, offTransactionsUpdated: () => {} },
   contactRowFromEntry: (e: Person) => ({ id: e.tag, name: e.name, tag: e.tag }),
   isPaymentContactEntry: () => true,
   isUserLabel: () => false,
@@ -116,6 +114,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/activity", () => ({ useActivityRows: () => [] }))
 vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
   getRequestBroadcaster: () => undefined,

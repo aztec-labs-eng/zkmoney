@@ -10,7 +10,9 @@ import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.
 import type { TokenService } from "../../../sdk/src/index.js"
 
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
-import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import { createActivity, type Activity } from "../../src/engine/activity"
+import { createMemoryKv } from "../../src/engine/kv"
+import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { startRequestFulfillmentReconciler } from "../../src/xmtp/requestFulfillmentReconciler"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -20,7 +22,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
  * the `requestId` option — and B's rows flip via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
  * this file**: B's ingest is exactly what the receive pipeline writes after verification
- * (`verifyTransferClaims` → `addIncomingTokenTransaction` → `incomingTransfer` → reconciler).
+ * (`verifyTransferClaims` → `upsertScanned` → `incomingTransfer` → reconciler).
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
  *
  * Needs `aztec start --local-network`; run via `pnpm test:e2e:requests`.
@@ -49,7 +51,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
 
   // B's device state.
   let requests: RequestStorage
-  let transactions: TransactionStorage
+  let transactions: Activity
   let stopReconciler: () => void
 
   beforeAll(async () => {
@@ -64,8 +66,12 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
 
     setActiveNetworkId("aztec-sandbox-e2e")
     requests = new RequestStorage(new InMemoryStorageAdapter())
-    transactions = TransactionStorage.get(new InMemoryStorageAdapter())
-    stopReconciler = startRequestFulfillmentReconciler(requests, transactions)
+    transactions = createActivity({
+      kv: createMemoryKv(),
+      networkId: () => undefined,
+      onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+    })
+    stopReconciler = startRequestFulfillmentReconciler(requests, transactions.rows)
   }, TIMEOUT)
 
   afterAll(() => {
@@ -122,7 +128,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     expect(verified.ok).toBe(true)
     if (!verified.ok) throw new Error("unreachable")
 
-    await transactions.addIncomingTokenTransaction({
+    transactions.upsertScanned({
       txHash: sent.txHash.toString(),
       from: fromTag,
       senderL2Address: verified.event.from.toString(),
@@ -139,7 +145,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       timestamp: Date.now(),
       blockNumber: sent.blockNumber,
       requestId: verified.event.requestId,
-      amountAtomic: verified.event.amount.toString(),
+      amountAtomic: BigInt(verified.event.amount),
     })
     return verified.event.requestId
   }

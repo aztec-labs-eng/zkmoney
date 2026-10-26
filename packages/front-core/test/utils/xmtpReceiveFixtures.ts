@@ -47,7 +47,9 @@ export function makeScheduler(initialNow = 0): FakeScheduler {
 
 export function fakeIncomingTokenTx(input: NewIncomingTokenTx): TokenTransaction {
   return {
+    id: input.txHash.toLowerCase(),
     txHash: input.txHash,
+    amountAtomic: input.amountAtomic,
     timestamp: input.timestamp,
     status: "success",
     action: input.action ?? "receive",

@@ -18,11 +18,12 @@ import {
   type ConfirmationListener,
 } from "./services"
 import type { ReorgNodeLike } from "./services/chain/receiptTypes"
-import { TransactionStorage } from "./storages/TransactionStorage"
+import type { Activity } from "../engine/activity"
 
 export interface CreateReorgMonitorOptions {
   wallet: Pick<ObsidionWallet, "node" | "pxe">
   storage: IStorageAdapter
+  activity: Activity
   /** Defaults to the in-app reorg notification producer over `AppNotificationStore.get(storage)`. */
   onOutcome?: ConfirmationListener
 }
@@ -30,6 +31,7 @@ export interface CreateReorgMonitorOptions {
 export function createReorgMonitor({
   wallet,
   storage,
+  activity,
   onOutcome,
 }: CreateReorgMonitorOptions): ReorgMonitor {
   // Structural adapter: status/executionResult pass through as the @aztec enums; only branded
@@ -55,7 +57,7 @@ export function createReorgMonitor({
 
   const monitor = new ReorgMonitor({
     node: receiptNode,
-    transactionStorage: TransactionStorage.get(storage),
+    transactionStorage: activity,
     withdrawalStorage: WithdrawalStorage.get(storage),
     sipaDepositStore: SIPADepositStore.get(storage),
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and

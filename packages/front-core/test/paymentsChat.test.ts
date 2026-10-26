@@ -336,25 +336,14 @@ describe("buildChatMessages", () => {
     expect(result.map((m) => m.id)).toEqual(["0xold", "r-mid", "0xnew"])
   })
 
-  it("uses txHash, then queueId, then timestamp string as message id", () => {
-    const withHash = tokenTx({
-      action: "send",
-      to: MARIA_ADDRESS,
-      txHash: "0xhash",
-      timestamp: 1000,
-    })
-    const withQueue = {
+  it("uses txHash, then the row id, as message id", () => {
+    const withHash = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "0xhash", timestamp: 1000 })
+    const pending = {
       ...tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 2000 }),
-      queueId: "queue-1",
+      id: "op-1",
     } as Transaction
-    const noHashOrQueue = tokenTx({
-      action: "send",
-      to: MARIA_ADDRESS,
-      txHash: "",
-      timestamp: 3000,
-    })
-    const result = buildChatMessages(maria, { transactions: [withHash, withQueue, noHashOrQueue] })
-    expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
+    const result = buildChatMessages(maria, { transactions: [withHash, pending] })
+    expect(result.map((m) => m.id)).toEqual(["0xhash", "op-1"])
   })
 
   it("links transfers with a real txHash via the injected txUrl; hash-less rows and requests get none", () => {

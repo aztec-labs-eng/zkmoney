@@ -11,7 +11,7 @@
  */
 import type { IStorageAdapter } from "../storages/adapter"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../storages/constants"
-import type { TransactionStorage } from "../storages/TransactionStorage"
+import type { Activity } from "../../engine/activity"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
@@ -62,7 +62,7 @@ export interface HistoricActivityImportDeps {
   key?: string
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
-  transactions: Pick<TransactionStorage, "importHistoricRows">
+  transactions: Pick<Activity, "importHistoricRows">
   sipaDeposits: Pick<SIPADepositStore, "load" | "get" | "create">
   withdrawals: Pick<WithdrawalStorage, "load" | "get" | "getByL2TxHash" | "create">
   savingsMoves: Pick<SavingsMoveStorage, "load" | "get" | "put">

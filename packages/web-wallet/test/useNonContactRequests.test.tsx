@@ -1,6 +1,6 @@
 /**
  * The inbox hook leaves out requests a send already answered, like Activity does, lists nothing
- * while it cannot check the sends, and drops a request when it expires.
+ * while it cannot read the contacts, and drops a request when it expires.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -12,7 +12,6 @@ const state = vi.hoisted(() => ({
   contactsHydrated: true,
   contactsFailed: false,
   requests: [] as PaymentRequest[],
-  transactions: (async () => []) as () => Promise<Transaction[]>,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -25,11 +24,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   RequestStorage: {
     get: () => ({ list: async () => state.requests, subscribe: () => () => {} }),
   },
-  TransactionStorage: { get: () => ({ getTransactions: () => state.transactions() }) },
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+const rows = await (async () => {
+  const { memoryStore } = await import("@obsidion/front-core")
+  return memoryStore<readonly Transaction[]>([])
+})()
+vi.mock("../src/platform/storage/activity", async () => {
+  const { useStore } = await import("@obsidion/front-core")
+  return { useActivityRows: () => useStore(rows.readonly) }
+})
 
-const { globalEventEmitter } = await import("@obsidion/front-core")
 const { useNonContactRequests } = await import("../src/features/requests/useNonContactRequests")
 
 const mina: ContactRow = {
@@ -67,16 +71,14 @@ let root: Root
 const render = () => act(async () => root.render(<Probe />))
 const listed = () => container.querySelector("output")!.textContent
 const unavailable = () => container.querySelector("data")!.textContent
-const refresh = () => act(async () => globalEventEmitter.emitTransactionsUpdated())
-const failingRead = async (): Promise<Transaction[]> => {
-  throw new Error("transaction read failed")
-}
+const setRows = (next: Transaction[]) => act(async () => rows.set(next))
 
 beforeEach(() => {
   state.contacts = [mina]
   state.contactsHydrated = true
   state.contactsFailed = false
   state.requests = [request]
+  rows.set([])
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -91,8 +93,7 @@ afterEach(async () => {
 it.each(["pending", "success"] as const)(
   "keeps a request a %s send answered out after its contact is removed, until the send fails",
   async (status) => {
-    let transactions = [sendFor(status)]
-    state.transactions = async () => transactions
+    rows.set([sendFor(status)])
     await render()
     expect(listed()).toBe("")
 
@@ -100,89 +101,21 @@ it.each(["pending", "success"] as const)(
     await render()
     expect(listed()).toBe("")
 
-    transactions = [sendFor("failed")]
-    await refresh()
+    await setRows([sendFor("failed")])
     expect(listed()).toBe(request.id)
   },
 )
-
-it("lists nothing before the transactions load", async () => {
-  state.contacts = []
-  state.transactions = () => new Promise(() => {})
-  await render()
-  expect(listed()).toBe("")
-})
-
-it("lists nothing and reports unavailable when the first read fails, then recovers on retry", async () => {
-  vi.useFakeTimers()
-  vi.spyOn(console, "warn").mockImplementation(() => {})
-  state.contacts = []
-  state.transactions = failingRead
-  await render()
-  expect([listed(), unavailable()]).toEqual(["", "true"])
-
-  state.transactions = async () => []
-  await act(() => vi.advanceTimersByTimeAsync(5_000))
-  expect([listed(), unavailable()]).toEqual([request.id, "false"])
-})
-
-it.each(["pending", "success"] as const)(
-  "keeps a request a %s send answered hidden through a failed refresh and after recovery",
-  async (status) => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    state.contacts = []
-    let read: () => Promise<Transaction[]> = async () => [sendFor(status)]
-    state.transactions = () => read()
-    await render()
-    expect([listed(), unavailable()]).toEqual(["", "false"])
-
-    read = failingRead
-    await refresh()
-    expect([listed(), unavailable()]).toEqual(["", "true"])
-
-    read = async () => [sendFor(status)]
-    await refresh()
-    expect([listed(), unavailable()]).toEqual(["", "false"])
-  },
-)
-
-it("stops retrying once unmounted, even when a read fails after the unmount", async () => {
-  vi.useFakeTimers()
-  vi.spyOn(console, "warn").mockImplementation(() => {})
-  let reject!: (error: Error) => void
-  const read = vi.fn(() => new Promise<Transaction[]>((_, rejectRead) => (reject = rejectRead)))
-  state.transactions = read
-  await render()
-  await act(async () => root.unmount())
-  await act(async () => reject(new Error("transaction read failed")))
-  await act(() => vi.advanceTimersByTimeAsync(20_000))
-  expect(read).toHaveBeenCalledOnce()
-  root = createRoot(container)
-})
-
-it("does not apply a read that a later read overtook", async () => {
-  state.contacts = []
-  const reads: Array<(rows: Transaction[]) => void> = []
-  state.transactions = () => new Promise((resolve) => reads.push(resolve))
-  await render()
-  await refresh()
-  await act(async () => reads[1]!([sendFor("pending")]))
-  await act(async () => reads[0]!([]))
-  expect(listed()).toBe("")
-})
 
 it("reports unavailable while the contacts cannot be read", async () => {
   state.contacts = []
   state.contactsHydrated = false
   state.contactsFailed = true
-  state.transactions = async () => []
   await render()
   expect([listed(), unavailable()]).toEqual(["", "true"])
 })
 
 it("lists nothing and reports unavailable when a contacts read fails after one succeeded, until a read lands", async () => {
   state.contacts = []
-  state.transactions = async () => []
   await render()
   expect([listed(), unavailable()]).toEqual([request.id, "false"])
 
@@ -198,7 +131,6 @@ it("lists nothing and reports unavailable when a contacts read fails after one s
 it("drops a request when it expires, with no other update", async () => {
   vi.useFakeTimers()
   state.contacts = []
-  state.transactions = async () => []
   state.requests = [{ ...request, expiresAt: Date.now() + 1_000 }]
   await render()
   expect(listed()).toBe(request.id)

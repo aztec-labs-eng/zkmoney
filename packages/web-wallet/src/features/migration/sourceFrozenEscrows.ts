@@ -10,7 +10,6 @@ import {
   creatorLinksFromRows,
   markPaylinkMigrated,
   TRANSACTIONS_STORAGE_KEY,
-  TransactionStorage,
   type PaylinkTransaction,
   type Transaction,
 } from "@obsidion/front-core"
@@ -28,6 +27,7 @@ import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getActivity } from "../../platform/storage/activity"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 /** The escrows of the source's links, registered in the source chain's wallet. */
@@ -72,14 +72,14 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: async () => (await TransactionStorage.get(webStorage).getTransactions()) ?? [],
+        rows: async () => [...getActivity().rows.get()],
       }),
   })
   if (!refunded.length) return
   await withSessionLock(async () => {
     if (getActiveStorageId() !== o.storageId) throw new SessionChangedError()
-    const transactions = TransactionStorage.get(webStorage)
-    for (const txHash of refunded) await markPaylinkMigrated(txHash, transactions)
+    const activity = getActivity()
+    for (const txHash of refunded) markPaylinkMigrated(txHash, activity)
   })
 }
 
@@ -120,11 +120,12 @@ export async function sourceLinkRows(o: {
 }
 
 /**
- * This account's rows here and in every other rollup's database. A database that can't be read fails
- * the read, so a hint is never silently missing; a malformed copy holds nothing to recover.
+ * This account's rows here and in every other rollup's database, which hold them in the legacy
+ * format. A database that can't be read fails the read, so a hint is never silently missing; a
+ * malformed copy holds nothing to recover.
  */
 async function browserRows(): Promise<Transaction[]> {
-  const rows = [...((await TransactionStorage.get(webStorage).getTransactions()) ?? [])]
+  const rows = [...getActivity().rows.get()]
   for (const raw of await webStorage.getItemFromOtherDatabases(TRANSACTIONS_STORAGE_KEY)) {
     try {
       const parsed: unknown = JSON.parse(raw)
