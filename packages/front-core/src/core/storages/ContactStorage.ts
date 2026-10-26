@@ -595,6 +595,55 @@ export class ContactStorage {
   }
 
   /**
+   * Adds another book's contacts, skipping each one this book already holds by address or tag. A
+   * name another contact holds falls back to the tag. Returns how many were added.
+   */
+  public importContacts(entries: readonly unknown[]): Promise<number> {
+    return this.mutate(async () => {
+      let added = 0
+      for (const candidate of entries) {
+        if (!this.isValidEntry(candidate)) continue
+        if (this.entries.some((e) => sameAddressIdentity(e, candidate) || sameTag(e, candidate))) {
+          continue
+        }
+        const taken = (name: string) =>
+          this.entries.some((e) => normalizeName(e.name) === normalizeName(name))
+        let entry = candidate
+        if (taken(entry.name)) {
+          if (!entry.tag || taken(entry.tag)) continue
+          entry = { ...entry, name: entry.tag }
+        }
+        this.entries.push(entry)
+        added++
+      }
+      if (added > 0) await this.saveToStorage()
+      return added
+    })
+  }
+
+  /** Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. */
+  public updateL2Address(tag: string, l2Address: string): Promise<void> {
+    return this.mutate(async () => {
+      const needle = tag.toLowerCase()
+      const index = this.entries.findIndex(
+        (e) => addressKindOf(e) === "aztec-l2" && e.tag?.toLowerCase() === needle,
+      )
+      if (index === -1) return
+      const address = normalizeAddress(l2Address)
+      if (normalizeAddress(this.entries[index].address) === address) return
+      if (
+        this.entries.some(
+          (e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address,
+        )
+      ) {
+        return
+      }
+      this.entries[index] = { ...this.entries[index], address: l2Address }
+      await this.saveToStorage()
+    })
+  }
+
+  /**
    * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
    * (`sameL1WalletIdentity`). This path **does not** run cross-kind
    * name uniqueness — blocking a deposit-attest because the user happens to
