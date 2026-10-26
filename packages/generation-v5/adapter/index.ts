@@ -243,7 +243,6 @@ function session(o: {
         return
       await syncSourcePxe({ node: wallet.node, pxe: wallet.pxe, rollupVersion })
     })
-  /** `readRefundableFrozenNotes` of a frozen portal. */
   const readFrozenNotes = async (
     tuple: OxideEnvTuple,
     read: Parameters<typeof readRefundableFrozenNotes>[0],
@@ -264,7 +263,6 @@ function session(o: {
     )
     return notes.filter((_, i) => !refunded[i])
   }
-  /** `readRefundableEscrowNotes` of a frozen portal. */
   const readFrozenEscrowNotes = async (
     tuple: OxideEnvTuple,
     read: Parameters<typeof readRefundableEscrowNotes>[0],
