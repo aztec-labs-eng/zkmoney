@@ -51,6 +51,14 @@
 .ww-cutover__column[data-center] {
   justify-content: center;
 }
+/* On desktop the footer follows the column, so the two center together. */
+.ww-cutover:not([data-phone]) .ww-cutover__column:not([data-center]) {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+.ww-cutover:not([data-phone]) .ww-cutover__footer {
+  margin-bottom: auto;
+}
 /* Desktop's way back: a round button at the column's top-left (Figma 426:1941). */
 .ww-cutover__back {
   position: absolute;

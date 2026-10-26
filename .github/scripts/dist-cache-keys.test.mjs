@@ -56,6 +56,14 @@ test("the web wallet preview dist cache is keyed on the tsconfigs that compile i
   assertKeyedOnTsconfigs(cacheKey(source), cachedPackages(cachePaths(source), "web"))
 })
 
+test("the v5 generation is verified before it can be saved to the cache", () => {
+  const source = action("setup-generation-v5")
+  const check = source.indexOf("run: pnpm --filter @obsidion/generation-v5 check:bundle")
+  const save = source.indexOf("uses: actions/cache/save@")
+  assert.ok(check >= 0 && save >= 0, "the generation check and cache save must exist")
+  assert.ok(check < save, "a failed check must prevent caching the bundle")
+})
+
 // A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
 test("both dist caches restore every vendored oxide package the build compiles", () => {
   const build = readFileSync(`${repoRoot}scripts/build-oxide-tee.mjs`, "utf8")

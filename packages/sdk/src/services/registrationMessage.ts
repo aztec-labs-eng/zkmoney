@@ -58,6 +58,7 @@ export type RegistrationMessageNode = Pick<AztecNode, "getBlockData" | "getL1ToL
 
 /** The Inbox slice the scan reads; `InboxContract` satisfies it, tests pass fakes. */
 export interface RegistrationInbox {
+  address: string
   client: { getBlockNumber(): Promise<bigint | number> }
   getMessageSentEvents(
     fromBlock: bigint,
@@ -73,17 +74,31 @@ export function registrationInbox(
   return new InboxContract(client as unknown as ViemClient, inbox)
 }
 
-// Public RPCs cap eth_getLogs ranges (commonly 10k blocks or less), so the scan walks back from the
-// head in chunks under that cap. A message worth looking for is recent: a held note makes the scan
-// unnecessary, so only a just-registered (or just-migrated) user ever reaches it.
+// Public RPCs cap eth_getLogs ranges (commonly 10k blocks or less). A scan with no floor walks back from the head in
+// chunks under that cap, within a budget.
 const SCAN_CHUNK_BLOCKS = 9_000n
 const SCAN_CHUNK_BUDGET = 30
+/** Chunks in flight when a window with a floor is read in chunks. */
+const SCAN_CHUNK_CONCURRENCY = 6
+/** Blocks a scan re-reads below where the last one stopped, so a reorged log is found again. */
+const SCAN_REORG_OVERLAP_BLOCKS = 128n
 
 export interface FindRegistrationMessageOptions {
-  /** Oldest L1 block worth scanning (e.g. the registry's deployment); defaults to genesis. */
+  /**
+   * The first L1 block a message to the target can be in, such as the start of the rollup's first deployment. With it,
+   * the scan reads the whole window and later scans read only the blocks past it. Without it, the scan walks back from
+   * the head within `chunkBudget`.
+   */
   fromBlock?: bigint
-  /** How many chunks back from the head to look before giving up. */
+  /** How many chunks back from the head a scan with no floor looks before giving up. */
   chunkBudget?: number
+}
+
+/** The head each complete scan that found nothing read to, by Inbox, target and floor. */
+const scannedThrough = new Map<string, bigint>()
+
+export function resetRegistrationMessageScansForTests(): void {
+  scannedThrough.clear()
 }
 
 /**
@@ -106,26 +121,75 @@ export async function findRegistrationMessage(
   const secretHash = await computeSecretHash(REGISTRATION_MESSAGE_SECRET)
   const leafFor = (index: bigint) =>
     new L1ToL2Message(sender, recipient, content, secretHash, new Fr(index)).hash()
-
-  const floor = opts.fromBlock ?? 0n
-  let to = BigInt(await inbox.client.getBlockNumber())
-  for (let i = 0; i < (opts.chunkBudget ?? SCAN_CHUNK_BUDGET) && to >= floor; i++) {
-    const from = to - SCAN_CHUNK_BLOCKS + 1n > floor ? to - SCAN_CHUNK_BLOCKS + 1n : floor
-    const logs = (await inbox.getMessageSentEvents(from, to)).sort((a, b) =>
-      Number(b.args.index - a.args.index),
-    )
-    for (const log of logs) {
-      const expected = leafFor(log.args.index)
-      if (!log.args.leaf.equals(expected)) continue
-      return {
-        leafIndex: log.args.index,
-        messageHash: expected,
-        status: await registrationMessageStatus(node, expected),
+  const newest = (logs: Awaited<ReturnType<RegistrationInbox["getMessageSentEvents"]>>) =>
+    logs
+      .sort((a, b) => Number(b.args.index - a.args.index))
+      .find((log) => log.args.leaf.equals(leafFor(log.args.index)))
+  const walk = async (floor: bigint, head: bigint, budget: number) => {
+    let to = head
+    for (let i = 0; i < budget && to >= floor; i++) {
+      const from = to - SCAN_CHUNK_BLOCKS + 1n > floor ? to - SCAN_CHUNK_BLOCKS + 1n : floor
+      const log = newest(await inbox.getMessageSentEvents(from, to))
+      if (log) return log
+      to = from - 1n
+    }
+    return undefined
+  }
+  // Every chunk of the window, a few at a time: the window is read whole, so there is no early exit to keep.
+  const readChunks = async (floor: bigint, head: bigint) => {
+    const ranges: [bigint, bigint][] = []
+    for (let to = head; to >= floor; to -= SCAN_CHUNK_BLOCKS) {
+      const from = to - SCAN_CHUNK_BLOCKS + 1n > floor ? to - SCAN_CHUNK_BLOCKS + 1n : floor
+      ranges.push([from, to])
+    }
+    const logs: Awaited<ReturnType<RegistrationInbox["getMessageSentEvents"]>> = []
+    let next = 0
+    const worker = async () => {
+      while (next < ranges.length) {
+        const [from, to] = ranges[next++]!
+        logs.push(...(await inbox.getMessageSentEvents(from, to)))
       }
     }
-    to = from - 1n
+    await Promise.all(Array.from({ length: Math.min(SCAN_CHUNK_CONCURRENCY, ranges.length) }, worker))
+    return newest(logs)
   }
-  return undefined
+
+  const head = BigInt(await inbox.client.getBlockNumber())
+  let log
+  if (opts.fromBlock === undefined) {
+    log = await walk(0n, head, opts.chunkBudget ?? SCAN_CHUNK_BUDGET)
+  } else {
+    const key = [
+      inbox.address.toLowerCase(),
+      target.l1ChainId,
+      target.namePortal.toString(),
+      target.rollupVersion,
+      target.fpc.toString(),
+      content.toString(),
+      opts.fromBlock,
+    ].join(":")
+    const through = scannedThrough.get(key)
+    const resume = through === undefined ? opts.fromBlock : through + 1n - SCAN_REORG_OVERLAP_BLOCKS
+    const from = resume > opts.fromBlock ? resume : opts.fromBlock
+    if (head - from >= SCAN_CHUNK_BLOCKS) {
+      try {
+        log = newest(await inbox.getMessageSentEvents(from, head))
+      } catch {
+        // Over the RPC's range or result cap: read it in chunks.
+        log = await readChunks(from, head)
+      }
+    } else {
+      log = await readChunks(from, head)
+    }
+    if (!log) scannedThrough.set(key, head)
+  }
+  if (!log) return undefined
+  const messageHash = leafFor(log.args.index)
+  return {
+    leafIndex: log.args.index,
+    messageHash,
+    status: await registrationMessageStatus(node, messageHash),
+  }
 }
 
 /** Whether the rollup has imported the message, so a subscribe can prove it exists. */

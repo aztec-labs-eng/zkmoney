@@ -130,7 +130,7 @@ The gate proves two things, and emits nothing either one could be matched by:
 
 **The message is not the limiter.** `notify` is permissionless and repeatable, and the gate never uses a message up. The rail's one-subscription-per-identity nullifier is what bounds admission, so one key gets one subscription per rail. That is also how the rail re-opens after an FPC roll or a rollup migration, and how an already-registered account is back-filled.
 
-The key derives from the master secret, the leaf index comes from the Inbox's `MessageSent` logs, and the name is read from L1. So a wallet restored from the master secret alone rebuilds the whole set by scanning, and the gate needs no account call at all: a subscribe on this rail carries `authorize_intents` only when the operation it dispatches needs the account's intent authorization. See
+The key derives from the master secret, the leaf index comes from the Inbox's `MessageSent` logs, and the name is read from L1. So a wallet restored from the master secret alone rebuilds the whole set by scanning, and the gate needs no account call at all. The scan starts at the first deployment the manifest lists on the rollup and reads that window in one request; while no message is found, later checks read only the blocks past it. A subscribe on this rail carries `authorize_intents` only when the operation it dispatches needs the account's intent authorization. See
 [`_gate_registration`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
 [`bootstrap_key.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/bootstrap_key.nr),
 [`bootstrapKeyWitness.ts`](../../packages/sdk/src/feePaymentMethod/bootstrapKeyWitness.ts),
