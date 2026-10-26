@@ -44,8 +44,8 @@ Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scrip
 
 | From | Command |
 | --- | --- |
-| CI, staging on merge | `CD — Web Wallet` |
-| CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release) |
+| CI, manual staging publish | Dispatch `CD — Web Wallet` |
+| CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `next`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
 The script:
@@ -58,7 +58,15 @@ The script:
 
 Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
-The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` without `web_wallet` first, then again with only `web_wallet`.
+The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `next` or a regular release to publish the wallet.
+
+To publish only the production web wallet from `next`, dispatch `Deploy zkMoney` with `target: prod`, `infra: false`, `contracts: false`, `backend: false`, and `web_wallet: true`. Code-only dispatches also permit backend-only or combined backend and wallet deployments. Infra and contracts must remain off, and at least one code layer must be selected. `publish-profile` and `finalize` skip, leaving the profile store untouched; backend tasks use the current profile. The selected code must support the current production profile and infrastructure.
+
+```shell
+gh workflow run deploy-new-version.yml --ref next -f target=prod -f infra=false -f contracts=false -f backend=false -f web_wallet=true
+```
+
+The production GitHub Environment's deployment branch policy must allow `next`. Required reviewers still gate the credentialed jobs. Manual production dispatches do not create a release tag.
 
 ## Verify a publish
 
