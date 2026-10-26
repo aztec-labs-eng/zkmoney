@@ -720,11 +720,8 @@ What the code holds today against the target. Each row is deleted by the change 
 | Today | Target |
 |---|---|
 | Account stores rebuilt behind getters (`getRequests()`, `getActivity()`, `getNotifications()`), followed with `switched` | `openSession(account)` once per page after sign-in, handed down by one context. `switched` and the getters are deleted. |
-| `storeFrom`, `storeFromKey`, `storeFromRecords`: adapters over stores not yet converted | One name, `legacyStore`. Each use is deleted when its source becomes a persistent store: SIPA deposits, withdrawals, Savings moves, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key. |
-| `RequestEvidence` / `evidence` | `payments` |
-| `createStore`; `openCollection` returning `{ records, get(id), put, remove }` | `memoryStore`; `persistentStore`, itself the store of saved records, with `latest(id)`, `put`, `remove` |
-| Collections take `kind: "authoritative" \| "cache"`; nothing uses `cache` | No kind. A store the chain can rebuild migrates to empty. |
-| `AccountStorage`, `TokenStorage`: `writes = createStore(0)`, a counter used as a change signal | Gone when those stores convert. |
-| `useAsset`: `useState(() => createStore(...))`, React creating engine state | Built in `openSession`. |
+| `legacyStore`, `legacyRecords`: adapters over stores not yet converted | One name, `legacyStore`. Each use is deleted when its source becomes a persistent store: SIPA deposits, withdrawals, Savings moves, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key. |
+| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Gone when those stores convert. |
+| `useAsset`: `useState(() => memoryStore(...))`, React creating engine state | Built in `openSession`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | Only the coordinator writes balances. |
 | `MigrationDetectionMount`, 2.4k lines | Detection derived from records; see §4.2. |
