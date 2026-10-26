@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Noir packages with default.nix, in Docker, and writes each one's artifacts to <dir>/target.
-#   build.sh SPEC   SPEC: JSON list of { dir, args } (see default.nix)
+#   build.sh SPEC   SPEC: default.nix's spec
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/docker.sh"
 

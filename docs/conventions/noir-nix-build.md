@@ -10,7 +10,7 @@ The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packa
 
 ## Where it runs
 
-Only where `ENABLE_NIX=1` is set: development machines, such as Conductor cloud workspaces with the variable in their environment. CI and the staging and production deploy workflows compile on the host, so the artifacts they deploy never come from Nimbus. `build_contracts.sh` refuses `ENABLE_NIX=1` when `CI` or `GITHUB_ACTIONS` is set. Nothing else checks where artifacts came from: a deploy run by hand uses whatever that machine built or fetched, and anyone holding `NIMBUS_AUTH_TOKEN` can push to the cache, so deploy to testnet and mainnet from the workflows or from a build without `ENABLE_NIX`.
+Only where `ENABLE_NIX=1` is set: development machines, such as Conductor cloud workspaces with the variable in their environment. CI and the staging and production deploy workflows compile on the host, so the artifacts they deploy never come from Nimbus. `build_contracts.sh` refuses `ENABLE_NIX=1` when `CI` or `GITHUB_ACTIONS` is set. Nothing else checks where artifacts came from: a deploy run by hand uses whatever that machine built or fetched, and anyone holding `NIMBUS_AUTH_TOKEN` can push to the cache, so deploy to testnet and mainnet from the workflows or from a build without `ENABLE_NIX`. The verification keys are the exception: the host pins Nix's key into tracked files that deploys ship, so a changed pin needs the same review as any other change; `eligibility.test.ts` and `goldenTicketOlderClass.test.ts` in `packages/sdk` check in CI that a proof from CI's own build of each circuit verifies against its pin.
 
 ## Which packages
 
@@ -22,11 +22,11 @@ Each package is one derivation, and Nix names its output after every input that 
 
 - the package's `Nargo.toml` and `src/**/*.nr`, and those of each local `path` dependency, transitively, read from the manifests at evaluation;
 - each git dependency nargo clones, by content hash, with the git dependencies its own manifests name (`gitDeps` in `lock.json`);
-- the toolchain: the nargo release and the pinned nixpkgs, and for a contract or a circuit whose verification key is pinned the npm packages aztec-up installs, `@aztec-labs/aztec` and `@aztec-foundation/bb.js` among them, at the versions the release's own lock in `aztec-toolchain/` resolves, fetched as one fixed-output derivation whose hash `lock.json` records as `aztecToolchainNpmDeps`, and Node;
-- the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths; a circuit compiles without arguments;
+- the toolchain: the nargo release and the pinned nixpkgs, and for a contract or a circuit whose verification key is pinned also Node and the npm packages `aztec-toolchain/package-lock.json` resolves, `@aztec-labs/aztec` and `@aztec-foundation/bb.js` among them;
+- the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths;
 - for a circuit whose verification key is pinned, `packages/sdk/scripts/generate-vk.mjs`.
 
-bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to every key. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
+bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to each of their keys. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
 
 `target/`, codegen leftovers, other files in a package and the rest of the repository stay out, so a frontend change or another contract's change leaves a key alone. These are the per-package closures `.github/scripts/noir-cache.mjs` keys CI's artifact cache on, with the toolchain added by content rather than by version string.
 
@@ -38,7 +38,7 @@ A contract's derivation runs the toolchain's own `aztec compile` from the npm re
 
 A circuit compiles with `nargo compile` and no arguments: in 6.0.0 `aztec-nargo` is a link to that same nargo binary, and the host runs it without arguments. For `eligibility` and `golden_ticket` Nix also derives the verification key, with `generate-vk.mjs --vk-out` and the toolchain's bb.js, and the host pins it with `generate-vk.mjs --vk` into `packages/core/src/constants/index.ts` and the circuit's `target/vk/vk`, as it pins the key it derives itself without the flag.
 
-The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here, and the host's leftover `target/*.json.bak` files, which nothing reads. For every contract the class id `@aztec/stdlib` computes matches the host build's, and both verification keys are byte-identical to the host's.
+The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here, and the host's leftover `target/*.json.bak` files, which nothing reads. For every contract the class id `@aztec-labs/stdlib` computes matches the host build's, and both verification keys are byte-identical to the host's.
 
 ## Docker
 

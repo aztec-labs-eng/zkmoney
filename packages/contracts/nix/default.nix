@@ -39,13 +39,14 @@ let
   );
   toolchainLock = lib.importJSON ./aztec-toolchain/package-lock.json;
   updateVersions = (lib.importJSON (repo + "/package.json")).scripts.update-versions;
+  bump = "; see Updating in docs/conventions/noir-nix-build.md, or build without ENABLE_NIX";
   pinsAgree =
     assert lib.assertMsg (lib.hasInfix "noir: ${noirVersion}\n" aztecPins)
-      "nix/default.nix pins nargo ${noirVersion}, Aztec ${aztecVersion} does not";
+      "nix/default.nix pins nargo ${noirVersion}, Aztec ${aztecVersion} does not${bump}";
     assert lib.assertMsg (toolchainLock.packages."node_modules/@aztec-labs/aztec".version == aztecVersion)
-      "nix/aztec-toolchain/package-lock.json does not resolve @aztec-labs/aztec ${aztecVersion}";
+      "nix/aztec-toolchain/package-lock.json does not resolve @aztec-labs/aztec ${aztecVersion}${bump}";
     assert lib.assertMsg (builtins.match ".*--newVersion v${lib.escapeRegex aztecVersion}( .*)?" updateVersions != null)
-      "nix/default.nix pins Aztec ${aztecVersion}, the root package.json does not";
+      "nix/default.nix pins Aztec ${aztecVersion}, the root package.json does not${bump}";
     true;
 
   # The release aztec-up installs as internal-bin/nargo.
@@ -81,7 +82,7 @@ let
     dontFixup = true;
   };
 
-  # bb's CRS, which never changes, so it adds the same store paths to every key.
+  # bb's CRS, for the packages that run bb. It never changes.
   crs =
     lib.mapAttrsToList
       (name: pin: {
@@ -140,8 +141,6 @@ let
     path = repo + "/packages/sdk/scripts/generate-vk.mjs";
   };
 
-  # A `type = "contract"` package compiles with `aztec compile`, any other with `nargo compile` (`aztec-nargo` is a
-  # link to that nargo), as scripts/build_contracts.sh does on the host.
   compile =
     {
       dir,
