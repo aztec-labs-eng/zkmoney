@@ -27,7 +27,6 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   AppNotificationStore,
   BalanceStorage,
-  bootPriority,
   checkSpentViaPaylinkService,
   useBalance,
   useAccountContext,
@@ -111,6 +110,7 @@ import { notifyIfArmed } from "../cutover/notify"
 import { queueProgress, upgradeProgress, upgradeSteps } from "../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
+import { upgradeFirst } from "./upgradeFirst"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -313,9 +313,13 @@ export function MigrationDetectionMount() {
     webAccountRecordStale(obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
+        upgradeFirst.recordChecked(stale)
         if (live) setRecordStale(stale)
       })
-      .catch((error) => console.warn("[migration] record check failed:", error))
+      .catch((error) => {
+        console.warn("[migration] record check failed:", error)
+        upgradeFirst.recordChecked(false)
+      })
     return () => {
       live = false
     }
@@ -398,7 +402,7 @@ export function MigrationDetectionMount() {
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
     void (async () => {
-      await bootPriority.whenReady("migrationProbe")
+      await upgradeFirst.probeMayStart()
       if (cancelled) return
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
       if (cancelled) return
@@ -425,6 +429,7 @@ export function MigrationDetectionMount() {
         } else setCheckFailed(true)
       })
       .finally(() => {
+        upgradeFirst.probeAnswered()
         if (!cancelled) setRefreshing(false)
       })
     return () => {
