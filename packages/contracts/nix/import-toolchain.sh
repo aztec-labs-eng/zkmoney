@@ -25,6 +25,7 @@ await Promise.all(
     if (!response.ok) throw new Error(`${name}@${entry.version}: registry answered ${response.status}`)
     const { dist } = await response.json()
     if (dist.tarball !== entry.resolved) throw new Error(`${name}@${entry.version}: registry tarball ${dist.tarball}`)
+    if (!dist.integrity) throw new Error(`${name}@${entry.version}: registry gave no integrity`)
     // After `resolved`, where npm writes it.
     const fields = Object.entries(entry)
     fields.splice(fields.findIndex(([field]) => field === "resolved") + 1, 0, ["integrity", dist.integrity])

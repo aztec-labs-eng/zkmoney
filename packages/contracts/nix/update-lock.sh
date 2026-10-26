@@ -13,5 +13,6 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dirs="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@")"
 lock="$(nix_container lock "$dirs")"
-node -e 'process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]), null, 2) + "\n")' "$lock" >"$here/lock.json"
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(JSON.parse(process.argv[2]), null, 2) + "\n")' \
+  "$here/lock.json" "$lock"
 echo "wrote $here/lock.json"
