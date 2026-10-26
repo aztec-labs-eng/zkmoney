@@ -54,9 +54,10 @@ vi.mock("@obsidion/front-core", async () => ({
   WithdrawalStorage: { get: () => null },
 }))
 // The bell over this suite's operations, with no records and no notification state.
-vi.mock("../src/features/notifications/notifications", async () => {
+vi.mock("../src/platform/session", async () => {
   const { derived, memoryStore } = await import("@obsidion/front-core/dist/engine/store.js")
   const ops = await import("../src/features/operations/operations")
+  const { wallClock } = await import("../src/lib/clock")
   const none = { records: [], hydrated: true }
   const sources = derived([ops.endedOperations, ops.runningOperations] as const, (ended, running) => ({
     rows: [],
@@ -69,11 +70,16 @@ vi.mock("../src/features/notifications/notifications", async () => {
     operations: { ended, running },
     loaded: true,
   }))
-  return {
-    notificationSources: () => sources,
-    notificationRecords: memoryStore({ state: new Map(), events: new Map() }).readonly,
-    getNotifications: () => ({ markRead: state.markAllRead, dismiss: () => {} }),
+  const open = {
+    bell: derived([sources, wallClock] as const, (sources, now) => ({
+      sources,
+      state: new Map(),
+      events: new Map(),
+      now,
+    })),
+    notifications: { markRead: state.markAllRead, dismiss: () => {} },
   }
+  return { openedSession: memoryStore(open).readonly, useSession: () => open }
 })
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,

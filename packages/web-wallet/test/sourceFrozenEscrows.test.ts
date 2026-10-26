@@ -27,12 +27,14 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("../src/platform/storage/activity", () => ({
-  getActivity: () => ({
-    rows: {
-      get: () => {
-        h.reads++
-        return h.rows
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    activity: {
+      rows: {
+        get: () => {
+          h.reads++
+          return h.rows
+        },
       },
     },
   }),

@@ -1,6 +1,6 @@
 /**
- * The records the activity feed reads, as one store over the account's domain stores and the
- * shared clock.
+ * The records the activity feed reads, as stores over the session's domain stores, the records not
+ * yet moved onto persistent stores, and the shared clock.
  */
 import {
   UpgradeActivity,
@@ -11,11 +11,15 @@ import {
   refundsInFlight,
   legacyStore,
   syncCatchUp,
+  type Activity,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
+  type OldVersionWithdrawal,
+  type PendingRegistrationRecord,
   type ReadonlyStore,
   type Registrations,
+  type Requests,
   type Sourced,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -28,8 +32,7 @@ import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
-import { activityRows } from "../../platform/storage/activity"
-import { depositRecords, requestsView } from "../../platform/storage/requests"
+import { depositRecords } from "../../platform/storage/requests"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
@@ -49,29 +52,34 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   )
 }
 
+// A record source mirrors its list for the page's life, so each is built once per page.
 let withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>> | undefined
+let moves: ReadonlyStore<FeedSources["moves"]> | undefined
+let pending: ReadonlyStore<Loaded<PendingRegistrationRecord>> | undefined
+let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
 
 export const withdrawalRecords = () => (withdrawals ??= legacyRecords(getWithdrawalStore()))
+const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
+export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingStore()))
+const oldVersionWithdrawalRecords = () =>
+  (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
-let sources: ReadonlyStore<FeedSources> | undefined
-
-export function feedSources(): ReadonlyStore<FeedSources> {
-  if (sources) return sources
+export function feedSources(activity: Activity, requests: Requests): ReadonlyStore<FeedSources> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
   bridgeActivityFeed()
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
     get: refundsInFlight,
     subscribe: onRefundInFlightChanged,
   }
-  return (sources = derived(
+  return derived(
     [
-      activityRows,
-      requestsView,
+      activity.rows,
+      requests.view,
       depositRecords(),
       withdrawalRecords(),
       upgradesStore(),
-      legacyRecords(getSavingsMoveStore()),
-      legacyRecords(getOldVersionWithdrawalStore()),
+      savingsMoves(),
+      oldVersionWithdrawalRecords(),
       processingStates(depositRecords(), processingObserver()),
       refunds,
       syncCatchUp.status,
@@ -102,30 +110,29 @@ export function feedSources(): ReadonlyStore<FeedSources> {
       catchingUp: catching,
       now,
     }),
-  ))
+  )
 }
-
-let registrations: ReadonlyStore<Registrations["records"]> | undefined
 
 /** This wallet's registrations, live and replaced. */
 export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
-  return (registrations ??= derived(
-    [legacyRecords(getPendingStore()), replacedRegistrationRecords()] as const,
+  return derived(
+    [pendingRegistrations(), replacedRegistrationRecords()] as const,
     (pending, replaced) => [...pending.records, ...replaced.value],
-  ))
+  )
 }
 
-let contacts: ReadonlyStore<ContactActivitySources> | undefined
-
 /** What `recentContacts` reads: every interaction with a contact, whatever the feed shows. */
-export function contactActivity(): ReadonlyStore<ContactActivitySources> {
-  return (contacts ??= derived(
-    [activityRows, requestsView, depositRecords(), withdrawalRecords()] as const,
+export function contactActivity(
+  activity: Activity,
+  requests: Requests,
+): ReadonlyStore<ContactActivitySources> {
+  return derived(
+    [activity.rows, requests.view, depositRecords(), withdrawalRecords()] as const,
     (transactions, requests, deposits, burns) => ({
       transactions,
       requests,
       sipaDeposits: deposits.records,
       withdrawals: burns.records,
     }),
-  ))
+  )
 }

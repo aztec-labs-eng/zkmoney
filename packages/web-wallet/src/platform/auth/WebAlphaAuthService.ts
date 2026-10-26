@@ -75,6 +75,7 @@ import {
   writeSessionTuple,
   type CachedMsk,
 } from "../storage/activeStorage"
+import { activeAccount, closeSession, openSession } from "../session"
 import { walletStorage } from "../storage/walletStorage"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
@@ -891,14 +892,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * goes. Only the active tab opens the wallet database, so a plain removal is enough — no
    * cross-tab compare-and-remove.
    */
-  private dropInvalidCache(
+  private async dropInvalidCache(
     cache: CachedMsk,
     storageId: string | null,
     credentialId: string | null,
   ): Promise<void> {
     // Saved before the restore settles, so nothing after it reads the rejected session.
     if (storageId && cache.storageId === storageId && cache.credentialId === credentialId) {
-      return walletStorage.batch(() => clearActiveStorage())
+      await walletStorage.batch(() => clearActiveStorage())
+      // The rejected account's stores go; the page runs on the anonymous namespace.
+      closeSession()
+      return void openSession(activeAccount())
     }
     // A blob for another session, or one with no session at all: the blob goes, nothing else.
     return walletStorage.batch(() => clearCachedMsk())
@@ -1273,6 +1277,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
 
         if (leavesStale) this.staleRecords = true
+        openSession(activeAccount())
         this.epoch++
         this.restoreSuppressed = false
         this.msk = input.secretKey

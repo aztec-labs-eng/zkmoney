@@ -9,10 +9,9 @@ import {
   type Feed,
   type Registrations,
 } from "@obsidion/front-core"
-import { walletIdentity } from "../../features/identity/walletIdentity"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { feedSources, registrationRecords } from "./feedSources"
+import { useSession } from "../../platform/session"
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
@@ -29,8 +28,9 @@ export function useFeed({
   handle?: string
 } {
   const { contacts, hydrated, failed } = useContactsDirectory()
-  const records = useStore(registrationRecords())
-  const handle = useStore(walletIdentity(), (identity) => identity.value?.handle)
+  const session = useSession()
+  const records = useStore(session.registrations)
+  const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useAssetContext().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
@@ -65,5 +65,5 @@ export function useFeed({
     oldSavings,
     activeNetworkId,
   ])
-  return { feed: useStore(feedSources(), select), registrations: records, handle }
+  return { feed: useStore(session.feed, select), registrations: records, handle }
 }

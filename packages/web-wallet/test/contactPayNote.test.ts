@@ -75,7 +75,6 @@ vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../src/platform/storage/activity", () => ({ getActivity: () => h.activity }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpSender: () => ({}),
   getXmtpUiState: () => ({}),
@@ -93,7 +92,9 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
   resolveTagViaRegistry: async () => ({ status: "resolved" }),
 }))
-vi.mock("../src/platform/storage/requests", () => ({ getRequests: () => ({ add: h.requestAdd }) }))
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ activity: h.activity, requests: { add: h.requestAdd } }),
+}))
 
 const { runContactPay, RecipientNotUpgradedError } = await import(
   "../src/features/contacts/contactPay"

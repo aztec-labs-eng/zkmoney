@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TRANSACTIONS_STORAGE_KEY, TxInFlightError, trackSubmission } from "@obsidion/front-core"
-import { getActivity } from "../src/platform/storage/activity"
+import { activeAccount, closeSession, openSession } from "../src/platform/session"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { testWalletDbs } from "./support/fakeWalletDb"
 import {
@@ -33,7 +33,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  closeSession()
 })
+
+const activity = () => openSession(activeAccount()).activity
 
 describe("runOperation", () => {
   it("returns the flow's result even when the settle write fails, and stays unsettled", async () => {
@@ -288,7 +291,7 @@ describe("runBackgroundOperation", () => {
     await store.begin({ ...step, scope: null, background: true }, 9_000)
     await store.markProving("op-step")
     store.release("op-step")
-    await recoverInterrupted(10_000, 20_000)
+    await recoverInterrupted(activity(), 10_000, 20_000)
     expect(store.get("op-step")).toMatchObject({ state: "failed", cause: "interrupted" })
   })
 })
@@ -330,19 +333,27 @@ describe("recoverInterrupted", () => {
   const now = 20_000
 
   async function sendRow(operationId: string, txHash = "") {
-    const activity = getActivity()
-    await activity.insertPending({
+    const rows = activity()
+    await rows.insertPending({
       id: operationId,
       operationId,
       action: "send",
-      token: { address: "0x1", name: "DAI", symbol: "DAI", decimals: 18, logo: "", price: 1, amount: 1 },
+      token: {
+        address: "0x1",
+        name: "DAI",
+        symbol: "DAI",
+        decimals: 18,
+        logo: "",
+        price: 1,
+        amount: 1,
+      },
       amountAtomic: 10n ** 18n,
       timestamp: activeSince - 1,
       status: "pending",
       txHash,
       to: "0x2",
     })
-    return () => activity.latest(operationId)
+    return () => rows.latest(operationId)
   }
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
@@ -360,7 +371,7 @@ describe("recoverInterrupted", () => {
       } as Parameters<typeof withdrawals.create>[0])
     await seed("cut-off")
     await seed("sent", hash)
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(withdrawals.get("cut-off")?.phase).toBe("failed")
     expect(withdrawals.get("sent")?.phase).toBe("submitting")
   })
@@ -389,7 +400,7 @@ describe("recoverInterrupted", () => {
       activeSince + 1,
     )
     const row = await sendRow("old")
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(ops.get("old")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(ops.get("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(ops.get("never-proved")).toBeNull()
@@ -414,7 +425,7 @@ describe("recoverInterrupted", () => {
       phase: "submitting",
       startTime: activeSince - 5_000,
     } as Parameters<typeof withdrawals.create>[0])
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(row()).toMatchObject({ status: "pending", txHash: hash })
     expect(withdrawals.get("rep-burn")).toMatchObject({ phase: "submitting", l2TxHash: hash })
     expect(ops.get("rep")?.state).toBe("sent")
@@ -426,7 +437,7 @@ describe("recoverInterrupted", () => {
     await ops.markProving("rep2")
     ops.release("rep2")
     const row = await sendRow("rep2", hash)
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(ops.get("rep2")).toMatchObject({ state: "sent", txHash: hash })
     expect(row()?.status).toBe("pending")
   })
@@ -453,7 +464,7 @@ describe("recoverInterrupted", () => {
     await ops.begin({ operationId: "imported", flow: "send", summary: "$1", scope: null }, 1)
     await ops.markProving("imported")
     ops.release("imported")
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(failed).toBe(true)
     expect(ops.get("imported")).toMatchObject({ state: "sent", txHash: hash })
   })
@@ -464,7 +475,7 @@ describe("recoverInterrupted", () => {
     await ops.markProving("edge")
     ops.release("edge")
     await sendRow("edge", hash)
-    await recoverInterrupted(activeSince, now)
+    await recoverInterrupted(activity(), activeSince, now)
     expect(ops.get("edge")).toMatchObject({ state: "sent", txHash: hash })
   })
 })

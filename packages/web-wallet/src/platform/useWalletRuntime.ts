@@ -26,7 +26,7 @@ import { importHistoricActivityOnce } from "../features/migration/historicActivi
 import { upgradeFirst } from "../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
-import { getAccountKv, getActivity } from "./storage/activity"
+import { useSession } from "./session"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
 
@@ -49,6 +49,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
+  const { activity, kv } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -56,8 +57,6 @@ export function useWalletRuntime(enabled: boolean): void {
     if (!enabled || !tokenService || !obsidionWallet || !obsidionAccount) return
     if (!identity || !networkId || !currentNetwork) return
 
-    const activity = getActivity()
-    const kv = getAccountKv()
     const scan = createTransferScan({
       context: {
         accountAddress: identity.address,
@@ -141,5 +140,14 @@ export function useWalletRuntime(enabled: boolean): void {
       runtime.stop()
       scan.dispose()
     }
-  }, [enabled, tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
+  }, [
+    enabled,
+    tokenService,
+    obsidionWallet,
+    obsidionAccount,
+    currentNetwork,
+    contractService,
+    activity,
+    kv,
+  ])
 }

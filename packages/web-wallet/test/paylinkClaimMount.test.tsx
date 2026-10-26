@@ -32,13 +32,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {},
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDigest: "digest" }) }))
-// The activity store approves payers from the contact book, which reads this adapter.
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ nodeEndpointDigest: "digest" }),
+  onConfigBooted: () => () => {},
+}))
+// The session approves payers from the contact book, which reads this adapter.
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: async () => null },
 }))
 
 const { PaylinkClaimMount } = await import("../src/features/notifications/PaylinkClaimMount")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 const NETWORK_ID = `0x${"a".repeat(40)}`
 

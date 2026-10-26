@@ -1,7 +1,9 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { createMemoryKv } from "@obsidion/front-core"
 import { signOut } from "../src/features/identity/signOut"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
+import { closeSession, openSession, openedSession } from "../src/platform/session"
 import {
   getActiveStorageId,
   readCommittedSession,
@@ -13,6 +15,10 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 
 const dbs = testWalletDbs()
 const ADDR = "0xacct"
+
+// An account's session on its own memory: these commits build no stores on the wallet database.
+beforeEach(() => void openSession({ id: "page", prefix: "" }, createMemoryKv()))
+afterEach(closeSession)
 
 function gate() {
   let open!: () => void
@@ -137,8 +143,10 @@ describe("session commit against the wallet database", () => {
     expect(getActiveStorageId()).toBeNull()
   })
 
-  it("removes what it saved when its attempt is cancelled mid-save", async () => {
+  it("removes what it saved when its attempt is cancelled mid-save, and opens no session", async () => {
     const { service, input } = await setup()
+    closeSession()
+    const anonymous = openSession({ id: null, prefix: "" }, createMemoryKv())
     let live = true
     const held = holdNextWrite()
     const commit = service.commitSecret(input, () => live)
@@ -148,6 +156,7 @@ describe("session commit against the wallet database", () => {
     expect(await commit).toBe(false)
     expect(await service.getSecretKey()).toBeUndefined()
     expect(readCommittedSession()).toEqual({ storageId: null, credentialId: null, cache: null })
+    expect(openedSession.get()).toBe(anonymous)
   })
 
   it("puts back the session a cancelled switch replaced", async () => {

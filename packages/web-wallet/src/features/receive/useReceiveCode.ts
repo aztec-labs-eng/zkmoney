@@ -13,8 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { activityRows } from "../../platform/storage/activity"
-import { findRequest, getRequests, requestsView } from "../../platform/storage/requests"
+import { useSession } from "../../platform/session"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -69,6 +68,7 @@ export function useReceiveCode(enabled: boolean) {
   const { rollupAddress, obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()
+  const { activity, requests } = useSession()
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
@@ -111,12 +111,13 @@ export function useReceiveCode(enabled: boolean) {
             baseUrl: requestLinkOrigin(),
             ...args,
           },
-          getRequests(),
+          requests,
         )
       },
-      cancel: (requestId) => getRequests().cancel(requestId),
+      cancel: (requestId) => requests.cancel(requestId),
       paid: async (code) => {
-        if (findRequest(code.requestId)?.status === "fulfilled") return true
+        if (requests.view.get().find((r) => r.id === code.requestId)?.status === "fulfilled")
+          return true
         if (!code.address) return false
         const store = SIPADepositStore.get(webStorage)
         await store.load()
@@ -132,6 +133,7 @@ export function useReceiveCode(enabled: boolean) {
     contractService,
     tokenService,
     identity?.address,
+    requests,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
@@ -220,11 +222,11 @@ export function useReceiveCode(enabled: boolean) {
     if (!code || payment) return
     let done = false
     const check = async () => {
-      const row = requestsView.get().find((r) => r.id === code.requestId)
+      const row = requests.view.get().find((r) => r.id === code.requestId)
       if (done || row?.status !== "fulfilled") return
       done = true
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const receives = receivesForRequest(activityRows.get(), code.requestId)
+      const receives = receivesForRequest(activity.rows.get(), code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
       const payer = payerForPaidLink(row, receives, directory.current.contacts)
@@ -238,12 +240,12 @@ export function useReceiveCode(enabled: boolean) {
     const onChange = () =>
       void check().catch((err) => console.warn("[receive] payment read failed:", err))
     onChange()
-    const unsubscribe = requestsView.subscribe(onChange)
+    const unsubscribe = requests.view.subscribe(onChange)
     return () => {
       done = true
       unsubscribe()
     }
-  }, [code, payment, paid])
+  }, [code, payment, paid, activity, requests])
 
   const setAmount = useCallback(
     async (form: CodeForm) => {

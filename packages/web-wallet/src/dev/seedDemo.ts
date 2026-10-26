@@ -29,11 +29,10 @@ import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { getRequests } from "../platform/storage/requests"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { getActivity } from "../platform/storage/activity"
+import { activeAccount, openSession, session } from "../platform/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -142,7 +141,7 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
 
 /** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const activity = getActivity()
+  const { activity } = session()
   for (const row of rows) await activity.insertPending(row)
 }
 
@@ -157,7 +156,7 @@ async function seedContactsAndRequests(
   const contacts = ContactStorage.get(adapter, contactsWriteLock)
   await contacts.initialize()
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const requests = getRequests()
+  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
@@ -221,6 +220,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
+  openSession(activeAccount())
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
