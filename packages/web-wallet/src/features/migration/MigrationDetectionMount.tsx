@@ -1809,16 +1809,17 @@ export function MigrationDetectionMount() {
         }
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  // A queue's records stand until its dialog closes: the check after the run reads no phase.
+  const queued = flowRun ? queueRecords : undefined
   const steps = upgradeSteps(
-    runActive && queueRecords ? queueRecords.map((record) => record?.phase) : [runPhase],
+    queued ? queued.map((record) => record?.phase) : [runPhase],
     !(flowRun ? updatesAccount : updateFollowed),
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
-  const drawn =
-    runActive && queueRecords
-      ? queueProgress(queueRecords, flowApprovals, updating)
-      : upgradeProgress(runPhase, flowApprovals, updating)
+  const drawn = queued
+    ? queueProgress(queued, flowApprovals, updating)
+    : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
   if (celebrate) {
