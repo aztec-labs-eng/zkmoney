@@ -17,9 +17,9 @@ import {
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
   deploymentSipaRoute,
+  legacyStore,
   registrationUiState,
   resumeOxideRegistration,
-  storeFromKey,
   type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
@@ -140,7 +140,16 @@ let replaced: ReadonlyStore<Sourced<PendingRegistrationRecord[]>> | undefined
 
 /** The replaced registrations, read again on every write. */
 export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
-  return (replaced ??= storeFromKey(walletStorage, REPLACED_KEY, decodeReplaced))
+  return (replaced ??= legacyStore(
+    {
+      read: replacedRegistrations,
+      subscribe: (onChange) =>
+        walletStorage.onCommit((ops) => {
+          if (ops.some(([key]) => key === REPLACED_KEY)) onChange()
+        }),
+    },
+    [],
+  ))
 }
 
 /**

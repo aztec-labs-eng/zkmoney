@@ -1,4 +1,4 @@
-import { storeFromKey, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
+import { legacyStore, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { walletStorage } from "../../platform/storage/walletStorage"
@@ -45,7 +45,16 @@ let identity: ReadonlyStore<Sourced<WalletIdentity | null>> | undefined
 
 /** The identity, read again on every write. */
 export function walletIdentity(): ReadonlyStore<Sourced<WalletIdentity | null>> {
-  return (identity ??= storeFromKey(walletStorage, STORAGE_KEY, decodeIdentity))
+  return (identity ??= legacyStore(
+    {
+      read: () => loadWalletIdentity(),
+      subscribe: (onChange) =>
+        walletStorage.onCommit((ops) => {
+          if (ops.some(([key]) => key === STORAGE_KEY)) onChange()
+        }),
+    },
+    null,
+  ))
 }
 
 /**
