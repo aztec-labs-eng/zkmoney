@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
@@ -39,7 +40,8 @@ describe("build_contracts.sh", () => {
   // A checkout whose toolchain, VK generator and nix/build.sh are stubs that log their calls; build.sh also records
   // the spec and writes the outputs Nix would for golden_ticket.
   beforeAll(() => {
-    fixture = mkdtempSync(join(tmpdir(), "build-contracts-"))
+    // Resolved, as the script's `git rev-parse --show-toplevel` is: macOS's tmpdir() is under a symlink.
+    fixture = realpathSync(mkdtempSync(join(tmpdir(), "build-contracts-")))
     run(["-c", "git init -q"], fixture)
     write(
       "package.json",
