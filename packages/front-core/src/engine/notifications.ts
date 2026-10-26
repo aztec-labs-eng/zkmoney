@@ -207,7 +207,10 @@ export function createNotifications(kv: KvStore): Notifications {
 
   /** Returns whether the id changed. */
   const change = (id: string, next: NotificationChange): boolean => {
-    const after = notificationTransition({ id, state: state.get(id), event: events.get(id) }, next)
+    const after = notificationTransition(
+      { id, state: state.latest(id), event: events.latest(id) },
+      next,
+    )
     if (!after) return false
     if (after.state) state.put(id, after.state)
     else state.remove(id)
@@ -223,10 +226,10 @@ export function createNotifications(kv: KvStore): Notifications {
     })
 
   return {
-    state: state.records,
-    events: events.records,
+    state,
+    events,
     ready: Promise.all([state.ready, events.ready]).then(() => undefined),
-    has: (id) => events.records.get().has(id),
+    has: (id) => events.get().has(id),
     markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
     dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
     record: (event) => each([event.id], { type: "recorded", event }),
@@ -236,15 +239,15 @@ export function createNotifications(kv: KvStore): Notifications {
       apply(() => {
         const live = new Set(listed.map((entry) => entry.id))
         for (const id of retired) change(id, { type: "retired", listed: live.has(id) })
-        const known = (id: string) => !!state.get(id)
+        const known = (id: string) => !!state.latest(id)
         for (const entry of listed) {
           change(entry.id, { type: "listed", at: now, old: isOld(entry, known, now) })
         }
         if (!complete) return
         // Events are always listed, so the limit drops only rows whose records are gone. Rows as
         // last written: the saved ones and those this pass stamps.
-        const ids = new Set([...state.records.get().keys(), ...live])
-        const rows = [...ids].flatMap((id) => state.get(id) ?? [])
+        const ids = new Set([...state.get().keys(), ...live])
+        const rows = [...ids].flatMap((id) => state.latest(id) ?? [])
         let over = rows.length - NOTIFICATION_LIMIT
         const oldest = rows
           .filter((row) => !live.has(row.id))
