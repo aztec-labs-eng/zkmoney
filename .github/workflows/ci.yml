@@ -118,7 +118,7 @@ jobs:
           echo "tier=$tier" >> "$GITHUB_OUTPUT"
           echo "CI tier: \`$tier\`${reason:+, because of $reason} ([docs/ci-test-tiers.md](https://github.com/$GITHUB_REPOSITORY/blob/next/docs/ci-test-tiers.md))" >> "$GITHUB_STEP_SUMMARY"
 
-      # Shadow mode: the selection reaches job summaries and the miss check below, and runs nothing.
+      # The PR tier's web E2E smoke runs this selection; a full run checks it for misses below.
       # A PR reads its base branch's map, falling back to next's (docs/ci-test-tiers.md#coverage-map).
       - name: Select suites from the coverage map
         id: coverage
@@ -239,10 +239,10 @@ jobs:
           path: map/e2e-coverage-map.json
           retention-days: 30
 
-  # Shadow check: a suite that fails on a full run with a diff, outside the coverage selection, is a
-  # miss the selector would have let through (docs/ci-test-tiers.md#coverage-map). Outside `gate`.
+  # A suite that fails on a full run with a diff, outside the coverage selection, is a miss the PR
+  # tier would have let through (docs/ci-test-tiers.md#coverage-map). Outside `gate`.
   e2e-coverage-shadow:
-    name: E2E coverage shadow check
+    name: E2E coverage miss check
     needs: [plan, sandbox-tests]
     if: >-
       always() && needs.plan.outputs.tier == 'full' && needs.plan.outputs.coverage_selection != '' &&

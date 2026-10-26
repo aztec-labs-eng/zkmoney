@@ -344,3 +344,36 @@ test("only a measured run with a failure and complete results counts toward enfo
   assert.equal(coverageCheck(selection, failing.slice(1)).sample, false)
   assert.match(describeCoverageCheck(coverageCheck(selection, passed)), /does not count/)
 })
+
+test("smoke runs the coverage selection when a map was read", () => {
+  const changed = plan(["packages/web-wallet/src/Pay.tsx"])
+  const selection = { fullReason: null, suites: ["payments-send", "payments-paylink"] }
+  const matrix = ciMatrix("smoke", changed, selection)
+  assert.deepEqual(
+    matrix.map((job) => [job.name, job.suites]),
+    [
+      ["smoke", "payments-send"],
+      ["expiry", ""],
+    ],
+  )
+  assert.match(describeMatrix(matrix, "smoke", changed, selection), /coverage map selects/)
+
+  const unknown = { fullReason: "x.ts is not in the coverage map", suites: [] }
+  assert.deepEqual(
+    ciMatrix("smoke", changed, unknown).map((job) => job.name),
+    ["ordinary", "expiry", "migration"],
+  )
+  assert.match(
+    describeMatrix(ciMatrix("smoke", changed, unknown), "smoke", changed, unknown),
+    /because of x.ts/,
+  )
+})
+
+test("smoke without a map keeps selecting by changed specs", () => {
+  const changed = plan(["packages/web-wallet/src/App.tsx"])
+  const noMap = coverageSelection(changed, undefined, now)
+  assert.deepEqual(ciMatrix("smoke", changed, noMap), ciMatrix("smoke", changed))
+  assert.deepEqual(ciMatrix("smoke", changed, undefined), [
+    { name: "smoke", mode: "canary", specs: "", suites: "" },
+  ])
+})

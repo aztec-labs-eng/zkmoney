@@ -35,8 +35,8 @@ on:
     # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
     inputs:
-      # `smoke` reads `plan` to run the canaries plus the changed suites, or the complete group when
-      # the diff reaches every suite (packages/e2e-harness/src/ci-matrix.mjs).
+      # `smoke` reads `plan` and `coverage_selection` to run the canaries plus the selected suites, or
+      # the complete group when the diff reaches every suite (packages/e2e-harness/src/ci-matrix.mjs).
       e2e_mode:
         type: string
         default: shared
@@ -55,7 +55,7 @@ on:
       coverage:
         type: boolean
         default: false
-      # The shadow coverage selection from ci.yml's plan job, for the job summary.
+      # The coverage selection from ci.yml's plan job, which `smoke` runs.
       coverage_selection:
         type: string
         default: ""

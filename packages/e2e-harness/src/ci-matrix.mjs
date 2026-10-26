@@ -48,6 +48,8 @@ export function fullReason(plan) {
   return null
 }
 
+export const NO_MAP = "no coverage map"
+
 /** A suite entry older than this no longer describes the code it ran against. */
 export const COVERAGE_MAX_AGE_DAYS = 14
 /** A map whose last capture is older than this means the nightly recording stopped. */
@@ -112,7 +114,7 @@ export function coverageSelection(
   for (const path of plan.changedFiles)
     for (const [rule, matches] of coverageBlindInputs)
       if (matches(path)) return full(`${rule} ${path}, which coverage cannot see`)
-  if (map?.version !== 1) return full("no coverage map")
+  if (map?.version !== 1) return full(NO_MAP)
   const age = (now - Date.parse(map.captured)) / DAY
   if (!(age <= maxAgeDays))
     return full(
@@ -174,12 +176,12 @@ export function coverageSelection(
   }
 }
 
-/** The coverage selection as Markdown for a job summary. Shadow mode: it changes nothing. */
+/** The coverage selection as Markdown for a job summary. */
 export function describeCoverage(selection) {
   const total = suites.filter((suite) => suite.phase !== "preflight").length
   const share = `${HOT_FILE_SHARE * 100}%`
   return [
-    "### Coverage selection (shadow, runs nothing)",
+    "### Coverage selection",
     "",
     selection.fullReason
       ? `Would run the full inventory, because of ${selection.fullReason}.`
@@ -271,21 +273,33 @@ function resultFiles(dir) {
   }
 }
 
+// Without a map the PR tier keeps selecting by changed specs, which needs no measurement.
+const usable = (selection) => selection && selection.fullReason !== NO_MAP
+
+/** Why a pull request runs the complete web E2E inventory, or null when smoke covers it. */
+export function smokeFullReason(plan, selection) {
+  return fullReason(plan) ?? (usable(selection) ? selection.fullReason : null)
+}
+
 /**
  * The web-wallet-e2e matrix: clock-safe groups get independent stacks; migration replaces them.
- * `smoke` runs the canaries plus every suite whose spec the plan changes, and falls back to the
- * complete inventory when `fullReason` names a cause.
+ * `smoke` runs the canaries plus the coverage selection, or plus every suite whose spec the plan
+ * changes when no map was read. It falls back to the complete inventory when `smokeFullReason`
+ * names a cause.
  */
-export function ciMatrix(mode = "shared", plan) {
+export function ciMatrix(mode = "shared", plan, selection) {
   if (!["canary", "shared", "smoke"].includes(mode)) throw new Error(`Unknown E2E mode: ${mode}`)
   validateSuites()
   if (mode === "shared") return shared()
   if (mode === "canary")
     return [{ name: "canary", mode: "canary", specs: "", suites: "" }, migration()]
-  if (fullReason(plan)) return shared()
+  if (smokeFullReason(plan, selection)) return shared()
 
+  const chosen = usable(selection) ? new Set(selection.suites) : null
   const changed = new Set(plan.changedFiles)
-  const touched = suites.filter((suite) => changed.has(suiteFile(suite)))
+  const touched = suites.filter((suite) =>
+    chosen ? chosen.has(suite.id) : changed.has(suiteFile(suite)),
+  )
   const extra = touched.filter((suite) => suite.phase === "ordinary" && !suite.canary)
   return [
     { name: "smoke", mode: "canary", specs: "", suites: extra.map((suite) => suite.id).join(" ") },
@@ -297,7 +311,7 @@ export function ciMatrix(mode = "shared", plan) {
 }
 
 /** The suites a matrix runs and defers, as Markdown for a job summary. */
-export function describeMatrix(matrix, mode, plan) {
+export function describeMatrix(matrix, mode, plan, selection) {
   const run = new Set()
   for (const job of matrix) {
     for (const suite of suites) {
@@ -313,12 +327,14 @@ export function describeMatrix(matrix, mode, plan) {
   }
   const scheduled = suites.filter((suite) => suite.phase !== "preflight")
   const deferred = scheduled.filter((suite) => !run.has(suite.id)).map((suite) => suite.id)
-  const reason = mode === "smoke" ? fullReason(plan) : null
+  const reason = mode === "smoke" ? smokeFullReason(plan, selection) : null
   const tier =
     mode !== "smoke"
       ? `\`${mode}\` mode`
       : reason
       ? `full inventory, because of ${reason}`
+      : usable(selection)
+      ? "smoke: canaries plus the suites the coverage map selects"
       : "smoke: canaries plus changed suites"
   return [
     `### Web E2E: ${tier}`,
@@ -377,12 +393,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       )
     process.exit(0)
   }
-  const matrix = ciMatrix(mode, plan)
   const selection = readJson(option("--coverage"))
+  const matrix = ciMatrix(mode, plan, selection)
   if (summaryIndex >= 0)
     appendFileSync(
       rest[summaryIndex + 1],
-      describeMatrix(matrix, mode, plan) + (selection ? describeCoverage(selection) : ""),
+      describeMatrix(matrix, mode, plan, selection) +
+        (selection ? describeCoverage(selection) : ""),
     )
   console.log(JSON.stringify(matrix))
 }

@@ -36,7 +36,7 @@ Two facts follow. First, every web-wallet change pays about 25 minutes for 32 su
 
 | Tier | When | Web E2E | Metadata migration |
 | --- | --- | --- | --- |
-| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. | `settlement` |
+| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus the suites the [coverage map](#coverage-map) selects. Without a map, every suite whose spec file the diff changes. | `settlement` |
 | `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | Every mode, adding `two-rollup-frozen` and `v5-frozen` |
 
 Only these two suites change between tiers. Package tasks, Postgres, SDK sandbox, FPC and front-core anvil keep their existing graph selection in both tiers. Every environment suite, metadata migration included, still runs only when the diff reaches its `@obsidion/ci-*` owner.
@@ -107,7 +107,7 @@ The map does not cover:
 
 A selector must treat those as unknown and fail open. It must not skip a suite on the map alone until a shadow comparison against full runs has measured its misses.
 
-### Shadow selection
+### Coverage selection
 
 `ci.yml`'s plan job downloads the newest map for the base branch, or for `next` when the base has none. `ci-matrix.mjs coverage` then selects suites for the diff:
 
@@ -119,9 +119,13 @@ A selector must treat those as unknown and fail open. It must not skip a suite o
 - The SDK relayer suites run when the plan affects `@obsidion/sdk`.
 - No map, or a `full-reason` from the tier rules, selects the full inventory.
 
-The selection runs nothing. The `E2E Suite Map` summary shows it beside the suites that actually ran. On a full run with a diff, such as a push to `next`, the `E2E coverage shadow check` job compares it with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. A rerun counts only each suite's latest result. When a suite has no result, the summary says the comparison is incomplete. The job is outside `gate`.
+The PR tier's web E2E smoke runs the canaries plus this selection. A selection that fails open runs the complete web E2E inventory, but leaves the metadata-migration tier unchanged. Without a map, smoke selects by changed specs. The `E2E Suite Map` summary shows the selection and the suites that ran.
 
-The selector earns the right to skip suites when it meets the [enforcement rule](#enforcement-rule), and the fallback rate leaves a saving worth taking.
+On a full run with a diff, such as a push to `next`, the `E2E coverage miss check` job compares the selection with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. A rerun counts only each suite's latest result. When a suite has no result, the summary says the comparison is incomplete. The job is outside `gate`.
+
+On a full run with a diff, such as a push to `next`, the `E2E coverage miss check` job compares the selection with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. The job is outside `gate`.
+
+Merge this selection only after it meets the [enforcement rule](#enforcement-rule) and the fallback rate leaves a saving worth taking. Until the merge queue exists, the miss check and the nightly run are the only protection against a miss.
 
 ### Selection guards
 
@@ -158,6 +162,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | 3 | Run only the settlement metadata-migration mode on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
 | 4 | Record the coverage map on the nightly run. | It only measures. No run selects suites from it yet. |
 | 5 | Compute the coverage selection on every run in shadow mode, and report misses on full runs. | It reports only. The suites that run do not change. |
+| 6 | Run the coverage selection on the PR tier. | Merge it only after the shadow runs measure it. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 
