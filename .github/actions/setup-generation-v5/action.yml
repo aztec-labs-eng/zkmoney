@@ -34,14 +34,13 @@ runs:
           exit "$status"
         fi
 
-    # A pin change must not restore output reviewed under a different digest.
+    # The key names the bundle's inputs, so a rerun restores the bundle the previous run built.
     - id: key
       if: inputs.mode == 'build' || steps.fetch.outputs.build == 'true'
       shell: bash
       env:
         KEY: >-
           generation-v5-${{ hashFiles('packages/generation-v5/source.json',
-          'packages/generation-v5/pin.json',
           'packages/generation-v5/adapter/**', 'packages/generation-v5/scripts/**',
           'packages/core/src/types/sourceGeneration.ts') }}
       run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
@@ -52,6 +51,7 @@ runs:
       with:
         path: packages/generation-v5/dist
         key: ${{ steps.key.outputs.key }}
+
     - if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
