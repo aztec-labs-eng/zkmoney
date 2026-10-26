@@ -337,6 +337,12 @@ const continueButton = () =>
   [...document.querySelectorAll("button")].find((b) =>
     b.textContent?.startsWith("Continue approving"),
   )
+/** The Upgrading page's steps, as title and state. */
+const upgradeSteps = () =>
+  [...document.querySelectorAll('[data-testid="cutover-steps"] li')].map((li) => [
+    li.querySelector("b")?.textContent,
+    li.getAttribute("data-state"),
+  ])
 /** Continues a stopped run, through 2 Sign when S1 starts it again. */
 async function continueStopped() {
   const start = !!button("Start again")
@@ -806,6 +812,59 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await continueStopped()
       // One approval of three: the ring's share of the approvals.
       expect(detectedModal()?.textContent).toContain("11%")
+    })
+
+    it("shows the account's update first, then the old version's withdrawal, as the queue sends", async () => {
+      both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
+      const sending: Record<string, Record<string, unknown>> = {}
+      const listeners: (() => void)[] = []
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => sending[historic.portal] ?? null,
+          subscribe: (listener: () => void) => {
+            listeners.push(listener)
+            return () => {}
+          },
+        },
+        service,
+      }))
+      const send = (portal: string, phase: string) => {
+        sending[portal] = { phase, plan: "signed" }
+        for (const listener of listeners) listener()
+      }
+      let registered!: () => void
+      h.runMetadata.mockImplementation(
+        async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
+          if (opts.observeOnly || opts.promptless) return untilAborted(opts.signal)
+          if (opts.prepareOnly) return { plan: "signed", phase: "broadcasting" }
+          if (c.historic.portal === old.portal) {
+            send(old.portal, "recovering")
+            return untilAborted(opts.signal)
+          }
+          send(current.portal, "subscribing")
+          await new Promise<void>((resolve) => (registered = resolve))
+          send(current.portal, "arriving")
+          return sending[current.portal]
+        },
+      )
+      await render()
+      await continueStopped()
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "active"],
+        ["Withdraw from old wallet", "pending"],
+        ["Deposit to new wallet", "pending"],
+      ])
+      expect(detectedModal()?.textContent).toContain("Updating")
+      await act(async () => registered())
+      expect(upgradeSteps()).toEqual([
+        ["Update your account", "done"],
+        ["Withdraw from old wallet", "active"],
+        ["Deposit to new wallet", "pending"],
+      ])
     })
 
     it("queues a registration run its follower left stopped ahead of an old version's run that stopped after it", async () => {
@@ -2260,6 +2319,17 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await startUpgrade()
   }
 
+  it("starts an upgrade that only moves funds at the withdrawal: the account is already updated", async () => {
+    runTo(null, false)
+    await move()
+    expect(upgradeSteps()).toEqual([
+      ["Update your account", "done"],
+      ["Withdraw from old wallet", "active"],
+      ["Deposit to new wallet", "pending"],
+    ])
+    expect(detectedModal()?.textContent).toContain("Withdrawing")
+  })
+
   it("asks to keep zk.money open before and once a run starts, and saves what the start was quoted", async () => {
     quote.mockResolvedValue({
       movable: 20n * 10n ** 18n,
@@ -2730,6 +2800,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await render()
     expect(detectedModal()?.textContent).toContain("Finish your upgrade")
     expect(detectedModal()?.textContent).toContain("Did not complete")
+    expect(upgradeSteps()).toEqual([
+      ["Update your account", "done"],
+      ["Withdraw from old wallet", "done"],
+      ["Deposit to new wallet", "active"],
+    ])
     await act(async () => button("Resume")!.click())
     expect(h.runMetadata).toHaveBeenCalled()
     expect(detectedModal()?.textContent).not.toContain("Finish your upgrade")
