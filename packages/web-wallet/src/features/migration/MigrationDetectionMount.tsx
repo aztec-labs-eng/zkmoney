@@ -1330,13 +1330,6 @@ export function MigrationDetectionMount() {
       setSignOpen(true)
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
-  // 2 Sign opened while the check ran: an answer with nothing to offer closes it, and a failed check
-  // shows the dialog's retry.
-  useEffect(() => {
-    if (!signOpen || flowRun) return
-    if (state === "none" || state === "finishing" || state === "failed") setSignOpen(false)
-    if (state === "failed") setRequested(true)
-  }, [signOpen, flowRun, state])
   // Any finished upgrade, a followed run's too.
   useEffect(() => {
     if (state === "none" || metadataRecord?.phase === "done")
@@ -1905,9 +1898,7 @@ export function MigrationDetectionMount() {
           ? flowApprovals
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
-      disabled={
-        busy || figurePending || sourceFollowed || !networkReady || !source || state === "checking"
-      }
+      disabled={busy || figurePending || sourceFollowed || !networkReady}
       updateOnly={queuesUpdateOnly}
       onSign={() => {
         setRequested(false)
@@ -1978,20 +1969,18 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
-  // 2 Sign opened while the check runs stays up until it answers.
-  const checking = expected || (signOpen && state === "checking")
-  if ((choose || checking) && !withdrawing && !actionAsked) {
+  if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
-        balance={checking ? (quoted ? balance : probeBalance) : balance}
+        balance={expected ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
         waiting={networkWait}
-        checking={checking}
+        checking={expected}
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={
           updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
         }
-        overlay={(signOpen || (!checking && requested)) && sign}
+        overlay={!expected && (signOpen || requested) && sign}
       />
     )
   }

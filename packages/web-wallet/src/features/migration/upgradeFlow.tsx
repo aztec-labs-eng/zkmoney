@@ -114,7 +114,7 @@ export function UpgradeChoose(props: {
   onWithdraw?: () => void
   /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
   waiting?: { until: string }
-  /** The check that offers the upgrade is still running: Upgrade opens 2 Sign, which waits for it. */
+  /** The check that offers the upgrade is still running, so neither choice can start yet. */
   checking?: boolean
   overlay?: ReactNode
 }) {
@@ -128,9 +128,14 @@ export function UpgradeChoose(props: {
         testId="cutover-choose"
         footer={
           <div className="ww-cutover__actions">
+            {props.checking && (
+              <span className="ww-cutover__caption" role="status">
+                {chooseCopy.syncing}
+              </span>
+            )}
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
-              isDisabled={!!waiting}
+              isDisabled={!!waiting || !!props.checking}
               testId="cutover-upgrade"
               onClick={props.onUpgrade}
             />
