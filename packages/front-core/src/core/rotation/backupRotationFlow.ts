@@ -753,7 +753,14 @@ export async function moveRotation(
           })),
         )
       }
-      run = { ...run, m: kept.length + recut.length, depositBound, chunks: [...kept, ...recut] }
+      run = {
+        ...run,
+        m: kept.length + recut.length,
+        depositBound,
+        // A decline holds only over a chunk still to send.
+        declined: recut.length > 0 ? run.declined : undefined,
+        chunks: [...kept, ...recut],
+      }
       runs = [...runs.slice(0, -1), run]
       current = await save(deps, current, write(current, { move: { runs } }))
     }

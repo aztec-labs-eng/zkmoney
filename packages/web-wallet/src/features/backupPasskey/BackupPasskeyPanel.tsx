@@ -310,12 +310,14 @@ export function BackupPasskeyPanel({
   }, [deps, resumable, key, resumeRun])
 
   // A step waiting on the chain, a resume that failed, and a park the chain alone can lift are asked
-  // again after a while; the funding and a declined prompt wait for the user.
+  // again after a while, never during a step the user started; the funding and a declined prompt
+  // wait for the user. A declined wait the record no longer shows was lifted by a retry.
   const wait = resume?.wait
   const parked = record.attention === "route" || record.attention === "stranded"
-  const userWait = wait === "funding" || wait === "declined"
+  const declinedMove = moveDeclined(record)
+  const userWait = wait === "funding" || (wait === "declined" && declinedMove)
   const again =
-    resume !== undefined && (resume.again || (wait !== undefined && !userWait) || parked)
+    !busy && resume !== undefined && (resume.again || (wait !== undefined && !userWait) || parked)
   useEffect(() => {
     if (!again) return
     const timer = setTimeout(() => setResumeRun((n) => n + 1), pollMs)
@@ -332,8 +334,7 @@ export function BackupPasskeyPanel({
     ) : (
       errorLine(stepError.error)
     ))
-  const declinedMove = moveDeclined(record)
-  const error = stepLine ?? resume?.error ?? (declinedMove ? panelCopy.declined : undefined)
+  const error = stepLine ?? (declinedMove ? panelCopy.declined : resume?.error)
   const checkAgain = () => {
     setStepError(undefined)
     setResumeRun((n) => n + 1)
@@ -343,12 +344,7 @@ export function BackupPasskeyPanel({
       await cancelRotation(deps, record)
       onCancelled()
     })
-  const retry = () =>
-    run(async () => {
-      await retryMove(deps, record)
-      // The resume held is for the record before the retry.
-      setResumeRun((n) => n + 1)
-    })
+  const retry = () => run(() => retryMove(deps, record))
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)

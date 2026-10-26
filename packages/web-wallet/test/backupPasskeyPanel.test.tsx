@@ -182,6 +182,14 @@ const FIRST_HASH = word(0x101)
 const DONE_LINE = "Your backup passkey is ready."
 const DECLINED = "The passkey request was closed or timed out."
 
+/** Past the re-root, its funding swept, with nothing moved yet. */
+const rerooted = () =>
+  signedRecord({
+    phase: "rerooted",
+    ...sent(5, { outcome: "swept" }),
+    sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
+  })
+
 /** Finalizes every transaction the fake node holds, until the record is done or `cap` rounds pass. */
 async function settleMove(made: Made, cap = 40) {
   for (let i = 0; i < cap; i++) {
@@ -497,16 +505,12 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     const send = made.deps.move.send as ReturnType<typeof vi.fn>
     send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    await made.store.put(
-      signedRecord({
-        phase: "rerooted",
-        ...sent(5, { outcome: "swept" }),
-        sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
-      }),
-    )
+    await made.store.put(rerooted())
     await render(made, false)
     await untilText(DECLINED)
+    const checks = (made.deps.verify as ReturnType<typeof vi.fn>).mock.calls.length
     await flush(5)
+    expect(made.deps.verify).toHaveBeenCalledTimes(checks)
     expect(send).toHaveBeenCalledTimes(1)
     expect(errorText()).toBe(DECLINED)
     await act(async () => root.unmount())
@@ -518,6 +522,25 @@ describe("BackupPasskeyPanel", () => {
     await click("Try again")
     expect(send).toHaveBeenCalledTimes(2)
     expect(errorText()).toBe("")
+    await settleMove(made)
+    expect((await made.store.get(OWNER))?.phase).toBe("done")
+  })
+
+  it("keeps watching a retried chunk whose send failed after its hash", async () => {
+    const made = makeFlowDeps()
+    const send = made.deps.move.send as ReturnType<typeof vi.fn>
+    const late = word(0x1f0)
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(async (_token: string, _amount: bigint, onTxHash) => {
+      await onTxHash(late, { expiresAtMs: 5000 })
+      made.world.receipts.set(late, receipt(TxStatus.PENDING))
+      throw new Error("wait timed out")
+    })
+    await made.store.put(rerooted())
+    await render(made, false)
+    await untilText(DECLINED)
+    await click("Try again")
+    expect(send).toHaveBeenCalledTimes(2)
     await settleMove(made)
     expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
