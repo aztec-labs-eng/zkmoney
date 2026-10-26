@@ -97,6 +97,28 @@ describe("depositDetailOffer", () => {
     ).toBeNull()
     expect(depositDetailOffer({ ...stuck, phase: "broadcast", amount: "0" }, at)).toBeNull()
   })
+
+  it("offers nothing on a backup passkey's deposit address, whose panel recovers it", () => {
+    const origin = {
+      protocol: "account",
+      sipaFactory: "0x00000000000000000000000000000000000000fa",
+      implementation: "0x00000000000000000000000000000000000000f1",
+      intentHash: `0x${"04".repeat(32)}`,
+      rollupVersion: "6",
+      resweepable: false,
+      recoveryAccount: "0x00000000000000000000000000000000000000a1",
+      recoveryCommitment: `0x${"05".repeat(32)}`,
+      accountFactory: "0x00000000000000000000000000000000000000af",
+      forwardingTable: "0x00000000000000000000000000000000000000f7",
+    } as const
+    const at = { processing: cleared, now: NOW }
+    for (const record of [stuck, fresh]) {
+      const rotation = { ...record, recoveryAddress: "", origin, intent: "user-op" as const }
+      expect(depositDetailOffer({ ...rotation, intent: undefined }, at)).not.toBeNull()
+      expect(depositExitOffer(rotation, at)).toBeNull()
+      expect(depositDetailOffer(rotation, at)).toBeNull()
+    }
+  })
 })
 
 describe("registrationTagForDeposit", () => {

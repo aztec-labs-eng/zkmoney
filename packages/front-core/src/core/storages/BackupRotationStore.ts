@@ -4,6 +4,7 @@ import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { RecordStorage } from "../services/bridge/RecordStorage.js"
+import type { SipaOrigin } from "../services/deposits/SIPADepositStore.js"
 import { BACKUP_ROTATION_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
@@ -164,6 +165,26 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
   }
 }
 
+/** The deposit address's CREATE2 origin: what the account's recovery deploys and signs over with the salt. */
+export function rotationDepositOrigin(
+  rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
+  factories: { sipaFactory: Address; accountFactory: Address },
+): SipaOrigin {
+  const { deployArgs } = rotation
+  return {
+    protocol: "account",
+    sipaFactory: factories.sipaFactory,
+    implementation: deployArgs.implementation,
+    intentHash: deployArgs.intentHash,
+    recoveryCommitment: deployArgs.recoveryCommitment,
+    rollupVersion: deployArgs.rollupVersion,
+    resweepable: deployArgs.resweepable,
+    forwardingTable: deployArgs.forwardingTable,
+    recoveryAccount: rotation.owner,
+    accountFactory: factories.accountFactory,
+  }
+}
+
 /** A record stripped of what the sdk's rotation needs cannot be checked or swept again. */
 export class RotationStrippedError extends Error {
   constructor(readonly field: "salt" | "signature" | "envelope") {
@@ -296,6 +317,7 @@ export interface BackupRotationRecord {
   sweep?: { index: string; blockHash: Hex; credited: string }
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
+  /** The L1 transaction that sent the deposit address's money back out. */
   recovery?: { txHash: Hex }
   /** The re-root's checkpoints, each written as it completes. */
   reroot?: { batch?: Hex; switched?: boolean; rebound?: boolean; receiveCode?: boolean }

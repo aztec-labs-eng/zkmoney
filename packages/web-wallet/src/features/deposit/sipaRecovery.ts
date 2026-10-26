@@ -493,10 +493,13 @@ async function registrationCandidate(
 }
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
-export async function readStrandedToken(
-  sipa: Address,
-  token: Address,
-): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
+export interface StrandedToken {
+  record: SIPADepositRecord
+  token: SipaFundingToken
+  balance: string
+}
+
+export async function readStrandedToken(sipa: Address, token: Address): Promise<StrandedToken> {
   const config = getConfig()
   const store = SIPADepositStore.get(new WebStorageAdapter())
   const stored = async () => {

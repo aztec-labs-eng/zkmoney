@@ -142,22 +142,31 @@ export const panelCopy = {
   credentialIdTooLong:
     "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
   declined: "The passkey request was closed or timed out.",
+  recover: "Recover funds",
 }
+
+const recoveryLine = "Recover it to an Ethereum address, which needs ETH for gas."
+const recoverySent =
+  "Recovery sent. It completes once Ethereum finalizes it, which can take up to 20 minutes."
 
 /**
  * What each attention state says and what the user can do about it from here. Once funded, only
- * the settlement can move the attempt on, so a funded state offers no action beyond running a
- * paused move again; dropping the attempt is offered only where the flow allows it.
+ * the settlement can move the attempt on, so a funded state offers no action beyond recovering a
+ * held funding and running a paused move again; dropping the attempt is offered only where the
+ * flow allows it.
  */
 export function attentionCopy(
   reason: BackupRotationAttention,
   record: BackupRotationRecord,
-): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver")[] } {
+): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver" | "recover")[] } {
   switch (reason) {
+    // Recover stays offered after a recovery is sent, for funding that reaches the address later.
     case "stranded":
       return {
-        line: "Your funding is held at the deposit address. Nothing to do yet.",
-        actions: [],
+        line: record.recovery
+          ? recoverySent
+          : `Your funding is held at the deposit address. ${recoveryLine}`,
+        actions: ["recover"],
       }
     case "route":
       return {
@@ -172,8 +181,10 @@ export function attentionCopy(
       return cancellable(record)
         ? { line: "This attempt's record is damaged.", actions: ["startOver"] }
         : {
-            line: "Your funding is held at the deposit address. Keep this browser; support can recover it.",
-            actions: [],
+            line: record.recovery
+              ? recoverySent
+              : `This attempt's record is damaged, and your funding is held at its deposit address. ${recoveryLine}`,
+            actions: ["recover"],
           }
     case "move":
       return {

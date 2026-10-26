@@ -6,6 +6,7 @@ import {
   cancellable,
   fundingLanding,
   fundRotation,
+  noteRecovery,
   resumeRotation,
   retryMove,
   RotationFlowError,
@@ -21,6 +22,8 @@ import { formatUnits } from "viem"
 import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { DepositExitModal } from "../deposit/DepositExitModal"
+import type { StrandedToken } from "../deposit/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError } from "./backupPasskeyAdd"
 import {
   approveCopy,
@@ -80,7 +83,11 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
   "not-cancellable": panelCopy.notCancellable,
 }
 
+/** The recovery's read refused; its message is the Settings recovery's own, written for the user. */
+class RecoveryReadError extends Error {}
+
 function failureLine(error: unknown): string {
+  if (error instanceof RecoveryReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
@@ -118,6 +125,7 @@ const resumeKey = (record: BackupRotationRecord) =>
     record.attention,
     record.suspended,
     record.publish?.count,
+    record.recovery?.txHash,
     ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
   ].join("|")
 
@@ -248,6 +256,7 @@ export function BackupPasskeyPanel({
   const [stepError, setStepError] = useState<{ error: unknown; approving: boolean }>()
   const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
   const [resumeRun, setResumeRun] = useState(0)
+  const [recovering, setRecovering] = useState<StrandedToken>()
   const latest = useRef(record)
   latest.current = record
   const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
@@ -340,6 +349,13 @@ export function BackupPasskeyPanel({
       onCancelled()
     })
   const retry = () => run(() => retryMove(deps, record))
+  const recover = () =>
+    run(async () => {
+      const found = await deps.strandedDeposit(record).catch((err: unknown) => {
+        throw new RecoveryReadError(err instanceof Error ? err.message : String(err))
+      })
+      setRecovering(found)
+    })
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)
@@ -458,6 +474,14 @@ export function BackupPasskeyPanel({
                 onClick={retry}
                 testId="backup-move-retry"
               />
+            ) : action === "recover" ? (
+              <PrimaryGradientButton
+                key={action}
+                title={panelCopy.recover}
+                isLoading={busy}
+                onClick={recover}
+                testId="backup-recover"
+              />
             ) : (
               <SecondaryButton
                 key={action}
@@ -500,6 +524,16 @@ export function BackupPasskeyPanel({
         {errorInline ? undefined : error}
       </p>
       {body}
+      {recovering && (
+        <DepositExitModal
+          record={recovering.record}
+          reason="stranded"
+          canSweep={false}
+          stranded={recovering}
+          onRecovered={(hash) => void run(() => noteRecovery(deps, record, hash))}
+          onClose={() => setRecovering(undefined)}
+        />
+      )}
       {record.phase !== "created" && cancellable(record) && (
         <p className="ww-sheet__note ww-backup__fine">{panelCopy.approvalStays}</p>
       )}

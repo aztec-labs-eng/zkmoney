@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { BackupRotationStore } from "@obsidion/front-core"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { BackupRotationStore, deriveBootstrapKey } from "@obsidion/front-core"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
   runBackupPasskeyCreation,
@@ -8,7 +10,15 @@ import {
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import { OWNER as RECORD_OWNER, PLAN, signedRecord, storedRotation } from "./support/backupAdd"
+import {
+  OWNER as RECORD_OWNER,
+  PLAN,
+  SIPA,
+  addr,
+  signedRecord,
+  storedRotation,
+  word,
+} from "./support/backupAdd"
 import { MemoryStorage } from "./support/fakePasskeyCeremony"
 
 // What the flow's dependencies read off the session and the other services, set per test.
@@ -17,8 +27,16 @@ const fakes = vi.hoisted(() => ({
   keys: undefined as unknown,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
   tokenService: { setTeeSigner: vi.fn(), sendTokenSponsored: vi.fn(async () => undefined) },
+  client: {} as unknown,
+  tuple: {} as unknown,
+  observe: vi.fn(),
+  seed: vi.fn(),
+  readStrandedToken: vi.fn(),
+  envFactory: `0x${"af".repeat(20)}`,
+  generations: vi.fn(),
 }))
 
+const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
@@ -35,8 +53,27 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
   }),
-  l1PublicClient: () => ({}),
-  oxideEnvFor: async () => ({ resolver: { owner: `0x${"0d".repeat(20)}` } }),
+  l1PublicClient: () => fakes.client,
+  oxideEnvFor: async () => ({
+    resolver: { owner: `0x${"0d".repeat(20)}` },
+    env: { factory: fakes.envFactory },
+  }),
+}))
+vi.mock("../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/oxideGenerations")>()),
+  loadOxideGenerations: fakes.generations,
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  observeSipas: fakes.observe,
+}))
+vi.mock("../src/features/deposit/sipaRecovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/sipaRecovery")>()),
+  readStrandedToken: fakes.readStrandedToken,
+}))
+vi.mock("../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/backupPasskey/rotationPublish")>()),
+  seedRotationDeposit: fakes.seed,
 }))
 vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/activeStorage")>()),
@@ -67,7 +104,7 @@ vi.mock("../src/features/onboarding/claimSponsorship", async (importOriginal) =>
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readBridgeDestination: async () => ({}),
+  readBridgeDestination: async () => fakes.tuple,
 }))
 
 const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps, signedChangeFor, sweepFunding } =
@@ -242,5 +279,90 @@ describe("the move's send", () => {
     send.mockRejectedValueOnce(new Error("Balance too low"))
     await expect(deps.move.send("tok", 1n, vi.fn())).rejects.toThrow("Balance too low")
     expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("the stranded deposit's recovery", () => {
+  it("reads the latest recovery at the deposit address, and seeds its origin from the deployment's factories", async () => {
+    const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
+    const secretKey = new Fr(5n)
+    // The account the bootstrap key predicts under the factory the recovery checks.
+    const owner = predictAccountAddressLocally(
+      ACCOUNT_FACTORY as Address,
+      deriveBootstrapKey(secretKey).address,
+    )
+    const record = signedRecord({
+      owner,
+      phase: "attention",
+      attention: "stranded",
+      suspended: "funded",
+    })
+    const store = new BackupRotationStore(new MemoryStorage())
+    await store.put(record)
+    const root = storedRotation().expectedKeys[0]!.key
+    fakes.store = store
+    fakes.keys = {
+      secretKey,
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: {},
+      authProvider: {},
+    }
+    fakes.client = { getBlockNumber: async () => 99n }
+    fakes.tuple = tuple
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    const build = () => buildBackupFlowDeps({ wallet: {} as ObsidionWallet, owner })
+    const deps = await build()
+
+    fakes.observe.mockResolvedValue({
+      observed: new Map([
+        [
+          SIPA.toLowerCase(),
+          { sweeps: [], outflows: [], recoveries: [{ txHash: word(1) }, { txHash: word(2) }] },
+        ],
+      ]),
+      strays: [],
+    })
+    expect(await deps.l1.recovery(SIPA, 50)).toBe(word(2))
+    expect(fakes.observe).toHaveBeenCalledWith(fakes.client, {
+      portals: [tuple.portal],
+      tokens: [tuple.token],
+      subjects: [
+        {
+          address: SIPA,
+          commitment: storedRotation().intent.recipientCommitment,
+          fromBlock: 50n,
+          inflows: false,
+        },
+      ],
+      head: 99n,
+    })
+    fakes.observe.mockResolvedValue({ observed: new Map(), strays: [] })
+    await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
+
+    fakes.seed.mockResolvedValue({ sipaAddress: SIPA })
+    fakes.readStrandedToken.mockResolvedValue({ balance: "1.4" })
+    expect(await deps.strandedDeposit(record)).toEqual({ balance: "1.4" })
+    expect(fakes.seed).toHaveBeenCalledWith({
+      record,
+      l1ChainId: 11155111,
+      token: tuple.token,
+      sipaFactory: tuple.factory,
+      accountFactory: ACCOUNT_FACTORY,
+    })
+    expect(fakes.readStrandedToken).toHaveBeenCalledWith(SIPA, tuple.token)
+    expect(fakes.generations).not.toHaveBeenCalled()
+
+    // An account an earlier generation's factory made: the catalog names the factory that predicts it.
+    fakes.envFactory = addr(0x01)
+    fakes.generations.mockResolvedValue({
+      catalog: [{ accountFactory: addr(0x02) }, { accountFactory: ACCOUNT_FACTORY }],
+    })
+    fakes.seed.mockClear()
+    await (await build()).strandedDeposit(record)
+    expect(fakes.seed).toHaveBeenCalledWith(
+      expect.objectContaining({ accountFactory: ACCOUNT_FACTORY }),
+    )
+    fakes.generations.mockResolvedValue({ catalog: [{ accountFactory: addr(0x02) }] })
+    await expect((await build()).strandedDeposit(record)).rejects.toThrow("no account factory")
   })
 })
