@@ -8128,6 +8128,122 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
 }
 
+/* User survey sheet. */
+.ww-survey__intro {
+  margin: -16px 0 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-feedback__textarea.ww-survey__textarea {
+  min-height: 84px;
+}
+.ww-survey__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ww-shell .ww-survey__chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ww-shell .ww-survey__chip[data-active] {
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+}
+.ww-survey__followup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(156, 4, 255, 0.5);
+  background: rgba(156, 4, 255, 0.08);
+}
+.ww-survey__followup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+.ww-survey__followup-body {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Floating survey bubble, help-chat style, bottom right of Home. */
+.ww-survey-callout {
+  position: fixed;
+  right: calc(24px + var(--ww-safe-area-right));
+  bottom: calc(24px + var(--ww-safe-area-bottom));
+  z-index: 15;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  animation: ww-fade-in 0.3s ease;
+}
+.ww-shell .ww-survey-callout__bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 220px;
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  border-radius: 16px 16px 4px 16px;
+  background: #212121;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  text-align: left;
+}
+.ww-survey-callout__title {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+.ww-survey-callout__body {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-shell .ww-survey-callout__close {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #3a3a3a;
+  color: var(--text-primary);
+}
+.ww-shell .ww-survey-callout__fab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #9c04ff, #0693ff);
+  box-shadow: 0 4px 16px rgba(156, 4, 255, 0.4);
+}
+@media (max-width: 640px) {
+  /* Clear the tab bar. */
+  .ww-survey-callout {
+    right: calc(16px + var(--ww-safe-area-right));
+    bottom: calc(83px + var(--ww-safe-area-bottom));
+  }
+  .ww-shell .ww-survey-callout__bubble {
+    max-width: 180px;
+  }
+}
+
 /* Support ID sheet. */
 .ww-supportid {
   display: flex;

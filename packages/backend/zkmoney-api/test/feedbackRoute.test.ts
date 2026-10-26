@@ -85,12 +85,45 @@ describe("POST /feedback", () => {
     expect(text).toContain("Message:\nBalance not updating")
   })
 
+  it("relays a survey with an interview lead", async () => {
+    const res = await post({
+      kind: "survey",
+      reason: "Private payments",
+      keep: ["Savings yield", "A mobile app"],
+      today: "Fast enough",
+      text: "Keep going",
+      tip_tag: "@alice",
+      contact_channel: "telegram",
+      contact_handle: "@alice_tg",
+    })
+    expect(res.status).toBe(204)
+    const [subject, text] = send.mock.calls[0]
+    expect(subject).toBe("[zk.money] Survey — interview lead")
+    expect(text).toContain("Why they came:\nPrivate payments")
+    expect(text).toContain("What would keep them: Savings yield, A mobile app")
+    expect(text).toContain("The app today:\nFast enough")
+    expect(text).toContain("Anything else:\nKeep going")
+    expect(text).toContain("Tip to: @alice")
+    expect(text).toContain("Interview: telegram @alice_tg")
+  })
+
+  it("relays a survey without contact details", async () => {
+    const res = await post({ kind: "survey", keep: ["Paylinks"] })
+    expect(res.status).toBe(204)
+    const [subject, text] = send.mock.calls[0]
+    expect(subject).toBe("[zk.money] Survey")
+    expect(text).not.toContain("Interview:")
+    expect(text).not.toContain("Tip to:")
+  })
+
   it("rejects an empty submission and does not send", async () => {
     for (const body of [
       { kind: "feedback" },
       { kind: "feedback", text: "   " },
       { kind: "bug" },
       { kind: "bug", text: " ", rating: "bad" }, // a bug report needs text; rating doesn't stand in
+      { kind: "survey", keep: [], tip_tag: "@alice" }, // a tip tag is not an answer
+      { kind: "survey", reason: "Privacy", contact_channel: "signal", contact_handle: " " },
     ]) {
       const res = await post(body)
       expect(res.status).toBe(400)

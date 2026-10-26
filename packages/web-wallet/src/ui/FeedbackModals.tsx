@@ -2,7 +2,7 @@ import { Modal } from "./Modal"
 import { useState, type ReactNode } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
-import { sendFeedback } from "../lib/feedback"
+import { sendFeedback, type ContactChannel } from "../lib/feedback"
 
 function Sheet({
   title,
@@ -26,12 +26,12 @@ function Sheet({
   )
 }
 
-function Thanks({ onClose }: { onClose: () => void }) {
+function Thanks({ onClose, children = "Got it." }: { onClose: () => void; children?: ReactNode }) {
   return (
     <>
       <div className="ww-feedback__thanks" role="status">
         <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-        <span>Got it.</span>
+        <span>{children}</span>
       </div>
       <PrimaryGradientButton title="Done" onClick={onClose} />
     </>
@@ -116,6 +116,164 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
             title="Send feedback"
             isLoading={status === "sending"}
             isDisabled={!rating && !text.trim()}
+            onClick={submit}
+          />
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+export const KEEP_OPTIONS = [
+  "Private payments to friends",
+  "Earning on my savings",
+  "Payment links",
+  "Bank transfers in and out",
+  "Buying ETH or BTC",
+  "A mobile app",
+  "Lower fees",
+  "Something else",
+]
+
+const CHANNELS: { id: ContactChannel; label: string }[] = [
+  { id: "telegram", label: "Telegram" },
+  { id: "signal", label: "Signal" },
+]
+
+/** The Home user survey: why people came, what keeps them, and who will talk to us. */
+export function SurveyModal({
+  tag,
+  onClose,
+  onSent,
+}: {
+  tag?: string
+  onClose: () => void
+  onSent: () => void
+}) {
+  const [reason, setReason] = useState("")
+  const [keep, setKeep] = useState<string[]>([])
+  const [today, setToday] = useState("")
+  const [text, setText] = useState("")
+  const [tipTag, setTipTag] = useState(tag ? `@${tag}` : "")
+  const [channel, setChannel] = useState<ContactChannel>()
+  const [handle, setHandle] = useState("")
+  const { status, submit } = useSubmit(async () => {
+    const sent = await sendFeedback({
+      kind: "survey",
+      reason,
+      keep,
+      today,
+      text,
+      tipTag,
+      contact: channel && { channel, handle },
+    })
+    if (sent) onSent()
+    return sent
+  })
+  const answered = !!(reason.trim() || keep.length || today.trim() || text.trim())
+  const toggleKeep = (option: string) =>
+    setKeep((prev) => (prev.includes(option) ? prev.filter((o) => o !== option) : [...prev, option]))
+
+  return (
+    <Sheet title="Help shape zk.money" onClose={onClose}>
+      {status === "sent" ? (
+        <Thanks onClose={onClose}>
+          Thank you!
+          {tipTag.trim() && " We'll send your tip soon."}
+          {channel && ` We'll reach out on ${channel === "telegram" ? "Telegram" : "Signal"}.`}
+        </Thanks>
+      ) : (
+        <>
+          <p className="ww-survey__intro">
+            A few quick questions. Finish them and we'll send a tip to your zk.money tag.
+          </p>
+          <div className="ww-feedback__body">
+            <Field label="Why did you first come to zk.money?">
+              <textarea
+                className="ww-feedback__textarea ww-survey__textarea"
+                placeholder="What brought you here?"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </Field>
+            <Field label="What would keep you coming back? Pick any." as="div">
+              <div className="ww-survey__chips">
+                {KEEP_OPTIONS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className="zkm-btn-reset ww-survey__chip"
+                    data-active={keep.includes(option) || undefined}
+                    aria-pressed={keep.includes(option)}
+                    onClick={() => toggleKeep(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="How is the app working for you today?">
+              <textarea
+                className="ww-feedback__textarea ww-survey__textarea"
+                placeholder="What works, what's slow or confusing."
+                value={today}
+                onChange={(e) => setToday(e.target.value)}
+              />
+            </Field>
+            <Field label="Anything else?">
+              <textarea
+                className="ww-feedback__textarea ww-survey__textarea"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </Field>
+            <Field label="Send my tip to">
+              <input
+                className="ww-endpoints__input"
+                placeholder="@yourtag"
+                value={tipTag}
+                onChange={(e) => setTipTag(e.target.value)}
+              />
+            </Field>
+            <div className="ww-survey__followup">
+              <span className="ww-survey__followup-title">
+                <Icon name="gift" size={16} />
+                Up for a longer chat? Earn $50–$100.
+              </span>
+              <span className="ww-survey__followup-body">
+                Leave your Telegram or Signal if you're open to us reaching out for more detailed
+                product feedback. That makes you eligible for a bigger tip of $50–$100.
+              </span>
+              <div className="ww-feedback__rate" role="group" aria-label="Contact me on">
+                {CHANNELS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="zkm-btn-reset ww-feedback__rate-btn"
+                    data-active={channel === c.id || undefined}
+                    aria-pressed={channel === c.id}
+                    onClick={() => setChannel(channel === c.id ? undefined : c.id)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              {channel && (
+                <input
+                  className="ww-endpoints__input"
+                  aria-label={`Your ${channel === "telegram" ? "Telegram" : "Signal"} username`}
+                  placeholder={channel === "telegram" ? "@username" : "Signal username"}
+                  value={handle}
+                  onChange={(e) => setHandle(e.target.value)}
+                />
+              )}
+            </div>
+          </div>
+          {status === "failed" && <SendFailed />}
+          <PrimaryGradientButton
+            title="Send answers"
+            isLoading={status === "sending"}
+            isDisabled={!answered || (!!channel && !handle.trim())}
             onClick={submit}
           />
         </>

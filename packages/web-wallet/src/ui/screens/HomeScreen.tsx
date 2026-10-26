@@ -46,6 +46,7 @@ import { usdAtomicFloor } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
+import { SurveyCallout } from "../SurveyCallout"
 import { HomeActions, type HomeAction } from "./HomeActions"
 import { HomeTransactions } from "./HomeTransactions"
 import { useActivityEntries } from "./useActivityEntries"
@@ -260,7 +261,8 @@ export function HomeScreen() {
   const mainAtomic = walletAsset?.balanceAtomic ?? 0n
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
-  const address = loadWalletIdentity()?.address
+  const identity = loadWalletIdentity()
+  const address = identity?.address
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
@@ -692,6 +694,7 @@ export function HomeScreen() {
         )}
       </div>
 
+      {!claimPending && <SurveyCallout tag={identity?.pending ? undefined : identity?.handle} />}
       {claim.modal}
       {detailModals}
       {(sheet === "in" || sheet === "out") && (
