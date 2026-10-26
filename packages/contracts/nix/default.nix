@@ -1,8 +1,5 @@
 # Compiles Noir packages with the pinned Aztec toolchain, one derivation per package: contracts with its own
-# `aztec compile`, circuits with its nargo. A package's output path is named after everything that decides its
-# artifacts: its Nargo.toml and src/**/*.nr and those of every local path dependency, its git dependencies by content
-# hash, the toolchain and the compile arguments. Nothing else in the repository reaches it. See
-# docs/conventions/noir-nix-build.md.
+# `aztec compile`, circuits with its nargo. docs/conventions/noir-nix-build.md lists what each one's key covers.
 {
   # JSON list of { dir, args?, vk? }: a repo-relative package directory, its compile arguments and, for a circuit
   # whose verification key is pinned, vk = true, as scripts/build_contracts.sh decides them.
