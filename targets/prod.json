@@ -8,6 +8,6 @@
   "shared": {
     "l1ChainId": 1,
     "xmtpEnv": "production",
-    "rollupVersion": "4248422647"
+    "rollupVersion": "REPLACE_WITH_V6_MAINNET_ROLLUP_VERSION"
   }
 }
