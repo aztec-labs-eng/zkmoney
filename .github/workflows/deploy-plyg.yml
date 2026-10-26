@@ -14,18 +14,19 @@ on:
         description: "Portal selected from the Oxide manifest"
         required: true
         type: string
-      susds_portal:
-        description: "Optional sUSDS Portal from the same Oxide manifest, enabling Savings"
-        required: false
-        type: string
       manifest_aztec_version:
         description: "Generation matching the selected source branch"
         required: true
         type: choice
-        options: [v5]
-        default: v5
+        options: [v6]
+        default: v6
       node_url:
-        description: "Aztec node override (defaults to playground's PLYG_V5_NODE_URL)"
+        description: "Active node override (defaults to playground's PLYG_V6_NODE_URL)"
+        required: false
+        type: string
+      v5_archive_node_url:
+        description:
+          "Source v5 archive override (defaults to playground's PLYG_V5_ARCHIVE_NODE_URL)"
         required: false
         type: string
       infra:
@@ -51,9 +52,9 @@ jobs:
       target: playground/${{ inputs.deployment }}
       oxide_manifest_url: ${{ inputs.oxide_manifest_url }}
       oxide_portal: ${{ inputs.oxide_portal }}
-      susds_portal: ${{ inputs.susds_portal }}
       manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
       node_url: ${{ inputs.node_url }}
+      v5_archive_node_url: ${{ inputs.v5_archive_node_url }}
       infra: ${{ inputs.infra }}
       contracts: ${{ inputs.contracts }}
       backend: ${{ inputs.backend }}

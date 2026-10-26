@@ -11,10 +11,10 @@
 # finalize are skipped and the store is untouched.
 # The composed profile and its artifact-release bundle travel between jobs as one workflow artifact,
 # so a failed layer still cannot leave a torn document in the store. Called by the v-tag production
-# release and dispatchable directly for dev and staging. Every credentialed job sits behind the tier's GH
-# environment (prod additionally behind required reviewers — expect up to five approval waves: prepare, the
-# build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
-# refuses production unless the caller is running from a release tag.
+# release and dispatchable directly for dev, staging, or a production code-only deploy from next.
+# Every credentialed job sits behind the tier's GH environment (prod additionally behind required
+# reviewers — expect up to five approval waves on a full release), and a credential-free guard
+# limits manual production runs to backend and web wallet layers.
 # `pnpm deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
@@ -31,7 +31,7 @@ on:
       oxide_portal:
         required: false
         type: string
-      susds_portal:
+      v5_archive_node_url:
         required: false
         type: string
       manifest_aztec_version:
@@ -74,16 +74,16 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Deployment target (production runs only from release tags)"
+        description: "Deployment target (manual prod from next permits backend and web wallet only)"
         required: true
         type: string
       infra:
-        description: "Infra — terraform apply + infra profile slice"
+        description: "Infra — terraform apply + infra profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
       contracts:
-        description: "Contracts — deploy the graph + contracts profile slice"
+        description: "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
@@ -129,8 +129,7 @@ concurrency:
 
 env:
   REQUESTED_TARGET: ${{ inputs.target }}
-  SUSDS_PORTAL: ${{ inputs.susds_portal }}
-  AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
   # profiles/<id>.json is COMMITTED source (tests read it), so the run's
   # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
@@ -155,7 +154,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
+          DEPLOY_INFRA: ${{ inputs.infra }}
+          DEPLOY_CONTRACTS: ${{ inputs.contracts }}
+          DEPLOY_BACKEND: ${{ inputs.backend }}
+          DEPLOY_WEB: ${{ inputs.web_wallet }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
           PLYG_PORTAL: ${{ inputs.oxide_portal }}
           PLYG_GENERATION: ${{ inputs.manifest_aztec_version }}
@@ -177,11 +181,21 @@ jobs:
               ;;
             staging) ;;
             prod)
-              # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
-              # admit a scratch tag like v2-spike.
-              if [ "$EVENT_NAME" != push ] ||
-                 [[ ! "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "::error::prod only runs from a protected v<semver> tag push, got $EVENT_NAME $REF"
+              if [ "$EVENT_NAME" = push ] &&
+                 [[ "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-bootstrap)?$ ]]; then
+                if [[ "$REF" == *-bootstrap ]] &&
+                   { [ "$BOOTSTRAP_GENERATION" != true ] || [ "$DEPLOY_WEB" != false ]; }; then
+                  echo "::error::-bootstrap tags require bootstrap_generation without the web wallet"
+                  exit 1
+                fi
+              elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF" = refs/heads/next ]; then
+                if [ "$DEPLOY_INFRA" != false ] || [ "$DEPLOY_CONTRACTS" != false ] ||
+                   [ "${DEPLOY_BACKEND}${DEPLOY_WEB}" = falsefalse ]; then
+                  echo "::error::manual prod from next permits backend and web wallet only; select at least one"
+                  exit 1
+                fi
+              else
+                echo "::error::prod requires a protected v<semver> or v<semver>-bootstrap tag push or a code-only dispatch from next, got $EVENT_NAME $REF"
                 exit 1
               fi
               ;;
@@ -212,14 +226,20 @@ jobs:
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
-      node_url: ${{ steps.target.outputs.node_url }}
       previous_generation_profile: ${{ steps.current-pointer.outputs.previous_generation_profile }}
+      node_url: ${{ steps.target.outputs.node_url }}
+      v5_archive_node_url: ${{ steps.target.outputs.v5_archive_node_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.22.1"
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: Build the Oxide manifest parser
+        run: pnpm build:core
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -232,7 +252,9 @@ jobs:
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
         id: target
         env:
-          PLYG_V5_NODE_URL: ${{ vars.PLYG_V5_NODE_URL }}
+          PLYG_V6_NODE_URL: ${{ vars.PLYG_V6_NODE_URL }}
+          PLYG_V5_ARCHIVE_NODE_URL: ${{ vars.PLYG_V5_ARCHIVE_NODE_URL }}
+          V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
@@ -247,8 +269,12 @@ jobs:
           if [[ "$REQUESTED_TARGET" = playground/* ]]; then
             source .github/scripts/playground-env.sh "${REQUESTED_TARGET}"
             source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
+            if [ "$DEPLOY_WEB" = true ]; then
+              : "${V5_ARCHIVE_NODE_URL:?Set the playground v5 archive default or override}"
+            fi
             printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
             printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
+            printf 'v5_archive_node_url=%s\n' "$V5_ARCHIVE_NODE_URL" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Verify the artifact-history base
@@ -302,10 +328,11 @@ jobs:
       - name: Compose infra profile slice
         if: inputs.infra
         env:
+          PREVIOUS_GENERATION_PROFILE:
+            ${{ steps.current-pointer.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
-          PREVIOUS_GENERATION_PROFILE: ${{ steps.current-pointer.outputs.previous_generation_profile }}
         run: .github/scripts/publish-manifest.sh infra "${REQUESTED_TARGET}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -526,11 +553,11 @@ jobs:
 
       - name: Deploy contract graph + compose slice
         env:
+          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
           MANIFEST_AZTEC_VERSION:
             ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
-          PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
         run: .github/scripts/contracts-stage.sh "${REQUESTED_TARGET}"
 
       - name: Prepare artifact release
@@ -567,6 +594,7 @@ jobs:
       PLYG_AWS_ACCOUNT_ID: ${{ vars.PLYG_AWS_ACCOUNT_ID }}
       PLYG_STATE_BUCKET: ${{ vars.PLYG_STATE_BUCKET }}
       NODE_URL: ${{ needs.prepare.outputs.node_url || inputs.node_url }}
+      V5_ARCHIVE_NODE_URL: ${{ needs.prepare.outputs.v5_archive_node_url }}
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
@@ -642,10 +670,17 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           # The address source; the endpoint vars below are optional per-field overrides.
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
@@ -653,6 +688,8 @@ jobs:
           VITE_NODE_URL:
             ${{ needs.prepare.outputs.node_url || inputs.node_url || secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT:
@@ -674,6 +711,8 @@ jobs:
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # Optional; "true" shows the add-a-backup-passkey entry in settings.
+          VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
           # Named deployments resolve their own registration mode in the build wrapper.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |

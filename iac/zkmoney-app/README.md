@@ -25,7 +25,7 @@ Buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `ob
 
 A wrong `-var environment` for your credentials fails at once: a postcondition in `environment.tf` compares the caller's account with the tier's.
 
-CI applies this root on every merge to `next` that touches it (staging) and inside every `Deploy zkMoney` run ([Delivery](../../docs/architecture/delivery.md)).
+CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected ([Delivery](../../docs/architecture/delivery.md)).
 
 ## What it creates
 
@@ -52,6 +52,7 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | --- | --- | --- | --- |
 | Zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | L2 network, L1 chain | testnet, Sepolia | testnet, Sepolia | mainnet, Ethereum |
+| Config profile generation, expected id | `v6`, `dev-v6` | `v6`, `staging-v6` | `v6`, `prod-v6` |
 | NAT gateways | 1 | 1 | 2 (one per AZ) |
 | RDS | `db.t4g.micro`, single-AZ | `db.t4g.micro`, single-AZ | `db.m7g.large`, Multi-AZ, applies immediately |
 | Fargate Spot | allowed | allowed | off |
@@ -67,7 +68,7 @@ Every difference is a ternary in [`environment.tf`](environment.tf). Staging is 
 | Tag redirect `*.zk.money` | no | no | yes |
 | Alarm notifications | off | off | Slack, via `iac/accounts/prod` topics |
 
-Same on every tier: all services enabled, config profile generation `v5` with expected id `<env>-v5`, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
+Same on every tier: all services enabled, account-service test mode off, basic auth not required (`web_wallet_basic_auth_required = false`).
 
 ## Operator variables
 

@@ -178,9 +178,9 @@ Swaps the wallet's live HTML for a static notice page, and back: `under-load` (t
 themselves after `off`.
 
 Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end
-time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Expected back by …"), dispatched
-from `next`. A prod run waits for a reviewer on the `maintenance-production` environment, then uses
-the prod admin role; staging runs straight away. It shares the wallet publish mutex, so it queues
+time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Back around …" in the visitor's
+local time until it passes; the under-load page refuses one), dispatched from `next` for staging and prod or from any branch for dev. A prod run waits for a reviewer on the `maintenance-production` environment, then uses
+the prod admin role; dev and staging run in their deploy environments. It shares the wallet publish mutex, so it queues
 behind a publish instead of racing it.
 
 Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is
@@ -191,10 +191,11 @@ running:
 .github/scripts/web-wallet-maintenance.sh $ENV off
 ```
 
-The v5 wallet also freezes itself at 2026-10-26 08:00 UTC, 30 minutes before the v6 payload, with or
+The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or
 without this swap. Open tabs reload within 15 seconds, and every later load of a v5 build shows this
-maintenance page. The time is `FREEZE_AT` in `packages/web-wallet/src/upgradeFreeze.ts`. A release
-that changes it is the only way to move or lift the freeze.
+maintenance page, back around 13:00 UTC. The times are `FREEZE_AT` and `WINDOW_ENDS` in
+`packages/web-wallet/src/upgradeFreeze.ts`. A release that changes them is the only way to move or
+lift the freeze.
 
 ## Open or close the basic-auth gate
 
@@ -263,9 +264,7 @@ tier's domain (`oxidestaging.eth` on staging). Migrations are idempotent.
 
 ## Apply Terraform by hand
 
-CI applies `iac/zkmoney-app` on merge to `next` (staging) and in every `Deploy zkMoney` run. Apply
-by hand only for bring-up or break-glass fixes, and tell the team first: a local apply races CI on
-the same state lock.
+CI applies `iac/zkmoney-app` when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected. Apply by hand only for bring-up or break-glass fixes, and tell the team first: a local apply races CI on the same state lock.
 
 ```sh
 iac/scripts/tf.sh $ENV zkmoney-app init

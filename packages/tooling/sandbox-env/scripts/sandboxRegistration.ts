@@ -7,12 +7,6 @@
 import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@obsidion/core/constants"
 
 /**
- * The portal's `FPC_FUNDING_CUT`. Zero here: the sandbox refuels the ClaimFPC directly, so deposited
- * amounts arrive whole and the suites assert on them.
- */
-export const SANDBOX_FPC_FUNDING_CUT = 0n
-
-/**
  * The registration schedule. The RegistrationController takes it as immutables and the account
  * service signs the same figures into every SignedTerms grant, so one source keeps the two in step.
  * Mirrors staging, so the sandbox exercises the same gap between floor and ask a real deployment
@@ -48,7 +42,7 @@ export function assertSandboxRegistrationPricing(amounts: SandboxRegistrationAmo
     },
   ]
   for (const { kind, schedule, ask } of kinds) {
-    const floor = registrationFloor(schedule, SANDBOX_FPC_FUNDING_CUT)
+    const floor = registrationFloor(schedule)
     if (floor > ask) {
       throw new Error(
         `the ${kind} registration floor (${floor}) exceeds the deposit asked for (${ask}); every ` +

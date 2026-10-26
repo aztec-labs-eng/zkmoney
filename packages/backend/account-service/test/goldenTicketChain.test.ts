@@ -1,9 +1,9 @@
 import express from "express"
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { jsonStringify } from "@aztec/foundation/json-rpc"
-import { BlockHeader } from "@aztec/stdlib/tx"
-import { AppendOnlyTreeSnapshot } from "@aztec/stdlib/trees"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
+import { BlockHeader } from "@aztec-labs/stdlib/tx"
+import { AppendOnlyTreeSnapshot } from "@aztec-labs/stdlib/trees"
 import { aztecNodeChain } from "../src/goldenTicket/verifier.js"
 import { withServer } from "./harness/withServer.js"
 

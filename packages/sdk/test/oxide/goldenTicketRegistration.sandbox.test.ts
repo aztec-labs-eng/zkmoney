@@ -13,14 +13,14 @@ import { createHash, randomBytes } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { encodeAbiParameters, keccak256, toBytes, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
-import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
+import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
 import {
   buildR1InstallUserOp,
   getUserOpHash,
@@ -32,9 +32,8 @@ import {
   predictSIPA,
   readRegistrationController,
   readUserAddress,
-  TestERC20Abi,
+  MintableTokenAbi,
   encodeDeploySIPA,
-  OxidePortalAbi,
   type RegistrationIntent,
   type SipaDeployArgs,
 } from "@oxide/l1-contracts"
@@ -56,6 +55,7 @@ import {
 } from "../../src/feePaymentMethod/index.js"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
@@ -65,7 +65,10 @@ import {
   buildRegistrationSweepCall,
   readDepositFee,
 } from "../../src/services/sipaClaim.js"
-import { readRegistrationSIPAImplementation } from "../../src/services/sipaIntents.js"
+import {
+  OxideSipaIntent,
+  readRegistrationSIPAImplementation,
+} from "../../src/services/sipaIntents.js"
 import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -85,6 +88,7 @@ import {
   voucherRailSpec,
 } from "../utils/claimFpcFixture.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
@@ -92,8 +96,6 @@ import type { AccountServiceConfig } from "../../../backend/account-service/src/
 import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
-/** The portal's cut on each leg, so the round trip pays it twice as a real deployment does. */
-const FPC_FUNDING_CUT = 10n ** 17n
 /** A tip the review committed to, so the burn and the SIPA target are checked with one. */
 const PROVER_TIP = 10n ** 18n
 const CREATOR_BOOTSTRAP_PK =
@@ -224,17 +226,17 @@ describe.skipIf(!dockerAvailable())(
           feeBeneficiary: privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address,
           registrationMin: 5n * 10n ** 18n,
           registrationFee: 10n * 10n ** 18n,
-          fpcFundingCut: FPC_FUNDING_CUT,
         },
       })
       void relayer
       const { wallet, tokenContract, teeSigner, contractService } = sandbox
       tokenAddress = tokenContract.address
       const l1 = sandbox.oxideStack.l1Deployment
-      sweepFee = await readDepositFee(
-        sandbox.oxideStack.publicClient,
-        l1.registrationSIPAImplementation,
-      )
+      sweepFee = await readDepositFee(sandbox.oxideStack.publicClient, {
+        forwardingTable: l1.forwardingTable,
+        token: l1.testToken,
+        intent: OxideSipaIntent.Registration,
+      })
 
       // The creator: a registered account with an allowance on the registered rail, as in production.
       const provider = new EcdsaK256AlphaAuthProvider(
@@ -320,6 +322,7 @@ describe.skipIf(!dockerAvailable())(
         maxClaimAttempts: 5,
         registrationFee: 10n * 10n ** 18n,
         registrationMin: 5n * 10n ** 18n,
+        registrationSweepFee: sweepFee,
         entitlementsToken: "",
         // The earned schedule stays what the campaign quotes; the ticket buys its own, with no
         // minimum, out of the same cap.
@@ -405,7 +408,7 @@ describe.skipIf(!dockerAvailable())(
         await holder.registerContract(
           await fresh.getContractInstance(),
           await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-          secret,
+          deriveAccountSecretKey(secret),
         )
         await ensureContractRegisteredInPXE(holder.pxe, node, tokenAddress, () =>
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
@@ -480,7 +483,7 @@ describe.skipIf(!dockerAvailable())(
           BigInt(`0x${Buffer.from(Fr.random().toBuffer()).toString("hex")}`) % secp256k1.CURVE.n
         const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
-        const resolution = await resolver.resolve(l2Address, day, 7)
+        const resolution = await resolver.resolve(l2Address, day, 7, EthAddress.fromString(owner))
         const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
         const intent: RegistrationIntent = {
           owner,
@@ -502,23 +505,24 @@ describe.skipIf(!dockerAvailable())(
         const implementation = await readRegistrationSIPAImplementation(
           publicClient,
           l1.sipaFactory,
-          l1.tokenPortal,
         )
         const sipaArgs: SipaDeployArgs = {
           implementation,
           intentHash,
-          recoveryAddress: resolution.recoveryAddress.toString() as Address,
+          recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
           rollupVersion: sandbox.rollupVersion,
           resweepable: false,
+          forwardingTable: l1.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
           l1.sipaFactory,
           implementation,
           intentHash,
-          sipaArgs.recoveryAddress,
+          sipaArgs.recoveryCommitment,
           sandbox.rollupVersion,
           false,
+          l1.forwardingTable,
         )
         const consentSig = await bootstrap.sign({
           hash: keccak256(
@@ -539,29 +543,22 @@ describe.skipIf(!dockerAvailable())(
           teeSigner,
         )
 
-        // The burn funds the whole round trip: the withdrawal's cut and tips, then the SIPA target
-        // the sweep needs, which is the fee, the return deposit's cut and the remainder that
-        // bridges back. Priced exactly as the wallet prices it.
-        const fundingCut = (await publicClient.readContract({
-          address: l1.tokenPortal,
-          abi: OxidePortalAbi,
-          functionName: "FPC_FUNDING_CUT",
-        })) as bigint
-        expect(fundingCut).toBe(FPC_FUNDING_CUT)
+        // The burn funds the whole round trip: the withdrawal's tips, then the SIPA target the
+        // sweep needs, which is the fee and the remainder that bridges back. Priced exactly as the
+        // wallet prices it.
         const quote = goldenTicketQuote(
           { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) },
           {
-            withdrawalCut: fundingCut,
-            depositCut: fundingCut,
+            withdrawalFee: HARNESS_WITHDRAWAL_FEE,
             relayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
           },
         )
-        expect(quote.sipaTarget).toBe(sweepFee + fundingCut + GOLDEN_TICKET_BRIDGE_REMAINDER)
+        expect(quote.sipaTarget).toBe(sweepFee + GOLDEN_TICKET_BRIDGE_REMAINDER)
         expect(quote.returned).toBe(GOLDEN_TICKET_BRIDGE_REMAINDER)
         console.log(
-          `[golden-ticket e2e] burn=${quote.burn} sipaTarget=${quote.sipaTarget} fee=${claim.terms.fee} cut=${fundingCut}`,
+          `[golden-ticket e2e] burn=${quote.burn} sipaTarget=${quote.sipaTarget} fee=${claim.terms.fee}`,
         )
         const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
           voucher: {
@@ -577,9 +574,16 @@ describe.skipIf(!dockerAvailable())(
 
         expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - quote.burn)
 
-        // 6. The relayer finalizes the withdrawal: tips and the first cut come off, the SIPA holds
-        //    exactly its target.
-        await finalizePaylinkWithdrawal(sandbox, burnTx as Hex, sipaAddress, quote.sipaTarget)
+        // 6. The relayer finalizes the withdrawal: the tips come off, the SIPA holds exactly its
+        //    target.
+        await finalizePaylinkWithdrawal(
+          sandbox,
+          burnTx as Hex,
+          fresh.getAddress(),
+          sipaAddress,
+          quote.sipaTarget,
+          holder,
+        )
 
         // 7. The relayer deploys and sweeps the SIPA with the reduced terms; the name registers.
         const relayerWallet = sandbox.oxideStack.relayerWallet
@@ -610,6 +614,7 @@ describe.skipIf(!dockerAvailable())(
           deployArgs: sipaArgs,
           registrationData,
           consentSig,
+          bootstrap: bootstrap.address,
           domainAuth: {
             nonce: BigInt(claim.nonce),
             deadline: BigInt(claim.deadline),
@@ -634,13 +639,13 @@ describe.skipIf(!dockerAvailable())(
         // The sweep fee went to the relayer and the remainder bridged back; the tag itself cost nothing.
         const sipaLeft = (await publicClient.readContract({
           address: l1.testToken,
-          abi: TestERC20Abi,
+          abi: MintableTokenAbi,
           functionName: "balanceOf",
           args: [sipaAddress],
         })) as bigint
         expect(sipaLeft).toBe(0n)
 
-        // 8. What the sweep sent back is the target less the fee and the second cut, and it is a
+        // 8. What the sweep sent back is the target less the fee, and it is a
         //    claimable L2 deposit for the recipient: the eventual balance is the note less the burn
         //    plus that return.
         const sweeps = await readSweepEvents(publicClient, sipaAddress)

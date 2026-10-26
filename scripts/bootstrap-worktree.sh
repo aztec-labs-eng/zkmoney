@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Prepares a fresh checkout or worktree for local builds and tests: submodule, install, contract artifacts, and a
+# root build target (default build:web-deps). Contract artifacts and Oxide's forge output are shared across worktrees
+# through caches keyed by their sources and toolchain versions, so only the first worktree pays the Noir and Solidity
+# compiles.
+#
+# usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
+# env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
+set -euo pipefail
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+# The Aztec toolchain pinned by `update-versions`, ahead of whatever `aztec-up` last made current.
+AZTEC_VERSION=$(grep -o -- '--newVersion v\?[0-9a-zA-Z.-]*' package.json | head -1 | awk '{print $2}' | sed 's/^v//')
+for d in "$HOME/.foundry/bin" "$HOME/.aztec/current/bin" "$HOME/.aztec/versions/$AZTEC_VERSION/bin"; do
+  [ -d "$d" ] || continue
+  # Move an existing entry to the front so the last directory listed wins.
+  PATH=":$PATH:"
+  PATH=${PATH//":$d:"/:}
+  PATH="$d${PATH%:}"
+done
+export PATH
+TARGETS=("$@")
+[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
+
+step() { echo "==> $*"; }
+
+# The submodule must exist before install: pnpm links vendor/oxide workspace members only if they are on disk, and the
+# root `prepare` that checks it out runs after linking.
+step "submodules"
+git submodule update --init --recursive
+step "pnpm install"
+pnpm install --frozen-lockfile
+
+CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
+# build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
+OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
+# Same inputs as CI's dist cache of this directory (build-dist-chain), plus the forge version.
+forge_key() {
+  {
+    git -C vendor/oxide rev-parse HEAD
+    echo "$AZTEC_VERSION"
+    forge --version 2>/dev/null || echo "no-forge"
+    git hash-object scripts/build-oxide-tee.mjs packages/oxide-build/package.json pnpm-lock.yaml
+  } | git hash-object --stdin | cut -c1-16
+}
+
+# An uncommitted vendor/oxide edit is not in the forge key, so it must neither read nor fill the shared caches.
+if [ -n "$(git -C vendor/oxide status --porcelain --untracked-files=no)" ]; then
+  step "vendor/oxide has local changes: caches off"
+  CACHE_ROOT=off
+fi
+
+# restore <name> <key> <dir>: copy a cached <dir> into place; fails on a miss.
+restore() {
+  [ "$CACHE_ROOT" != off ] && [ -d "$CACHE_ROOT/$1/$2/out" ] || return 1
+  rm -rf "$3"
+  mkdir -p "$(dirname "$3")"
+  cp -r "$CACHE_ROOT/$1/$2/out" "$3"
+}
+store() {
+  [ "$CACHE_ROOT" != off ] && [ -d "$3" ] && [ ! -d "$CACHE_ROOT/$1/$2/out" ] || return 0
+  mkdir -p "$CACHE_ROOT/$1"
+  local tmp dest="${CACHE_ROOT:?}/$1/$2"
+  tmp=$(mktemp -d "$CACHE_ROOT/$1/.tmp.XXXXXX")
+  cp -r "$3" "$tmp/out"
+  # Replace only an incomplete entry: another worktree may have published this key during the copy.
+  [ -d "$dest/out" ] || rm -rf "${dest:?}"
+  # mv into an entry that exists by now nests tmp inside it.
+  mv "$tmp" "$dest" 2>/dev/null || true
+  rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
+}
+
+# Before the contracts: build_contracts.sh ends by building oxide-build, which runs forge.
+FK=$(forge_key)
+if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
+  step "oxide forge artifacts: cache hit $FK"
+fi
+
+# Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
+if [ "$CACHE_ROOT" = off ]; then
+  step "contract artifacts: compiling"
+  pnpm build-contracts
+else
+  NOIR_STORE=$CACHE_ROOT/noir
+  noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
+    node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
+  out=$(noir_cache restore)
+  grep -v '=' <<<"$out" || true
+  if ! grep -qx 'all-hit=true' <<<"$out"; then
+    read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
+    step "contract artifacts: compiling the misses"
+    pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
+    noir_cache save --no-prune
+  fi
+  # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
+  if ! grep -qx 'hit-count=0' <<<"$out"; then
+    step "contract artifacts: regenerating bindings and VK pins"
+    pnpm codegen
+    rm -f codegenCache.json
+    # The same 15-minute cap as build_contracts.sh: Barretenberg has hung here before.
+    to=$(command -v gtimeout || command -v timeout || true)
+    for c in golden_ticket eligibility; do
+      ${to:+"$to" 15m} node packages/sdk/scripts/generate-vk.mjs \
+        --in "packages/contracts/src/artifacts/target/$c/$c.json" --out packages/core/src/constants/index.ts --circuit "$c"
+    done
+  fi
+  # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
+  noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
+fi
+
+for t in "${TARGETS[@]}"; do
+  step "pnpm $t"
+  pnpm "$t"
+done
+# Only output built from the current pin; a target that skipped oxide-build can leave an older pin's output here.
+if [ "$(cat "$OXIDE_L1_DIST/.vendor-sha" 2>/dev/null)" = "$(git -C vendor/oxide rev-parse HEAD)" ]; then
+  store oxide-forge "$FK" "$OXIDE_L1_DIST"
+fi
+step "done"

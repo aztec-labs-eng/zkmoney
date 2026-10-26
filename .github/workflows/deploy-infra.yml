@@ -1,20 +1,12 @@
 name: CD — App Tier IAC
 
-# Terraform apply for iac/zkmoney-app, one job per tier. No PR event reaches this — review-time
+# Manual Terraform apply for iac/zkmoney-app. No PR event reaches this — review-time
 # fmt/validate and the staging plan are ci-infra.yml.
 #
 # The account roots (iac/accounts/**) are not here and have no apply job: they are applied from a
 # workstation. See iac/README.md, "Rules of the road".
 
 on:
-  push:
-    branches: [next]
-    paths:
-      - "iac/zkmoney-app/**"
-      - "iac/modules/**"
-      - ".github/workflows/deploy-infra.yml"
-      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
-      - "!**.md"
   workflow_dispatch:
     inputs:
       staging_app:
@@ -34,10 +26,9 @@ env:
 jobs:
   apply-staging-app:
     name: Apply — Staging App
-    # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
-    # branch-gated, not human-gated.
+    # Source refs are gated by the staging environment's deployment rules.
     environment: staging
-    if: github.event_name == 'push' || inputs.staging_app
+    if: inputs.staging_app
     runs-on: ubuntu-latest
     concurrency:
       group: iac-apply-staging-app

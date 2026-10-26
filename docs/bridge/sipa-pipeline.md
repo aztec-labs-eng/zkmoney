@@ -4,9 +4,9 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: `proposal`. Phases 1 to 3 are implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`, the registration tick and the screens. Phase 4 is designed below and not implemented.
+Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts` is read by `syncSipaDeposits`, the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
 
-This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
+This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs or forwarding-table rows. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
 ## Why
 
@@ -20,7 +20,7 @@ The wallet grew one reader per flavor and per symptom. The deposit rail, the reg
 
 Verified against the vendored Oxide contracts at the current pin.
 
-- Every flavor sweeps through `SIPABase._route`. The relayer fee, the fee recipient's cut and the portal's `transferFrom` are ERC-20 `Transfer` events with the SIPA as the indexed `from`. On mainnet, the swap leg of a USDC or USDT funding is a `Transfer` from the SIPA too. `recoverERC20` ends in a `Transfer` from the SIPA to the target.
+- Every flavor sweeps through `SIPABase._route`. The relayer's tip, the fee recipient's cut, the beneficiary fee and the portal's `transferFrom` are ERC-20 `Transfer` events with the SIPA as the indexed `from`. On mainnet, the swap leg of a USDC or USDT funding is a `Transfer` from the SIPA too. `recoverERC20` ends in a `Transfer` from the SIPA to the target.
 - `OxidePortal.deposit` emits `Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)`. The commitment is the record's `recipientHash` unchanged: `computeStealthRecipientHash(salt, recipient)` for a deposit, and the derivation's `recipientCommitment` for a registration. It depends on the salt and the recipient only, not on the flavor, fee, implementation or address. `amount` is the credited amount that `Sweep` reports, and `index` and `key` are the claim inputs, so no receipt is read.
 - Funding is an ERC-20 `Transfer` with the SIPA as the indexed `to`.
 - `recoverETH` emits no `Transfer`. Its only trace is `Recovered(address(0), …)` and the ETH balance dropping to zero.
@@ -31,9 +31,9 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, metadata-update addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
 
-Several addresses can share one commitment: a registration and the upgrade that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
+Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
 ### One observation per tick
 
@@ -41,23 +41,23 @@ Each tick reads, at one head and concurrently:
 
 | Read | Filter | Gives |
 | --- | --- | --- |
-| Portal deposits | `address = portal`, `topic0 = Deposit`, `topic1 ∈ commitments` | Every sweep of every subject: inbox index, credited amount, message key, block, transaction. |
+| Portal deposits | `address ∈ row portals`, `topic0 = Deposit`, `topic1 ∈ commitments` | Every sweep of every subject: inbox index, credited amount, message key, block, transaction, and the portal, which names the row the sweep settled on. |
 | Outflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic1 ∈ subjects` | Which address each sweep came from, what it took, and every recovery. |
 | Inflows | `address ∈ funding tokens`, `topic0 = Transfer`, `topic2 ∈ unattributed subjects` | Funder, funding transaction and funding block. Skipped when every subject is attributed. |
 | Holdings | One Multicall3 `aggregate3` | Each subject's balance of each funding token, and its ETH. |
 
-SIPAs go in indexed topic lists, split into chunks of `SIPA_TOPICS_PER_FILTER`; the address lists hold at most the funding tokens (three on mainnet).
+SIPAs go in indexed topic lists, split into chunks of `SIPA_TOPICS_PER_FILTER`; the address lists hold the row portals and the funding tokens of every row. A row adds addresses to a filter, never a request.
 
 A tick costs three `getLogs` and one `eth_call`, plus one `getBlock` per new block that dates a record. Message readiness and the claim itself stay L2 work.
 
 ### One cursor, two windows
 
-The pipeline keeps one cursor per deployment (`observedThrough`), not one per SIPA.
+The pipeline keeps one cursor per deployment, not one per SIPA. It is stored per row portal (`observedThrough`), and a pass reads through the earliest of them; every pass moves them together.
 
 - **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
 - **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
+A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -75,12 +75,12 @@ Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and th
 ```mermaid
 flowchart TD
   subgraph sources [Where SIPAs come from]
-    E["L2 SIPA events<br/>(fetchSipaEvents: resolver and self broadcasts)"]
+    E["L2 SIPA events on every row's L2 token<br/>(fetchSipaEvents: resolver and self broadcasts)"]
     R["SIPADepositStore records<br/>(self-resolved addresses, registration seeds,<br/>resolver payments, every settled record)"]
   end
   E --> P
   R --> P
-  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its upgrade address"]
+  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its user-op candidates"]
   P --> W{"window per SIPA"}
   W -->|no observedFrom| B["backfill: history start → head"]
   W -->|rescanFrom| X["rescan: its missed window → head"]
@@ -95,8 +95,8 @@ flowchart TD
   end
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
-  A --> Q["finish: resolve intent (upgrade swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
-  Q --> N["one batched nullifier lookup<br/>for every unclaimed sweep"]
+  A --> Q["finish: resolve intent (user op swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
+  Q --> N["one batched nullifier lookup per row L2 token<br/>for every unclaimed sweep"]
   N -->|spent| WR
   N --> C{"sweep claimable?"}
   C -->|yes| K["PXE store_deposit claim, one at a time"]
@@ -133,8 +133,9 @@ On previous storage nothing is claimed twice: every recorded sweep is ledgered, 
 | Situation | Before | After |
 | --- | --- | --- |
 | Steady tick | 1 + T + 2 `getLogs`, 1 multicall, and a full rescan of every settled SIPA every 5 minutes | 3 `getLogs`, 1 multicall |
-| Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup |
+| Fresh device, N replayed | Two rounds of R-chunk scans one after another, a receipt per sweep, and a PXE claim attempt per sweep | 3 `getLogs` (one request each), no receipts, one batched nullifier lookup per row L2 token |
 | Registration or upgrade event | `getCode` and an R-chunk `Sweep` scan each | Nothing extra |
+| A row added to the table | — | One backfill of every subject: 3 `getLogs` (one request each) |
 | A screen watching an address | 1 balance read per screen every 5–10 s, beside the rail's own tick | 1 `eth_blockNumber` per 4 s; a steady-tick observation once per block |
 
 ## Stranded funds
@@ -159,7 +160,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 
 | Reader | SIPAs | Reads | When |
 | --- | --- | --- | --- |
-| Metadata migration (`MetadataMigrationService.observe`, `receiveMigrationSweeps`) | The live deployment's metadata SIPA, the subscription's DepositSIPA and one DepositSIPA per batch | Per SIPA: `Sweep` logs from the plan's or batch's `fromBlock` to the head, a receipt per sweep for its message key, readiness, and a claim | Every 5 s while a migration runs, and from boot while one is `arriving` |
+| Metadata migration (`MetadataMigrationService.observe`) | None of its own: each batch is a direct deposit, which the deposit rail finds by its commitment and claims | The rail's record of what it claimed under each batch's commitment | Every 5 s while a migration runs, and from boot while one is `arriving` |
 | Historic probe (`probeAccountResiduals` → `historicResiduals` → `scanRefundableDeposits`) | Every SIPA derived on each retired deployment | Per SIPA, one after another: `balanceOf`, `Sweep` logs over the deployment's life, a receipt per sweep, and an L2 nullifier read per sweep | Once per boot, and on "Try again"; nothing is kept, so every boot repeats it |
 | Frozen source (`sourceSweptDeposits` → `scanSweptDeposits`) | The same retired SIPAs | The same `Sweep` logs and receipts | While a frozen-source migration plans and reconciles its batches |
 
@@ -179,7 +180,7 @@ The migration advances only while the rail runs, which it does on every wallet r
 
 ### Retired deployments: one observation per portal
 
-A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portal, tokens, subjects, head }`:
+A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portals, tokens, subjects, head }`:
 
 - **Subjects.** The probe builds one subject per derived SIPA: its address, its commitment (which `deriveRefundableSipaSources` computes today and drops), and the deployment's start as `fromBlock`. It then runs one observation per retired portal, with `tokens = [tuple.token]`.
 - **Cost per deployment.** That is 3 `getLogs` and 1 multicall, instead of N `getLogs`, N `balanceOf` and S receipts.
@@ -188,7 +189,7 @@ A retired deployment has its own portal, token and L2, so it does not become a r
 - **Frozen source.** It reuses the same observation, so a migration does not scan its source twice.
 - **Verified event.** Every current-protocol staging portal (`0x20F1…`, `0x12E9…`, `0xe980…`) emits the same `Deposit(bytes32 indexed recipientCommitment, …)` topic, checked against their bytecode. The production manifest is access-controlled; the implementation must check its retired portals too before relying on the topic filter.
 
-The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal.
+The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal. The resolver-operator history that names a retired deployment's senders is read once per session per registry; later scans read only the blocks past it (`fetchHistoricalSipaResolverOperators`).
 
 ### Action-time reads go through the rail
 

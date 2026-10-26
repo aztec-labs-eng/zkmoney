@@ -26,7 +26,9 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/lib/explorer", () => ({
   l1TxUrl: () => null,
   l1AddressUrl: () => null,
-  l2TxUrl: (_n: string, _u: string, hash: string) => `https://l2.example/tx/${hash}`,
+}))
+vi.mock("../src/ui/useL2TxUrl", () => ({
+  useL2TxUrl: () => (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
@@ -101,6 +103,8 @@ describe("TxDetailModal", () => {
       .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
       ?.querySelector("[data-testid='value']")?.textContent
   const links = () => Array.from(container.querySelectorAll("a")).map((a) => a.href)
+  const badge = () => container.querySelector("[data-testid='status-badge']")?.textContent
+  const reason = () => container.querySelector(".ww-status-reason > small")?.textContent
   const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
 
   beforeEach(() => {
@@ -198,16 +202,19 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
-  it("reverted receive: titled by the action, in the feed row's words", async () => {
+  it("reverted receive: titled by the action, Failed with the reorg beneath", async () => {
+    const error = "Reverted by the network. It isn't in your balance."
     await show(
       <TxDetailModal
-        row={{ ...plain, status: "failed", statusLabel: "Not received" }}
+        row={{ ...plain, status: "failed", statusLabel: "Failed", error }}
         onClose={vi.fn()}
       />,
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Receive")
-    expect(value("Status")).toBe("Not received")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe(error)
+    expect(labels()).not.toContain("Reason")
   })
 
   it("pending send: -- date and hash, Pending badge, no See all", async () => {
@@ -297,8 +304,9 @@ describe("TxDetailModal", () => {
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
-    expect(value("Status")).toBe("Failed")
-    expect(value("Reason")).toBe("The send was interrupted")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe("The send was interrupted")
+    expect(labels()).not.toContain("Reason")
     expect(labels()).not.toContain("Link expiry")
     expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
   })

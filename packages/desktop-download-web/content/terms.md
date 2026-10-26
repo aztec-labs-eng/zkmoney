@@ -109,8 +109,8 @@ shall prevail at all times.
 - **Transaction Limits.** Transactions conducted through immutable smart contracts and associated
   with zk.money may be subject to limits on transaction volume, value, and frequency (the
   “Transaction Limits”). The per-transaction Transaction Limits on deposits, transfers, and
-  withdrawals are capped at two and a half thousand dollars (US$2,500) per transaction. Daily
-  Transaction Limits for aggregate deposits are capped at fifty thousand dollars (US$50,000) per
+  withdrawals are capped at five thousand dollars (US$5,000) per transaction. Daily
+  Transaction Limits for aggregate deposits are capped at one hundred thousand dollars (US$100,000) per
   day. These transaction limits are coded into the zk.money smart contracts and are not changeable.
 
 ## 4. Intellectual Property Ownership

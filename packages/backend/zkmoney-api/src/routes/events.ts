@@ -75,7 +75,38 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // FORWARDED_PROPS. Campaign and signup results share the name and reach PostHog through
   // posthog/passkeyForward.ts.
   "passkey_ceremony",
+  // One per backup passkey add attempt and per backup passkey sign-in. Their `aaguid` is
+  // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
+  "backup_passkey_add",
+  "backup_passkey_sign_in",
 ])
+
+/**
+ * Props a wallet event sends that stay in Postgres and are never forwarded: they have no
+ * FORWARDED_PROPS rule, and the wallet's export contract test exempts exactly these pairs.
+ */
+export const STORED_ONLY_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["backup_passkey_add", new Set(["aaguid"])],
+  ["backup_passkey_sign_in", new Set(["aaguid"])],
+])
+
+/** The provider slugs passkey-web's vocabulary names; `passkey_ceremony` and the backup events share them. */
+const PASSKEY_PROVIDERS = [
+  "icloud_keychain",
+  "google_password_manager",
+  "chrome_profile",
+  "windows_hello",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+  "yubikey",
+  "not_reported",
+  "other",
+  "unknown",
+]
 
 /**
  * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
@@ -216,6 +247,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // Opening the upgrade dialog.
+    "upgrade:open",
+    // Process manually on an old-version withdrawal no relayer sent.
+    "withdraw:old-version-self-refund",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
@@ -274,6 +309,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_wrong_credential",
     "registry_unanchored",
     "passkey_key_mismatch",
+    "backup_envelope_failed",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -313,6 +349,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // With hardware_concurrency: the device class proving depends on.
   cross_origin_isolated: BOOL,
   custody_to_confirmed_ms: INT,
+  // backup_passkey_*: the backup passkey cannot be read by any other device.
+  device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
   email_locked: BOOL,
@@ -366,8 +404,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
-  // admission_checked ("unreachable" is the wire name for a failed verify transport).
-  outcome: enumOf("granted", "queued", "unknown", "unreachable"),
+  // admission_checked ("unreachable" is the wire name for a failed verify transport), and how a
+  // backup passkey add or sign-in ended.
+  outcome: enumOf(
+    "granted",
+    "queued",
+    "unknown",
+    "unreachable",
+    "succeeded",
+    "cancelled",
+    "refused",
+    "failed",
+  ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
@@ -384,13 +432,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // backup_passkey_add: the creation itself returned key material, with no second prompt.
+  prf_at_create: BOOL,
+  // backup_passkey_*: the manager that holds the backup passkey.
+  provider: { kind: "enum", values: new Set(PASSKEY_PROVIDERS) },
   // request_paid: paid from an Ethereum wallet rather than the zk.money balance.
   route: enumOf("ethereum"),
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
-  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
+  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill. A
+  // refused backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
   reason: enumOf(
     "registration",
     "stuck",
@@ -398,6 +451,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unsweepable",
     "registration-quote",
     "stranded",
+    "provider",
+    "no-prf",
+    "key-no-prf",
+    "unverified",
+    "other-credential",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
@@ -632,25 +690,11 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "signer_mismatch",
       "session_lost",
       "registry_unconfirmed",
+      "backup_envelope",
       "request_failed",
       "after_prompt",
     ],
-    provider: [
-      "icloud_keychain",
-      "google_password_manager",
-      "chrome_profile",
-      "windows_hello",
-      "1password",
-      "bitwarden",
-      "nordpass",
-      "dashlane",
-      "proton_pass",
-      "samsung_pass",
-      "yubikey",
-      "not_reported",
-      "other",
-      "unknown",
-    ],
+    provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],

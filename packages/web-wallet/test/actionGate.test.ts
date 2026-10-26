@@ -33,8 +33,18 @@ const ready: State = {
   locked: false,
   lockChecked: true,
   demo: false,
+  oldWithdrawable: false,
 }
-const ACTIONS: Action[] = ["send", "receive", "deposit", "withdraw", "link", "savings", "claim"]
+const ACTIONS: Action[] = [
+  "send",
+  "receive",
+  "deposit",
+  "withdraw",
+  "link",
+  "requests",
+  "savings",
+  "claim",
+]
 
 describe("whether an action may start", () => {
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {
@@ -83,9 +93,24 @@ describe("whether an action may start", () => {
     expect(actionVerdict("receive", nameless)).toBe("upgrade")
   })
 
+  it("refunds an old version's funds on withdraw, ahead of the name, claim, upgrade and rail", () => {
+    const blocked = {
+      ...ready,
+      oldWithdrawable: true,
+      named: false,
+      claimPending: true,
+      upgrade: "offered" as const,
+      railPending: true,
+    }
+    expect(actionVerdict("withdraw", blocked)).toBe("refund")
+    expect(actionVerdict("send", { ...ready, oldWithdrawable: true, upgrade: "offered" })).toBe(
+      "upgrade",
+    )
+  })
+
   it("sends a pending tag claim home, except a deposit the registration owes", () => {
     const claiming = { ...ready, claimPending: true }
-    for (const action of ["send", "withdraw", "link", "deposit", "receive"] as const)
+    for (const action of ["send", "withdraw", "link", "deposit", "receive", "requests"] as const)
       expect(actionVerdict(action, claiming)).toBe("home")
     expect(actionVerdict("deposit", { ...claiming, depositOwed: true })).toBe("open")
     expect(actionVerdict("savings", claiming)).toBe("open")
@@ -103,7 +128,7 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, { ...ready, railPending: undefined })).toBe("checking")
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("registering")
     }
-    for (const action of ["deposit", "receive", "savings", "claim"] as const)
+    for (const action of ["deposit", "receive", "requests", "savings", "claim"] as const)
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
   })
 

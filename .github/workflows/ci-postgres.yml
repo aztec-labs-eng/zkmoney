@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   # account-service's store and route suites bring up a throwaway Docker Postgres through the
