@@ -18,7 +18,7 @@ vi.mock("@obsidion/sdk", () => ({
       h.services.push(o)
     }
   },
-  readMetadataDestination: async () => ({
+  readBridgeDestination: async () => ({
     metadataRegistry: "0x1",
     forwardingTable: "0x2",
     nameRegistry: "0x3",

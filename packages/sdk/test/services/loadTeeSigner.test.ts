@@ -34,7 +34,7 @@ function makeFakeSigner(overrides: Partial<RegisteredTeeSigner> = {}): Registere
     signTokenOperation: vi.fn(),
     signWithdrawalFinalization: vi.fn(),
     signFrozenNotesRefundFinalization: vi.fn(),
-    signFrozenDepositRefundFinalization: vi.fn(),
+    signFrozenDepositsRefundFinalization: vi.fn(),
     signUnprocessedDepositRefundFinalization: vi.fn(),
     ...overrides,
   } as RegisteredTeeSigner
