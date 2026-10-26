@@ -315,8 +315,11 @@ const detectedModal = () =>
 const upgradeSheet = () => document.querySelector('[data-testid="cutover-move-funds"]')
 /** Upgrading's steps, and whether it heads them with what the run moves. */
 const upgradingSteps = () =>
-  document.querySelectorAll('[data-testid="cutover-upgrading"] [data-testid="cutover-steps"] li')
-    .length
+  [
+    ...document.querySelectorAll(
+      '[data-testid="cutover-upgrading"] [data-testid="cutover-steps"] li',
+    ),
+  ].map((li) => li.querySelector("b")?.textContent)
 const movingHeader = () =>
   !!document.querySelector('[data-testid="cutover-upgrading"] .ww-cutover__steps-head')
 /** A figures card on `testId`'s page or sheet. */
@@ -415,7 +418,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    expect(upgradingSteps()).toBe(1)
+    expect(upgradingSteps()).toEqual(["Update your account"])
     expect(movingHeader()).toBe(false)
     h.runMetadata.mockReset()
   })
@@ -686,7 +689,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       expect(upgradeStatus().state).toBe("stopped")
       await continueStopped()
 
-      expect(upgradingSteps()).toBe(1)
+      expect(upgradingSteps()).toEqual(["Update your account"])
       expect(movingHeader()).toBe(false)
     } finally {
       h.runMetadata.mockReset()
@@ -700,7 +703,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await act(async () => button("Start again")!.click())
       expect(figuresCard("cutover-move-funds")).toBe(false)
       await act(async () => upgradeButton()!.click())
-      expect(upgradingSteps()).toBe(1)
+      expect(upgradingSteps()).toEqual(["Update your account"])
     } finally {
       h.runMetadata.mockReset()
     }
@@ -2487,7 +2490,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await move()
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Moving your funds")
-    expect(upgradingSteps()).toBe(3)
+    expect(upgradingSteps()).toEqual([
+      "Update your account",
+      "Withdraw from old wallet",
+      "Deposit to new wallet",
+    ])
     expect(movingHeader()).toBe(true)
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
   })
