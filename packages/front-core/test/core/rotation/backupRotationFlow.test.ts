@@ -343,6 +343,29 @@ describe("the happy path", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(1)
   })
 
+  it("stops before a chunk's send once the screen the tap came from has closed", async () => {
+    const { deps, store } = harness()
+    const send = deps.move.send as ReturnType<typeof vi.fn>
+    const closed = new AbortController()
+    closed.abort()
+    await store.put(signedRecord("rerooted"))
+    const approved = await resumeRotation(deps, (await store.get(OWNER))!, {
+      prompt: true,
+      signal: closed.signal,
+    })
+    expect(approved.wait).toBe("approval")
+    expect(send).not.toHaveBeenCalled()
+
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    const declined = await resumeRotation(deps, approved.record, { prompt: true })
+    expect(declined.wait).toBe("declined")
+    const retried = await retryMove(deps, declined.record, { signal: closed.signal })
+    expect(retried.wait).toBe("approval")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it("a resume that lifts a route park stops before the move's send unless it may prompt", async () => {
     const { deps, store } = harness()
     await store.put(

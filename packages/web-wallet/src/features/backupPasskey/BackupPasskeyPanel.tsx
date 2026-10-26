@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -234,6 +234,13 @@ export function BackupPasskeyPanel({
   const [busy, setBusy] = useState(false)
   const [stepError, setStepError] = useState<{ error: unknown; approving: boolean }>()
   const drive = useRotationDrive(record.owner)
+  // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
+  const open = useRef<AbortController>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    open.current = controller
+    return () => controller.abort()
+  }, [])
 
   const run = async (step: () => Promise<unknown>, approving = false) => {
     setBusy(true)
@@ -282,8 +289,8 @@ export function BackupPasskeyPanel({
       await cancelRotation(deps, record)
       onCancelled()
     })
-  const retry = () => run(() => driver.retry(record.owner))
-  const approveMove = () => run(() => driver.approve(record.owner))
+  const retry = () => run(() => driver.retry(record.owner, open.current?.signal))
+  const approveMove = () => run(() => driver.approve(record.owner, open.current?.signal))
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)

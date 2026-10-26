@@ -84,6 +84,7 @@ export class RotationDriver {
   private snapshot: ReadonlyMap<string, RotationDrive> = new Map()
   private listeners = new Set<() => void>()
   private unsubscribe?: () => void
+  private readTimer?: ReturnType<typeof setTimeout>
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -102,12 +103,19 @@ export class RotationDriver {
     this.source = source
     const generation = this.generation
     this.unsubscribe = source.store.onChanged((records) => this.sync(records))
-    source.store.list().then(
-      (records) => {
-        if (generation === this.generation) this.sync(records)
-      },
-      (err: unknown) => source.report?.("rotation read failed", err),
-    )
+    // A read that fails is tried again on the poll: with no record read, nothing else would.
+    const read = () =>
+      source.store.list().then(
+        (records) => {
+          if (generation === this.generation) this.sync(records)
+        },
+        (err: unknown) => {
+          if (generation !== this.generation) return
+          source.report?.("rotation read failed", err)
+          this.readTimer = setTimeout(read, source.pollMs ?? RESUME_POLL_MS)
+        },
+      )
+    void read()
   }
 
   /** Ends the session's driving; a run in flight finishes unobserved. */
@@ -115,6 +123,7 @@ export class RotationDriver {
     this.generation++
     this.unsubscribe?.()
     this.unsubscribe = undefined
+    clearTimeout(this.readTimer)
     for (const lane of this.lanes.values()) clearTimeout(lane.timer)
     this.lanes.clear()
     this.source = undefined
@@ -127,14 +136,19 @@ export class RotationDriver {
     if (lane) this.kick(lane)
   }
 
-  /** Runs the record's next step, which may prompt for the passkey a chunk's send needs. */
-  approve(owner: string): Promise<FlowResult> {
-    return this.userStep(owner, (deps, record) => resumeRotation(deps, record, { prompt: true }))
+  /**
+   * Runs the record's next step, which may prompt for the passkey a chunk's send needs. `signal`
+   * aborts when the tapping screen closes, so no prompt arrives after it.
+   */
+  approve(owner: string, signal?: AbortSignal): Promise<FlowResult> {
+    return this.userStep(owner, (deps, record) =>
+      resumeRotation(deps, record, { prompt: true, signal }),
+    )
   }
 
-  /** Runs the move again after a declined prompt or a pause; its send may prompt. */
-  retry(owner: string): Promise<FlowResult> {
-    return this.userStep(owner, retryMove)
+  /** Runs the move again after a declined prompt or a pause; its send may prompt, as `approve`'s. */
+  retry(owner: string, signal?: AbortSignal): Promise<FlowResult> {
+    return this.userStep(owner, (deps, record) => retryMove(deps, record, { signal }))
   }
 
   private sync(records: readonly BackupRotationRecord[]): void {

@@ -200,6 +200,39 @@ describe("RotationDriver", () => {
     expect(retry.mock.calls[0]?.[0]).toBe(DEPS)
   })
 
+  it("hands the tapping screen's signal to the step it runs", async () => {
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "approval" }))
+    retry.mockImplementation(async (_d, record) => ({ record, wait: "chunk" }))
+    start([funded({ phase: "rerooted" })])
+    await vi.advanceTimersByTimeAsync(0)
+    const { signal } = new AbortController()
+    await driver.approve(OWNER, signal)
+    expect(resume.mock.calls[1]?.[2]).toEqual({ prompt: true, signal })
+    await driver.retry(OWNER, signal)
+    expect(retry.mock.calls[0]?.[2]).toEqual({ signal })
+  })
+
+  it("reads the records again on the poll after a failed first read, until stopped", async () => {
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "funding" }))
+    const { store, source } = start([funded()])
+    store.list.mockRejectedValueOnce(new Error("storage busy"))
+    driver.start(source)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(source.report).toHaveBeenCalledWith("rotation read failed", expect.any(Error))
+    expect(resume).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(resume).toHaveBeenCalledTimes(1)
+    expect(driver.drive(OWNER)?.resume).toEqual({ wait: "funding" })
+
+    store.list.mockRejectedValue(new Error("storage busy"))
+    driver.start(source)
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = store.list.mock.calls.length
+    driver.stop()
+    await vi.advanceTimersByTimeAsync(POLL * 3)
+    expect(store.list.mock.calls.length).toBe(reads)
+  })
+
   it("refuses a user step for a record it does not drive", async () => {
     start([])
     await expect(driver.approve(OWNER)).rejects.toThrow("nothing to drive")

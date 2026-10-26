@@ -859,6 +859,26 @@ describe("BackupPasskeyPanel", () => {
     expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
+  it("asks for no passkey after the panel closes mid-approval", async () => {
+    const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
+    await untilText("Approve moving part 1 of 2")
+    const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
+    let read!: () => void
+    shape.mockImplementationOnce(
+      () => new Promise((resolve) => (read = () => resolve(made.world.shape))),
+    )
+    await act(async () => approveMove()!.click())
+    await flush(3)
+    expect(getRotationDriver().drive(OWNER)?.approving).toBe(true)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    read()
+    await flush(5)
+    expect(made.deps.move.send).not.toHaveBeenCalled()
+    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
+    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
+  })
+
   it("says so when a move's send fails after the tap, and never asks again on its own", async () => {
     const made = makeFlowDeps()
     const send = made.deps.move.send as ReturnType<typeof vi.fn>
