@@ -30,6 +30,16 @@
       "sparseCheckout": [],
       "tag": "v0.1.3"
     },
+    "github.com/noir-lang/noir-bignum/v0.10.0": {
+      "deps": [
+        "github.com/noir-lang/poseidon/v0.3.0"
+      ],
+      "hash": "sha256-9cGBrAv1JTvnAx57YsXtR3nDHPjOiqkv2W1jtzwGuv8=",
+      "owner": "noir-lang",
+      "repo": "noir-bignum",
+      "sparseCheckout": [],
+      "tag": "v0.10.0"
+    },
     "github.com/noir-lang/noir_base64/v0.5.0": {
       "deps": [],
       "hash": "sha256-0Nyy8hXOFQALmDpuVUMEjb0POXgt8Gx/3wi8RCMO3Y8=",
@@ -71,6 +81,47 @@
       "repo": "sha256",
       "sparseCheckout": [],
       "tag": "v0.3.0"
+    },
+    "github.com/olehmisar/nodash/v0.45.0": {
+      "deps": [
+        "github.com/noir-lang/keccak256/v0.1.3",
+        "github.com/noir-lang/poseidon/v0.3.0",
+        "github.com/noir-lang/sha256/v0.3.0"
+      ],
+      "hash": "sha256-5CS91GNA9XSFNEz98FTb4lGHtQJWPqkKWYqfqpXwSNc=",
+      "owner": "olehmisar",
+      "repo": "nodash",
+      "sparseCheckout": [],
+      "tag": "v0.45.0"
+    },
+    "github.com/zac-williamson/sha1/v0.11": {
+      "deps": [],
+      "hash": "sha256-736i26wOrv7XT7yftnV4n2cU/zYkuOtJ+z9vggsyuqY=",
+      "owner": "zac-williamson",
+      "repo": "sha1",
+      "sparseCheckout": [],
+      "tag": "v0.11"
+    },
+    "github.com/zkpassport/noir_rsa/v0.11.1": {
+      "deps": [
+        "github.com/noir-lang/noir-bignum/v0.10.0",
+        "github.com/noir-lang/sha256/v0.3.0",
+        "github.com/zac-williamson/sha1/v0.11",
+        "github.com/zkpassport/sha512/v0.2.0"
+      ],
+      "hash": "sha256-MmLgewXpmRp1y099kBtJyxsSHPQLtEQgDa8/lEREq5k=",
+      "owner": "zkpassport",
+      "repo": "noir_rsa",
+      "sparseCheckout": [],
+      "tag": "v0.11.1"
+    },
+    "github.com/zkpassport/sha512/v0.2.0": {
+      "deps": [],
+      "hash": "sha256-Z6OYf8+F0tfKz5TlEg0DDzqhH1V1qCBqrfpac8Yaadc=",
+      "owner": "zkpassport",
+      "repo": "sha512",
+      "sparseCheckout": [],
+      "tag": "v0.2.0"
     }
   }
 }
