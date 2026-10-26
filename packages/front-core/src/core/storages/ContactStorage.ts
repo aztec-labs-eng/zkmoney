@@ -305,6 +305,10 @@ const withoutAutoAdded = (entry: Contact): Contact => {
   return approved
 }
 
+/** A tagged entry joining the row the user named: it keeps the user's name and stays approved. */
+const withNickname = (entry: Contact, named: Contact): Contact =>
+  withoutAutoAdded({ ...entry, name: named.name })
+
 /**
  * Loose collision check for the idempotent `addOrMergeContact` path: two
  * entries "are the same contact" if they match by address-identity OR share a
@@ -578,6 +582,14 @@ export class ContactStorage {
    */
   public async addEntry(entry: Contact): Promise<void> {
     await this.mutate(async () => {
+      const named = this.nicknameIndex(entry)
+      if (named !== -1) {
+        const merged = withNickname(entry, this.entries[named])
+        this.validateDuplicateEntryExcluding(merged, this.entries[named])
+        this.entries[named] = merged
+        await this.saveToStorage()
+        return
+      }
       const index = this.autoAddedIndex(entry)
       if (index === -1) {
         this.validateDuplicateEntry(entry)
@@ -947,6 +959,13 @@ export class ContactStorage {
           await this.saveToStorage()
           return entry
         }
+        const named = this.nicknameIndex(entry)
+        if (named !== -1 && !this.entries.some((e) => sameTag(e, entry))) {
+          const merged = withNickname(entry, this.entries[named])
+          this.entries[named] = merged
+          await this.saveToStorage()
+          return merged
+        }
         const index = this.autoAddedIndex(entry)
         if (index !== -1 && sameTag(this.entries[index], entry)) {
           const approved = withoutAutoAdded(this.entries[index])
@@ -1045,6 +1064,19 @@ export class ContactStorage {
       this.entries[entryIndex] = entry
       await this.saveToStorage()
     }
+  }
+
+  /** The tagless L2 row the user named at the address of a tagged entry, or -1. A 0x name marks a
+   *  handshake row, not a name. */
+  private nicknameIndex(entry: Contact): number {
+    if (!entry.tag || addressKindOf(entry) !== "aztec-l2") return -1
+    return this.entries.findIndex(
+      (e) =>
+        !e.tag &&
+        addressKindOf(e) === "aztec-l2" &&
+        !/^0x[0-9a-f]+$/i.test(e.name.trim()) &&
+        sameAddressIdentity(e, entry),
+    )
   }
 
   /** The `autoAdded` row at the address of an entry the user adds, or -1. */

@@ -515,6 +515,32 @@ describe("ContactStorage (flat single-network shape)", () => {
     })
   })
 
+  describe("nickname (a sender saved by address under the user's name)", () => {
+    const nickname: Contact = { name: "Landlord", address: ADDR_A, addressKind: "aztec-l2" }
+    const tagged: Contact = { name: "jo", address: ADDR_A, tag: "jo", verified: true }
+
+    it.each([
+      ["addEntry", (s: ContactStorage) => s.addEntry(tagged)],
+      [
+        "addOrMergeContact",
+        (s: ContactStorage) => s.addOrMergeContact({ ...tagged, autoAdded: true }),
+      ],
+    ])("%s gives the row the tag and keeps the user's name", async (_, add) => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry(nickname)
+      await add(contactStorage)
+      expect(await contactStorage.getEntries()).toEqual([{ ...tagged, name: "Landlord" }])
+    })
+
+    it("leaves a handshake row named by its messaging address alone", async () => {
+      const { contactStorage } = setup()
+      const handshake = { ...nickname, name: `0x${"ab".repeat(20)}` }
+      await contactStorage.addOrMergeContact(handshake)
+      await contactStorage.addOrMergeContact(tagged)
+      expect(await contactStorage.getEntries()).toEqual([handshake])
+    })
+  })
+
   describe("clear", () => {
     it("removes CONTACT_STORAGE_KEY", async () => {
       const { adapter, contactStorage } = setup()
