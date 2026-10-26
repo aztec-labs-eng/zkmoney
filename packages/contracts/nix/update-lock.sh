@@ -12,6 +12,6 @@ set -euo pipefail
 }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dirs="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@")"
-lock="$(NOIR_NIX_PUSH=0 nix_container lock "$dirs")"
+lock="$(nix_container lock "$dirs")"
 node -e 'process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]), null, 2) + "\n")' "$lock" >"$here/lock.json"
 echo "wrote $here/lock.json"

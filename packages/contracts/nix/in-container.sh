@@ -6,15 +6,20 @@ set -euo pipefail
 nix_dir=/repo/packages/contracts/nix
 
 sandbox=true
-[ "${NOIR_NIX_SANDBOX:-1}" != 0 ] || sandbox=false
+[ "${OBSIDION_NIX_SANDBOX:-1}" != 0 ] || sandbox=false
 NIX_CONFIG="extra-experimental-features = nix-command
 sandbox = $sandbox
 sandbox-fallback = false
 max-jobs = auto"
 
 nimbus=
-if [ -n "${NIMBUS_ENDPOINT:-}" ] && [ -n "${NIMBUS_CACHE:-}" ] && [ -n "${NIMBUS_CACHE_PUBLIC_KEY:-}" ] &&
-  [ -n "${NIMBUS_AUTH_TOKEN:-}" ]; then
+if [ "${OBSIDION_NIMBUS:-0}" = 1 ]; then
+  for var in NIMBUS_ENDPOINT NIMBUS_CACHE NIMBUS_CACHE_PUBLIC_KEY NIMBUS_AUTH_TOKEN; do
+    [ -n "${!var:-}" ] || {
+      echo "noir-nix: OBSIDION_NIMBUS=1 needs $var" >&2
+      exit 1
+    }
+  done
   nimbus=1
   host="${NIMBUS_ENDPOINT#*://}"
   host="${host%%/*}"
@@ -30,8 +35,6 @@ netrc-file = /tmp/netrc
 narinfo-cache-negative-ttl = 0
 fallback = true"
   echo "noir-nix: using the Nimbus cache $NIMBUS_CACHE at $NIMBUS_ENDPOINT" >&2
-elif [ -n "${NIMBUS_ENDPOINT:-}${NIMBUS_CACHE:-}${NIMBUS_CACHE_PUBLIC_KEY:-}${NIMBUS_AUTH_TOKEN:-}" ]; then
-  echo "noir-nix: warning: NIMBUS_ENDPOINT, NIMBUS_CACHE, NIMBUS_CACHE_PUBLIC_KEY and NIMBUS_AUTH_TOKEN are not all set; not using the Nimbus cache" >&2
 fi
 export NIX_CONFIG
 
@@ -39,7 +42,7 @@ build() {
   nix-build "$nix_dir" -A contracts --argstr spec "$1" --out-link /tmp/result >&2
   tar -C /tmp/result -ch --mode=u+w --owner=0 --group=0 .
 
-  [ -n "$nimbus" ] && [ "${NOIR_NIX_PUSH:-1}" != 0 ] || return 0
+  [ -n "$nimbus" ] && [ "${OBSIDION_NIMBUS_PUSH:-1}" != 0 ] || return 0
   # An unsandboxed build may have read inputs its key does not name, so it never reaches the shared cache.
   if [ "$sandbox" != true ]; then
     echo "noir-nix: not pushing an unsandboxed build to the Nimbus cache" >&2
