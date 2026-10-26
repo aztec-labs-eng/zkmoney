@@ -9,7 +9,7 @@
  * content, so a message from another sender, to another FPC, or about another L1 account is simply
  * not this one.
  */
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -19,6 +19,7 @@ import {
   REGISTRATION_MESSAGE_SECRET,
   findRegistrationMessage,
   nameOwnershipMessageContent,
+  resetRegistrationMessageScansForTests,
   type RegistrationInbox,
   type RegistrationMessageNode,
 } from "../../src/services/registrationMessage.js"
@@ -64,20 +65,28 @@ async function inboxLeaf(over: {
   }
 }
 
-/** An Inbox at `head` whose logs answer range queries by block, recording the ranges asked. */
+/**
+ * An Inbox at `head` whose logs answer range queries by block, recording the ranges asked. With `maxRange`, it refuses
+ * a wider query, as a capped RPC does.
+ */
 function fakeInbox(
   logs: (InboxMessageSentLog & { l1BlockNumber: bigint })[],
   head = 100_000n,
-): RegistrationInbox & { ranges: [bigint, bigint][] } {
+  maxRange?: bigint,
+): RegistrationInbox & { ranges: [bigint, bigint][]; head: bigint } {
   const ranges: [bigint, bigint][] = []
-  return {
+  const inbox = {
+    address: "0x00000000000000000000000000000000000001b0",
     ranges,
-    client: { getBlockNumber: async () => head },
-    getMessageSentEvents: async (from, to) => {
+    head,
+    client: { getBlockNumber: async () => inbox.head },
+    getMessageSentEvents: async (from: bigint, to: bigint) => {
       ranges.push([from, to])
+      if (maxRange !== undefined && to - from >= maxRange) throw new Error("range too wide")
       return logs.filter((l) => l.l1BlockNumber >= from && l.l1BlockNumber <= to)
     },
   }
+  return inbox
 }
 
 /**
@@ -122,6 +131,8 @@ describe("name ownership message content", () => {
 })
 
 describe("finding the registration message in the inbox", () => {
+  beforeEach(() => resetRegistrationMessageScansForTests())
+
   it("returns the leaf index and hash of the portal's message for this account", async () => {
     const leaf = await inboxLeaf({ index: 42n })
     const found = await findRegistrationMessage(fakeInbox([leaf]), fakeNode(true), target)
@@ -194,15 +205,39 @@ describe("finding the registration message in the inbox", () => {
     expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.leafIndex).toBe(900n)
   })
 
-  it("walks back from the head in capped chunks and stops at the floor", async () => {
+  it("reads the window from the floor in one request", async () => {
     const inbox = fakeInbox([await inboxLeaf({ index: 42n })], 20_000n)
     expect(
       await findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 5_000n }),
     ).toBeUndefined()
-    // Two chunks cover [5000, 20000]; none reaches below the floor.
+    expect(inbox.ranges).toEqual([[5_000n, 20_000n]])
+  })
+
+  it("reads a refused window in chunks from the head down to the floor", async () => {
+    const inbox = fakeInbox([await inboxLeaf({ index: 42n })], 30_000n, 10_000n)
+    const found = await findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 0n })
+    expect(found?.leafIndex).toBe(42n)
     expect(inbox.ranges).toEqual([
-      [11_001n, 20_000n],
-      [5_000n, 11_000n],
+      [0n, 30_000n],
+      [21_001n, 30_000n],
+      [12_001n, 21_000n],
+      [3_001n, 12_000n],
+      [0n, 3_000n],
+    ])
+  })
+
+  it("reads only the blocks past an empty scan, and finds a message sent after it", async () => {
+    const leaf = await inboxLeaf({ index: 42n })
+    const logs: (typeof leaf)[] = []
+    const inbox = fakeInbox(logs, 20_000n)
+    const scan = () => findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 0n })
+    expect(await scan()).toBeUndefined()
+    inbox.head = 20_500n
+    logs.push({ ...leaf, l1BlockNumber: 20_400n })
+    expect((await scan())?.leafIndex).toBe(42n)
+    expect(inbox.ranges).toEqual([
+      [0n, 20_000n],
+      [20_001n - 128n, 20_500n],
     ])
   })
 
