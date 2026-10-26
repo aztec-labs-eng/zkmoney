@@ -135,6 +135,7 @@ jobs:
     environment: ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' || 'Preview' }}
     env:
       TARGET: ${{ needs.guard.outputs.target }}
+      AZTEC_VERSION: 6.0.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -150,12 +151,26 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      # setup-generation-v5 builds the bundle with aztec-up when the release has none for this PR.
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+
+      # The wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
       # every preview and any origin under it can assert it. Prod-backed PR bundles use real accounts.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
