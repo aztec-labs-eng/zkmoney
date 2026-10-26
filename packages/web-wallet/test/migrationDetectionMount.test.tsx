@@ -198,9 +198,8 @@ const { openMigrationDialog, useUpgradeStatus } = await import(
   "../src/features/migration/migrationDialog"
 )
 const { UpgradeKeepOpenBanner } = await import("../src/features/migration/UpgradeIntro")
-const { markOldHoldingsRead, oldVersionScope, useOldVersionHoldings } = await import(
-  "../src/features/migration/oldVersionBalance"
-)
+const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
+  await import("../src/features/migration/oldVersionBalance")
 const { BalanceStorage } = await import("@obsidion/front-core")
 const { ManifestUnavailableError } = await import("../src/features/migration/freezeWatch")
 const { acquireUpgradeLock, upgradeLock } = await import("../src/features/migration/upgradeLock")
@@ -1713,8 +1712,8 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     probe({ balance: 10n ** 17n })
     await render()
     await act(async () => openMigrationDialog())
-    expect(document.querySelector('[data-testid="cutover-choose"]')).not.toBeNull()
-    expect(document.body.textContent).not.toContain("Nothing is left")
+    expect(listModal()?.textContent).toContain("Still checking")
+    expect(listModal()?.textContent).not.toContain("Nothing is left")
   })
 
   it("removes the row and offers Move funds once a waiting deposit can move", async () => {
@@ -3145,8 +3144,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       probe(source)
       await render()
       expect(upgradeStatus().state).toBe("checking")
-      expect(upgradeSheet()).toBeNull()
-      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(upgradeButton()).toBeUndefined()
     } finally {
       saved.mockRestore()
     }
@@ -3535,13 +3533,18 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Upgrade now")!.disabled).toBe(false)
     })
 
-    it("leaves Home up from boot when the last check found only funds no upgrade moves", async () => {
+    it("leaves Home up from boot once a check offers only the account's update", async () => {
       withTokenService()
-      session()
+      markUpgradeMovesFunds("0xabc", true)
       await record(5n)
+      h.metadataSession.mockResolvedValue({
+        controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+        service: { quote, needsMigration: async () => true, consentApprovals: async () => 1 },
+        holdings,
+      })
       h.probe.mockResolvedValue({ ...found, residuals: [waiting] })
       await render({ request: false })
-      expect(upgradeStatus().state).not.toBe("offered")
+      expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
 
       await reboot()
 
@@ -3572,6 +3575,30 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       } finally {
         walletStorage.removeItem("webwallet.upgradeLock/0xabc")
       }
+    })
+
+    it("stands in from boot over a released lock once a later check offered funds", async () => {
+      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+      markUpgradeMovesFunds("0xabc", true)
+
+      try {
+        await reboot()
+
+        expect(choose()).not.toBeNull()
+      } finally {
+        walletStorage.removeItem("webwallet.version/0xabc")
+      }
+    })
+
+    it("steps aside for a dialog asked for while it loads", async () => {
+      markUpgradeMovesFunds("0xabc", true)
+      await reboot()
+      expect(choose()).not.toBeNull()
+
+      await act(async () => openMigrationDialog("residuals"))
+
+      expect(choose()).toBeNull()
+      expect(document.querySelector('[data-testid="migration-residuals-modal"]')).not.toBeNull()
     })
 
     it("leaves Home up while the manifest can't be read at boot", async () => {
