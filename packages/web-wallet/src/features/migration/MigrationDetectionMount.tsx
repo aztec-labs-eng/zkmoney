@@ -243,6 +243,8 @@ export function MigrationDetectionMount() {
   const [upgradeCount, setUpgradeCount] = useState<{ approved: number; total: number }>()
   // Every queued run's record while a queue runs; the ring is drawn over all of them.
   const [queueRecords, setQueueRecords] = useState<(MetadataMigrationRecord | null)[]>()
+  // The highest figure the ring showed since the run started here; it never goes back.
+  const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
   // What the registration check answered, for the inventory and session it was asked under, and the
@@ -1490,6 +1492,7 @@ export function MigrationDetectionMount() {
     setErrorClosed(false)
     setUpgradeCount(undefined)
     setQueueRecords(undefined)
+    ringShown.current = 0
     setMigrating(true)
     setRunActive(true)
     setPrepared(false)
@@ -1764,10 +1767,12 @@ export function MigrationDetectionMount() {
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
-  const ring =
+  const drawn =
     runActive && queueRecords
       ? queueProgress(queueRecords, flowApprovals, updating)
       : upgradeProgress(runPhase, flowApprovals, updating)
+  if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
+  const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
   if (celebrate) {
     return (
       <UpgradeDone
