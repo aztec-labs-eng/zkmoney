@@ -88,7 +88,15 @@ import {
   type BackupRotationState,
 } from "../src/features/backupPasskey/backupRotationStore"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { OWNER, makeFlowDeps, receipt, sent, signedRecord, word } from "./support/backupAdd"
+import {
+  OWNER,
+  createdRecord,
+  makeFlowDeps,
+  receipt,
+  sent,
+  signedRecord,
+  word,
+} from "./support/backupAdd"
 const { PasskeysModal } = await import("../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
@@ -115,6 +123,10 @@ const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[da
 const panel = () => byTestId("backup-panel")
 const entry = () => byTestId("backup-add")
 const press = (id: string) => act(async () => byTestId(id)!.click())
+const pressNamed = (name: string) =>
+  act(async () =>
+    [...container.querySelectorAll("button")].find((el) => el.textContent === name)!.click(),
+  )
 
 beforeEach(() => {
   localStorage.clear()
@@ -183,6 +195,20 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(entry()).toBeNull()
   })
 
+  it("says a cancelled rotation leaves its passkey behind, and offers no add after", async () => {
+    await getBackupRotationStore().put(createdRecord())
+    await render(<PasskeysModal onClose={() => {}} />)
+    expect(panel()).not.toBeNull()
+    await pressNamed("Cancel")
+    await flush(3)
+    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
+    expect(panel()).toBeNull()
+    expect(byTestId("backup-cancelled")?.textContent).toContain(
+      "The backup passkey stays on your device but does not open this account.",
+    )
+    expect(entry()).toBeNull()
+  })
+
   it("offers a reread while the saved records cannot be read, then shows the rotation", async () => {
     await getBackupRotationStore().put(FUNDED())
     resetBackupRotationStoreForTests()
@@ -209,7 +235,7 @@ describe("useBackupRotation with the backup flag off", () => {
     return null
   }
 
-  it("reads a saved rotation, which the Settings badge shows as Pending", async () => {
+  it("reads a saved rotation", async () => {
     await getBackupRotationStore().put(FUNDED())
     await render(<Probe />)
     expect(seen).toMatchObject({ owner: OWNER, phase: "funded" })
