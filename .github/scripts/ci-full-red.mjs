@@ -12,17 +12,20 @@ export const skippedSuites = (plan) =>
 
 const shaMarker = (sha) => `<!-- ci-full-red sha=${sha} -->`
 
-/** The commit of the newest red run an issue records, from its body and comments. */
-export function lastFailedSha(texts) {
-  const shas = texts.flatMap((text) => [
-    ...(text ?? "").matchAll(/<!-- ci-full-red sha=(\w+) -->/g),
-  ])
-  return shas.at(-1)?.[1]
+/** Every red commit an issue records, from its body and comments. */
+export function failedShas(texts) {
+  const shas = texts.flatMap((text) =>
+    [...(text ?? "").matchAll(/<!-- ci-full-red sha=(\w+) -->/g)].map((match) => match[1]),
+  )
+  return [...new Set(shas)]
 }
+
+const SHOWN_COMMITS = 30
 
 /** The comment for a red run: what failed, and the commits since the last green full run. */
 export function failureComment({ runUrl, sha, failedJobs, lastGreenSha, commits }) {
   const authors = [...new Set(commits.map((c) => c.author).filter(Boolean))]
+  const shown = commits.slice(-SHOWN_COMMITS)
   return [
     shaMarker(sha),
     `Full CI failed at ${sha.slice(0, 10)}: ${runUrl}`,
@@ -32,11 +35,11 @@ export function failureComment({ runUrl, sha, failedJobs, lastGreenSha, commits 
     }.`,
     "",
     lastGreenSha
-      ? `Commits since the last green full run (${lastGreenSha.slice(0, 10)}):`
+      ? `Commits since the last green full run (${lastGreenSha.slice(0, 10)})${
+          shown.length < commits.length ? `, newest ${shown.length} of ${commits.length}` : ""
+        }:`
       : "No green full run found in the recent history; the range is unknown.",
-    ...commits.map(
-      (c) => `- ${c.sha.slice(0, 10)} ${c.message}${c.author ? ` (@${c.author})` : ""}`,
-    ),
+    ...shown.map((c) => `- ${c.sha.slice(0, 10)} ${c.message}${c.author ? ` (@${c.author})` : ""}`),
     "",
     authors.length
       ? `Triage owners: ${authors
@@ -55,10 +58,13 @@ async function lastGreenFullSha({ github, owner, repo, branch, before }) {
     status: "success",
     per_page: 50,
   })
-  // A push run plans only its diff, so its green can skip every suite. A dispatch on a long-lived
-  // branch has no pull request to diff against and runs the complete inventory.
+  // A push run plans only its diff, and a manual dispatch may pick the `pr` tier. Only the nightly
+  // dispatch, which ci-nightly.yml sends as github-actions, always runs the complete inventory.
   const run = data.workflow_runs.find(
-    (r) => r.event === "workflow_dispatch" && r.created_at < before,
+    (r) =>
+      r.event === "workflow_dispatch" &&
+      r.triggering_actor?.login === "github-actions[bot]" &&
+      r.created_at < before,
   )
   return run?.head_sha
 }
@@ -91,8 +97,8 @@ export async function report({ github, context, core, conclusion, plan }) {
       issue_number: open.number,
       per_page: 100,
     })
-    const failed = lastFailedSha([open.body, ...comments.map((c) => c.body)])
-    if (failed && failed !== context.sha) {
+    for (const failed of failedShas([open.body, ...comments.map((c) => c.body)])) {
+      if (failed === context.sha) continue
       const { data } = await github.rest.repos.compareCommitsWithBasehead({
         owner,
         repo,
@@ -142,7 +148,7 @@ export async function report({ github, context, core, conclusion, plan }) {
       repo,
       basehead: `${lastGreenSha}...${context.sha}`,
     })
-    commits = data.commits.slice(-30).map((c) => ({
+    commits = data.commits.map((c) => ({
       sha: c.sha,
       message: c.commit.message.split("\n")[0],
       author: c.author?.login,

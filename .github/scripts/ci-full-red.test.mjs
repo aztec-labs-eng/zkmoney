@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { failureComment, lastFailedSha, report, title } from "./ci-full-red.mjs"
+import { failedShas, failureComment, report, title } from "./ci-full-red.mjs"
 
 const context = {
   repo: { owner: "o", repo: "r" },
@@ -60,7 +60,18 @@ test("a red run opens one issue naming failed jobs and the commit authors", asyn
     greenRuns: [
       { event: "pull_request", head_sha: "p".repeat(40), created_at: "2026-10-24T00:00:00Z" },
       { event: "push", head_sha: "f".repeat(40), created_at: "2026-10-24T00:00:00Z" },
-      { event: "workflow_dispatch", head_sha: "a".repeat(40), created_at: "2026-10-24T00:00:00Z" },
+      {
+        event: "workflow_dispatch",
+        triggering_actor: { login: "dev" },
+        head_sha: "e".repeat(40),
+        created_at: "2026-10-24T00:00:00Z",
+      },
+      {
+        event: "workflow_dispatch",
+        triggering_actor: { login: "github-actions[bot]" },
+        head_sha: "a".repeat(40),
+        created_at: "2026-10-24T00:00:00Z",
+      },
     ],
     commits: [
       { sha: "b".repeat(40), commit: { message: "feat: x\n\nbody" }, author: { login: "dev" } },
@@ -127,9 +138,10 @@ test("a green run that skipped an environment suite keeps the issue open", async
   }
 })
 
-test("a green run closes the issue only when it contains the newest red commit", async () => {
-  const red = failureComment({ runUrl: "u", sha: "b".repeat(40), failedJobs: [], commits: [] })
-  assert.equal(lastFailedSha(["x", red]), "b".repeat(40))
+test("a green run closes the issue only when it contains every red commit", async () => {
+  const red = (sha) => failureComment({ runUrl: "u", sha, failedJobs: [], commits: [] })
+  const [b, a] = ["b".repeat(40), "a".repeat(40)]
+  assert.deepEqual(failedShas(["x", red(b), red(a), red(b)]), [b, a])
   for (const [status, closes] of [
     ["ahead", true],
     ["behind", false],
@@ -137,7 +149,7 @@ test("a green run closes the issue only when it contains the newest red commit",
   ]) {
     const github = fakeGithub({
       openIssue: { number: 3, title: title("next"), body: "old" },
-      comments: [{ body: red }],
+      comments: [{ body: red(b) }],
       status,
     })
     await report({ github, context, core, conclusion: "success", plan: complete })
@@ -147,4 +159,30 @@ test("a green run closes the issue only when it contains the newest red commit",
       status,
     )
   }
+  // A rerun of an older red commit that passes does not clear a newer red commit.
+  const rerun = fakeGithub({
+    openIssue: { number: 3, title: title("next"), body: red(context.sha) },
+    comments: [{ body: red(b) }],
+    status: "behind",
+  })
+  await report({ github: rerun, context, core, conclusion: "success", plan: complete })
+  assert.ok(!rerun.calls.some(([name]) => name === "update"))
+})
+
+test("a long range names every author but lists the newest commits", () => {
+  const commits = Array.from({ length: 35 }, (_, i) => ({
+    sha: String(i).padStart(40, "0"),
+    message: `c${i}`,
+    author: `dev${i}`,
+  }))
+  const body = failureComment({
+    runUrl: "u",
+    sha: "d".repeat(40),
+    failedJobs: [],
+    lastGreenSha: "a".repeat(40),
+    commits,
+  })
+  assert.match(body, /newest 30 of 35/)
+  assert.match(body, /@dev0 /)
+  assert.doesNotMatch(body, /- 0{40}/)
 })
