@@ -29,7 +29,7 @@ import {
 } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, rollupScanFloor } from "../../config/oxideTuple"
 import type { OnboardingKeys } from "./oxideOnboarding"
 
 export interface RegistrationRailDeps {
@@ -99,6 +99,7 @@ export async function registrationGateWitness(
       rollupVersion,
       l1ChainId,
     },
+    { fromBlock: await rollupScanFloor(deps.config, publicClient, String(rollupVersion)) },
   )
   if (!message) return { pending: "message" }
   if (message.status === "pending") return { pending: "import", messageHash: message.messageHash }
