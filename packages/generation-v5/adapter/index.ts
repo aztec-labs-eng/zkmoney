@@ -114,7 +114,6 @@ function bindContracts(
   ContractService.getInstance(artifactStorage, chain?.node, chain?.pxe, o.network as never, {
     source: "profile",
     config: o.contracts as ContractServiceConfig,
-    oxideEnvProfile: null,
     ...(catalog && {
       listClassIds: catalog.classIds,
       resolveClassArtifact: createClassArtifactResolver(catalog.resolvePin),

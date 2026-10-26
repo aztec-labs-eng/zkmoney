@@ -33,6 +33,9 @@ on:
 permissions:
   contents: read
 
+env:
+  AZTEC_VERSION: "6.0.0"
+
 concurrency:
   group:
     ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'),
@@ -64,6 +67,8 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
   guard:
     # Label opt-in + preflight in the label's environment.
@@ -150,12 +155,25 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
       # every preview and any origin under it can assert it. Prod-backed PR bundles use real accounts.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}

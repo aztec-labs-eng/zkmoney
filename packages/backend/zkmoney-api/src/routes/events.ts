@@ -249,6 +249,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unlock_access",
     // Opening the upgrade dialog.
     "upgrade:open",
+    // Process manually on an old-version withdrawal no relayer sent.
+    "withdraw:old-version-self-refund",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
