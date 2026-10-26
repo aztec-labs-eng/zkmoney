@@ -57,10 +57,11 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "installed":
       return finalityWait
     case "rerooted":
-      return "Installing the key."
     case "moved": {
       const moved = moveProgress(record)
-      return moved && moved.included < moved.total
+      if (!moved)
+        return record.phase === "rerooted" ? "Installing the key." : "Moving your balance."
+      return moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
     }

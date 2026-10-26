@@ -4,9 +4,9 @@
  */
 import type { BackupRotationRecord, BackupRotationStore } from "../storages/BackupRotationStore"
 import {
+  recordMoved,
   resumeRotation,
   retryMove,
-  RotationFlowError,
   type FlowResult,
   type FlowWait,
   type RotationFlowDeps,
@@ -15,7 +15,7 @@ import {
 /** How long the driver waits before asking the chain again while a step is pending on it. */
 export const RESUME_POLL_MS = 15_000
 
-/** Waits only the user ends: the funding send, a chunk's send, and a retry after a declined prompt. */
+/** Waits only a user's tap ends (Fund, Approve, Try again), so none is polled. */
 const USER_WAITS: ReadonlySet<FlowWait> = new Set(["funding", "approval", "declined"])
 
 /** What a resume answered. */
@@ -35,7 +35,7 @@ export interface RotationDrive {
 
 export interface RotationDriveSource {
   store: Pick<BackupRotationStore, "list" | "onChanged">
-  /** The flow's dependencies for the record's `owner`, as spelled there; rebuilt after a failed build. */
+  /** The flow's dependencies for `owner`, in the record's casing; kept until `stop`, built again after a failed build. */
   deps(owner: string): Promise<RotationFlowDeps>
   /** Whether the record changes the session's account. */
   owns(record: BackupRotationRecord): boolean
@@ -48,7 +48,7 @@ interface Lane {
   drive: RotationDrive
   /** False once the store no longer holds a record the driver acts on. */
   active: boolean
-  /** The key of the record the last run started over. */
+  /** `resumeKey` of the record the last run read; a record with another key is resumed again. */
   ran?: string
   /** A resume waits behind the current run. */
   queued: boolean
@@ -72,13 +72,9 @@ const resumeKey = (record: BackupRotationRecord) =>
 const parked = (record: BackupRotationRecord) =>
   record.attention === "route" || record.attention === "stranded"
 
-/** A refusal over a record that moved during the run; the store's change shows the outcome. */
-const recordMoved = (error: unknown) =>
-  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
-
 /**
  * One run at a time per account: a resume whenever the record's key changes, and again after
- * `pollMs` while a step waits on the chain, a park the chain alone can lift, or a run failed. A
+ * `pollMs` while a step waits on the chain, a park the chain alone can lift, or a resume failed. A
  * resume never asks for a passkey; `approve` and `retry`, which do, run only from the user's tap.
  */
 export class RotationDriver {
@@ -131,12 +127,12 @@ export class RotationDriver {
     if (lane) this.kick(lane)
   }
 
-  /** Runs the record's next step, the passkey prompt a chunk's send needs included. */
+  /** Runs the record's next step, which may prompt for the passkey a chunk's send needs. */
   approve(owner: string): Promise<FlowResult> {
     return this.userStep(owner, (deps, record) => resumeRotation(deps, record, { prompt: true }))
   }
 
-  /** Runs a paused move again. */
+  /** Runs the move again after a declined prompt or a pause; its send may prompt. */
   retry(owner: string): Promise<FlowResult> {
     return this.userStep(owner, retryMove)
   }
@@ -164,7 +160,7 @@ export class RotationDriver {
       if (resumeKey(record) === lane.ran) {
         if (lane.drive.record !== record) lane.drive = { ...lane.drive, record }
       } else {
-        // An answer for the record before is not shown over this one.
+        // The last answer was for the record's previous key.
         lane.drive = { ...lane.drive, record, resume: undefined }
         this.kick(lane)
       }
@@ -224,7 +220,6 @@ export class RotationDriver {
     const generation = this.generation
     return this.enqueue(lane, async () => {
       this.assertLive(lane, generation)
-      lane.ran = resumeKey(lane.drive.record)
       this.update(lane, generation, { approving: true })
       try {
         const deps = await this.depsFor(lane)
@@ -233,7 +228,7 @@ export class RotationDriver {
         this.answer(lane, generation, { wait: result.wait })
         return result
       } catch (err) {
-        // What the step left is read again, with no prompt.
+        // Resume what the failed step left, without a prompt.
         if (generation === this.generation) this.kick(lane)
         throw err
       } finally {

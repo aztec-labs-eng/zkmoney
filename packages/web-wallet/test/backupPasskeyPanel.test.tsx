@@ -829,7 +829,25 @@ describe("BackupPasskeyPanel", () => {
         },
       }),
     )
-    await render(made, false, NO_POLL)
+    let built!: (deps: BackupFlowDeps) => void
+    getRotationDriver().start({
+      store: made.store,
+      deps: () => new Promise((resolve) => (built = resolve)),
+      owns: () => true,
+      pollMs: NO_POLL,
+    })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+    })
+    await flush(3)
+    // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
+    expect(button("Try again")).toBeUndefined()
+    expect(errorText()).toBe("")
+    expect(text()).toContain("Moving your balance (0 of 2).")
+    built(made.deps)
     await flush(5)
     expect(button("Try again")).toBeUndefined()
     expect(errorText()).toBe("")

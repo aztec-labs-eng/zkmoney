@@ -8,7 +8,7 @@ export function getRotationDriver(): RotationDriver {
   return driver
 }
 
-/** The record `owner` has driven this session, with the last resume's answer. */
+/** What the driver holds for `owner`'s record; undefined while it drives none. */
 export function useRotationDrive(owner: string): RotationDrive | undefined {
   return useSyncExternalStore(driver.subscribe, () => driver.drive(owner))
 }

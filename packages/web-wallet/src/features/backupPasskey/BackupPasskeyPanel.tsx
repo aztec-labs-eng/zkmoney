@@ -8,6 +8,7 @@ import {
   fundRotation,
   moveDeclined,
   moveProgress,
+  recordMoved,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
@@ -93,10 +94,6 @@ function Named({ line: [before, name, after] }: { line: NamedLine }) {
     </>
   )
 }
-
-/** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
-const alreadyShown = (error: unknown) =>
-  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
 
 function Steps({
   record,
@@ -244,7 +241,7 @@ export function BackupPasskeyPanel({
     try {
       await step()
     } catch (err) {
-      if (alreadyShown(err)) return
+      if (recordMoved(err)) return
       warnFailure("step failed", err)
       setStepError({ error: err, approving })
     } finally {
@@ -257,8 +254,8 @@ export function BackupPasskeyPanel({
   const wait = resume?.wait
   const approving = drive?.approving ?? false
   const checking = record.phase !== "created" && resume === undefined
-  // A chunk the chain still decides comes first; the decline is offered once the driver says so.
-  const declinedMove = moveDeclined(record) && (resume === undefined || wait === "declined")
+  // Only once the driver answers `declined`: an earlier chunk in flight comes first.
+  const declinedMove = moveDeclined(record) && wait === "declined"
   // Worded here so a declined approval names the approver as it stands. A wrong passkey ends the
   // prompt the way a closed one does.
   const stepLine =

@@ -12,8 +12,7 @@ export function RotationApprovalLine() {
     <>
       {waiting && (
         <div
-          className="ww-banner"
-          style={{ cursor: "default" }}
+          className="ww-banner ww-banner--static"
           data-testid="rotation-approval-line"
           aria-live="polite"
         >

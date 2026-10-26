@@ -228,6 +228,10 @@ export class RotationFlowError extends Error {
   }
 }
 
+/** A refusal because the record changed under the step; the store's change already shows the outcome. */
+export const recordMoved = (error: unknown): boolean =>
+  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
+
 /** A funding's hash could not be written durably; the send is aborted before the node takes it. */
 export class FundingCheckpointError extends Error {
   constructor(cause: unknown) {
