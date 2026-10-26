@@ -11,27 +11,28 @@ describe("in-container.sh lock", () => {
   let bin: string
   beforeAll(() => {
     bin = mkdtempSync(join(tmpdir(), "nix-lock-"))
-    // `nix eval` answers `missing` with $MISSING until a hash is found, and echoes `found` back as gitDeps.
-    writeFileSync(
-      join(bin, "nix"),
-      `#!/usr/bin/env bash
-for ((i = 1; i <= $#; i++)); do [ "\${!i}" != found ] || { j=$((i + 1)); found="\${!j}"; }; done
-case " $* " in
-  *" lock.aztecToolchainNpmDeps "*) echo sha256-npm ;;
-  *" missing "*) [ "$found" != "[]" ] || printf '%s\\n' "$MISSING" ;;
-  *) printf '%s\\n' "$found" ;;
-esac
+    // Both record their arguments. `nix eval` answers `missing` with $MISSING until `found` holds the hash `nix-build`
+    // names, and echoes `found` back as gitDeps.
+    const stubs = {
+      "nix": `const found = args[args.indexOf("found") + 1]
+if (args.includes("lock.aztecToolchainNpmDeps")) console.log("sha256-npm")
+else if (args.includes("missing")) {
+  if (!found.includes("sha256-AAAA")) console.log(process.env.MISSING)
+}
+else console.log(found)`,
+      "nix-build": 'console.log("got:    sha256-AAAA")',
+    }
+    for (const [name, body] of Object.entries(stubs)) {
+      writeFileSync(
+        join(bin, name),
+        `#!/usr/bin/env node
+const args = process.argv.slice(2)
+require("fs").appendFileSync(process.env.LOG, JSON.stringify(args) + "\\n")
+${body}
 `,
-    )
-    // `nix-build` records its arguments and names a hash.
-    writeFileSync(
-      join(bin, "nix-build"),
-      `#!/usr/bin/env node
-require("fs").appendFileSync(process.env.LOG, JSON.stringify(process.argv.slice(2)) + "\\n")
-console.log("got:    sha256-AAAA")
-`,
-    )
-    for (const name of ["nix", "nix-build"]) chmodSync(join(bin, name), 0o755)
+      )
+      chmodSync(join(bin, name), 0o755)
+    }
   })
   afterAll(() => rmSync(bin, { recursive: true, force: true }))
 
@@ -55,8 +56,11 @@ console.log("got:    sha256-AAAA")
       .trimEnd()
       .split("\n")
       .map((line) => JSON.parse(line) as string[])
-    for (const args of calls)
-      expect(args[args.indexOf("-E") + 1]).not.toContain("NIMBUS_AUTH_TOKEN")
+    for (const args of calls) {
+      args.forEach((arg, i) => {
+        if (arg.includes("NIMBUS_AUTH_TOKEN")) expect(args[i - 2], arg).toBe("--argstr")
+      })
+    }
     const probe = calls.find((args) => args.includes("entry"))!
     expect(JSON.parse(probe[probe.indexOf("entry") + 1])).toEqual(entry)
     expect(JSON.parse(result.stdout).gitDeps).toEqual([{ ...entry, hash: "sha256-AAAA" }])
