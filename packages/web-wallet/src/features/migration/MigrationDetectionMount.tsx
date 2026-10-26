@@ -1755,7 +1755,7 @@ export function MigrationDetectionMount() {
   }
 
   // The boot screen covers the wallet until boot decides.
-  if (account !== undefined && chooseFirst === undefined) return <BootSplash />
+  if (account !== undefined && chooseFirst === undefined) return <BootSplash covers />
   if (repointAsked) {
     return (
       <Modal

@@ -3793,11 +3793,13 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(splash()).toBe(true)
       expect(document.body.dataset.booting).toBe("full")
+      expect(document.body.dataset.bootCovers).toBe("")
       expect(choose()).toBeNull()
 
       await act(async () => stale(true))
 
       expect(splash()).toBe(false)
+      expect(document.body.dataset.bootCovers).toBeUndefined()
       expect(choose()).not.toBeNull()
     })
 
