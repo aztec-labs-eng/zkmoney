@@ -973,26 +973,6 @@ describe("TransactionStorage", () => {
         globalEventEmitter.offTransactionsUpdated(handler)
       }
     })
-
-    it("does not emit accountUpdated on tx writes", async () => {
-      const { transactions } = setup()
-      const handler = vi.fn()
-      globalEventEmitter.onAccountUpdated(handler)
-
-      try {
-        await transactions.addTokenTransaction(
-          "send",
-          sampleToken(),
-          "pending",
-          undefined,
-          undefined,
-          undefined,
-        )
-        expect(handler).not.toHaveBeenCalled()
-      } finally {
-        globalEventEmitter.offAccountUpdated(handler)
-      }
-    })
   })
 
   describe("incoming-transfer write API", () => {

@@ -66,7 +66,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       lookup: (tag: string) => contacts.find((c) => c.tag === tag),
     }
   },
-  useSyncCatchingUp: () => false,
   RequestStorage: {
     get: () => ({
       list: async () => [
