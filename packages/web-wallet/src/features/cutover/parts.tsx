@@ -4,11 +4,18 @@
  * only: nothing here reads the wallet.
  */
 import { useRef, useState, type ReactNode } from "react"
-import { GradientText, Icon, ProgressSpinner, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  GradientSpinner,
+  GradientText,
+  Icon,
+  ProgressSpinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { LogoutBlockedModal } from "../../ui/LogoutBlockedModal"
 import { LogoutModal } from "../../ui/LogoutModal"
 import { Modal } from "../../ui/Modal"
+import { TipRow } from "../../ui/TipRow"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
@@ -368,9 +375,21 @@ export function Banner({
 }
 
 /** The progress ring with its figure and caption (Figma 389:31548). */
-export function ProgressRing({ percent, caption }: { percent: number; caption?: string }) {
+export function ProgressRing({
+  percent,
+  caption,
+  tip,
+  spin,
+}: {
+  percent: number
+  caption?: string
+  /** Under the figure, behind an info mark: what the wait usually takes (Figma 409:34205). */
+  tip?: string
+  /** The arc turns, as a spinner, while it still shows the share done. */
+  spin?: boolean
+}) {
   return (
-    <div className="ww-cutover__ring" data-testid="cutover-progress">
+    <div className="ww-cutover__ring" data-testid="cutover-progress" data-spin={spin || undefined}>
       <ProgressSpinner
         progress={percent / 100}
         size={180}
@@ -382,6 +401,16 @@ export function ProgressRing({ percent, caption }: { percent: number; caption?: 
       <span className="ww-cutover__ring-label">
         <b>{Math.round(percent)}%</b>
         {caption && <small>{caption}</small>}
+        {tip && (
+          <TipRow
+            className="ww-cutover__ring-tip"
+            testId="cutover-ring-tip"
+            mark={<Icon name="info-circle" size={16} />}
+            label=""
+          >
+            {tip}
+          </TipRow>
+        )}
       </span>
     </div>
   )
@@ -414,7 +443,7 @@ export function Stepper({ header, steps }: { header?: DetailRow; steps: Step[] }
               {step.state === "done" ? (
                 <Icon name="check-circle" size={24} />
               ) : step.state === "active" ? (
-                <ProgressSpinner progress={0.75} size={24} gradient color="rgba(255,255,255,0.4)" />
+                <GradientSpinner size={24} />
               ) : (
                 <span className="ww-cutover__dot" />
               )}

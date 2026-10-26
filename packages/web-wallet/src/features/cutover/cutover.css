@@ -492,6 +492,8 @@ button.ww-cutover__account {
 
 /* Ring */
 .ww-cutover__ring {
+  /* Above the title, which its tip opens over. */
+  z-index: 2;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -533,6 +535,43 @@ button.ww-cutover__account {
 }
 .ww-cutover__ring-label small {
   font-size: 12px;
+  color: var(--text-secondary);
+}
+/* A spinner that still shows the share done: the arc turns, the figure stays put. */
+.ww-cutover__ring[data-spin] > svg {
+  animation: ww-cutover-spin 1.4s linear infinite;
+}
+@keyframes ww-cutover-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-cutover__ring[data-spin] > svg {
+    animation: none;
+  }
+}
+/* The info mark under the figure, and its tip below the ring (Figma 490:683). */
+.ww-cutover__ring-tip {
+  margin-top: 2px;
+}
+.ww-cutover__ring-tip .zkm-btn-reset.ww-tiprow__label {
+  color: var(--cutover-muted);
+}
+.ww-cutover__ring-tip .ww-tiprow__tip {
+  top: calc(100% + 36px);
+  bottom: auto;
+  left: 50%;
+  width: 228px;
+  max-width: calc(100vw - 32px);
+  translate: -50% 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #2c2c2c;
+  box-shadow: none;
+  font-size: 13px;
+  text-align: center;
   color: var(--text-secondary);
 }
 

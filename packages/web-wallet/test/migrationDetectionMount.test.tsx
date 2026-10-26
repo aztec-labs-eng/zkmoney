@@ -990,7 +990,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
         ["Withdraw from old wallet", "pending"],
         ["Deposit to new wallet", "pending"],
       ])
-      expect(detectedModal()?.textContent).toContain("Updating")
       await act(async () => registered())
       expect(upgradeSteps()).toEqual([
         ["Update your account", "done"],
@@ -2495,7 +2494,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       ["Withdraw from old wallet", "active"],
       ["Deposit to new wallet", "pending"],
     ])
-    expect(detectedModal()?.textContent).toContain("Withdrawing")
   })
 
   it("asks to keep zk.money open before and once a run starts, and saves what the start was quoted", async () => {

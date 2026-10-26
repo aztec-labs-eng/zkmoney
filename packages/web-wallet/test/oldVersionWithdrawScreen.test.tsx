@@ -14,6 +14,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   TopNavIconButton: () => null,
   ProgressSpinner: () => null,
+  GradientSpinner: () => null,
   PrimaryGradientButton: (p: { title: string; isDisabled?: boolean; onClick: () => void }) => (
     <button disabled={p.isDisabled} onClick={p.onClick}>
       {p.title}
@@ -55,6 +56,10 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
   isWalletRejection: () => false,
 }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({}))
+vi.mock("../src/features/identity/logout", () => ({ logout: vi.fn() }))
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  isLogoutBlockedByRegistration: () => false,
+}))
 vi.mock("../src/features/migration/migrationDialog", () => ({ openMigrationDialog: vi.fn() }))
 vi.mock("../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
