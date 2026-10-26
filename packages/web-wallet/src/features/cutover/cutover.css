@@ -132,6 +132,60 @@
 .ww-cutover[data-phone] .ww-cutover__tag span {
   font-size: 11px;
 }
+.ww-cutover__account-anchor {
+  position: relative;
+}
+button.ww-cutover__account {
+  text-align: left;
+  color: var(--text-primary);
+}
+.ww-cutover__account-chevron {
+  flex: none;
+  color: var(--text-secondary);
+  transition: rotate 0.18s ease;
+}
+.ww-cutover__account[aria-expanded="true"] .ww-cutover__account-chevron {
+  rotate: 180deg;
+}
+/* The menu under the pill (Figma 489:38560): right-aligned, never wider than the screen. */
+.ww-cutover__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  width: min(310px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #2c2c2c;
+  animation: ww-fade-in 0.18s ease;
+}
+.ww-cutover__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: var(--radius-12);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-cutover__menu-item:hover,
+.ww-cutover__menu-item:focus-visible {
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-cutover__menu {
+    animation: none;
+  }
+  .ww-cutover__account-chevron {
+    transition: none;
+  }
+}
 
 /* Text */
 .ww-cutover__title {

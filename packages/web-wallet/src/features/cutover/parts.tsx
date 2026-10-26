@@ -3,23 +3,33 @@
  * the sheet, and the cards, pills, banners, ring and stepper the screens compose. Presentational
  * only: nothing here reads the wallet.
  */
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { GradientText, Icon, ProgressSpinner, TopNavIconButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
+import { LogoutBlockedModal } from "../../ui/LogoutBlockedModal"
+import { LogoutModal } from "../../ui/LogoutModal"
 import { Modal } from "../../ui/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { usePickerDismiss } from "../../ui/usePickerDismiss"
 import "./cutover.css"
+
+/** What the pill's menu signs out with: held behind its own ask while a registration lands. */
+export interface CutoverLogout {
+  blocked: () => boolean
+  run: () => Promise<void>
+}
 
 export interface CutoverAccount {
   /** The tag without its "@". */
   tag: string
+  /** With one, the pill opens the menu with Logout. */
+  logout?: CutoverLogout
 }
 
-/** The tag pill at the top right: the initial on phones, a person on desktop (Figma 375:29151). */
-export function AccountPill({ account, phone }: { account: CutoverAccount; phone: boolean }) {
+function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   return (
-    <span className="ww-cutover__account" data-testid="cutover-account">
+    <>
       <span className="ww-cutover__avatar" aria-hidden>
         {phone ? account.tag.replace(/^@/, "")[0]?.toUpperCase() : <Icon name="person" size={20} />}
       </span>
@@ -27,7 +37,66 @@ export function AccountPill({ account, phone }: { account: CutoverAccount; phone
         <b>{account.tag}</b>
         <span>.zk.money</span>
       </span>
-    </span>
+    </>
+  )
+}
+
+/**
+ * The tag pill at the top right: the initial on phones, a person on desktop (Figma 375:29151).
+ * With a logout it opens the menu under it (489:38560), whose Logout asks first.
+ */
+export function AccountPill({ account, phone }: { account: CutoverAccount; phone: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [prompt, setPrompt] = useState<null | "confirm" | "blocked">(null)
+  const anchor = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  usePickerDismiss(open, setOpen, anchor, trigger)
+  const logout = account.logout
+  if (!logout) {
+    return (
+      <span className="ww-cutover__account" data-testid="cutover-account">
+        <PillBody account={account} phone={phone} />
+      </span>
+    )
+  }
+  const ask = () => {
+    setOpen(false)
+    setPrompt(logout.blocked() ? "blocked" : "confirm")
+  }
+  const run = () => void logout.run()
+  return (
+    <div className="ww-cutover__account-anchor" ref={anchor}>
+      <button
+        ref={trigger}
+        type="button"
+        className="zkm-btn-reset ww-cutover__account"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="cutover-account"
+        onClick={() => setOpen(!open)}
+      >
+        <PillBody account={account} phone={phone} />
+        <Icon name="chevron-down" size={16} className="ww-cutover__account-chevron" />
+      </button>
+      {open && (
+        <div className="ww-cutover__menu" role="menu" aria-label="Account">
+          <button
+            type="button"
+            role="menuitem"
+            className="zkm-btn-reset ww-cutover__menu-item"
+            data-testid="cutover-logout"
+            onClick={ask}
+          >
+            <Icon name="logout" size={20} />
+            Logout
+          </button>
+        </div>
+      )}
+      {prompt === "blocked" && (
+        <LogoutBlockedModal onClose={() => setPrompt(null)} onConfirm={run} />
+      )}
+      {prompt === "confirm" && <LogoutModal onClose={() => setPrompt(null)} onConfirm={run} />}
+    </div>
   )
 }
 
