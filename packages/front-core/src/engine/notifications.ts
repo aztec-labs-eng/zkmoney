@@ -186,7 +186,6 @@ export function createNotifications(kv: KvStore): Notifications {
     scope: "acct",
     name: "notificationState",
     version: 1,
-    kind: "authoritative",
     migrate: (from, saved, kv) => {
       if (from !== undefined) throw new Error(`notificationState: unknown version ${from}`)
       const records = legacyNotificationState(kv)
@@ -198,7 +197,6 @@ export function createNotifications(kv: KvStore): Notifications {
     scope: "acct",
     name: "notificationEvents",
     version: 1,
-    kind: "authoritative",
     migrate: (from, saved, kv) => {
       if (from !== undefined) throw new Error(`notificationEvents: unknown version ${from}`)
       const records = legacyNotificationEvents(kv)
