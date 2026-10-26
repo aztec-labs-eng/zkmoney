@@ -103,7 +103,9 @@ function bindContracts(
   o: Pick<SourceGenerationOpenParams, "network" | "contracts" | "artifacts">,
   chain?: { node: AztecNode; pxe: ObsidionWallet["pxe"] },
 ) {
-  const contracts = JSON.stringify([o.contracts, o.artifacts])
+  // One source version has one manifest, so an address lookup without `artifacts` keeps a session's
+  // catalog.
+  const contracts = JSON.stringify(o.contracts)
   if (bound && bound.contracts === contracts && (!chain || bound.node === chain.node)) return
   if (bound?.node && chain && bound.node !== chain.node)
     throw new Error("The v5 generation serves one source node at a time")
