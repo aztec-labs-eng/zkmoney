@@ -71,7 +71,7 @@ describe("activity: the submit boundary", () => {
     await disk.land()
     disk.hold(true)
     const insert = activity.insertPending(pendingSend())
-    expect(activity.get("op-1")?.networkId).toBe("net")
+    expect(activity.latest("op-1")?.networkId).toBe("net")
     expect(activity.rows.get()).toEqual([])
     expect(await isSettled(insert)).toBe(false)
     await disk.land()
@@ -85,14 +85,14 @@ describe("activity: the submit boundary", () => {
     await activity.insertPending(pendingSend())
     disk.hold(true)
     const stamp = activity.setHash("op-1", "0xBEEF")
-    expect(activity.get("op-1")?.detailedStatus).toBe(QueueStatus.MINING)
+    expect(activity.latest("op-1")?.detailedStatus).toBe(QueueStatus.MINING)
     expect(await isSettled(stamp)).toBe(false)
     await disk.land()
     disk.hold(false)
     expect(await stamp).toBe(true)
     expect(activity.byHash("0xbeef")?.id).toBe("op-1")
     expect(await activity.setHash("op-1", "0xOTHER")).toBe(true)
-    expect(activity.get("op-1")?.txHash).toBe("0xBEEF")
+    expect(activity.latest("op-1")?.txHash).toBe("0xBEEF")
     expect(await activity.setHash("missing", "0x1")).toBe(false)
   })
 
@@ -176,7 +176,7 @@ describe("activity: lifecycle", () => {
     await activity.setHash("op-3", "0x3")
     activity.upsertScanned(scanned({ timestamp: 100 }))
     expect(activity.failInterrupted(1_000, 500).map((r) => r.id)).toEqual(["op-1"])
-    expect(activity.get("op-1")).toMatchObject({
+    expect(activity.latest("op-1")).toMatchObject({
       status: "failed",
       failure: { code: "tx.interrupted" },
     })
@@ -187,11 +187,14 @@ describe("activity: lifecycle", () => {
     await activity.insertPending(pendingSend())
     await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
     expect(activity.settle("op-1", "0x9")).toBe(true)
-    expect(activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
+    expect(activity.latest("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
     expect(activity.fail("op-2", { code: "tx.failed", detail: "boom" })).toBe(true)
-    expect(activity.get("op-2")).toMatchObject({ status: "failed", failure: { code: "tx.failed" } })
+    expect(activity.latest("op-2")).toMatchObject({
+      status: "failed",
+      failure: { code: "tx.failed" },
+    })
     expect(activity.fail("op-1", { code: "tx.failed" })).toBe(false)
-    expect(activity.get("op-1")?.status).toBe("success")
+    expect(activity.latest("op-1")?.status).toBe("success")
   })
 
   it("keeps a demote that lands while the flow waits, against the flow's late settle", async () => {
@@ -201,9 +204,9 @@ describe("activity: lifecycle", () => {
     // The flow waits (a registration burn mining) while the reorg monitor demotes its row.
     expect(activity.demoteByTxHash("0x9").reorgEpoch).toBe(1)
     expect(activity.settle("op-1", "0x9")).toBe(false)
-    expect(activity.get("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
+    expect(activity.latest("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
     activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
-    expect(activity.get("op-1")).toMatchObject({ status: "success", endTime: 5 })
+    expect(activity.latest("op-1")).toMatchObject({ status: "success", endTime: 5 })
   })
 
   it("keeps a freeze that lands while the flow waits, against the flow's late settle", async () => {
@@ -212,14 +215,14 @@ describe("activity: lifecycle", () => {
     await activity.setHash("op-1", "0x9")
     activity.demoteByTxHash("0x9", { terminal: "failed" })
     expect(activity.settle("op-1")).toBe(false)
-    expect(activity.get("op-1")?.status).toBe("failed")
+    expect(activity.latest("op-1")?.status).toBe("failed")
   })
 
   it("never lets a field patch move a row's status or claim state", async () => {
     const { activity } = open()
     await activity.insertPending(pendingSend())
     activity.patch("op-1", (row) => ({ ...row, status: "success", txHash: "0x1", memo: "hi" }))
-    expect(activity.get("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
+    expect(activity.latest("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
   })
 
   it("fences a stale settle after a reorg demote", () => {
@@ -260,7 +263,7 @@ describe("activity: writes in flight", () => {
     expect(activity.byHash("0xbb")?.id).toBe("0xbb")
     expect(activity.rows.get().map((row) => row.status)).toEqual(["pending"])
     await disk.land()
-    expect(activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9", memo: "hi" })
+    expect(activity.latest("op-1")).toMatchObject({ status: "success", txHash: "0x9", memo: "hi" })
     expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1", "0xbb"])
   })
 
@@ -389,7 +392,7 @@ describe("activity: migration from the legacy blob", () => {
     const first = open(kv).activity
     first.settle("op-e", "0xE")
     kv.removeItem("acct/meta/activity")
-    expect(open(kv).activity.get("op-e")).toMatchObject({ status: "success", txHash: "0xE" })
+    expect(open(kv).activity.latest("op-e")).toMatchObject({ status: "success", txHash: "0xE" })
   })
 
   it("opens empty from a malformed or missing blob", () => {

@@ -24,13 +24,12 @@ export interface Migrated<T> {
   ops?: readonly KvOp[]
 }
 
-export interface PersistentStore<T> {
-  /** Saved records only: a write shows here once it lands, and a failed one never does. */
-  readonly records: ReadonlyStore<ReadonlyMap<string, T>>
-  /** Resolves once the open's migration or wipe is saved; a failed one retries until it is. */
+/** The saved records by id: a write shows once it lands, and a failed one never does. */
+export interface PersistentStore<T> extends ReadonlyStore<ReadonlyMap<string, T>> {
+  /** Resolves once the open's migration is saved; a failed one retries until it is. */
   readonly ready: Promise<void>
   /** The latest write, saved or not: what a writer reads. A failed write drops out of it. */
-  get(id: string): T | undefined
+  latest(id: string): T | undefined
   /** Saves in the background, or with the open `kv.batch`. */
   put(id: string, record: T): void
   remove(id: string): void
@@ -67,7 +66,7 @@ export function persistentStore<T>(kv: KvStore, spec: PersistentStoreSpec<T>): P
     decoded.set(id, [raw, record])
     return record
   }
-  const get = (id: string) => {
+  const latest = (id: string) => {
     const raw = kv.getItem(prefix + id)
     return raw === null ? undefined : read(id, raw)
   }
@@ -129,7 +128,7 @@ export function persistentStore<T>(kv: KvStore, spec: PersistentStoreSpec<T>): P
         .filter((key) => key.startsWith(prefix))
         .flatMap((key) => {
           const id = key.slice(prefix.length)
-          const record = get(id)
+          const record = latest(id)
           return record === undefined ? [] : [[id, record] as const]
         }),
     )
@@ -141,9 +140,10 @@ export function persistentStore<T>(kv: KvStore, spec: PersistentStoreSpec<T>): P
   const ready = current ? Promise.resolve() : migrate(saved).catch(() => retry(FIRST_RETRY_MS))
 
   return {
-    records: store.readonly,
+    get: store.get,
+    subscribe: store.subscribe,
     ready,
-    get,
+    latest,
     put(id, record) {
       const raw = encodeRecord(record)
       if (kv.getItem(prefix + id) === raw) return

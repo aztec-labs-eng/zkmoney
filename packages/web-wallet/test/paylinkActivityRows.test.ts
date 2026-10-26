@@ -366,8 +366,8 @@ describe("paylink activity rows", () => {
       ).rejects.toThrow("disk full")
       await walletStorage.flush().catch(() => {})
 
-      expect(store.get(refundId)?.txHash).toBe("")
-      expect((store.get(createId) as PaylinkTransaction).refundTxHash).toBeUndefined()
+      expect(store.latest(refundId)?.txHash).toBe("")
+      expect((store.latest(createId) as PaylinkTransaction).refundTxHash).toBeUndefined()
     })
   })
 })

@@ -49,7 +49,7 @@ export interface ActivityDeps {
  * The account's activity rows, one record each: keyed by operation id for a row this device
  * started, else by tx hash. Every hash a row carries, its refund's included, resolves to that row.
  * A row's status, anchors and claim state change only through `activityTransition`. `rows` holds
- * saved rows only; every writer reads the latest write through `get`. `insertPending` and
+ * saved rows only; every writer reads the latest write through `latest`. `insertPending` and
  * `setHash` resolve once durable, since a flow awaits them before it proves or submits; every other
  * write saves in the background, or with the open `kv.batch`.
  */
@@ -58,7 +58,7 @@ export interface Activity {
   readonly rows: ReadonlyStore<readonly Transaction[]>
   /** Settles once the open's migration is saved. */
   readonly ready: Promise<void>
-  get(id: string): Transaction | undefined
+  latest(id: string): Transaction | undefined
   byHash(txHash: string): Transaction | undefined
   /** Whether any row carries this hash, as its own or its refund's. */
   hasTxHash(txHash: string): boolean
@@ -110,7 +110,7 @@ export interface Activity {
 const key = (txHash: string) => txHash.toLowerCase()
 
 export function createActivity(deps: ActivityDeps): Activity {
-  const collection = persistentStore<Transaction>(deps.kv, {
+  const saved = persistentStore<Transaction>(deps.kv, {
     scope: "acct",
     name: "activity",
     version: 1,
@@ -122,11 +122,10 @@ export function createActivity(deps: ActivityDeps): Activity {
       return { records }
     },
   })
-  const { records } = collection
-  const rows = derived([records], (map) =>
+  const rows = derived([saved], (map) =>
     [...map.values()].sort((a, b) => a.timestamp - b.timestamp),
   )
-  const index = derived([records], (map) => {
+  const index = derived([saved], (map) => {
     const hashes = new Map<string, string>()
     const refunds = new Set<string>()
     for (const row of map.values()) {
@@ -137,31 +136,31 @@ export function createActivity(deps: ActivityDeps): Activity {
     return { hashes, refunds }
   })
 
-  const { get } = collection
-  /** Each hash written this session, saved or not; a failed write drops out of `get`, so it stops matching. */
+  const { latest } = saved
+  /** Each hash written this session, saved or not; a failed write drops out of `latest`, so it stops matching. */
   const written = new Map<string, string>()
   const put = (id: string, row: Transaction) => {
     if (row.txHash) written.set(key(row.txHash), id)
-    collection.put(id, row)
+    saved.put(id, row)
   }
   const byHash = (txHash: string) => {
     if (!txHash) return undefined
     const hash = key(txHash)
     for (const id of [written.get(hash), index.get().hashes.get(hash), hash]) {
-      const row = id === undefined ? undefined : get(id)
+      const row = id === undefined ? undefined : latest(id)
       if (row?.txHash && key(row.txHash) === hash) return row
     }
     return undefined
   }
   const patch = (id: string, change: (row: Transaction) => Transaction) => {
-    const row = get(id)
+    const row = latest(id)
     if (!row) return false
     put(id, keepOwned(row, change(row)))
     return true
   }
   /** Applies `event` to the row's latest write; the result is the row when it changed. */
   const apply = (id: string | undefined, event: ActivityEvent) => {
-    const row = id === undefined ? undefined : get(id)
+    const row = id === undefined ? undefined : latest(id)
     const next = row && activityTransition(row, event)
     if (next) put(next.id, next)
     return next
@@ -170,9 +169,9 @@ export function createActivity(deps: ActivityDeps): Activity {
   const arriving = new Map<string, TokenTransaction>()
   if (deps.onIncoming) {
     const onIncoming = deps.onIncoming
-    records.subscribe(() => {
+    saved.subscribe(() => {
       for (const [id, tx] of arriving) {
-        if (!records.get().has(id)) continue
+        if (!saved.get().has(id)) continue
         arriving.delete(id)
         onIncoming(tx)
       }
@@ -181,8 +180,8 @@ export function createActivity(deps: ActivityDeps): Activity {
 
   return {
     rows,
-    ready: collection.ready,
-    get,
+    ready: saved.ready,
+    latest,
     byHash,
     hasTxHash: (txHash) =>
       !!txHash && (index.get().hashes.has(key(txHash)) || index.get().refunds.has(key(txHash))),
@@ -191,20 +190,21 @@ export function createActivity(deps: ActivityDeps): Activity {
       return deps.kv.batch(() => put(row.id, stamped))
     },
     async setHash(id, txHash) {
-      const row = get(id)
+      const row = latest(id)
       const next = row && activityTransition(row, { type: "sent", txHash })
       if (next) await deps.kv.batch(() => put(id, next))
       return !!(next ?? row)?.txHash
     },
     patch,
-    apply: (match, event) => apply(rows.get().find((row) => match(get(row.id) ?? row))?.id, event),
+    apply: (match, event) =>
+      apply(rows.get().find((row) => match(latest(row.id) ?? row))?.id, event),
     settle(id, txHash, epoch) {
       return !!apply(id, { type: "settled", at: Date.now(), txHash, epoch })
     },
     fail(id, failure, epoch) {
       return !!apply(id, { type: "failed", at: Date.now(), failure, epoch })
     },
-    remove: (id) => collection.remove(id),
+    remove: (id) => saved.remove(id),
     failInterrupted(now, maxAgeMs) {
       const due = rows.get().filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
       return due.flatMap((row) => apply(row.id, { type: "interrupted" }) ?? [])
@@ -303,7 +303,7 @@ export function createActivity(deps: ActivityDeps): Activity {
         const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
         if (!hash && !link) return
         if ((hash && (hashes.has(hash) || byHash(hash))) || (link && links.has(link))) return
-        if (get(row.id) || added.some(([id]) => id === row.id)) return
+        if (latest(row.id) || added.some(([id]) => id === row.id)) return
         index(row)
         added.push([row.id, row])
       })

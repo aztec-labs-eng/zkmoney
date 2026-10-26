@@ -78,7 +78,7 @@ describe("the web activity store", () => {
       JSON.stringify([{ ...pending("op-c"), amountAtomic: "1000000", id: undefined }]),
     )
     await getActivity().ready
-    expect(getActivity().get("op-c")?.amountAtomic).toBe(1_000_000n)
+    expect(getActivity().latest("op-c")?.amountAtomic).toBe(1_000_000n)
 
     const before = getActivity()
     await closeWalletStore()

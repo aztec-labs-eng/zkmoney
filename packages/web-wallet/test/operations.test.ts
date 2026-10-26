@@ -341,7 +341,7 @@ describe("recoverInterrupted", () => {
       txHash,
       to: "0x2",
     })
-    return () => activity.get(operationId)
+    return () => activity.latest(operationId)
   }
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {

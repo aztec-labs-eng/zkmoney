@@ -341,7 +341,7 @@ export function finishPaylinkRow(
 export function failPaylinkRow(operationId: string, error: unknown): void {
   const activity = getActivity()
   // A closed passkey prompt before submit sent nothing: the row goes.
-  if (isPasskeyCancelled(error) && !activity.get(operationId)?.txHash) {
+  if (isPasskeyCancelled(error) && !activity.latest(operationId)?.txHash) {
     activity.remove(operationId)
     return
   }

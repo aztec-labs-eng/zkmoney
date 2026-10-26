@@ -45,7 +45,7 @@ async function reconcileHashes(activeSince: number): Promise<void> {
   const withdrawals = getWithdrawalStore()
   await Promise.all([ops.load(), withdrawals.load()])
   for (const op of ops.list()) {
-    const row = activity.get(op.operationId)
+    const row = activity.latest(op.operationId)
     const burn = withdrawals.list().find((w) => w.operationId === op.operationId)
     if (op.state === "sent" && op.txHash) {
       const txHash = op.txHash
