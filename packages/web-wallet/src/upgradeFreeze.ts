@@ -34,6 +34,8 @@ export function reloadAtFreeze(
 export async function showFreezePage(): Promise<void> {
   const { default: html } = await import("../maintenance/maintenance.html?raw")
   document.open()
-  document.write(html)
+  document.write(
+    html.replace('data-until=""', `data-until="${new Date(WINDOW_ENDS).toISOString()}"`),
+  )
   document.close()
 }

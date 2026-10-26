@@ -3,8 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# A merge to next publishes staging; a dispatch republishes it. Production publishes through Deploy
-# zkMoney from a protected release tag.
+# Dispatch publishes staging. Production uses Deploy zkMoney from a release tag or code-only next dispatch.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -19,24 +18,6 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
-  push:
-    branches: [next]
-    # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
-    # the tier mutex for a bundle that would be byte-identical.
-    paths:
-      - packages/web-wallet/**
-      - "packages/metrics-policy/**"
-      - packages/front-core/**
-      - packages/design-system/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/config-client/**
-      - packages/passkey-web/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy-web-wallet.yml
-      - .github/scripts/web-wallet-publish.sh
 
 env:
   AZTEC_VERSION: 6.0.0
@@ -47,7 +28,7 @@ permissions:
   contents: read
 
 # Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
-# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
+# an `all deploy --web`. Backend rolls hold their own group.
 concurrency:
   group: deploy-web-staging
   cancel-in-progress: false
