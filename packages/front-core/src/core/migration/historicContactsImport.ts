@@ -1,10 +1,7 @@
 /**
  * The account's contacts from the wallet databases this browser kept for retired rollups, carried
- * into the active rollup's book once per account. Wallet contacts keep their Ethereum address. An
- * L2 contact comes only with a tag: its address is on the retired rollup, and only the tag finds
- * the person's address once they upgrade. A handshake that never finished stays behind. A read that
- * could not see every other database, or a failed write, leaves no marker, so the next boot tries
- * again.
+ * into the active book once per account. An L2 contact needs its tag: only the tag finds the
+ * person's address once they upgrade.
  */
 import type { IStorageAdapter } from "../storages/adapter"
 import type { Contact, ContactStorage } from "../storages/ContactStorage"
