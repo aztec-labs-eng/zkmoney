@@ -40,7 +40,8 @@ export NIX_CONFIG
 
 build() {
   nix-build "$nix_dir" -A contracts --argstr spec "$1" --out-link /tmp/result >&2
-  tar -C /tmp/result -ch --mode=u+w --owner=0 --group=0 .
+  # Files only: a directory entry would reset the mode of the checkout's directory it lands on.
+  (cd /tmp/result && find -L . -type f -print0 | tar --null -T - -ch --mode=u+w --owner=0 --group=0)
 
   [ -n "$nimbus" ] && [ "${DISABLE_NIMBUS_PUSH:-0}" != 1 ] || return 0
   # An unsandboxed build may have read inputs its key does not name, so it never reaches the shared cache.
