@@ -63,6 +63,11 @@ export function CutoverPage({
         {account && <AccountPill account={account} phone={phone} />}
       </header>
       <main className="ww-cutover__column" data-center={center || undefined}>
+        {onBack && !phone && (
+          <span className="ww-cutover__back">
+            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          </span>
+        )}
         {children}
       </main>
       {footer && <footer className="ww-cutover__footer">{footer}</footer>}
