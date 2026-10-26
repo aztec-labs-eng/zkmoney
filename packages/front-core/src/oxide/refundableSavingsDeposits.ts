@@ -8,12 +8,6 @@ import { readSkyFactoryPortals } from "../core/services/savings/savingsDeploymen
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "src/utils/logger"
 
-/** A Savings deposit whose memo another master secret wrote: on the portal, but not refundable with this one. */
-export interface OtherKeySavingsDeposit {
-  messageKey: Hex
-  amount: bigint
-}
-
 /** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {
   publicClient: PublicClient
@@ -23,7 +17,8 @@ export async function refundableSavingsDeposits(o: {
   moves: readonly SourceSavingsMove[]
   fromBlock: bigint
   head: bigint
-  onOtherKey?: (deposit: OtherKeySavingsDeposit) => void
+  /** A move whose commitment this secret and recipient do not reproduce. It is skipped. */
+  onUnverified?: (move: SourceSavingsMove) => void
 }): Promise<FrozenDepositDescriptor[]> {
   const factories = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
   const descriptors = new Map<string, FrozenDepositDescriptor>()
@@ -41,11 +36,15 @@ export async function refundableSavingsDeposits(o: {
       salt,
       AztecAddress.fromStringUnsafe(o.recipient),
     )
-    const ours = commitment.toString().toLowerCase() === move.recipientCommitment.toLowerCase()
-    if (!ours)
+    if (commitment.toString().toLowerCase() !== move.recipientCommitment.toLowerCase()) {
       logger.warn(
-        `[migration] a Savings move's commitment is not this key's; its deposits are reported, not refunded`,
+        `[migration] Savings move commitment mismatch: nonce ${move.nonce}, memo ${
+          move.recipientCommitment
+        }, derived ${commitment.toString()}, recipient ${o.recipient}`,
       )
+      o.onUnverified?.(move)
+      continue
+    }
     const logs = (await chunkedContractEvents(
       o.publicClient,
       {
@@ -60,10 +59,6 @@ export async function refundableSavingsDeposits(o: {
     for (const log of logs) {
       const { key, index, amount } = log.args
       if (log.removed) continue
-      if (!ours) {
-        if (key !== undefined) o.onOtherKey?.({ messageKey: key, amount: amount ?? 0n })
-        continue
-      }
       if (
         key === undefined ||
         index === undefined ||

@@ -67,10 +67,7 @@ function deps(over: Record<string, unknown> = {}) {
 /** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
 const balancesOf = (balance: bigint) =>
   vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
-    contracts.map((c) => ({
-      status: "success",
-      result: c.functionName === "balanceOf" ? balance : 0n,
-    })),
+    contracts.map((c) => ({ status: "success", result: c.functionName === "balanceOf" ? balance : 0n })),
   )
 
 describe("probeHistoricResiduals", () => {
@@ -105,8 +102,7 @@ describe("probeHistoricResiduals", () => {
     expect(createMock).not.toHaveBeenCalled()
   })
 
-  it("counts a frozen portal's deposits another key made as residuals, with the scan complete", async () => {
-    createMock.mockClear()
+  it("keeps a frozen scan with unverified Savings moves complete, without residuals", async () => {
     const [summary] = await probeHistoricResiduals(
       deps({
         frozenSource: async () => ({
@@ -115,16 +111,15 @@ describe("probeHistoricResiduals", () => {
           deposits: 0,
           waiting: 0,
           waitingAmount: 0n,
-          unreadable: { deposits: 1, amount: 3n },
+          unverifiedMoves: 1,
         }),
       }),
     )
     expect(summary).toMatchObject({
       frozen: true,
       incomplete: false,
-      hasResiduals: true,
-      unreadableDeposits: 1,
-      unreadableAmount: 3n,
+      hasResiduals: false,
+      unverifiedMoves: 1,
     })
   })
 
@@ -226,8 +221,7 @@ describe("probeHistoricResiduals", () => {
               recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          consumed: async (_tuple: unknown, deposits: readonly unknown[]) =>
-            deposits.map(() => false),
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )
@@ -244,9 +238,7 @@ describe("probeHistoricResiduals", () => {
   })
 
   it("counts a frozen portal's refundable deposits without the L2 claim check", async () => {
-    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) =>
-      deposits.map(() => true),
-    )
+    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => true))
     const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
       notes: 0n,
       links: 0n,
@@ -318,8 +310,7 @@ describe("probeHistoricResiduals", () => {
               recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          consumed: async (_tuple: unknown, deposits: readonly unknown[]) =>
-            deposits.map(() => false),
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
         },
       }),
     )

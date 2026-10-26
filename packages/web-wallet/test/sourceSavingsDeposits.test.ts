@@ -27,7 +27,7 @@ const move = {
   recipientCommitment: "commitment",
 }
 const descriptor = { messageKey: "deposit", amount: "40000000000000000000" }
-const onOtherKey = () => {}
+const onUnverified = () => {}
 const input = (chain: unknown) => ({
   chain: chain as never,
   tuple: target,
@@ -35,7 +35,7 @@ const input = (chain: unknown) => ({
   publicClient: {} as never,
   masterSecret: {} as never,
   scanHead: 2000n,
-  onOtherKey,
+  onUnverified,
 })
 beforeEach(() => {
   vi.clearAllMocks()
@@ -57,7 +57,7 @@ describe("source Savings deposit recovery", () => {
         portal: "sky-v5",
         fromBlock: 112n,
         head: 2000n,
-        onOtherKey,
+        onUnverified,
       }),
     )
   })

@@ -74,18 +74,13 @@ describe("refundable Savings deposits", () => {
     expect(await refundableSavingsDeposits({ ...input(), portal: dai })).toEqual([])
     expect(h.logs).not.toHaveBeenCalled()
   })
-  it("reports a deposit whose memo another key wrote instead of failing the scan", async () => {
-    const onOtherKey = vi.fn()
+  it("skips and reports a move whose commitment this account does not reproduce", async () => {
+    const onUnverified = vi.fn()
     expect(
-      await refundableSavingsDeposits({ ...input(), masterSecret: new Fr(6n), onOtherKey }),
+      await refundableSavingsDeposits({ ...input(), masterSecret: new Fr(6n), onUnverified }),
     ).toEqual([])
-    expect(onOtherKey).toHaveBeenCalledWith({ messageKey: "0x1234", amount: 40n * 10n ** 18n })
-    expect(h.logs).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ args: { recipientCommitment: commitment } }),
-      112n,
-      2000n,
-    )
+    expect(onUnverified).toHaveBeenCalledWith(move)
+    expect(h.logs).not.toHaveBeenCalled()
   })
   it("does not count a duplicate memo or a removed log twice", async () => {
     h.logs.mockResolvedValue([event, { ...event, removed: true }])
