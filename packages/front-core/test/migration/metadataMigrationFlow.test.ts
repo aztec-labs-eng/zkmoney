@@ -689,6 +689,8 @@ describe("shared metadata migration", () => {
     await drive()
     expect(stored()).toMatchObject({ phase: "awaitingMessages", allowance: "spent" })
     expect(stored().error).toBeUndefined()
+    // No send time, so Process manually is offered at once.
+    expect(stored().bootstrapSentAt).toBeUndefined()
     // Its update ran, and its message is not ready yet.
     observed.metadataSettled = true
     await drive({ start: true })
