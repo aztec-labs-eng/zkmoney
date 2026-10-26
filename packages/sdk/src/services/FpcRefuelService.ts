@@ -24,7 +24,6 @@ import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { parseAbiItem, type PublicClient } from "viem"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
-import { DEFAULT_FPC_REFUEL_THRESHOLD } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { claimFpcRefuelFee } from "../feePaymentMethod/claimFpcRefuel.js"
 
@@ -42,7 +41,7 @@ export interface FpcRefuelTarget {
 
 export interface FpcRefuelOptions {
   /** Fee-juice balance (wei) below which a refuel is attempted. */
-  threshold?: bigint
+  threshold: bigint
   /** How far back to scan the portal's L1 logs for candidate deposits. */
   l1ScanBlocks?: bigint
   /** Minimum spacing between attempts; bursts of user txs share one check. */
@@ -67,9 +66,9 @@ export class FpcRefuelService {
     private readonly node: AztecNode,
     private readonly resolveFpc: () => Promise<FpcRefuelTarget | undefined>,
     private readonly l1: PublicClient,
-    options: FpcRefuelOptions = {},
+    options: FpcRefuelOptions,
   ) {
-    this.threshold = options.threshold ?? DEFAULT_FPC_REFUEL_THRESHOLD
+    this.threshold = options.threshold
     this.l1ScanBlocks = options.l1ScanBlocks ?? 50_000n
     this.cooldownMs = options.cooldownMs ?? 60_000
   }

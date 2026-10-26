@@ -56,7 +56,7 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
-  MAINNET_CLAIM_FPC_FLOAT,
+  CLAIM_FPC_FUNDING,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_NODE_URL,
@@ -120,21 +120,10 @@ const NETWORK_DEFAULTS = {
 // tight drain bound. Drain protection rests on each FPC's own gate.
 const FPC_MAX_FEE = 1000000000000000000000n // 1e21
 
-// FPC float: bridged into each FPC when its public balance drops below the threshold.
-const FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
-  ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
-  : 1000n * 10n ** 18n
-const FPC_MIN_BALANCE = process.env.FPC_MIN_BALANCE
-  ? BigInt(process.env.FPC_MIN_BALANCE)
-  : 100n * 10n ** 18n
-
-// ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet gets a
-// deliberately small float — it drains within hours of real use, which is what exercises the refuel
-// race on staging. Mainnet gets a launch-sized float. The threshold sits under the float so re-runs
-// skip instead of stacking a float each run. Sandbox keeps the fat defaults — its e2e suites spend
-// from the deployed FPC and have no skim pool to refuel from.
-const TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
-const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
+// PasswordFPC and sponsorFPC fee juice, bridged into each when its balance drops below the
+// threshold. ClaimFPC's is `CLAIM_FPC_FUNDING`.
+const FPC_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
+const FPC_MIN_BALANCE = 100n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
 
@@ -449,12 +438,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     "fund:claimFpc": {
       kind: "fund",
       recipient: (r) => r.contract("claimFpc"),
-      threshold: isSandbox ? FPC_MIN_BALANCE : CLAIM_FPC_MIN_BALANCE,
-      amount: isSandbox
-        ? FPC_FEE_JUICE_AMOUNT
-        : network === Network.MAINNET
-        ? MAINNET_CLAIM_FPC_FLOAT
-        : TESTNET_CLAIM_FPC_FEE_JUICE_AMOUNT,
+      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+      amount: CLAIM_FPC_FUNDING[network].initial,
       from: (r) => r.account("admin"),
       ...l1,
     },
