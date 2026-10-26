@@ -55,6 +55,10 @@ on:
       coverage:
         type: boolean
         default: false
+      # The shadow coverage selection from ci.yml's plan job, for the job summary.
+      coverage_selection:
+        type: string
+        default: ""
       run_sdk:
         type: boolean
         default: true
@@ -632,9 +636,12 @@ jobs:
         env:
           E2E_MODE: ${{ inputs.e2e_mode || 'shared' }}
           PLAN: ${{ inputs.plan }}
+          COVERAGE_SELECTION: ${{ inputs.coverage_selection }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
-          matrix=$(node packages/e2e-harness/src/ci-matrix.mjs "$E2E_MODE" --plan "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY")
+          printf '%s' "$COVERAGE_SELECTION" > "$RUNNER_TEMP/coverage.json"
+          matrix=$(node packages/e2e-harness/src/ci-matrix.mjs "$E2E_MODE" --plan "$RUNNER_TEMP/plan.json" \
+            --coverage "$RUNNER_TEMP/coverage.json" --summary "$GITHUB_STEP_SUMMARY")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   web-wallet-e2e:

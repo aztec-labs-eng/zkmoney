@@ -107,6 +107,22 @@ The map does not cover:
 
 A selector must treat those as unknown and fail open. It must not skip a suite on the map alone until a shadow comparison against full runs has measured its misses.
 
+### Shadow selection
+
+`ci.yml`'s plan job downloads the newest map for the base branch, or for `next` when the base has none. `ci-matrix.mjs coverage` then selects suites for the diff:
+
+- A changed spec selects its suite.
+- A changed source file selects every suite whose entry lists it.
+- Documentation and unit test files select nothing.
+- Any other changed file fails open to the full inventory. This covers a file no suite executed, Noir sources, and backend code.
+- A Playwright suite without an entry from the last 14 days always runs.
+- The SDK relayer suites run when the plan affects `@obsidion/sdk`.
+- No map, or a `full-reason` from the tier rules, selects the full inventory.
+
+The selection runs nothing. The `E2E Suite Map` summary shows it beside the suites that actually ran. On a full run with a diff, such as a push to `next`, the `E2E coverage shadow check` job compares it with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. The job is outside `gate`.
+
+The selector earns the right to skip suites when two weeks of shadow runs show it would have missed nothing, and the fallback rate leaves a saving worth taking.
+
 ## Decisions for David
 
 These choices change what protects `next`. Each has a recommendation, and the stack implements that recommendation.
@@ -128,6 +144,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | 2 | Add the nightly full run on `next` and `v6` without the Noir package store, and the `ci-full-red` issue. | It adds coverage and reporting. It removes nothing. |
 | 3 | Run only the settlement metadata-migration mode on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
 | 4 | Record the coverage map on the nightly run. | It only measures. No run selects suites from it yet. |
+| 5 | Compute the coverage selection on every run in shadow mode, and report misses on full runs. | It reports only. The suites that run do not change. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 

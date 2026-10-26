@@ -52,11 +52,13 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     permissions:
+      actions: read # the coverage map artifact
       contents: read
       pull-requests: read
     outputs:
       json: ${{ steps.plan.outputs.plan }}
       tier: ${{ steps.tier.outputs.tier }}
+      coverage_selection: ${{ steps.coverage.outputs.selection }}
       package_tasks: ${{ steps.plan.outputs.package_tasks }}
       repo_checks: ${{ steps.plan.outputs.repo_checks }}
       requires_oxide: ${{ steps.plan.outputs.requires_oxide }}
@@ -116,6 +118,24 @@ jobs:
           echo "tier=$tier" >> "$GITHUB_OUTPUT"
           echo "CI tier: \`$tier\`${reason:+, because of $reason} ([docs/ci-test-tiers.md](https://github.com/$GITHUB_REPOSITORY/blob/next/docs/ci-test-tiers.md))" >> "$GITHUB_STEP_SUMMARY"
 
+      # Shadow mode: the selection reaches job summaries and the miss check below, and runs nothing.
+      # A PR reads its base branch's map, falling back to next's (docs/ci-test-tiers.md#coverage-map).
+      - name: Select suites from the coverage map
+        id: coverage
+        if: steps.plan.outputs.sandbox_e2e == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+          PLAN: ${{ steps.plan.outputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          .github/scripts/fetch-coverage-map.sh "$BRANCH" "$RUNNER_TEMP/map" ||
+            .github/scripts/fetch-coverage-map.sh next "$RUNNER_TEMP/map" || echo "No coverage map"
+          selection=$(node packages/e2e-harness/src/ci-matrix.mjs coverage --plan "$RUNNER_TEMP/plan.json" \
+            --map "$RUNNER_TEMP/map/e2e-coverage-map.json")
+          echo "selection=$selection" >> "$GITHUB_OUTPUT"
+
   # ── Stage 2: Canonical package tasks ───────────────────────────────────────
   package-tasks:
     name: Package Tasks
@@ -161,6 +181,7 @@ jobs:
       tier: ${{ needs.plan.outputs.tier }}
       cold: ${{ inputs.cold == true }}
       coverage: ${{ inputs.coverage == true }}
+      coverage_selection: ${{ needs.plan.outputs.coverage_selection }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -180,9 +201,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: packages/e2e-harness/src
+          sparse-checkout: |
+            .github/scripts
+            packages/e2e-harness/src
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
         with:
           pattern: e2e-coverage-capture-*
           path: ${{ runner.temp }}/captures
@@ -193,14 +217,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
         run: |
-          name="e2e-coverage-map-${BRANCH//\//-}"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          url=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
-            --jq '[.artifacts[] | select(.expired | not)][0].archive_download_url // empty')
-          if [ -n "$url" ]; then
-            gh api "$url" > "$RUNNER_TEMP/previous.zip"
-            unzip -o -q "$RUNNER_TEMP/previous.zip" -d "$RUNNER_TEMP/previous"
-          fi
+          echo "name=e2e-coverage-map-${BRANCH//\//-}" >> "$GITHUB_OUTPUT"
+          .github/scripts/fetch-coverage-map.sh "$BRANCH" "$RUNNER_TEMP/previous" || echo "No previous map"
           mkdir -p map
           node packages/e2e-harness/src/coverage-map.mjs merge \
             --previous "$RUNNER_TEMP/previous/e2e-coverage-map.json" \
@@ -212,6 +230,47 @@ jobs:
           name: ${{ steps.map.outputs.name }}
           path: map/e2e-coverage-map.json
           retention-days: 30
+
+  # Shadow check: a suite that fails on a full run with a diff, outside the coverage selection, is a
+  # miss the selector would have let through (docs/ci-test-tiers.md#coverage-map). Outside `gate`.
+  e2e-coverage-shadow:
+    name: E2E coverage shadow check
+    needs: [plan, sandbox-tests]
+    if: >-
+      always() && needs.plan.outputs.tier == 'full' && needs.plan.outputs.coverage_selection != '' &&
+      contains(fromJSON('["success", "failure"]'), needs.sandbox-tests.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: packages/e2e-harness
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          pattern: shared-e2e-*
+          path: ${{ runner.temp }}/results
+
+      - name: Compare failed suites with the selection
+        env:
+          SELECTION: ${{ needs.plan.outputs.coverage_selection }}
+        run: |
+          printf '%s' "$SELECTION" > "$RUNNER_TEMP/selection.json"
+          mkdir -p "$RUNNER_TEMP/results"
+          failed=$(find "$RUNNER_TEMP/results" -name result.json -exec jq -r 'select(.status == "failed") | .id' {} + | sort -u)
+          misses=$(node packages/e2e-harness/src/ci-matrix.mjs coverage-misses \
+            --selection "$RUNNER_TEMP/selection.json" --failed "$failed")
+          {
+            echo "### Coverage selection misses"
+            echo
+            echo "Failed suites: ${failed:-none}" | tr '\n' ' '; echo
+            echo
+            echo "Failed outside the selection: ${misses:-none}" | tr '\n' ' '; echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          for id in $misses; do
+            echo "::warning title=Coverage selection miss::$id failed, and the coverage selection would have skipped it"
+          done
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate

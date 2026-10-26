@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
-import { ciMatrix, describeMatrix, fullReason } from "../src/ci-matrix.mjs"
+import {
+  ciMatrix,
+  coverageMisses,
+  coverageSelection,
+  describeCoverage,
+  describeMatrix,
+  fullReason,
+} from "../src/ci-matrix.mjs"
 
 test("CI gives ordinary, expiry and migration suites independent stacks", () => {
   const matrix = ciMatrix()
@@ -114,4 +121,78 @@ test("every measured duration names an ordinary suite", async () => {
   const { default: durations } = await import("../durations.json", { with: { type: "json" } })
   const ordinary = new Set(suites.filter((s) => s.phase === "ordinary").map((s) => s.id))
   for (const id of Object.keys(durations)) assert.ok(ordinary.has(id), `unknown suite ${id}`)
+})
+
+const now = Date.parse("2026-10-26T00:00:00Z")
+const coverageMap = (entries, captured = "2026-10-25T00:00:00Z") => ({
+  version: 1,
+  branch: "next",
+  suites: Object.fromEntries(
+    suites
+      .filter((suite) => suite.runner === "playwright" && suite.phase !== "preflight")
+      .map((suite) => [suite.id, { commit: "c", captured, files: entries[suite.id] ?? [] }]),
+  ),
+})
+
+test("coverage selects the suites that executed a changed file", () => {
+  const map = coverageMap({
+    "payments-send": ["packages/web-wallet/src/Pay.tsx", "packages/front-core/src/a.ts"],
+    "payments-request": ["packages/web-wallet/src/Pay.tsx"],
+    "bridge-withdraw": ["packages/front-core/src/a.ts"],
+  })
+  const selection = coverageSelection(
+    plan(["packages/web-wallet/src/Pay.tsx", "README.md", "packages/web-wallet/src/Pay.test.tsx"], {
+      documentationFiles: ["README.md"],
+      affectedPackages: ["web-wallet"],
+    }),
+    map,
+    now,
+  )
+  assert.deepEqual(selection, { fullReason: null, suites: ["payments-send", "payments-request"] })
+  assert.match(describeCoverage(selection), /Would run 2 of \d+ suites/)
+})
+
+test("coverage fails open on a file no suite executed", () => {
+  const selection = coverageSelection(
+    plan(["packages/backend/account-service/src/x.ts"], { affectedPackages: [] }),
+    coverageMap({}),
+    now,
+  )
+  assert.equal(
+    selection.fullReason,
+    "packages/backend/account-service/src/x.ts is not in the coverage map",
+  )
+  assert.match(describeCoverage(selection), /Would run the full inventory/)
+  assert.equal(coverageSelection(plan([]), undefined, now).fullReason, "no coverage map")
+  assert.match(
+    coverageSelection(plan([], { source: { all: true } }), coverageMap({}), now).fullReason,
+    /diff/,
+  )
+})
+
+test("coverage keeps graph selection for unmeasured suites", () => {
+  const stale = coverageMap({ "payments-send": ["a.ts"] }, "2026-10-01T00:00:00Z")
+  const selection = coverageSelection(plan(["a.ts"], { affectedPackages: [] }), stale, now)
+  assert.equal(selection.fullReason, "a.ts is not in the coverage map")
+
+  const map = coverageMap({ "payments-send": ["a.ts"] })
+  delete map.suites["savings-balances"]
+  const relayer = suites.filter((suite) => suite.runner === "vitest").map((suite) => suite.id)
+  assert.deepEqual(
+    coverageSelection(plan(["a.ts"], { affectedPackages: ["@obsidion/sdk"] }), map, now).suites,
+    ["payments-send", "savings-balances", ...relayer],
+  )
+  assert.deepEqual(coverageSelection(plan(["a.ts"], { affectedPackages: [] }), map, now).suites, [
+    "payments-send",
+    "savings-balances",
+  ])
+})
+
+test("a miss is a failed suite outside the selection and the canaries", () => {
+  const selection = { fullReason: null, suites: ["payments-send"] }
+  assert.deepEqual(
+    coverageMisses(selection, ["payments-send", "onboarding-claim", "bridge-withdraw"]),
+    ["bridge-withdraw"],
+  )
+  assert.deepEqual(coverageMisses({ fullReason: "x", suites: [] }, ["bridge-withdraw"]), [])
 })

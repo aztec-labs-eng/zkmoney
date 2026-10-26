@@ -47,6 +47,76 @@ export function fullReason(plan) {
   return null
 }
 
+/** A suite entry older than this no longer describes the code it ran against. */
+export const COVERAGE_MAX_AGE_DAYS = 14
+
+const isUnitTest = (path) => /\.test\.[cm]?[jt]sx?$/.test(path)
+
+/**
+ * The suites the measured coverage map selects for a plan (docs/ci-test-tiers.md#coverage-map), or
+ * the reason the diff needs the complete inventory. A changed file the map has never seen executed
+ * fails open, since the map cannot tell which suites it reaches.
+ */
+export function coverageSelection(plan, map, now = Date.now()) {
+  const reason = fullReason(plan)
+  if (reason) return { fullReason: reason, suites: [] }
+  if (map?.version !== 1) return { fullReason: "no coverage map", suites: [] }
+
+  const scheduled = suites.filter((suite) => suite.phase !== "preflight")
+  const fresh = (entry) =>
+    entry && now - Date.parse(entry.captured) <= COVERAGE_MAX_AGE_DAYS * 86_400_000
+  const reaches = new Map()
+  for (const [id, entry] of Object.entries(map.suites))
+    if (fresh(entry))
+      for (const file of entry.files) reaches.set(file, [...(reaches.get(file) ?? []), id])
+
+  // A Node suite and a suite with no fresh entry are unmeasured, so they keep their graph selection.
+  const selected = new Set(
+    scheduled
+      .filter((suite) =>
+        suite.runner === "playwright"
+          ? !fresh(map.suites[suite.id])
+          : plan.affectedPackages?.includes("@obsidion/sdk"),
+      )
+      .map((suite) => suite.id),
+  )
+  const specs = new Map(scheduled.map((suite) => [suiteFile(suite), suite.id]))
+  const documentation = new Set(plan.documentationFiles ?? [])
+  for (const path of plan.changedFiles) {
+    if (specs.has(path)) selected.add(specs.get(path))
+    else if (documentation.has(path) || isUnitTest(path)) continue
+    else if (!reaches.has(path))
+      return { fullReason: `${path} is not in the coverage map`, suites: [] }
+    else for (const id of reaches.get(path)) selected.add(id)
+  }
+  return {
+    fullReason: null,
+    suites: scheduled.filter((suite) => selected.has(suite.id)).map((suite) => suite.id),
+  }
+}
+
+/** The coverage selection as Markdown for a job summary. Shadow mode: it changes nothing. */
+export function describeCoverage(selection) {
+  const total = suites.filter((suite) => suite.phase !== "preflight").length
+  return [
+    "### Coverage selection (shadow, runs nothing)",
+    "",
+    selection.fullReason
+      ? `Would run the full inventory, because of ${selection.fullReason}.`
+      : `Would run ${selection.suites.length} of ${total} suites, plus the canaries: ${
+          selection.suites.join(", ") || "none"
+        }.`,
+    "",
+  ].join("\n")
+}
+
+/** Suites that failed on a full run although the selection would have skipped them. */
+export function coverageMisses(selection, failed) {
+  if (selection.fullReason) return []
+  const ran = new Set([...selection.suites, ...suites.filter((s) => s.canary).map((s) => s.id)])
+  return failed.filter((id) => !ran.has(id))
+}
+
 /**
  * The web-wallet-e2e matrix: clock-safe groups get independent stacks; migration replaces them.
  * `smoke` runs the canaries plus every suite whose spec the plan changes, and falls back to the
@@ -110,19 +180,38 @@ export function describeMatrix(matrix, mode, plan) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [mode = "shared", ...rest] = process.argv.slice(2)
-  const planIndex = rest.indexOf("--plan")
+  const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined)
+  const readJson = (path) => {
+    try {
+      return path ? JSON.parse(readFileSync(path, "utf8")) : undefined
+    } catch {}
+  }
   const summaryIndex = rest.indexOf("--summary")
   // An unreadable plan leaves `plan` undefined, which `fullReason` turns into the full inventory.
-  let plan
-  try {
-    if (planIndex >= 0) plan = JSON.parse(readFileSync(rest[planIndex + 1], "utf8"))
-  } catch {}
+  const plan = readJson(option("--plan"))
   // `full-reason` prints why a pull request needs the full tier, or nothing.
   if (mode === "full-reason") {
     console.log(fullReason(plan) ?? "")
     process.exit(0)
   }
+  // `coverage` prints the coverage selection as JSON. An unreadable map selects the full inventory.
+  if (mode === "coverage") {
+    console.log(JSON.stringify(coverageSelection(plan, readJson(option("--map")))))
+    process.exit(0)
+  }
+  // `coverage-misses` prints the failed suites, one per line, that the selection would have skipped.
+  if (mode === "coverage-misses") {
+    const selection = readJson(option("--selection"))
+    const failed = (option("--failed") ?? "").split(/[\s,]+/).filter(Boolean)
+    if (selection) console.log(coverageMisses(selection, failed).join("\n"))
+    process.exit(0)
+  }
   const matrix = ciMatrix(mode, plan)
-  if (summaryIndex >= 0) appendFileSync(rest[summaryIndex + 1], describeMatrix(matrix, mode, plan))
+  const selection = readJson(option("--coverage"))
+  if (summaryIndex >= 0)
+    appendFileSync(
+      rest[summaryIndex + 1],
+      describeMatrix(matrix, mode, plan) + (selection ? describeCoverage(selection) : ""),
+    )
   console.log(JSON.stringify(matrix))
 }
