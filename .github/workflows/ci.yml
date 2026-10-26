@@ -257,20 +257,8 @@ jobs:
           SELECTION: ${{ needs.plan.outputs.coverage_selection }}
         run: |
           printf '%s' "$SELECTION" > "$RUNNER_TEMP/selection.json"
-          mkdir -p "$RUNNER_TEMP/results"
-          failed=$(find "$RUNNER_TEMP/results" -name result.json -exec jq -r 'select(.status == "failed") | .id' {} + | sort -u)
-          misses=$(node packages/e2e-harness/src/ci-matrix.mjs coverage-misses \
-            --selection "$RUNNER_TEMP/selection.json" --failed "$failed")
-          {
-            echo "### Coverage selection misses"
-            echo
-            echo "Failed suites: ${failed:-none}" | tr '\n' ' '; echo
-            echo
-            echo "Failed outside the selection: ${misses:-none}" | tr '\n' ' '; echo
-          } >> "$GITHUB_STEP_SUMMARY"
-          for id in $misses; do
-            echo "::warning title=Coverage selection miss::$id failed, and the coverage selection would have skipped it"
-          done
+          node packages/e2e-harness/src/ci-matrix.mjs coverage-check --selection "$RUNNER_TEMP/selection.json" \
+            --results "$RUNNER_TEMP/results" --summary "$GITHUB_STEP_SUMMARY"
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate

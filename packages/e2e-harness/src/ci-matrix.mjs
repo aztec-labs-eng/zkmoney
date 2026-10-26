@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync, appendFileSync } from "node:fs"
+import { appendFileSync, readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { suites, validateSuites } from "./suites.mjs"
 
@@ -81,10 +82,11 @@ export function coverageSelection(plan, map, now = Date.now()) {
       .map((suite) => suite.id),
   )
   const specs = new Map(scheduled.map((suite) => [suiteFile(suite), suite.id]))
-  const documentation = new Set(plan.documentationFiles ?? [])
+  // Repository-only inputs such as `.github/**` never widen suite selection.
+  const ignored = new Set([...(plan.documentationFiles ?? []), ...(plan.repositoryFiles ?? [])])
   for (const path of plan.changedFiles) {
     if (specs.has(path)) selected.add(specs.get(path))
-    else if (documentation.has(path) || isUnitTest(path)) continue
+    else if (ignored.has(path) || isUnitTest(path)) continue
     else if (!reaches.has(path))
       return { fullReason: `${path} is not in the coverage map`, suites: [] }
     else for (const id of reaches.get(path)) selected.add(id)
@@ -110,11 +112,56 @@ export function describeCoverage(selection) {
   ].join("\n")
 }
 
-/** Suites that failed on a full run although the selection would have skipped them. */
-export function coverageMisses(selection, failed) {
-  if (selection.fullReason) return []
+/**
+ * Compares a full run's suite results with the selection. A miss is a failed suite the selection
+ * and the canaries leave out. A rerun leaves every attempt's results, so the latest one counts.
+ */
+export function coverageCheck(selection, results) {
+  const latest = new Map()
+  for (const result of results)
+    if ((latest.get(result.id)?.finished ?? -1) < (result.finished ?? 0))
+      latest.set(result.id, result)
+  const failed = [...latest.values()]
+    .filter((r) => r.status !== "passed")
+    .map((r) => r.id)
+    .sort()
   const ran = new Set([...selection.suites, ...suites.filter((s) => s.canary).map((s) => s.id)])
-  return failed.filter((id) => !ran.has(id))
+  // Migration runs outside the shared harness and writes no result.
+  const missing = suites
+    .filter((suite) => ["ordinary", "expiry"].includes(suite.phase) && !latest.has(suite.id))
+    .map((suite) => suite.id)
+  return {
+    failed,
+    misses: selection.fullReason ? [] : failed.filter((id) => !ran.has(id)),
+    missing,
+  }
+}
+
+export function describeCoverageCheck({ failed, misses, missing }) {
+  const total = suites.filter((suite) => ["ordinary", "expiry"].includes(suite.phase)).length
+  return [
+    "### Coverage selection misses",
+    "",
+    missing.length === total
+      ? "No suite results were found, so this run measured nothing."
+      : `Failed suites: ${failed.join(", ") || "none"}. Failed outside the selection: ${
+          misses.join(", ") || "none"
+        }.`,
+    "",
+    ...(missing.length && missing.length < total
+      ? [`No result for ${missing.join(", ")}, so the comparison is incomplete.`, ""]
+      : []),
+  ].join("\n")
+}
+
+function resultFiles(dir) {
+  try {
+    return readdirSync(dir, { recursive: true })
+      .filter((path) => path.endsWith("result.json"))
+      .map((path) => JSON.parse(readFileSync(join(dir, path), "utf8")))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -199,11 +246,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(JSON.stringify(coverageSelection(plan, readJson(option("--map")))))
     process.exit(0)
   }
-  // `coverage-misses` prints the failed suites, one per line, that the selection would have skipped.
-  if (mode === "coverage-misses") {
+  // `coverage-check` writes the miss report to the summary and prints a warning for each miss.
+  if (mode === "coverage-check") {
     const selection = readJson(option("--selection"))
-    const failed = (option("--failed") ?? "").split(/[\s,]+/).filter(Boolean)
-    if (selection) console.log(coverageMisses(selection, failed).join("\n"))
+    if (!selection) process.exit(0)
+    const check = coverageCheck(selection, resultFiles(option("--results")))
+    if (summaryIndex >= 0) appendFileSync(rest[summaryIndex + 1], describeCoverageCheck(check))
+    for (const id of check.misses)
+      console.log(
+        `::warning title=Coverage selection miss::${id} failed, and the coverage selection would have skipped it`,
+      )
     process.exit(0)
   }
   const matrix = ciMatrix(mode, plan)

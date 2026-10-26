@@ -3,9 +3,10 @@ import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
 import {
   ciMatrix,
-  coverageMisses,
+  coverageCheck,
   coverageSelection,
   describeCoverage,
+  describeCoverageCheck,
   describeMatrix,
   fullReason,
 } from "../src/ci-matrix.mjs"
@@ -190,9 +191,38 @@ test("coverage keeps graph selection for unmeasured suites", () => {
 
 test("a miss is a failed suite outside the selection and the canaries", () => {
   const selection = { fullReason: null, suites: ["payments-send"] }
-  assert.deepEqual(
-    coverageMisses(selection, ["payments-send", "onboarding-claim", "bridge-withdraw"]),
-    ["bridge-withdraw"],
-  )
-  assert.deepEqual(coverageMisses({ fullReason: "x", suites: [] }, ["bridge-withdraw"]), [])
+  const all = suites.filter((suite) => ["ordinary", "expiry"].includes(suite.phase))
+  const results = [
+    ...all.map((suite) => ({ id: suite.id, status: "passed", finished: 1 })),
+    { id: "bridge-withdraw", status: "failed", finished: 2 },
+    { id: "payments-send", status: "failed", finished: 2 },
+    // A rerun that passed replaces the earlier failure.
+    { id: "savings-balances", status: "failed", finished: 0 },
+  ]
+  const check = coverageCheck(selection, results)
+  assert.deepEqual(check, {
+    failed: ["bridge-withdraw", "payments-send"],
+    misses: ["bridge-withdraw"],
+    missing: [],
+  })
+  assert.deepEqual(coverageCheck({ fullReason: "x", suites: [] }, results).misses, [])
+})
+
+test("the miss report says when results are missing", () => {
+  const selection = { fullReason: null, suites: [] }
+  assert.match(describeCoverageCheck(coverageCheck(selection, [])), /measured nothing/)
+  const partial = coverageCheck(selection, [{ id: "payments-send", status: "passed", finished: 1 }])
+  assert.match(describeCoverageCheck(partial), /comparison is incomplete/)
+})
+
+test("repository-only inputs never widen the coverage selection", () => {
+  const map = coverageMap({ "payments-send": ["packages/web-wallet/src/Pay.tsx"] })
+  const changed = plan([".github/workflows/ci.yml", "packages/web-wallet/src/Pay.tsx"], {
+    repositoryFiles: [".github/workflows/ci.yml"],
+    affectedPackages: [],
+  })
+  assert.deepEqual(coverageSelection(changed, map, now), {
+    fullReason: null,
+    suites: ["payments-send"],
+  })
 })

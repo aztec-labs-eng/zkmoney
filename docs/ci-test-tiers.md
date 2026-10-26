@@ -113,13 +113,13 @@ A selector must treat those as unknown and fail open. It must not skip a suite o
 
 - A changed spec selects its suite.
 - A changed source file selects every suite whose entry lists it.
-- Documentation and unit test files select nothing.
+- Documentation, repository-only inputs such as `.github/**`, and unit test files select nothing.
 - Any other changed file fails open to the full inventory. This covers a file no suite executed, Noir sources, and backend code.
 - A Playwright suite without an entry from the last 14 days always runs.
 - The SDK relayer suites run when the plan affects `@obsidion/sdk`.
 - No map, or a `full-reason` from the tier rules, selects the full inventory.
 
-The selection runs nothing. The `E2E Suite Map` summary shows it beside the suites that actually ran. On a full run with a diff, such as a push to `next`, the `E2E coverage shadow check` job compares it with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. The job is outside `gate`.
+The selection runs nothing. The `E2E Suite Map` summary shows it beside the suites that actually ran. On a full run with a diff, such as a push to `next`, the `E2E coverage shadow check` job compares it with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. A rerun counts only each suite's latest result. When a suite has no result, the summary says the comparison is incomplete. The job is outside `gate`.
 
 The selector earns the right to skip suites when two weeks of shadow runs show it would have missed nothing, and the fallback rate leaves a saving worth taking.
 
