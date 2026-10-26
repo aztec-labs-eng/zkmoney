@@ -38,14 +38,21 @@ export interface UpgradeBalance {
   savings?: bigint
 }
 
-const usd = (amount: bigint | undefined) => (amount === undefined ? "…" : usdAtomicFloor(amount))
+const usd = (amount: bigint | undefined) =>
+  amount === undefined ? undefined : usdAtomicFloor(amount)
 
-function figures({ main, savings }: UpgradeBalance) {
+/** Undefined while not read, for a card that shows them loading. */
+function amounts({ main, savings }: UpgradeBalance) {
   return {
     total: usd(main === undefined ? undefined : main + (savings ?? 0n)),
     spendable: usd(main),
     savings: usd(main === undefined ? undefined : savings ?? 0n),
   }
+}
+
+function figures(balance: UpgradeBalance) {
+  const { total = "…", spendable = "…", savings = "…" } = amounts(balance)
+  return { total, spendable, savings }
 }
 
 const account = cutoverAccount
@@ -86,9 +93,11 @@ export function UpgradeChoose(props: {
   onWithdraw?: () => void
   /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
   waiting?: { until: string }
+  /** The check that offers the upgrade is still running, so neither choice can start yet. */
+  checking?: boolean
   overlay?: ReactNode
 }) {
-  const shown = figures(props.balance)
+  const shown = amounts(props.balance)
   const { waiting } = props
   return (
     <>
@@ -99,12 +108,16 @@ export function UpgradeChoose(props: {
           <div className="ww-cutover__actions">
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
-              isDisabled={!!waiting}
+              isDisabled={!!waiting || !!props.checking}
               testId="cutover-upgrade"
               onClick={props.onUpgrade}
             />
             {props.onWithdraw && (
-              <TextButton testId="cutover-withdraw" onClick={props.onWithdraw}>
+              <TextButton
+                testId="cutover-withdraw"
+                disabled={props.checking}
+                onClick={props.onWithdraw}
+              >
                 {chooseCopy.withdraw}
               </TextButton>
             )}
@@ -275,7 +288,7 @@ export function UpgradeLeft(props: {
           <Title>{stoppedCopy.title}</Title>
           <Lead>{stoppedCopy.body}</Lead>
         </div>
-        <BalanceCard label={stoppedCopy.balance} {...figures(props.balance)} />
+        <BalanceCard label={stoppedCopy.balance} {...amounts(props.balance)} />
         <div className="ww-cutover__card ww-cutover__facts">
           {stoppedCopy.facts.map((fact) => (
             <Fact key={fact}>{fact}</Fact>
