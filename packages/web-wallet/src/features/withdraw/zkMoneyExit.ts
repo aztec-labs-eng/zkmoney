@@ -155,6 +155,7 @@ export function zkMoneyExit(): ZkMoneyExit {
                     deposits,
                     usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
                     l2TxHash: txHash,
+                    sentAt: Date.now(),
                   },
                 ],
               })

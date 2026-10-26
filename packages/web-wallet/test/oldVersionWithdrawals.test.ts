@@ -24,7 +24,7 @@ vi.mock("@obsidion/front-core", () => ({
   },
   AppNotificationStore: { get: () => ({ load: async () => {}, upsert: m.upsert }) },
   useCachedRecords: () => ({ records: [], hydrated: true }),
-  WITHDRAWAL_DELAYED_THRESHOLD_MS: 60 * 60 * 1000,
+  SWAP_STUCK_THRESHOLD_MS: 5 * 60 * 1000,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -127,16 +127,29 @@ describe("following a withdrawal of old-version funds", () => {
 })
 
 describe("processing an old-version withdrawal manually", () => {
-  const HOUR = 60 * 60 * 1000
-  const late = record.startTime + HOUR
+  const WAIT = 5 * 60 * 1000
+  const late = record.startTime + WAIT
 
-  it("offers the first refund no relayer ran once the withdrawal waited an hour", () => {
+  it("offers the first refund no relayer ran once a swap's wait passed since it was sent", () => {
+    const sent = {
+      ...record,
+      refunds: [
+        { ...record.refunds[0], sentAt: 100 },
+        { ...record.refunds[1], sentAt: 100 + 3 * 60 * 1000 },
+      ],
+    }
+    expect(oldVersionRefundOffer(sent as never, 100 + WAIT - 1)).toBeUndefined()
+    expect(oldVersionRefundOffer(sent as never, 100 + WAIT)).toMatchObject({ l2TxHash: "0x01" })
+    const ran = { ...sent, refunds: [{ ...sent.refunds[0], l1TxHash: "0xaaa" }, sent.refunds[1]] }
+    expect(oldVersionRefundOffer(ran as never, 100 + WAIT)).toBeUndefined()
+    expect(oldVersionRefundOffer(ran as never, sent.refunds[1].sentAt + WAIT)).toMatchObject({
+      l2TxHash: "0x02",
+    })
+  })
+
+  it("times a refund saved without its send time from the withdrawal's start", () => {
     expect(oldVersionRefundOffer(record as never, late - 1)).toBeUndefined()
     expect(oldVersionRefundOffer(record as never, late)).toMatchObject({ l2TxHash: "0x01" })
-    const first = { ...record.refunds[0], l1TxHash: "0xaaa" }
-    expect(
-      oldVersionRefundOffer({ ...record, refunds: [first, record.refunds[1]] } as never, late),
-    ).toMatchObject({ l2TxHash: "0x02" })
   })
 
   it("offers nothing on a withdrawal that ended, or whose refunds ran or were dropped", () => {

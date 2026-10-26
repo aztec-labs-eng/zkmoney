@@ -9,9 +9,9 @@ import type { Address, Hex } from "viem"
 import {
   AppNotificationStore,
   OldVersionWithdrawalStorage,
+  SWAP_STUCK_THRESHOLD_MS,
   useAztecContext,
   useCachedRecords,
-  WITHDRAWAL_DELAYED_THRESHOLD_MS,
   type BroadcastTxState,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core"
@@ -48,13 +48,15 @@ export function setProducingOldVersionWithdrawal(id: string | undefined) {
 }
 
 /**
- * The refund the user may send themselves: the first one no relayer ran, once the withdrawal has
- * waited as long as a regular withdrawal does before Finalize manually.
+ * The refund the user may send themselves: the first one no relayer ran within the wait a swap gets
+ * before Run swap manually. A refund needs no proof, so its relayer runs it once its broadcast lands.
  */
 export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.now()) {
   if (record.phase !== "sending" || record.id === producing) return undefined
-  if (now - record.startTime < WITHDRAWAL_DELAYED_THRESHOLD_MS) return undefined
-  return record.refunds.find((r) => !r.l1TxHash && !r.dropped)
+  return record.refunds.find(
+    (r) =>
+      !r.l1TxHash && !r.dropped && now - (r.sentAt ?? record.startTime) >= SWAP_STUCK_THRESHOLD_MS,
+  )
 }
 
 const BELL = {

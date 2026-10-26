@@ -127,8 +127,8 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       allSent: true,
       feeUsd: String(TIP + 2n * TIP),
       refunds: [
-        { ids: ["m0"], usd: String(2n * TIP) },
-        { ids: ["s0"], usd: String(2n * 4n * TIP) },
+        { ids: ["m0"], usd: String(2n * TIP), sentAt: expect.any(Number) },
+        { ids: ["s0"], usd: String(2n * 4n * TIP), sentAt: expect.any(Number) },
       ],
     })
     expect(m.notify).toHaveBeenCalledTimes(2)
