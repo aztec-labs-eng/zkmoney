@@ -5,10 +5,9 @@
   "network": "mainnet",
   "ssmPrefix": "/obsidion/prod",
   "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
-  "assets": [{ "symbol": "sUSDS", "portal": "0xd7ae00b91ba0b8e0240b22cd75fe447d177c260f" }],
   "shared": {
     "l1ChainId": 1,
     "xmtpEnv": "production",
-    "rollupVersion": "4248422647"
+    "rollupVersion": "2070860440"
   }
 }
