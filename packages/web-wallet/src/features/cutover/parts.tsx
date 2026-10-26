@@ -150,12 +150,14 @@ export function CutoverSheet({
   onClose,
   role,
   testId,
+  className,
   children,
 }: {
   label: string
   onClose?: () => void
   role?: "dialog" | "alertdialog"
   testId?: string
+  className?: string
   children: ReactNode
 }) {
   return (
@@ -163,7 +165,7 @@ export function CutoverSheet({
       variant="bare"
       label={label}
       role={role}
-      className="ww-modal--create ww-cutover-sheet"
+      className={["ww-modal--create ww-cutover-sheet", className].filter(Boolean).join(" ")}
       onClose={onClose}
     >
       <div className="ww-cutover-sheet__body" data-testid={testId}>
@@ -239,6 +241,7 @@ export function BalanceCard({
   spendable,
   savings,
   note,
+  noteAction,
   stamp,
 }: {
   label: string
@@ -248,6 +251,8 @@ export function BalanceCard({
   savings?: string
   /** The info strip under the halves. */
   note?: string
+  /** A link at the end of the note (Figma 489:38760). */
+  noteAction?: { label: string; onClick: () => void; testId?: string }
   /** The rotated pill on the top-right corner. */
   stamp?: string
 }) {
@@ -271,7 +276,22 @@ export function BalanceCard({
       {note && (
         <div className="ww-cutover__note">
           <Icon name="info-circle" size={16} />
-          <span>{note}</span>
+          <span>
+            {note}
+            {noteAction && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-cutover__note-link"
+                  data-testid={noteAction.testId}
+                  onClick={noteAction.onClick}
+                >
+                  {noteAction.label}
+                </button>
+              </>
+            )}
+          </span>
         </div>
       )}
     </div>

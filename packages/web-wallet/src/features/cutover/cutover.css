@@ -332,6 +332,45 @@ button.ww-cutover__account {
   flex: none;
   color: var(--blue-400, #33adff);
 }
+.zkm-btn-reset.ww-cutover__note-link {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* The transactions sheet (Figma 489:38896): day groups of the wallet's own rows, scrolling inside. */
+.ww-modal.ww-cutover-sheet--transactions {
+  max-height: min(650px, 86dvh);
+}
+.ww-cutover__txns {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  text-align: left;
+}
+.ww-cutover__txns-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-cutover__txns-day > span {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-cutover__txns-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-cutover__txns-empty {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .ww-cutover__stamp {
   position: absolute;
   top: -12px;
