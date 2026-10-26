@@ -189,7 +189,6 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
     scope: "acct",
     name: "requests",
     version: 2,
-    kind: "authoritative",
     migrate: (from, saved, kv) => {
       if (from !== undefined && from !== 1) throw new Error(`requests: unknown version ${from}`)
       const records = from === undefined ? legacyRequests(kv.getItem(REQUEST_STORAGE_KEY)) : []
