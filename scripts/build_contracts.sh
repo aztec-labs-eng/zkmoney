@@ -13,9 +13,8 @@ set -e
 #  chmod +x scripts/build_contracts.sh
 
 # Extract version from update-versions script in package.json if not already set
-if [ -z "$VERSION" ]; then
-  VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
-fi
+PINNED_VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
+VERSION="${VERSION:-$PINNED_VERSION}"
 echo "Using version: $VERSION"
 
 # -----------------------------------------------
@@ -220,6 +219,10 @@ NIX_BUILT=()
 if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
     echo "ERROR: ENABLE_NIX=1 is for development machines; CI and deployments compile on the host. Unset it."
+    exit 1
+  fi
+  if [[ "${VERSION#v}" != "${PINNED_VERSION#v}" ]]; then
+    echo "ERROR: ENABLE_NIX=1 compiles with the pinned Aztec $PINNED_VERSION, not VERSION=$VERSION. Unset one of them."
     exit 1
   fi
   NIX_SPEC=""
