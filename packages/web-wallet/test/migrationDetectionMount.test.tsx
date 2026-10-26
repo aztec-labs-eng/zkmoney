@@ -3537,6 +3537,22 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Upgrade now")!.disabled).toBe(false)
     })
 
+    it("leaves deposits still waiting out of the probe's figure", async () => {
+      withTokenService()
+      session()
+      quote.mockImplementationOnce(() => new Promise(() => {}))
+      h.probe.mockResolvedValue({
+        ...found,
+        residuals: [{ ...funded, waitingDeposits: 1, waitingAmount: 10n ** 18n }],
+      })
+
+      await render({ request: false })
+
+      expect(choose()).not.toBeNull()
+      expect(card().textContent).toContain("$1.00")
+      expect(card().textContent).not.toContain("$2.00")
+    })
+
     it("leaves Home up from boot when the last check found only funds no upgrade moves", async () => {
       withTokenService()
       session()

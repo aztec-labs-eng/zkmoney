@@ -1700,16 +1700,16 @@ export function MigrationDetectionMount() {
 
   // Savings the upgrade already moved count too: the old holdings no longer show them.
   const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
-  // Before the quotes, the probe's figure: fees aside. A deposit or Savings source it cannot value
-  // leaves it loading.
-  const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsBalance(r))
+  // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
+  // leaves them out. A deposit or Savings source it cannot value leaves it loading.
+  const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
   const probeBalance =
     probed &&
     balanceKnown &&
     counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
       ? {
           main: counted.reduce(
-            (total, r) => total + r.balance + r.waitingAmount,
+            (total, r) => total + r.balance,
             parseUnits(walletBalance, DEFAULT_DECIMALS),
           ),
           savings: savings.position?.value,
