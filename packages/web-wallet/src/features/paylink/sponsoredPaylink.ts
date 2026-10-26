@@ -329,6 +329,11 @@ function patchPaylinkRow(operationId: string, fields: PaylinkRowFields): void {
   getActivity().patch(operationId, (row) => ({ ...row, ...fields }) as Transaction)
 }
 
+/** Saves a prepared link on its row before signing, so a funded link keeps its refund details. */
+export function savePreparedLink(operationId: string, fields: PaylinkRowFields): Promise<void> {
+  return getAccountKv().batch(() => patchPaylinkRow(operationId, fields))
+}
+
 export function finishPaylinkRow(
   operationId: string,
   txHash: string,
@@ -713,7 +718,7 @@ async function createSponsoredLinkFlow(
             ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
             memo,
           }
-          patchPaylinkRow(operationId, rowFields(prepared, link.url))
+          await savePreparedLink(operationId, rowFields(prepared, link.url))
           opts.onLink?.(link)
         },
       },

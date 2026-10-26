@@ -16,6 +16,7 @@ import {
   markCreateRowClaimed,
   markCreateRowRefunded,
   paylinkFailure,
+  savePreparedLink,
   saveRefundSubmitted,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
@@ -322,6 +323,26 @@ describe("paylink activity rows", () => {
     expect(create.isClaimed).toBeFalsy()
     expect(create.refundTxHash).toBe(`0x${"ef".repeat(32)}`)
   })
+  describe("a prepared link", () => {
+    const fields = { payToEmailSecret: SECRET, paylink: "https://x/l#f", untilClaimable: 1234 }
+    const create = () => startPaylinkRow(deps, "paylink-create", PaylinkActionEnum.PAY, usd(25))
+
+    it("is saved on its row by the time the save resolves", async () => {
+      const { operationId } = await create()
+      await savePreparedLink(operationId, fields)
+      expect(store.rows.get().find((row) => row.id === operationId)).toMatchObject(fields)
+    })
+
+    it("rejects when its save fails, so the flow stops before it signs", async () => {
+      const { operationId } = await create()
+      testWalletDbs().onApply = (_version, ops) => {
+        if (ops.some(([, value]) => value?.includes(SECRET))) throw new Error("disk full")
+      }
+      await expect(savePreparedLink(operationId, fields)).rejects.toThrow("disk full")
+      expect(store.latest(operationId)).not.toMatchObject({ paylink: fields.paylink })
+    })
+  })
+
   describe("a submitted refund's hash", () => {
     const REFUND_HASH = `0x${"ef".repeat(32)}`
 
