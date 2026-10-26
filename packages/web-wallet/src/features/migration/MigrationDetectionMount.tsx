@@ -1330,6 +1330,13 @@ export function MigrationDetectionMount() {
       setSignOpen(true)
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
+  // 2 Sign opened while the check ran: an answer with nothing to offer closes it, and a failed check
+  // shows the dialog's retry.
+  useEffect(() => {
+    if (!signOpen || flowRun) return
+    if (state === "none" || state === "finishing" || state === "failed") setSignOpen(false)
+    if (state === "failed") setRequested(true)
+  }, [signOpen, flowRun, state])
   // Any finished upgrade, a followed run's too.
   useEffect(() => {
     if (state === "none" || metadataRecord?.phase === "done")
@@ -1898,7 +1905,9 @@ export function MigrationDetectionMount() {
           ? flowApprovals
           : { approved: 0, total: summary?.approvals ?? 1 }
       }
-      disabled={busy || figurePending || sourceFollowed || !networkReady}
+      disabled={
+        busy || figurePending || sourceFollowed || !networkReady || !source || state === "checking"
+      }
       updateOnly={queuesUpdateOnly}
       onSign={() => {
         setRequested(false)
@@ -1980,7 +1989,7 @@ export function MigrationDetectionMount() {
         onWithdraw={
           updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
         }
-        overlay={!expected && (signOpen || requested) && sign}
+        overlay={(signOpen || (!expected && requested)) && sign}
       />
     )
   }

@@ -3808,7 +3808,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).not.toBeNull()
       expect(loading()).toBe(true)
-      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(false)
       expect(button("Withdraw funds instead")!.disabled).toBe(true)
 
       await act(async () => answer(found))
@@ -3994,7 +3994,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).not.toBeNull()
       expect(loading()).toBe(false)
       expect(card().textContent).toContain("$1.00")
-      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(false)
       expect(button("Withdraw funds instead")!.disabled).toBe(true)
 
       await act(async () => quoted())
@@ -4043,12 +4043,62 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(upgradeStatus().state).toBe("checking")
       expect(choose()).not.toBeNull()
       expect(loading()).toBe(true)
-      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(false)
 
       await act(async () => answer(found))
 
       expect(upgradeStatus().state).toBe("offered")
       expect(loading()).toBe(false)
+    })
+
+    it("opens 2 Sign on a tap while it checks, its Confirm waiting for the offer", async () => {
+      withTokenService()
+      session()
+      h.recordStale.mockResolvedValue(true)
+      const answer = await reboot()
+
+      await act(async () => button("Upgrade now")!.click())
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(upgradeSheet()).not.toBeNull()
+      expect(upgradeButton()!.disabled).toBe(true)
+
+      await act(async () => answer(found))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(upgradeSheet()).not.toBeNull()
+      expect(upgradeButton()!.disabled).toBe(false)
+    })
+
+    it("closes 2 Sign opened while it checks when the probe finds nothing to move", async () => {
+      h.recordStale.mockResolvedValue(true)
+      const answer = await reboot()
+      await act(async () => button("Upgrade now")!.click())
+      expect(upgradeSheet()).not.toBeNull()
+
+      await act(async () => answer({ ...found, historic: [], residuals: [] }))
+
+      expect(upgradeSheet()).toBeNull()
+      expect(choose()).toBeNull()
+    })
+
+    it("shows the dialog's retry in place of 2 Sign opened while it checks when the check fails", async () => {
+      h.recordStale.mockResolvedValue(true)
+      act(() => root.unmount())
+      root = createRoot(container)
+      let fail = (_: Error) => {}
+      h.probe.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+      await render({ request: false })
+      await act(async () => button("Upgrade now")!.click())
+      expect(upgradeSheet()).not.toBeNull()
+
+      await act(async () => fail(new Error("node unreachable")))
+
+      expect(upgradeStatus().state).toBe("failed")
+      expect(upgradeSheet()).toBeNull()
+      expect(choose()).toBeNull()
+      expect(retryButton()).toBeDefined()
     })
 
     it("gives Home back when the probe finds nothing to move behind a stale record", async () => {
