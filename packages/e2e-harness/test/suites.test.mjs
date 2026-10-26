@@ -72,6 +72,7 @@ test("smoke falls back to the complete inventory when the diff reaches every sui
     ["oxide pin", plan(["vendor/oxide"])],
     ["sandbox bring-up", plan(["scripts/dev-env/sandbox-up.sh"])],
     ["fixture coordinator", plan(["packages/sdk/test/shared-stack/server.ts"])],
+    ["SDK relayer helper", plan(["packages/sdk/test/utils/liveSkySandbox.ts"])],
   ]) {
     assert.deepEqual(ciMatrix("smoke", input), full, name)
     assert.ok(fullReason(input), name)

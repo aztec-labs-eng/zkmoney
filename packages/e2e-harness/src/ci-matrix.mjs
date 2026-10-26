@@ -26,6 +26,8 @@ const isE2eInfrastructure = (path, scheduled) =>
   // Sandbox bring-up and the fixture coordinator, which owns the clock warps expiry suites use.
   path.startsWith("scripts/dev-env/") ||
   path.startsWith("packages/sdk/test/shared-stack/") ||
+  // The SDK relayer suites import these helpers, through `index.ts` among others.
+  path.startsWith("packages/sdk/test/utils/") ||
   path === "packages/web-wallet/playwright.config.ts" ||
   (path.startsWith("packages/web-wallet/e2e/") && !scheduled.has(path)) ||
   path === "vendor/oxide" ||
