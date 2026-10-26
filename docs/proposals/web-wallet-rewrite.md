@@ -715,12 +715,14 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 
 ## 12. Debt
 
-What the code holds today against the target. Each row is deleted by the change that reaches its target.
+What the code still holds that the design above does not. A change that resolves a row deletes it.
 
-| Today | Target |
+| Debt | Resolved by |
 |---|---|
-| `legacyStore`, `legacyRecords`: adapters over stores not yet converted | One name, `legacyStore`. Each use is deleted when its source becomes a persistent store: SIPA deposits, withdrawals, Savings moves, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key. |
-| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Gone when those stores convert. |
-| `useAsset`: `useState(() => memoryStore(...))`, React creating engine state | Built in `openSession`. |
-| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | Only the coordinator writes balances. |
-| `MigrationDetectionMount`, 2.4k lines | Detection derived from records; see §4.2. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, withdrawals, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
+| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
+| `useAsset`: the token service's store is created in React, because it needs the PXE wallet, which exists only after unlock | A session step that runs after unlock. |
+| Nine older test suites mock `platform/session` | Converting them to the real `openSession`. |
+| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
+| `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
