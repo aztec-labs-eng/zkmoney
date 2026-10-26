@@ -233,14 +233,14 @@ if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   NIX_SPEC=""
   for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
     CONTRACT_NAME=$(basename "$CONTRACT_DIR")
+    EXTRA=""
     if [[ "$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")" == "contract" ]]; then
       ARGS=$(compile_args "$CONTRACT_NAME")
-      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"args\":[\"${ARGS// /\",\"}\"]}"
+      EXTRA=",\"args\":[\"${ARGS// /\",\"}\"]"
     elif vk_pinned "$CONTRACT_NAME"; then
-      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"vk\":true}"
-    else
-      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\"}"
+      EXTRA=',"vk":true'
     fi
+    NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\"$EXTRA}"
   done
   if [[ -n "$NIX_SPEC" ]]; then
     echo "Compiling with Nix: ${PACKAGE_DIRS[*]}"
@@ -320,10 +320,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       fi
     fi
   else
-    # Circuit path: aztec-nargo compile only; no codegen, no transform-artifact.
-    # Circuits are single-entry-point, so the injectable-artifact wrapping
-    # the contract codegen produces doesn't apply. Retry for the same
-    # transient-fetch reason as the contract branch above.
+    # Circuits are single-entry-point, so the injectable-artifact wrapping the contract codegen produces doesn't apply.
     VK_ARGS=()
     if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
       echo "Compiled with Nix: $CONTRACT_DIR/target"
@@ -338,7 +335,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
 
     if vk_pinned "$CONTRACT_NAME"; then
       if [[ ! -f "./target/${CONTRACT_NAME}.json" ]]; then
-        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after aztec-nargo compile — cannot derive VK"
+        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after the compile — cannot derive VK"
         exit 1
       fi
       VKEY_OUTPUT="$REPO_ROOT/packages/core/src/constants/index.ts"
@@ -355,14 +352,15 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       else
         TIMEOUT_BIN=""
       fi
+      VK_CMD=(node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME" "${VK_ARGS[@]}")
       if [[ -n "$TIMEOUT_BIN" ]]; then
-        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME" "${VK_ARGS[@]}"; then
+        if ! "$TIMEOUT_BIN" 15m "${VK_CMD[@]}"; then
           echo "ERROR: $CONTRACT_NAME VK generation failed (or exceeded 15m timeout)"
           exit 1
         fi
       else
         echo "WARNING: no \`timeout\`/\`gtimeout\` binary found; running VK generator without wall-clock cap"
-        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME" "${VK_ARGS[@]}"; then
+        if ! "${VK_CMD[@]}"; then
           echo "ERROR: $CONTRACT_NAME VK generation failed"
           exit 1
         fi
@@ -383,7 +381,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       rm -rf ./target
     else
       # Circuit target/ also holds tracked fixtures (proof/, vk/) — only touch the regenerable
-      # nargo outputs (.json / .gz at the top of target/) so the fixtures stay put.
+      # outputs at the top of target/ so the fixtures stay put.
       echo "Copying nargo outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
       shopt -s nullglob
       for OUT_FILE in ./target/*.json ./target/*.gz; do
