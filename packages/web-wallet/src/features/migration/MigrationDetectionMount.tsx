@@ -994,12 +994,13 @@ export function MigrationDetectionMount() {
   // The upgrade only updates the account: no old version's funds are offered, still being checked,
   // held by a stopped run or moving in a run that goes on.
   const oldVersion = (portal: string) => portal.toLowerCase() !== current?.portal.toLowerCase()
+  const oldRunGoesOn = [...following].some(([portal, n]) => n > 0 && oldVersion(portal))
   const movesNoFunds =
     metadataFlow &&
     fundsOnly.length === 0 &&
     !checkingMovable &&
     !(resumeSource && oldVersion(resumeSource.portal)) &&
-    ![...following].some(([portal, n]) => n > 0 && oldVersion(portal))
+    !oldRunGoesOn
   const handsOff =
     metadataFlow && (!!executing?.frozen || planSourceState(metadataRecord) === "frozen")
   // The user's pass only prepares, and each send is a background operation.
@@ -1451,7 +1452,8 @@ export function MigrationDetectionMount() {
     grantApproval()
     setFlowRun(metadataFlow)
     setUpdatesAccount(registers || updateFollowed)
-    setStartedUpdateOnly(movesNoFunds)
+    // What the run queues: this version's run alone moves nothing.
+    setStartedUpdateOnly(metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn)
     setSignOpen(false)
     setErrorClosed(false)
     setUpgradeCount(undefined)
@@ -1885,7 +1887,9 @@ export function MigrationDetectionMount() {
         waiting={networkWait}
         checking={expected}
         onUpgrade={() => setSignOpen(true)}
-        onWithdraw={updateOnly ? undefined : () => navigate("/withdraw")}
+        onWithdraw={
+          updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
+        }
         overlay={!expected && (signOpen || requested) && sign}
       />
     )

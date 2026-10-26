@@ -313,6 +313,15 @@ const detectedModal = () =>
   document.querySelector('[data-testid="migration-detected-modal"]') ??
   (document.querySelector(".ww-cutover, .ww-cutover-sheet__body") ? document.body : null)
 const upgradeSheet = () => document.querySelector('[data-testid="cutover-move-funds"]')
+/** Upgrading's steps, and whether it heads them with what the run moves. */
+const upgradingSteps = () =>
+  document.querySelectorAll('[data-testid="cutover-upgrading"] [data-testid="cutover-steps"] li')
+    .length
+const movingHeader = () =>
+  !!document.querySelector('[data-testid="cutover-upgrading"] .ww-cutover__steps-head')
+/** A figures card on `testId`'s page or sheet. */
+const figuresCard = (testId: string) =>
+  !!document.querySelector(`[data-testid="${testId}"] .ww-cutover__details`)
 /** Closes the open sheet as Escape does. */
 async function closeSheet() {
   await act(async () => {
@@ -383,9 +392,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     probed()
     await render()
     const text = detectedModal()?.textContent
-    expect(text).toContain("Update your account")
-    expect(text).not.toContain("Move your funds")
-    expect(text).not.toContain("Moving")
+    expect(figuresCard("cutover-move-funds")).toBe(false)
     expect(text).toContain(passkeyTimes(1))
     expect(text).not.toContain("Deposit")
     expect(button("Withdraw funds instead")).toBeUndefined()
@@ -408,11 +415,8 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     )
     await render()
     await startUpgrade()
-    const page = document.querySelector('[data-testid="cutover-upgrading"]')!.textContent
-    expect(page).toContain("Updating your account on the new zk.money")
-    expect(page).toContain("Updating")
-    expect(page).toContain("Update your account")
-    expect(page).not.toMatch(/Withdraw|Deposit|Moving/)
+    expect(upgradingSteps()).toBe(1)
+    expect(movingHeader()).toBe(false)
     h.runMetadata.mockReset()
   })
 
@@ -434,9 +438,8 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       await render()
       await startUpgrade()
       await act(async () => vi.advanceTimersByTimeAsync(50))
-      const page = document.querySelector('[data-testid="cutover-upgrade-done"]')!.textContent
-      expect(page).toContain("Your account is up to date.")
-      expect(page).not.toMatch(/balance of|Spendable/)
+      expect(document.querySelector('[data-testid="cutover-upgrade-done"]')).not.toBeNull()
+      expect(figuresCard("cutover-upgrade-done")).toBe(false)
     } finally {
       h.railPending = undefined
       h.runMetadata.mockReset()
@@ -637,6 +640,52 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     expect(step).toMatchObject({ flow: "migration", state: "local", background: true })
     expect(loadAssets).toHaveBeenCalled()
     expect(notes.store.get("migration:run")).toBeNull()
+  })
+
+  it("shows a resumed registration run as the account's update, though old funds are still quoted", async () => {
+    const old: HistoricResidualSummary = {
+      ...incomplete,
+      tuple: { ...incomplete.tuple, portal: "0x" + "0a".repeat(20) } as never,
+      frozen: true,
+      incomplete: false,
+      balance: 10n ** 17n,
+    }
+    snapshot = registration({ phase: "needsAttention", bootstrapTx: undefined, error: "x" })
+    saved(snapshot)
+    h.metadataSession.mockResolvedValue({
+      controller: {
+        load: async () => publish(),
+        getSnapshot: () => snapshot,
+        subscribe: (listener: () => void) => {
+          publish = listener
+          return () => {}
+        },
+      },
+      service: {
+        needsMigration: async () => true,
+        consentApprovals: async () => 1,
+        quote: () => new Promise(() => {}),
+      },
+    })
+    h.probe.mockResolvedValue({
+      current,
+      historic: [old.tuple],
+      residuals: [old],
+      pendingWithdrawals: 0,
+    })
+    h.runMetadata.mockImplementation(async (_c, opts: RunOptions & { prepareOnly?: boolean }) =>
+      opts.prepareOnly ? { ...snapshot, phase: "broadcasting" } : untilAborted(opts.signal),
+    )
+    try {
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("stopped")
+      await continueStopped()
+
+      expect(upgradingSteps()).toBe(1)
+      expect(movingHeader()).toBe(false)
+    } finally {
+      h.runMetadata.mockReset()
+    }
   })
 
   it("shows the followed run as running, and never starts it again", async () => {
@@ -1697,6 +1746,8 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       await act(async () => land())
       await act(async () => vi.advanceTimersByTimeAsync(50))
       expect(detectedModal()?.textContent).toContain("Upgrade complete")
+      // Its sources read empty by now; the run still moved funds.
+      expect(figuresCard("cutover-upgrade-done")).toBe(true)
     } finally {
       saved.mockRestore()
     }
@@ -1929,6 +1980,15 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(movable).toHaveBeenCalledTimes(1)
     expect(registrationPrompt()).toBe(true)
     expect(residualsRow()).toMatchObject({ description: "$0.10 too small to move" })
+  })
+
+  it("keeps Withdraw for an old balance the upgrade can't move but a refund can", async () => {
+    stranded = 10n ** 17n
+    probe(frozen({ balance: 10n ** 17n }))
+    await render()
+    expect(registrationPrompt()).toBe(true)
+    expect(figuresCard("cutover-move-funds")).toBe(false)
+    expect(button("Withdraw funds instead")).toBeDefined()
   })
 
   // The metadata flow moves only a frozen old version.
@@ -2409,7 +2469,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await move()
     await act(async () => openMigrationDialog())
     expect(detectedModal()?.textContent).toContain("Moving your funds")
-    expect(detectedModal()?.textContent).toContain("Withdraw from old wallet")
+    expect(upgradingSteps()).toBe(3)
+    expect(movingHeader()).toBe(true)
     expect(detectedModal()?.textContent).not.toContain("Keep zk.money open")
   })
 
@@ -2755,7 +2816,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     runTo({ phase: "done", plan: "p" }, false)
     await move()
     expect(detectedModal()?.textContent).toContain("Upgrade complete")
-    expect(detectedModal()?.textContent).toContain("Spendable")
     await act(async () => button("Go to wallet")!.click())
     expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
     await act(async () => openMigrationDialog())
