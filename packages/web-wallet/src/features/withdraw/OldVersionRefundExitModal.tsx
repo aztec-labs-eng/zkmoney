@@ -9,7 +9,7 @@ import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "./oldVersionSelfRefund"
 
 const EXPLAINER =
-  "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up. The funds go to the address the withdrawal already named. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
+  "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up."
 
 export function OldVersionRefundExitModal({
   record,
