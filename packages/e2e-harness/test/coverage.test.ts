@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { executedIntervals, mergeIntervals } from "../src/coverage-collector.js"
-import { executedFiles, merge } from "../src/coverage-map.mjs"
+import { capture, executedFiles, merge } from "../src/coverage-map.mjs"
 
 const range = (startOffset: number, endOffset: number, count: number) => ({
   startOffset,
@@ -103,4 +106,53 @@ test("a map from another branch or version is not reused", () => {
     merge({ previous, captures: [], commit: "n", branch: "next", now: "t" }).suites,
     {},
   )
+})
+
+test("capture follows the bundle map and a package's dist map to executed src files", async () => {
+  const root = mkdtempSync(join(tmpdir(), "coverage-map-"))
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  try {
+    // Columns 0, 20 and 30 of the bundle come from src/a.ts, pkg/dist/c.js and src/b.ts.
+    write("dist/assets/x.js", "x".repeat(40))
+    write(
+      "dist/assets/x.js.map",
+      JSON.stringify({
+        version: 3,
+        sources: ["../../src/a.ts", "../../pkg/dist/c.js", "../../src/b.ts"],
+        names: [],
+        mappings: "AAAA,oBCAA,UCAA",
+      }),
+    )
+    write("pkg/dist/c.js", "c")
+    write(
+      "pkg/dist/c.js.map",
+      JSON.stringify({ version: 3, sources: ["../src/c.ts"], names: [], mappings: "AAAA" }),
+    )
+    for (const file of ["src/a.ts", "src/b.ts", "pkg/src/c.ts"]) write(file, "")
+    write("results/s/result.json", JSON.stringify({ status: "passed" }))
+    write(
+      "results/s/coverage.json",
+      JSON.stringify({
+        scripts: {
+          "http://localhost:5499/assets/x.js": [
+            [0, 5],
+            [20, 25],
+          ],
+          "http://localhost:5499/assets/unmapped.js": [[0, 1]],
+        },
+      }),
+    )
+    const result = await capture({ root, results: join(root, "results"), dist: join(root, "dist") })
+    assert.deepEqual(result.suites.s, {
+      status: "passed",
+      captured: true,
+      unmapped: 1,
+      files: ["pkg/src/c.ts", "src/a.ts"],
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
