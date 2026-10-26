@@ -2196,7 +2196,11 @@ type ResidualItem =
   | { kind: "other"; amount: number }
   /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
   | { kind: "awaiting" | "awaitingFeature"; amount?: number; deposits: number }
-  | { kind: "unclaimed" | "transit" | "waiting" | "link"; count: number; amount?: number }
+  | {
+      kind: "unclaimed" | "transit" | "waiting" | "link" | "unverified"
+      count: number
+      amount?: number
+    }
   | { kind: "locked"; count: number; amount?: number; until: string }
 
 const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
@@ -2257,6 +2261,7 @@ function residualItems(
     const amount = waiting > 0n ? dollars(v.value(waiting)) : undefined
     items.push({ kind: "waiting", count: r.waitingDeposits, amount })
   }
+  if (r.unverifiedMoves) items.push({ kind: "unverified", count: r.unverifiedMoves })
   // With the chain clock unread, a still-escrowed link is neither refundable nor locked yet.
   const open = r.paylinkCandidates.filter((row) => !r.lockedPaylinks.includes(row))
   if (open.length > 0) items.push({ kind: "link", count: open.length, amount: linkTotal(open) })
@@ -2298,6 +2303,8 @@ function itemNote(item: ResidualItem): string {
         : `${item.count} deposit(s) waiting on the old network`
     case "link":
       return sum ? `${sum} in open paylink(s)` : `${item.count} open paylink(s)`
+    case "unverified":
+      return `${item.count} Savings move(s) this device can't verify`
     case "locked":
       return `${sum ? `${sum} in` : item.count} paylink(s) locked until ${item.until}`
   }
@@ -2343,6 +2350,10 @@ function itemLine(item: ResidualItem): string {
       return sum
         ? `${sum} is still in ${links(item.count)} on the old version`
         : `Funds are still in ${links(item.count)} on the old version`
+    case "unverified":
+      return `${
+        item.count === 1 ? "A Savings move" : `${item.count} Savings moves`
+      } can't be verified from this device`
     case "locked":
       return sum
         ? `${sum} in ${links(item.count)} locked until ${item.until}`

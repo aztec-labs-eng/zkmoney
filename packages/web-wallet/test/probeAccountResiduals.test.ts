@@ -172,19 +172,23 @@ describe("probeAccountResiduals — frozen sources", () => {
     })
   })
 
-  it("keeps an incomplete scan so an empty result never reads as drained", async () => {
+  it.each([
+    ["an incomplete scan, so an empty result never reads as drained", { incomplete: true }],
+    ["a scan whose only finding is an unverified Savings move", { unverifiedMoves: 1 }],
+  ])("keeps %s", async (_case, over) => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    const incomplete = {
+    const summary = {
       ...lockedSummary,
       lockedPaylinks: [],
       paylinkCandidates: [],
-      incomplete: true,
+      incomplete: false,
       hasResiduals: false,
+      ...over,
     }
-    h.probe.mockResolvedValue([incomplete])
+    h.probe.mockResolvedValue([summary])
     const result = await probeAccountResiduals(wallet, account)
-    expect(result?.residuals).toEqual([incomplete])
+    expect(result?.residuals).toEqual([summary])
   })
 
   it("reads a frozen source's refundable notes, deposits and links through the account", async () => {

@@ -6,6 +6,7 @@ import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitmen
 import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"
 import { readSkyFactoryPortals } from "../core/services/savings/savingsDeployment"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
+import { logger } from "src/utils/logger"
 
 /** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {
@@ -16,6 +17,8 @@ export async function refundableSavingsDeposits(o: {
   moves: readonly SourceSavingsMove[]
   fromBlock: bigint
   head: bigint
+  /** A move whose commitment this secret and recipient do not reproduce. It is skipped. */
+  onUnverified?: (move: SourceSavingsMove) => void
 }): Promise<FrozenDepositDescriptor[]> {
   const factories = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
   const descriptors = new Map<string, FrozenDepositDescriptor>()
@@ -33,8 +36,15 @@ export async function refundableSavingsDeposits(o: {
       salt,
       AztecAddress.fromStringUnsafe(o.recipient),
     )
-    if (commitment.toString().toLowerCase() !== move.recipientCommitment.toLowerCase())
-      throw new Error("The Savings deposit commitment does not match the source account")
+    if (commitment.toString().toLowerCase() !== move.recipientCommitment.toLowerCase()) {
+      logger.warn(
+        `[migration] Savings move commitment mismatch: nonce ${move.nonce}, memo ${
+          move.recipientCommitment
+        }, derived ${commitment.toString()}, recipient ${o.recipient}`,
+      )
+      o.onUnverified?.(move)
+      continue
+    }
     const logs = (await chunkedContractEvents(
       o.publicClient,
       {

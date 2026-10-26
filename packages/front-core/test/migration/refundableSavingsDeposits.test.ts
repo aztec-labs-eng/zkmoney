@@ -74,10 +74,12 @@ describe("refundable Savings deposits", () => {
     expect(await refundableSavingsDeposits({ ...input(), portal: dai })).toEqual([])
     expect(h.logs).not.toHaveBeenCalled()
   })
-  it("rejects a commitment made for another source account", async () => {
-    await expect(
-      refundableSavingsDeposits({ ...input(), masterSecret: new Fr(6n) }),
-    ).rejects.toThrow("commitment")
+  it("skips and reports a move whose commitment this account does not reproduce", async () => {
+    const onUnverified = vi.fn()
+    expect(
+      await refundableSavingsDeposits({ ...input(), masterSecret: new Fr(6n), onUnverified }),
+    ).toEqual([])
+    expect(onUnverified).toHaveBeenCalledWith(move)
     expect(h.logs).not.toHaveBeenCalled()
   })
   it("does not count a duplicate memo or a removed log twice", async () => {

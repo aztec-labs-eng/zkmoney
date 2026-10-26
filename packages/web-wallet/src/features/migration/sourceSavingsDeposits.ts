@@ -18,6 +18,7 @@ export async function sourceSavingsDeposits(o: {
   publicClient: PublicClient
   masterSecret: FieldLike
   scanHead: bigint
+  onUnverified?: (move: SourceSavingsMove) => void
 }) {
   const moves: SourceSavingsMove[] = []
   for (const tuple of o.sourceTuples) {
@@ -75,5 +76,6 @@ export async function sourceSavingsDeposits(o: {
     moves,
     fromBlock: range.fromBlock,
     head: range.toBlock,
+    onUnverified: o.onUnverified,
   })
 }

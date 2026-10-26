@@ -55,6 +55,8 @@ export interface HistoricResidualSummary {
   waitingDeposits: number
   /** What those deposits hold (raw units). */
   waitingAmount: bigint
+  /** Savings moves this device cannot verify. Listed, but not residuals on their own. */
+  unverifiedMoves?: number
   /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
@@ -114,7 +116,14 @@ export interface HistoricResidualDeps {
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
   ): Promise<
-    | { notes: bigint; links: bigint; deposits: number; waiting: number; waitingAmount: bigint }
+    | {
+        notes: bigint
+        links: bigint
+        deposits: number
+        waiting: number
+        waitingAmount: bigint
+        unverifiedMoves?: number
+      }
     | undefined
   >
   /**
@@ -163,6 +172,7 @@ export async function probeHistoricResiduals(
       let inTransitAmount = 0n
       let waitingDeposits = 0
       let waitingAmount = 0n
+      let unverifiedMoves = 0
       // One observation of the deployment's portal over its whole life.
       const target = async () => {
         const range = await deps.sipaDiscovery!.scanRange(tuple)
@@ -193,6 +203,7 @@ export async function probeHistoricResiduals(
           sweptDeposits = refundable.deposits
           waitingDeposits = refundable.waiting
           waitingAmount = refundable.waitingAmount
+          unverifiedMoves = refundable.unverifiedMoves ?? 0
           const { inTransit } = await sweptScan()
           inTransitDeposits = inTransit.length
           inTransitAmount = inTransit.reduce((sum, d) => sum + d.balance, 0n)
@@ -281,6 +292,7 @@ export async function probeHistoricResiduals(
         inTransitAmount,
         waitingDeposits,
         waitingAmount,
+        unverifiedMoves,
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,

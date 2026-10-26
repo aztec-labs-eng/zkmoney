@@ -212,6 +212,7 @@ export async function probeAccountResiduals(
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)
+      const unverified = new Set<string>()
       const allDescriptors = async () => [
         ...(await depositDescriptors()),
         ...(await sourceSavingsDeposits({
@@ -221,11 +222,13 @@ export async function probeAccountResiduals(
           publicClient,
           masterSecret: msk,
           scanHead,
+          onUnverified: (move) => unverified.add(move.nonce.toLowerCase()),
         })),
       ]
+      const unverifiedMoves = () => (unverified.size ? { unverifiedMoves: unverified.size } : {})
       const paylinkRows = () => sourceLinkRows({ tuple, current, storageId })
-      if (chain.kind === "pxe")
-        return frozenSourceSummary({
+      if (chain.kind === "pxe") {
+        const summary = await frozenSourceSummary({
           client: publicClient,
           ...chain,
           tuple,
@@ -233,6 +236,8 @@ export async function probeAccountResiduals(
           escrows: async () =>
             sourceFrozenEscrows({ chain, tuple, masterSecret: msk, rows: await paylinkRows() }),
         })
+        return summary && { ...summary, ...unverifiedMoves() }
+      }
       const summary = await chain.session.frozenSummary({
         tuple,
         depositDescriptors: allDescriptors,
@@ -244,6 +249,7 @@ export async function probeAccountResiduals(
           notes: BigInt(summary.notes),
           links: BigInt(summary.links),
           waitingAmount: BigInt(summary.waitingAmount),
+          ...unverifiedMoves(),
         }
       )
     },
@@ -365,7 +371,9 @@ export async function probeAccountResiduals(
     historic,
     destinations,
     // An incomplete scan stays visible, so an empty result never reads as drained.
-    residuals: [...withFeatures, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
+    residuals: [...withFeatures, ...awaitingFreeze].filter(
+      (r) => r.hasResiduals || r.incomplete || !!r.unverifiedMoves,
+    ),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
     chainTimeUnknown: chainSec === null,
   }
