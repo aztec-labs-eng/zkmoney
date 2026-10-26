@@ -6,6 +6,7 @@ import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 
 const directory = vi.hoisted(() => ({ hydrated: true, failed: false }))
@@ -57,7 +58,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
-  useAssetContext: () => ({}),
+  useAssetContext: () => ({ balances: balancesOf() }),
   useContactsDirectory: () => {
     const contacts = directory.hydrated ? [ada, jo] : []
     return {

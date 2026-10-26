@@ -28,12 +28,12 @@ import {
   AppNotificationStore,
   BalanceStorage,
   checkSpentViaPaylinkService,
-  useBalance,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
   useSavingsPosition,
+  useStore,
   retryableStop,
   readSavingsPrice,
   readSavingsVault,
@@ -59,7 +59,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -205,7 +205,7 @@ function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): stri
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, loadAssets } = useAssetContext()
+  const { tokenService, loadAssets, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
@@ -349,7 +349,7 @@ export function MigrationDetectionMount() {
       : bootChoice?.account === account
       ? bootChoice.choose
       : upgradeMovedFunds(account)
-  const { walletBalance, balanceKnown } = useBalance()
+  const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   const savings = useSavingsPosition()
 
@@ -615,6 +615,8 @@ export function MigrationDetectionMount() {
       observing.abort()
       followRun.current = () => {}
     }
+    // A finished run's refreshes need not restart the follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     obsidionWallet,
     obsidionAccount,
@@ -1149,8 +1151,8 @@ export function MigrationDetectionMount() {
     }
   }
   const landing =
-    balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedMain - lost.main
+    mainBalance.known && !oldHoldings.pending
+      ? (mainBalance.main?.atomic ?? 0n) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   const savingsLanding =
@@ -1815,13 +1817,10 @@ export function MigrationDetectionMount() {
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
   const probeBalance =
     probed &&
-    balanceKnown &&
+    mainBalance.known &&
     counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
       ? {
-          main: counted.reduce(
-            (total, r) => total + r.balance,
-            parseUnits(walletBalance, DEFAULT_DECIMALS),
-          ),
+          main: counted.reduce((total, r) => total + r.balance, mainBalance.main?.atomic ?? 0n),
           savings: savings.position?.value,
         }
       : {}

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -27,7 +28,7 @@ const h = vi.hoisted(() => ({
   fee: vi.fn(),
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
-  balance: { walletBalance: "0.00", balanceKnown: true },
+  balance: { main: 0n, known: true },
   savings: { position: null as { value: bigint } | null },
   registrations: [] as { l2Address: string }[],
   demo: false,
@@ -56,8 +57,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     ...real,
     useAztecContext: () => h.aztec,
     useAccountContext: () => h.account,
-    useAssetContext: () => h.asset.current,
-    useBalance: () => h.balance,
+    useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
@@ -513,23 +513,23 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       service: registrationService(),
     })
     probed()
-    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    h.balance = { main: 0n, known: false }
     try {
       await render()
       expect(upgradeButton()!.disabled).toBe(true)
 
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       await render()
       expect(upgradeButton()!.disabled).toBe(false)
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
     }
   })
 
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     const dust: HistoricResidualSummary = {
       ...incomplete,
       tuple: { ...incomplete.tuple, portal: "0x" + "03".repeat(20) } as never,
@@ -564,7 +564,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
 
       expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       walletStorage.removeItem("webwallet.identity")
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await BalanceStorage.get(webStorage).updateBalance(
@@ -2644,11 +2644,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       expect(header()).toBe("$20.00")
 
       // The old version's record still holds the funds until the next check reads it.
-      h.balance = { walletBalance: "20.00", balanceKnown: true }
+      h.balance = { main: 20n * 10n ** 18n, known: true }
       await render({ request: false })
       expect(header()).toBe("$20.00")
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       walletStorage.removeItem("webwallet.identity")
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await BalanceStorage.get(webStorage).updateBalance(
@@ -4689,7 +4689,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     h.railPending = false
   })
   afterEach(async () => {
-    h.balance = { walletBalance: "0.00", balanceKnown: true }
+    h.balance = { main: 0n, known: true }
     await webStorage.removeItem("metadata-migration/runs")
     await webStorage.removeItem(run)
   })
@@ -4699,7 +4699,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     if (alreadyCurrent)
       walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     await BalanceStorage.get(webStorage).updateBalance(
       oldVersionScope(source.tuple.portal, "0xabc"),
       source.tuple.l2Token,
@@ -4757,7 +4757,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       if (alreadyCurrent)
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markOldHoldingsRead("0xabc")
-      h.balance = { walletBalance: "2.00", balanceKnown: true }
+      h.balance = { main: 2n * 10n ** 18n, known: true }
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(source.tuple.portal, "0xabc"),
         source.tuple.l2Token,
@@ -4824,7 +4824,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   it("starts only once the figure it holds is known", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    h.balance = { main: 0n, known: false }
     withTokenService()
     session()
     h.probe.mockResolvedValue({
@@ -4840,7 +4840,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     expect(h.runMetadata).not.toHaveBeenCalled()
     expect(lock()).toEqual({ state: "pending" })
 
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     await render()
     await startUpgrade()
     expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
