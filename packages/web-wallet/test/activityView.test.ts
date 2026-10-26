@@ -8,7 +8,6 @@ import {
   type SIPADepositRecord,
   type Transaction,
   INTERRUPTED_ERRORS,
-  INTERRUPTED_SEND_ERROR,
   withRefundInFlight,
 } from "@obsidion/front-core"
 import {
@@ -252,41 +251,36 @@ describe("buildActivityRows — row projection", () => {
   })
 
   it("carries a failed row's reason in words, never its raw throw", () => {
-    const [interrupted] = buildActivityRows(
-      [send(L2_ADDR, { status: "failed", error: INTERRUPTED_ERRORS.send })],
-      directory([]),
-    )
-    expect(interrupted.error).toBe(INTERRUPTED_ERRORS.send)
-    // A row an older sweep failed keeps its reason, in the current words.
-    const [legacy] = buildActivityRows(
-      [send(L2_ADDR, { status: "failed", error: INTERRUPTED_SEND_ERROR })],
-      directory([]),
-    )
-    expect(legacy.error).toBe(INTERRUPTED_ERRORS.send)
-    const legacyLinks = buildActivityRows(
+    const interrupted = { code: "tx.interrupted" } as const
+    const links = buildActivityRows(
       [PaylinkActionEnum.PAY, PaylinkActionEnum.CLAIM].map((action) =>
         send(L2_ADDR, {
           action,
           emailPaymentAction: action,
           timestamp: action === PaylinkActionEnum.PAY ? 2 : 1,
           status: "failed",
-          error: INTERRUPTED_SEND_ERROR,
+          failure: interrupted,
         } as never),
       ),
       directory([]),
     )
-    expect(legacyLinks.map((row) => row.error)).toEqual([
+    expect(links.map((row) => row.error)).toEqual([
       INTERRUPTED_ERRORS.paylinkCreate,
       INTERRUPTED_ERRORS.paylinkClaim,
     ])
-    // A raw throw reads as a plain line; any error on a row that did not fail stays off the screen.
+    const [sent] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", failure: interrupted })],
+      directory([]),
+    )
+    expect(sent.error).toBe(INTERRUPTED_ERRORS.send)
+    // A raw throw reads as a plain line; a failure on a row that did not fail stays off the screen.
     const [raw] = buildActivityRows(
-      [send(L2_ADDR, { status: "failed", error: "Assertion failed: Balance too low" })],
+      [send(L2_ADDR, { status: "failed", failure: { code: "tx.failed", detail: "Balance too low" } })],
       directory([]),
     )
     expect(raw.error).toBe("It didn't go through. The amount is still in your balance.")
     const [succeeded] = buildActivityRows(
-      [send(L2_ADDR, { status: "success", error: INTERRUPTED_SEND_ERROR })],
+      [send(L2_ADDR, { status: "success", failure: interrupted })],
       directory([]),
     )
     expect(succeeded.error).toBeUndefined()

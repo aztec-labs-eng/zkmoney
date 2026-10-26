@@ -12,9 +12,10 @@ const m = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
-  TransactionStorage: { get: () => ({ getTransactions: async () => m.transactions }) },
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/activity", () => ({
+  getActivity: () => ({ ready: Promise.resolve(), rows: { get: () => m.transactions } }),
+}))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),
 }))

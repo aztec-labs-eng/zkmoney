@@ -57,7 +57,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   BalanceStorage: { get: () => ({}) },
   ContactStorage: { get: () => ({}) },
   RequestStorage: { get: () => ({}) },
-  TransactionStorage: { get: () => ({}) },
   WithdrawalStorage: { get: () => ({}) },
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDigest: "digest" }) }))

@@ -29,7 +29,6 @@ import {
   WITHDRAWAL_FUNDS_UNSENT,
   ActivityFeed,
   SIPADepositStore,
-  TransactionStorage,
   UpgradeActivity,
   RequestStorage,
   approvedContactTags,
@@ -37,7 +36,6 @@ import {
   buildRequestRows,
   canSelfFinalizeWithdrawal,
   canSelfRunSkyEscrow,
-  globalEventEmitter,
   isFromNonContact,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
@@ -68,7 +66,6 @@ import {
   type RequestRowView,
   type SIPADepositRecord,
   type SipaProcessingState,
-  type Transaction,
   type WithdrawalRecord,
   syncCatchUp,
   useStore,
@@ -148,6 +145,7 @@ import { OldVersionRefundExitModal } from "../../features/withdraw/OldVersionRef
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useActivityRows } from "../../platform/storage/activity"
 import { rowTimestamp, usdFigure, shortL1Addr } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
@@ -767,8 +765,7 @@ export function useActivityEntries(): ActivityEntriesState {
     () => upgrades.loaded(),
   )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [transactionsHydrated, setTransactionsHydrated] = useState(false)
+  const transactions = useActivityRows()
   const catchingUp = useStore(syncCatchUp.status)
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
@@ -837,20 +834,6 @@ export function useActivityEntries(): ActivityEntriesState {
   const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
   const openDepositAddress = routerState?.openDepositAddress
-
-  useEffect(() => {
-    const storage = webStorage
-    const load = () =>
-      TransactionStorage.get(storage)
-        .getTransactions()
-        .then(setTransactions)
-        .catch(() => setTransactions([]))
-        .finally(() => setTransactionsHydrated(true))
-    void load()
-    const onUpdate = () => void load()
-    globalEventEmitter.onTransactionsUpdated(onUpdate)
-    return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
-  }, [])
 
   useEffect(() => {
     const store = RequestStorage.get()
@@ -1560,7 +1543,6 @@ export function useActivityEntries(): ActivityEntriesState {
       depositsHydrated &&
       upgradesHydrated &&
       withdrawalsHydrated &&
-      transactionsHydrated &&
       requestsHydrated &&
       (directory.hydrated || directory.failed) &&
       !catchingUp,

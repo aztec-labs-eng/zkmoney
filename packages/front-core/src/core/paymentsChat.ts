@@ -77,7 +77,7 @@ export interface PaylinkChatItem {
 }
 
 export interface BuildChatMessageSources {
-  transactions?: Transaction[]
+  transactions?: readonly Transaction[]
   requests?: PaymentRequest[]
   bridge?: {
     /** SIPA-path deposits; self-initiated records match by sender walletAddress. */
@@ -189,7 +189,7 @@ export function buildChatMessages(
       const sign = isSend ? "-" : "+"
       if (tx.txHash) renderedTxHashes.add(tx.txHash.toLowerCase())
       messages.push({
-        id: tx.txHash || tx.queueId || String(tx.timestamp),
+        id: tx.txHash || tx.id,
         dateLabel: formatDateLabel(tx.timestamp),
         timeLabel: transferTimeLabel(status, tx.timestamp),
         amount: `${sign}$${fiat.toFixed(2)}`,

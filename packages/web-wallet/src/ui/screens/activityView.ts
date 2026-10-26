@@ -290,7 +290,7 @@ export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): str
 }
 
 /**
- * Projects TransactionStorage rows to enriched activity rows, newest first. `nowSec` is chain
+ * Projects activity rows to enriched activity rows, newest first. `nowSec` is chain
  * time; while it is unknown no creator recovery is offered (the contract gates on block time, not
  * the wall clock). Reads this page's running refunds, so callers re-run it on
  * `onRefundInFlightChanged`.
@@ -368,7 +368,7 @@ export function buildActivityRows(
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
-        id: tx.txHash || tx.queueId || String(tx.timestamp),
+        id: tx.txHash || tx.id,
         counterparty,
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,

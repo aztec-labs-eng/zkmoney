@@ -247,8 +247,9 @@ earns you sdk. Depends on contracts (and therefore core).
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
-`derived`, `batch`, the catch-up flag) and the domain stores built on them (`balances`, read by the
-views as bigint through `useAssetContext().balances`), all running without React. The React
+`derived`, `batch`, the catch-up flag, persistent stores over a sync `KvStore`, error codes) and
+the domain stores built on them (`balances`, read by the views as bigint through
+`useAssetContext().balances`; `activity`), which run without React. The React
 contexts and hooks still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 

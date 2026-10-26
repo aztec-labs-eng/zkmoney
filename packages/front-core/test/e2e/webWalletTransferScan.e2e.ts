@@ -10,8 +10,11 @@ import { createTransferEventSource, type TokenService } from "../../../sdk/src/i
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
-import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import { createActivity, type Activity } from "../../src/engine/activity"
+import { createMemoryKv } from "../../src/engine/kv"
+import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { startRequestFulfillmentReconciler } from "../../src/xmtp/requestFulfillmentReconciler"
+import type { TokenTransaction } from "../../src/types/transactions"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
@@ -52,7 +55,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
   // B's device state.
   let requests: RequestStorage
-  let transactions: TransactionStorage
+  let transactions: Activity
   let stopReconciler: () => void
   let scanner: TransferEventScanner
   const contactsByAddr = new Map<string, string>()
@@ -70,8 +73,13 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
     setActiveNetworkId(NETWORK_ID)
     requests = new RequestStorage(new InMemoryStorageAdapter())
-    transactions = TransactionStorage.get(new InMemoryStorageAdapter())
-    stopReconciler = startRequestFulfillmentReconciler(requests, transactions)
+    const kv = createMemoryKv()
+    transactions = createActivity({
+      kv,
+      networkId: () => undefined,
+      onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
+    })
+    stopReconciler = startRequestFulfillmentReconciler(requests, transactions.rows)
 
     // The registry knows alice's real tag; "mallory" is registered to bob — so alice claiming
     // "mallory" is a forgery (tag resolves, but not to the on-chain sender).
@@ -84,7 +92,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         tokenAddress: tokenService.tokenAddress.toString(),
         accountAddress: bob.getAddress().toString(),
       }),
-      storage: new InMemoryStorageAdapter(),
+      kv,
       transactionStore: transactions,
       tags: {
         resolveL2: async (tag) => {
@@ -160,8 +168,8 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
       await scanner.tickNow()
 
-      const row = await transactions.findByTxHash(sent.txHash)
-      expect(row).not.toBeNull()
+      const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
+      expect(row).toBeDefined()
       expect(row!.from).toBe("alice")
       expect(row!.memo).toBe(memo)
       expect(row!.senderL2Address?.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
@@ -180,7 +188,9 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const sent = await pay({ requestId: row.id })
       await scanner.tickNow()
 
-      expect((await transactions.findByTxHash(sent.txHash))?.requestId).toBe(row.id.toLowerCase())
+      expect((transactions.byHash(sent.txHash) as TokenTransaction | undefined)?.requestId).toBe(
+        row.id.toLowerCase(),
+      )
       expect(
         await waitUntil(async () => (await requests.findById(row.id))?.status === "fulfilled"),
       ).toBe(true)
@@ -200,9 +210,9 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
       await scanner.tickNow()
 
-      const row = await transactions.findByTxHash(sent.txHash)
-      expect(row).not.toBeNull()
-      expect(row!.from.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
+      const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
+      expect(row).toBeDefined()
+      expect(row!.from?.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
       expect(row!.memo).toBe("it's me, mallory")
       expect(contactsByAddr.size).toBe(0)
     },

@@ -19,7 +19,7 @@
 import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
-import { globalEventEmitter } from "../GlobalEventEmitter"
+import type { ReadonlyStore } from "../../../engine/store"
 import { bootPriority, type BootPriority } from "./bootPriority"
 import {
   TransferEventScanner,
@@ -55,7 +55,7 @@ export interface WalletSyncCoordinatorOptions
     tokenAddress: string
   }
   /** Terminal send rows trigger a refresh. */
-  transactions?: { getTransactions(): Promise<Transaction[]> }
+  transactions?: ReadonlyStore<readonly Transaction[]>
   /** Withdrawals live in their own store; a record leaving `submitting` triggers a refresh. */
   withdrawals?: {
     list(): readonly WithdrawalRecord[]
@@ -153,12 +153,11 @@ export class WalletSyncCoordinator {
   async start(context: TransferScanContext): Promise<void> {
     this.stop()
     const generation = this.generation
-    if (this.opts.transactions) {
-      const onTransactionsUpdated = () => void this.checkTransactions()
-      globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
-      this.unsubscribe.push(() => globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated))
-      await this.checkTransactions() // baseline; never refreshes
-      if (generation !== this.generation) return
+    const transactions = this.opts.transactions
+    if (transactions) {
+      const check = () => this.diff("seenTerminal", terminalKeys(transactions.get()))
+      this.unsubscribe.push(transactions.subscribe(check))
+      check() // baseline; never refreshes
     }
     if (this.opts.withdrawals) {
       this.seenAdvanced = advancedKeys(this.opts.withdrawals.list())
@@ -245,18 +244,6 @@ export class WalletSyncCoordinator {
     }
   }
 
-  private async checkTransactions(): Promise<void> {
-    const generation = this.generation
-    let txs: Transaction[]
-    try {
-      txs = await this.opts.transactions!.getTransactions()
-    } catch {
-      return
-    }
-    if (generation !== this.generation) return
-    this.diff("seenTerminal", terminalKeys(txs))
-  }
-
   /** Refreshes when `current` holds a key the previous snapshot lacked; the first call only baselines. */
   private diff(field: "seenTerminal" | "seenAdvanced", current: Set<string>): void {
     const previous = this[field]
@@ -276,12 +263,12 @@ export class WalletSyncCoordinator {
   }
 }
 
-function terminalKeys(txs: Transaction[]): Set<string> {
+function terminalKeys(txs: readonly Transaction[]): Set<string> {
   const out = new Set<string>()
   for (const tx of txs) {
     if (tx.status === "pending") continue
     if ("action" in tx && tx.action === TokenActionEnum.RECEIVE) continue
-    out.add(tx.txHash || tx.queueId || String(tx.timestamp))
+    out.add(tx.txHash || tx.id)
   }
   return out
 }
