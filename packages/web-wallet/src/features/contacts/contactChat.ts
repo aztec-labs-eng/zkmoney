@@ -32,6 +32,16 @@ export function selectedContactOf(entry: Contact): SelectedContact {
       provenance: row.provenance,
     }
   }
+  // A sender with no tag matches its transfers by address.
+  if (!entry.tag && entry.address && (entry.addressKind ?? "aztec-l2") === "aztec-l2") {
+    return {
+      id: entry.address,
+      name: entry.name,
+      tag: entry.address,
+      address: entry.address,
+      addressKind: "aztec-l2",
+    }
+  }
   const tag = entry.tag ?? entry.name
   return { id: tag, name: entry.name, tag, addressKind: "aztec-l2" }
 }

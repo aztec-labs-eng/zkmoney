@@ -493,21 +493,22 @@ describe("activity scenario", () => {
     }
   })
 
-  it("writes a sender tag, never an address, on every receive", async () => {
+  it("writes a sender tag on every receive but the unknown sender's", async () => {
     await seed("activity")
     const { TransactionStorage, validateAddress } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    const { UNKNOWN_SENDER_ADDRESS } = await import("../src/dev/demoFixtures")
     const rows = (await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).filter(
       (tx) => tx.action === "receive",
     ) as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
-      // The receiver resolves a display name and persists that; the proven sender rides along
-      // separately. An address in `from` would draw as "Unknown sender".
-      expect(validateAddress(row.from!)).toBe(false)
+      // The proven sender rides along separately. An address in `from` draws as "Unknown sender".
+      expect(validateAddress(row.from!)).toBe(row.senderL2Address === UNKNOWN_SENDER_ADDRESS)
       expect(row.senderL2Address).toMatch(/^0x[0-9a-f]{64}$/)
     }
+    expect(rows.filter((row) => row.senderL2Address === UNKNOWN_SENDER_ADDRESS)).toHaveLength(2)
     // Including the one whose sender is a stranger to this device's contacts, whose address would
     // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
     const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../src/dev/demoFixtures")
