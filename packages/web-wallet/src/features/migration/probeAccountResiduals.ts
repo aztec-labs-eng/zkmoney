@@ -371,7 +371,9 @@ export async function probeAccountResiduals(
     historic,
     destinations,
     // An incomplete scan stays visible, so an empty result never reads as drained.
-    residuals: [...withFeatures, ...awaitingFreeze].filter((r) => r.hasResiduals || r.incomplete),
+    residuals: [...withFeatures, ...awaitingFreeze].filter(
+      (r) => r.hasResiduals || r.incomplete || !!r.unverifiedMoves,
+    ),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
     chainTimeUnknown: chainSec === null,
   }
