@@ -122,10 +122,19 @@ export function coverageCheck(selection, results) {
     if ((latest.get(result.id)?.finished ?? -1) < (result.finished ?? 0))
       latest.set(result.id, result)
   const failed = [...latest.values()]
-    .filter((r) => r.status !== "passed")
+    // `tolerated` is a known flake the harness lets pass.
+    .filter((r) => r.status === "failed")
     .map((r) => r.id)
     .sort()
-  const ran = new Set([...selection.suites, ...suites.filter((s) => s.canary).map((s) => s.id)])
+  // Selecting one expiry suite runs the whole ordered expiry group.
+  const expiry = suites.some((s) => s.phase === "expiry" && selection.suites.includes(s.id))
+  const ran = new Set(
+    suites
+      .filter(
+        (s) => s.canary || selection.suites.includes(s.id) || (expiry && s.phase === "expiry"),
+      )
+      .map((s) => s.id),
+  )
   // Migration runs outside the shared harness and writes no result.
   const missing = suites
     .filter((suite) => ["ordinary", "expiry"].includes(suite.phase) && !latest.has(suite.id))

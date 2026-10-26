@@ -206,6 +206,18 @@ test("a miss is a failed suite outside the selection and the canaries", () => {
     missing: [],
   })
   assert.deepEqual(coverageCheck({ fullReason: "x", suites: [] }, results).misses, [])
+
+  const tolerated = coverageCheck(selection, [
+    ...results,
+    { id: "bridge-withdraw", status: "tolerated", finished: 3 },
+  ])
+  assert.deepEqual(tolerated.misses, [])
+
+  const group = coverageCheck({ fullReason: null, suites: ["payments-paylink"] }, [
+    ...results,
+    { id: "paylink-swap-claim", status: "failed", finished: 3 },
+  ])
+  assert.ok(!group.misses.includes("paylink-swap-claim"))
 })
 
 test("the miss report says when results are missing", () => {
