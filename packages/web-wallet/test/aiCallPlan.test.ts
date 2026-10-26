@@ -105,7 +105,6 @@ function environment(proposal: CallProposal, simulate = fakeSimulation()): PlanE
     abiSources: sandboxAbiSources(DEMO),
     executor: EXECUTOR,
     asset: { address: DAI, symbol: "DAI", decimals: 18 },
-    fpcFundingCut: ONE / 4n,
     relayerTip: ONE / 10n,
     fallbackRelayerTip: ONE / 20n,
     fallbackRecipientCommitment: `0x${"ab".repeat(32)}`,
@@ -167,7 +166,7 @@ describe("planAndVerify", () => {
     expect(result.verdict?.problems).toEqual([])
     expect(result.verdict?.approved).toBe(true)
     expect(result.verdict?.tier).toBe("A")
-    const executorAmount = 50n * ONE - ONE / 4n
+    const executorAmount = 50n * ONE
     const maxSpend = executorAmount - ONE / 10n
     expect(result.executorAmount).toBe(executorAmount)
     const payload = result.verdict!.payload!

@@ -460,7 +460,7 @@ describe("planWithdrawal", () => {
     expect(planned.broadcasts).toEqual(payout.broadcasts)
   })
 
-  it("commits a call withdrawal to the call executor, and its release carries the payload", async () => {
+  it("commits a call withdrawal to the call executor, and its finalization request carries the payload", async () => {
     const callExecutor = EthAddress.fromString(`0x${"ce".repeat(20)}`)
     const userPayload = Buffer.from("c0ffee".repeat(50), "hex")
     const planned = await planWithdrawal(wallet, service, token, burn, {
@@ -470,16 +470,13 @@ describe("planWithdrawal", () => {
 
     expect(planned.operation.executor.equals(callExecutor)).toBe(true)
     expect(planned.operation.userPayload).toEqual(userPayload)
-    expect(planned.plainWithdrawal.executor.toString()).toBe(tuple.plainWithdrawalExecutor)
-    expect(decodeWithdrawMeta(planned.operation.meta!)).toEqual({
-      recipient: getAddress(recipient.toString()),
-    })
-    const [target, , bytesLen, fields, condition] = f.calls.at(-1)!.args
-    expect(target.toString()).toBe(tuple.portal)
-    expect(hex(unpackFieldsToBytes(bytesLen, fields))).toBe(
-      encodeWithdrawalBroadcast(hex(userPayload) as `0x${string}`),
+    expect(planned.operation.finalizationRequestBroadcastParams?.portal.toString()).toBe(
+      tuple.portal,
     )
-    expect(condition.kind).toBe(L1OperationConditionKind.MessageInOutbox)
+    expect(planned.operation.recoveryMemo).toEqual(Buffer.alloc(0))
+    // The plain executor stays the context, so the batch check does not read the call payload as plain.
+    expect(planned.plainWithdrawal.executor.toString()).toBe(tuple.plainWithdrawalExecutor)
+    expect(planned.broadcasts).toEqual([])
   })
 
   it("defaults the prover tip to zero", async () => {

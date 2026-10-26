@@ -589,7 +589,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                             <Route element={<WithdrawMethodScreen />}>
                                               <Route index element={null} />
                                               <Route path="existing" element={<WithdrawScreen />} />
-                                              <Route path="assistant" element={<AssistantScreen />} />
+                                              <Route
+                                                path="assistant"
+                                                element={<AssistantScreen />}
+                                              />
                                               <Route
                                                 path="etherfi"
                                                 element={<WithdrawEtherfiScreen />}

@@ -257,13 +257,7 @@ export async function planWithdrawal(
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
   const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
-    await planPayout(
-    wallet,
-    service,
-    token,
-    burn,
-    options,
-  )
+    await planPayout(wallet, service, token, burn, options)
   return {
     operation: {
       kind: "withdraw",

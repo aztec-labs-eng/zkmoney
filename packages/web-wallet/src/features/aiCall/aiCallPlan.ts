@@ -21,7 +21,7 @@ import {
 import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
 import { AiCallMockRouterAbi } from "@oxide/l1-contracts/abis/AiCallMockRouter.js"
 import { AiCallToggleSwapAbi } from "@oxide/l1-contracts/abis/AiCallToggleSwap.js"
-import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { withdrawalExecutionAmount } from "@oxide/oxide-lib/executor.js"
 
 /** A Morpho-style ERC-4626 vault over DAI. The vault contract is also its share token. */
 export interface AiCallDemoVault {
@@ -166,7 +166,6 @@ export interface PlanEnvironment {
   abiSources: AbiSource[]
   executor: Address
   asset: { address: Address; symbol: string; decimals: number }
-  fpcFundingCut: bigint
   relayerTip: bigint
   fallbackRelayerTip: bigint
   fallbackRecipientCommitment: Hex
@@ -196,11 +195,11 @@ export async function planAndVerify(
   inputs: ConfirmedInputs,
   env: PlanEnvironment,
 ): Promise<PlanResult> {
-  const executorAmount = plainWithdrawalExecutorAmount(inputs.amount, 0n, env.fpcFundingCut, false)
+  const executorAmount = withdrawalExecutionAmount(inputs.amount, 0n)
   if (executorAmount <= env.relayerTip) {
     return {
       executorAmount,
-      error: "The amount does not cover the funding cut and the relayer tip.",
+      error: "The amount does not cover the relayer tip.",
     }
   }
   if (!isAddress(inputs.recipient)) return { executorAmount, error: "Enter your L1 address." }
@@ -248,7 +247,6 @@ export async function planAndVerify(
     executor: env.executor,
     asset: env.asset,
     executorAmount,
-    fpcFundingCut: env.fpcFundingCut,
     outcome: { token: output, recipient: inputs.recipient },
     relayerTip: env.relayerTip,
     fallbackRelayerTip: env.fallbackRelayerTip,

@@ -3,11 +3,12 @@
  * existing sponsored withdraw pipeline, and the L1 outcome. Sandbox only: the executor, the router,
  * the toggle and the vaults come from the sandbox manifest.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { nextOperationId, readPortalWithdrawalState } from "@obsidion/sdk"
+import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { nextOperationId } from "@obsidion/sdk"
 import { buildCallPayload, type CallPayload } from "@oxide/experiments/ai_call/call_payload.js"
 import { rpcSimulation } from "@oxide/experiments/ai_call/verifier.js"
 import { AiCallCuratorVaultAbi } from "@oxide/l1-contracts/abis/AiCallCuratorVault.js"
@@ -27,6 +28,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "../operations/operations"
+import { currentTxAmountCap } from "../token/oxideToken"
 import {
   burnContext,
   runSponsoredBurn,
@@ -69,8 +71,7 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
   const dai = getAddress(requireTupleField(tuple, "token"))
   const demo = await readDemoContracts(config.oxideProfile.manifestUrl, portal)
   const l1 = l1PublicClient(config)
-  const [{ fpcFundingCut }, block, apyBps] = await Promise.all([
-    readPortalWithdrawalState(l1, portal),
+  const [block, apyBps] = await Promise.all([
     l1.getBlock({ blockTag: "latest" }),
     readVaultApys(l1, demo),
   ])
@@ -87,7 +88,6 @@ export async function aiCallSetup(deps: Pick<WithdrawDeps, "account">): Promise<
       abiSources: sandboxAbiSources(demo),
       executor,
       asset: { address: dai, symbol: "DAI", decimals: DEFAULT_DECIMALS },
-      fpcFundingCut,
       relayerTip: WITHDRAW_RELAYER_TIP,
       fallbackRelayerTip: WITHDRAW_RELAYER_TIP / 2n,
       fallbackRecipientCommitment: commitment.toString() as Hex,
@@ -125,9 +125,9 @@ async function readDemoContracts(
   portal: Address,
 ): Promise<AiCallDemoContracts> {
   const manifest = await (await fetch(manifestUrl)).json()
-  const entry = (manifest?.deployments ?? []).find(
-    (d: { portal?: string }) => d.portal?.toLowerCase() === portal.toLowerCase(),
-  )
+  const entry = oxideManifestEntries(manifest).find(
+    (d) => typeof d.portal === "string" && d.portal.toLowerCase() === portal.toLowerCase(),
+  ) as { aiCallDemo?: Partial<AiCallDemoContracts> } | undefined
   const demo = entry?.aiCallDemo
   if (!demo?.router || !demo?.toggle || !demo?.usdc || !demo?.usdt) {
     throw new Error("This deployment has no AI call demo. Run pnpm sandbox:up on this branch.")
@@ -139,7 +139,6 @@ export interface AiCallSubmission {
   request: string
   amount: bigint
   executorAmount: bigint
-  fpcFundingCut: bigint
   payload: CallPayload
   executor: Address
   tier?: string
@@ -166,15 +165,8 @@ export function submitAiCall(
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")
-      assertWithinWithdrawalLimit(amount)
+      assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
       const ctx = await burnContext(deps, recipient)
-      const { fpcFundingCut } = await readPortalWithdrawalState(
-        l1PublicClient(getConfig()),
-        getAddress(requireTupleField(ctx.tuple, "portal")),
-      )
-      if (fpcFundingCut !== submission.fpcFundingCut) {
-        throw new Error("The portal's funding cut changed since the review. Plan the call again.")
-      }
       const { userPayload } = buildCallPayload(payload, submission.executorAmount)
       aiCallStore.put({
         operationId: op.operationId,
@@ -197,7 +189,8 @@ export function submitAiCall(
           recipient,
           recipientAlias: "AI call",
           amount,
-          record: { relayerTip: payload.relayerTip.toString() },
+          // The CallExecutor takes no withdrawal fee.
+          record: { relayerTip: payload.relayerTip.toString(), withdrawalFee: undefined },
           options: {
             call: { executor: EthAddress.fromString(submission.executor), userPayload },
           },

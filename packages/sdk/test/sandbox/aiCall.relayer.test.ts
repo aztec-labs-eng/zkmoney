@@ -1,14 +1,14 @@
 /**
  * Requires `pnpm sandbox:up`, which deploys the AI call demo (oxide's `ai_call` experiment) beside
- * DAI and lists its `CallExecutor` among the relayer's withdrawal payload executors. Each case burns
- * into the executor under a verified payload; only the running relayer releases it on L1. Each case
- * uses its own new L2 account.
+ * DAI. Each case burns into the `CallExecutor` under a verified payload, and the burn tx broadcasts
+ * the finalization request; only the running relayer releases it on L1. Each case uses its own new
+ * L2 account.
  * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/aiCall.relayer.test.ts
  * Add `-t vault` to run only the vault deposit.
  */
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   createPublicClient,
   createWalletClient,
@@ -24,7 +24,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { buildCallPayload } from "@oxide/experiments/ai_call/call_payload.js"
 import { PLACEHOLDERS, type CallProposal } from "@oxide/experiments/ai_call/planner.js"
@@ -40,17 +40,17 @@ import { AiCallToggleSwapAbi } from "@oxide/l1-contracts/abis/AiCallToggleSwap.j
 import { CallExecutorAbi } from "@oxide/l1-contracts/abis/CallExecutor.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { plainWithdrawalExecutorAmount } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { withdrawalExecutionAmount } from "@oxide/oxide-lib/executor.js"
 import {
   EcdsaK256AlphaAuthProvider,
   TokenService,
   hasClaimFpcSubscription,
   loadTeeSigner,
-  readPortalWithdrawalState,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -71,9 +71,10 @@ const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 async function liveAiCallSandbox() {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const manifest = await (await fetch(url)).json()
-  const portal = process.env.OXIDE_PORTAL ?? manifest.deployments.at(-1).portal
-  const entry = manifest.deployments.find(
-    (d: { portal: string }) => d.portal.toLowerCase() === portal.toLowerCase(),
+  const entries = oxideManifestEntries(manifest)
+  const portal = process.env.OXIDE_PORTAL ?? (entries.at(-1)?.portal as string)
+  const entry = entries.find(
+    (d) => typeof d.portal === "string" && d.portal.toLowerCase() === portal.toLowerCase(),
   )
   const demo = entry?.aiCallDemo as {
     router: Address
@@ -82,7 +83,7 @@ async function liveAiCallSandbox() {
     usdt: Address
     vaults?: { id: string; name: string; symbol: string; vault: Address }[]
   }
-  if (!demo || !entry.callExecutor) throw new Error("The sandbox has no AI call demo")
+  if (!demo || !entry?.callExecutor) throw new Error("The sandbox has no AI call demo")
   const dai = extractPinnedOxideEnvTuple(manifest, { portal }).tuple
   return { dai, demo, executor: getAddress(entry.callExecutor as string) }
 }
@@ -102,6 +103,7 @@ type CallOptions = {
 async function fundedHarness() {
   const { dai, demo, executor } = await liveAiCallSandbox()
   const client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
+  shareStackTokenImmutables(client as never, dai)
   const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const fixture = await setupClaimFPC(
@@ -187,13 +189,7 @@ async function fundedHarness() {
       { output = usdc, external = false, beforeRelay }: CallOptions = {},
     ) => {
       const recipient = privateKeyToAccount(generatePrivateKey()).address
-      const portalState = await readPortalWithdrawalState(client as never, dai.portal as Address)
-      const executorAmount = plainWithdrawalExecutorAmount(
-        AMOUNT,
-        0n,
-        portalState.fpcFundingCut,
-        false,
-      )
+      const executorAmount = withdrawalExecutionAmount(AMOUNT, 0n)
       const salt = Fr.random()
       const block = await client.getBlock()
       const ctx: VerifyContext = {
@@ -204,7 +200,6 @@ async function fundedHarness() {
         executor,
         asset: { address: getAddress(dai.token), symbol: "DAI", decimals: 18 },
         executorAmount,
-        fpcFundingCut: portalState.fpcFundingCut,
         outcome: { token: output, recipient },
         relayerTip: WITHDRAW_RELAYER_TIP,
         fallbackRelayerTip: WITHDRAW_RELAYER_TIP / 2n,
@@ -231,7 +226,7 @@ async function fundedHarness() {
           proverTip: 0n,
           withdrawal: {
             tuple: dai,
-            portal: portalState,
+            l1: client as never,
             call: { executor: EthAddress.fromString(executor), userPayload },
           },
         },
@@ -267,7 +262,7 @@ async function fundedHarness() {
         fromBlock: args.fromBlock,
       })
       expect(deposit).toBeDefined()
-      await waitForBridgeMessage(node, wallet, accounts[0]!, Fr.fromHexString(deposit!.args.key!))
+      await waitForBridgeMessage(node, Fr.fromHexString(deposit!.args.key!))
       await main.claimSweptDeposit({
         inboxIndex: deposit!.args.index!,
         amount: deposit!.args.amount!,

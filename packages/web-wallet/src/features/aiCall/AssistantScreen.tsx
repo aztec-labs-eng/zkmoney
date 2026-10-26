@@ -171,7 +171,6 @@ export function AssistantScreen() {
           request: inputs.request,
           amount: inputs.amount,
           executorAmount: result.executorAmount,
-          fpcFundingCut: setup.environment.fpcFundingCut,
           payload,
           executor: setup.environment.executor,
           tier: result.verdict?.tier,
@@ -438,18 +437,11 @@ function Review({
       <section className="ww-aicall__card">
         <h3>Fees</h3>
         <Fact label="Withdrawal" value={units(inputs.amount, "DAI")} />
-        <Fact label="Portal funding cut" value={units(env.fpcFundingCut, "DAI")} />
         <Fact label="Relayer tip" value={units(env.relayerTip, "DAI")} />
-        <Fact
-          label="On fallback"
-          value={`tip ${units(env.fallbackRelayerTip, "DAI")}, cut ${units(
-            env.fpcFundingCut,
-            "DAI",
-          )} again`}
-        />
+        <Fact label="Fallback relayer tip" value={units(env.fallbackRelayerTip, "DAI")} />
         <Fact
           label="Returns on fallback"
-          value={units(result.executorAmount - env.fallbackRelayerTip - env.fpcFundingCut, "DAI")}
+          value={units(result.executorAmount - env.fallbackRelayerTip, "DAI")}
         />
       </section>
       <details className="ww-aicall__card">

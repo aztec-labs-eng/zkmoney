@@ -2,12 +2,12 @@
  * Deploys the AI call demo beside the sandbox's DAI deployment: the generic `CallExecutor` of the vendored oxide
  * `ai_call` experiment, a mock Uniswap V2 router that the wallet curates as Tier A, a toggle swap that an attacker
  * account owns, and two Morpho-style ERC-4626 vaults over DAI, each on its own mock lending market. Names the executor
- * on the DAI entry as `callExecutor`, the demo contracts as `aiCallDemo`, and adds the executor to the relayer's
- * withdrawal payload executors. A live deployment is kept. A live deployment without vaults gets them.
+ * on the DAI entry as `callExecutor`, and the demo contracts as `aiCallDemo`. A live deployment is kept. A live
+ * deployment without vaults gets them. The relayer finalizes a withdrawal through any executor, so its env does not
+ * change.
  *
  *   pnpm oxide:sandbox:deploy-ai-call
  */
-import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { TestERC20Abi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
@@ -40,8 +40,13 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { DEFAULT_L1_RPC_URL, atomicWrite } from "./deploySandboxOxide.js"
-import { readSandboxManifest, sandboxPortal } from "./sandboxManifest.js"
-import { RELAYER_ENV_PATH, SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
+import {
+  readSandboxManifest,
+  sandboxManifest,
+  sandboxManifestDocument,
+  sandboxPortal,
+} from "./sandboxManifest.js"
+import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 /** Anvil account #0. It deployed the sandbox tokens and can mint them. */
 export const DEFAULT_OWNER_KEY =
@@ -49,7 +54,6 @@ export const DEFAULT_OWNER_KEY =
 /** Anvil account #9. It owns the toggle and flips it in the attack demo. */
 export const DEFAULT_ATTACKER_KEY =
   "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
-const RELAYER_PAYLOAD_EXECUTORS_KEY = "OXIDE_RELAYER_WITHDRAWAL_PAYLOAD_EXECUTORS"
 
 /** The mock 3pool's rate, so the router quotes as the swap-on-withdraw routes do. */
 const ROUTER_RATE = 99n * 10n ** 16n
@@ -90,12 +94,6 @@ function l1(entry: Entry, key: string): Address {
     throw new Error(`sandbox deployment ${entry.portal} has no L1 address ${key}`)
   }
   return value as Address
-}
-
-function withDotenvValue(path: string, key: string, value: string): string {
-  const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n") : []
-  const kept = lines.filter((line) => !line.startsWith(`${key}=`) && line !== "")
-  return [...kept, `${key}=${value}`, ""].join("\n")
 }
 
 function deployer(l1RpcUrl: string) {
@@ -237,44 +235,34 @@ async function main(): Promise<void> {
   if (!dai) throw new Error(`sandbox manifest has no deployment ${daiPortal}`)
 
   let callExecutor: Address
+  let demo: AiCallDemo
   if (await hasCode(l1RpcUrl, dai.callExecutor)) {
     callExecutor = dai.callExecutor as Address
+    demo = dai.aiCallDemo as AiCallDemo
     console.log(`AI call demo already deployed: CallExecutor ${callExecutor}`)
-    const demo = dai.aiCallDemo as AiCallDemo
     const vaultsLive =
       !!demo.vaults?.length &&
       (await Promise.all(demo.vaults.map((v) => hasCode(l1RpcUrl, v.vault)))).every(Boolean)
     if (vaultsLive) {
       console.log("AI call demo vaults already deployed")
     } else {
-      const vaults = await deployVaults(l1RpcUrl, dai)
-      const next = {
-        ...manifest,
-        deployments: manifest.deployments.map((d) =>
-          d === dai ? { ...d, aiCallDemo: { ...demo, vaults } } : d,
-        ),
-      }
-      atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
-      console.log(`Wrote the AI call demo vaults into ${manifestPath}`)
-      console.log(JSON.stringify(vaults, null, 2))
+      demo = { ...demo, vaults: await deployVaults(l1RpcUrl, dai) }
+      console.log(JSON.stringify(demo.vaults, null, 2))
     }
   } else {
     const deployed = await deployAiCall(l1RpcUrl, dai)
     callExecutor = deployed.callExecutor
-    const next = {
-      ...manifest,
-      deployments: manifest.deployments.map((d) =>
-        d === dai ? { ...d, callExecutor, aiCallDemo: deployed.demo } : d,
-      ),
-    }
-    atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
-    console.log(`Wrote AI call demo (CallExecutor ${callExecutor}) into ${manifestPath}`)
-    console.log(JSON.stringify(deployed.demo, null, 2))
+    demo = deployed.demo
+    console.log(JSON.stringify(demo, null, 2))
   }
-  atomicWrite(
-    RELAYER_ENV_PATH,
-    withDotenvValue(RELAYER_ENV_PATH, RELAYER_PAYLOAD_EXECUTORS_KEY, callExecutor),
+  // Every bridge of a deployment carries its deployment fields, so the label's bridges all name the demo.
+  const next = sandboxManifest(
+    manifest.deployments.map((d) =>
+      d.label === dai.label ? { ...d, callExecutor, aiCallDemo: demo } : d,
+    ),
   )
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(next), null, 2)}\n`)
+  console.log(`Wrote AI call demo (CallExecutor ${callExecutor}) into ${manifestPath}`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
