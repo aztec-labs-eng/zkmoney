@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const inContainer = fileURLToPath(new URL("../../nix/in-container.sh", import.meta.url))
+const hash = "sha256-AAAA"
 
 describe("in-container.sh lock", () => {
   let bin: string
@@ -17,10 +18,10 @@ describe("in-container.sh lock", () => {
       "nix": `const found = args[args.indexOf("found") + 1]
 if (args.includes("lock.aztecToolchainNpmDeps")) console.log("sha256-npm")
 else if (args.includes("missing")) {
-  if (!found.includes("sha256-AAAA")) console.log(process.env.MISSING)
+  if (!found.includes("${hash}")) console.log(process.env.MISSING)
 }
 else console.log(found)`,
-      "nix-build": 'console.log("got:    sha256-AAAA")',
+      "nix-build": `console.log("got:    ${hash}")`,
     }
     for (const [name, body] of Object.entries(stubs)) {
       writeFileSync(
@@ -48,6 +49,7 @@ ${body}
     const log = join(bin, "log")
     const result = spawnSync("bash", [inContainer, "lock", '["pkg"]'], {
       encoding: "utf8",
+      timeout: 60_000,
       env: { PATH: `${bin}:${process.env.PATH}`, LOG: log, MISSING: JSON.stringify(entry) },
     })
     expect(result.status, result.stderr).toBe(0)
@@ -63,6 +65,6 @@ ${body}
     }
     const probe = calls.find((args) => args.includes("entry"))!
     expect(JSON.parse(probe[probe.indexOf("entry") + 1])).toEqual(entry)
-    expect(JSON.parse(result.stdout).gitDeps).toEqual([{ ...entry, hash: "sha256-AAAA" }])
+    expect(JSON.parse(result.stdout).gitDeps).toEqual([{ ...entry, hash }])
   })
 })

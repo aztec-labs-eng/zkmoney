@@ -24,12 +24,14 @@ const run = (args: string[], cwd: string, env: Record<string, string> = {}) =>
     cwd,
     encoding: "utf8",
     env: { PATH: process.env.PATH!, HOME: tmpdir(), ...env },
+    timeout: 60_000,
   })
 
 describe("build_contracts.sh", () => {
   let fixture: string
   const spec = () => join(fixture, "spec.json")
   const log = () => join(fixture, "log")
+  const artifacts = () => join(fixture, "packages/contracts/src/artifacts")
   const goldenTicket = "packages/contracts/circuits/golden_ticket/target"
 
   const write = (path: string, content: string) => {
@@ -86,6 +88,7 @@ describe("build_contracts.sh", () => {
   const build = (env: Record<string, string>) => {
     rmSync(spec(), { force: true })
     rmSync(log(), { force: true })
+    rmSync(artifacts(), { recursive: true, force: true })
     const result = run([buildContracts], fixture, {
       PATH: `${join(fixture, "bin")}:${process.env.PATH}`,
       LOG: log(),
@@ -102,7 +105,9 @@ describe("build_contracts.sh", () => {
     const result = build({})
     expect(result.status, result.stderr).toBe(0)
     expect(existsSync(spec())).toBe(false)
-    expect(result.calls.filter((call) => !call.startsWith("aztec codegen")).sort()).toEqual([
+    expect(result.calls.sort()).toEqual([
+      `aztec codegen ./ -o ${artifacts()}`,
+      `aztec codegen ./ -o ${artifacts()}`,
       "aztec compile --silence-warnings",
       "aztec compile --silence-warnings --inliner-aggressiveness 0",
       "aztec-nargo compile",
@@ -143,9 +148,12 @@ describe("build_contracts.sh", () => {
   it("pins Nix's VK without compiling on the host, and removes it, leaving the fixtures", () => {
     const result = nix()
     expect(result.status, result.stderr).toBe(0)
-    expect(result.calls.filter((call) => !call.startsWith("aztec codegen"))).toEqual([
+    expect(result.calls.sort()).toEqual([
+      `aztec codegen ./ -o ${artifacts()}`,
+      `aztec codegen ./ -o ${artifacts()}`,
       `generate-vk --in ./target/golden_ticket.json --out ${fixture}/packages/core/src/constants/index.ts --circuit golden_ticket --vk ./target/golden_ticket.vk`,
     ])
+    expect(existsSync(join(artifacts(), "target/golden_ticket/golden_ticket.json"))).toBe(true)
     expect(existsSync(join(fixture, `${goldenTicket}/golden_ticket.vk`))).toBe(false)
     expect(readFileSync(join(fixture, `${goldenTicket}/vk/vk`), "utf8")).toBe("tracked")
   })
