@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs in the container docker.sh starts. Logs go to stderr; stdout carries the result.
-#   in-container.sh build SPEC   build default.nix's contracts for SPEC; stdout is a tar of <dir>/target/*.json
+#   in-container.sh build SPEC   build default.nix's packages for SPEC; stdout is a tar of each <dir>/target/ file
 #   in-container.sh lock DIRS    derive lock.json for the package directories DIRS (a JSON list); stdout is it
 set -euo pipefail
 nix_dir=/repo/packages/contracts/nix

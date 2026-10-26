@@ -52,6 +52,10 @@ describe("build_contracts.sh with ENABLE_NIX=1", () => {
       '[package]\nname = "circuit"\ntype = "bin"\n',
     )
     write(
+      "packages/contracts/circuits/golden_ticket/Nargo.toml",
+      '[package]\nname = "golden_ticket"\ntype = "bin"\n',
+    )
+    write(
       "vendor/oxide/noir-projects/oxide_token_contract/Nargo.toml",
       '[package]\ntype = "contract"\n',
     )
@@ -82,11 +86,13 @@ describe("build_contracts.sh with ENABLE_NIX=1", () => {
     expect(existsSync(spec())).toBe(false)
   })
 
-  it("hands Nix every contract package with its compile arguments", () => {
+  it("hands Nix every package, with a contract's compile arguments and a pinned circuit's vk flag", () => {
     const result = build({ VERSION: "1.2.3" })
     expect(result.status, result.stderr).toBe(3)
-    const packages = JSON.parse(readFileSync(spec(), "utf8")) as { dir: string; args: string[] }[]
+    const packages = JSON.parse(readFileSync(spec(), "utf8")) as { dir: string }[]
     expect(packages.sort((a, b) => a.dir.localeCompare(b.dir))).toEqual([
+      { dir: "packages/contracts/circuits/circuit" },
+      { dir: "packages/contracts/circuits/golden_ticket", vk: true },
       { dir: "packages/contracts/contracts/app", args: ["--silence-warnings"] },
       {
         dir: "vendor/oxide/noir-projects/oxide_token_contract",
@@ -137,5 +143,60 @@ describe("docker.sh", () => {
   it("passes no Nimbus settings when NIMBUS_CACHE is empty", () => {
     const args = dockerArgs({ ...nimbus, NIMBUS_CACHE: "" })
     expect(passed(args).filter((name) => name.startsWith("NIMBUS_"))).toEqual([])
+  })
+})
+
+describe("build.sh", () => {
+  let fixture: string
+  const at = (path: string) => join(fixture, path)
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, content)
+  }
+  const target = "packages/contracts/circuits/circuit/target"
+
+  // A checkout with the real nix scripts and a docker that prints $OUT_TAR as the build's output.
+  beforeAll(() => {
+    fixture = mkdtempSync(join(tmpdir(), "nix-build-"))
+    run(["-c", "git init -q"], fixture)
+    for (const name of ["build.sh", "docker.sh"]) {
+      write(
+        at(`packages/contracts/nix/${name}`),
+        readFileSync(join(repo, "packages/contracts/nix", name), "utf8"),
+      )
+    }
+    write(at("bin/docker"), '#!/bin/sh\ncat "$OUT_TAR"\n')
+    chmodSync(at("bin/docker"), 0o755)
+  })
+  afterAll(() => rmSync(fixture, { recursive: true, force: true }))
+
+  // Runs build.sh on a build output holding these files, archived the way in-container.sh does.
+  const extract = (files: Record<string, string>) => {
+    const out = mkdtempSync(join(tmpdir(), "nix-out-"))
+    for (const [path, content] of Object.entries(files)) write(join(out, "result", path), content)
+    run(["-c", "cd result && find . -type f | tar -cf ../out.tar -T -"], out)
+    write(at(`${target}/vk/vk`), "tracked")
+    rmSync(at(`${target}/circuit.json`), { force: true })
+    const result = run(["packages/contracts/nix/build.sh", "[]"], fixture, {
+      PATH: `${at("bin")}:${process.env.PATH}`,
+      OUT_TAR: join(out, "out.tar"),
+    })
+    rmSync(out, { recursive: true, force: true })
+    return result
+  }
+
+  it("writes the files directly in target/ and leaves its subdirectories alone", () => {
+    const result = extract({ [`${target}/circuit.json`]: "{}" })
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(at(`${target}/circuit.json`), "utf8")).toBe("{}")
+    expect(readFileSync(at(`${target}/vk/vk`), "utf8")).toBe("tracked")
+  })
+
+  it("refuses a build with files in a target/ subdirectory", () => {
+    const result = extract({ [`${target}/circuit.json`]: "{}", [`${target}/vk/vk`]: "built" })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`${target}/vk/vk`)
+    expect(existsSync(at(`${target}/circuit.json`))).toBe(false)
+    expect(readFileSync(at(`${target}/vk/vk`), "utf8")).toBe("tracked")
   })
 })

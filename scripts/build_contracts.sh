@@ -182,6 +182,12 @@ compile_args() {
   fi
 }
 
+# Circuits whose VK is pinned in @obsidion/core/constants — a stale pin ships the proof/VK mismatch class the SSoT
+# generator below exists to prevent, so their compile and VK derivation are both fatal rather than best-effort.
+vk_pinned() {
+  [[ "$1" == "golden_ticket" || "$1" == "eligibility" ]]
+}
+
 PACKAGE_DIRS=()
 for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
@@ -212,10 +218,10 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   PACKAGE_DIRS+=("$CONTRACT_DIR")
 done
 
-# ENABLE_NIX=1 compiles every contract package with Nix in Docker (packages/contracts/nix), reusing a build of the same
-# inputs from this machine's Nix store or, with NIMBUS_CACHE set, the Nimbus cache. Codegen and the copy below run as
-# for every other package. Development machines only: CI and the deploy workflows compile on the host. See
-# docs/conventions/noir-nix-build.md.
+# ENABLE_NIX=1 compiles every package with Nix in Docker (packages/contracts/nix), reusing a build of the same inputs
+# from this machine's Nix store or, with NIMBUS_CACHE set, the Nimbus cache. Nix also derives the pinned circuits'
+# VKs; codegen, the pins and the copy below run on the host. Development machines only: CI and the deploy workflows
+# compile on the host. See docs/conventions/noir-nix-build.md.
 NIX_BUILT=()
 if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
@@ -232,8 +238,12 @@ if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
     if [[ "$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")" == "contract" ]]; then
       ARGS=$(compile_args "$CONTRACT_NAME")
       NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"args\":[\"${ARGS// /\",\"}\"]}"
-      NIX_BUILT+=("$CONTRACT_NAME")
+    elif vk_pinned "$CONTRACT_NAME"; then
+      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\",\"vk\":true}"
+    else
+      NIX_SPEC+="${NIX_SPEC:+,}{\"dir\":\"$CONTRACT_DIR\"}"
     fi
+    NIX_BUILT+=("$CONTRACT_NAME")
   done
   if [[ -n "$NIX_SPEC" ]]; then
     echo "Compiling with Nix: ${NIX_BUILT[*]}"
@@ -317,18 +327,17 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
     # Circuits are single-entry-point, so the injectable-artifact wrapping
     # the contract codegen produces doesn't apply. Retry for the same
     # transient-fetch reason as the contract branch above.
-    # Circuits whose VK is pinned in @obsidion/core/constants — a stale pin ships the proof/VK
-    # mismatch class the SSoT generator below exists to prevent, so their compile and VK
-    # derivation are both fatal rather than best-effort.
     VK_PINNED_CIRCUIT=false
-    case "$CONTRACT_NAME" in
-      golden_ticket|eligibility)
-        VK_PINNED_CIRCUIT=true
-        VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/generate-vk.mjs"
-        ;;
-    esac
+    VK_ARGS=()
+    if vk_pinned "$CONTRACT_NAME"; then
+      VK_PINNED_CIRCUIT=true
+      VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/generate-vk.mjs"
+    fi
 
-    if ! with_retry aztec-nargo compile; then
+    if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
+      echo "Compiled with Nix: $CONTRACT_DIR/target"
+      [[ "$VK_PINNED_CIRCUIT" != true ]] || VK_ARGS=(--vk "./target/${CONTRACT_NAME}.vk")
+    elif ! with_retry aztec-nargo compile; then
       if [[ "$VK_PINNED_CIRCUIT" == true ]]; then
         echo "ERROR: aztec-nargo compile failed for $CONTRACT_DIR — required for $CONTRACT_NAME VK SSoT"
         exit 1
@@ -356,13 +365,13 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
         TIMEOUT_BIN=""
       fi
       if [[ -n "$TIMEOUT_BIN" ]]; then
-        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME"; then
+        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME" "${VK_ARGS[@]}"; then
           echo "ERROR: $CONTRACT_NAME VK generation failed (or exceeded 15m timeout)"
           exit 1
         fi
       else
         echo "WARNING: no \`timeout\`/\`gtimeout\` binary found; running VK generator without wall-clock cap"
-        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME"; then
+        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME" "${VK_ARGS[@]}"; then
           echo "ERROR: $CONTRACT_NAME VK generation failed"
           exit 1
         fi
@@ -390,7 +399,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
         cp "$OUT_FILE" "$CONTRACT_OUTPUT_DIR/"
       done
       echo "Cleaning up nargo outputs in $CONTRACT_DIR/target (preserving proof/, vk/)"
-      rm -f ./target/*.json ./target/*.gz
+      rm -f ./target/*.json ./target/*.gz ./target/*.vk
       shopt -u nullglob
     fi
   else

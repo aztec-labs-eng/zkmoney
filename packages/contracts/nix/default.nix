@@ -1,10 +1,11 @@
-# Compiles Noir contracts with the pinned Aztec toolchain's own `aztec compile`, one derivation per package. A
-# package's output path is named after everything that decides its artifacts: its Nargo.toml and src/**/*.nr and
-# those of every local path dependency, its git dependencies by content hash, the toolchain and the compile arguments.
-# Nothing else in the repository reaches it. See docs/conventions/noir-nix-build.md.
+# Compiles Noir packages with the pinned Aztec toolchain, one derivation per package: contracts with its own
+# `aztec compile`, circuits with its nargo. A package's output path is named after everything that decides its
+# artifacts: its Nargo.toml and src/**/*.nr and those of every local path dependency, its git dependencies by content
+# hash, the toolchain and the compile arguments. Nothing else in the repository reaches it. See
+# docs/conventions/noir-nix-build.md.
 {
-  # JSON list of { dir, args }: a repo-relative package directory and its `aztec compile` arguments, as
-  # scripts/build_contracts.sh decides them.
+  # JSON list of { dir, args?, vk? }: a repo-relative package directory, its compile arguments and, for a circuit
+  # whose verification key is pinned, vk = true, as scripts/build_contracts.sh decides them.
   spec ? "[]",
 }:
 let
@@ -15,6 +16,7 @@ let
     lock
     aztecToolchain
     aztecNpmDeps
+    manifest
     gitKey
     closure
     fetchGitDep
@@ -132,9 +134,25 @@ let
       ];
     };
 
+  # The script that pins a circuit's verification key on the host, which derives it here.
+  generateVk = builtins.path {
+    name = "generate-vk.mjs";
+    path = repo + "/packages/sdk/scripts/generate-vk.mjs";
+  };
+
+  # A `type = "contract"` package compiles with `aztec compile`, any other with `nargo compile` (`aztec-nargo` is a
+  # link to that nargo), as scripts/build_contracts.sh does on the host.
   compile =
-    { dir, args }:
+    {
+      dir,
+      args ? [ ],
+      vk ? false,
+    }:
     let
+      package = baseNameOf dir;
+      contract = (manifest repo dir).package.type or "" == "contract";
+      # Runs the npm toolchain, and with it bb.
+      toolchain = contract || vk;
       graph = closure repo dir;
       gitKeys = map (x: x.key) (
         builtins.genericClosure {
@@ -144,44 +162,55 @@ let
       );
     in
     assert pinsAgree;
-    pkgs.stdenv.mkDerivation {
-      name = "obsidion-noir-${baseNameOf dir}";
-      dontUnpack = true;
-      nativeBuildInputs = [
-        nargo
-        nodejs
-      ];
-      buildPhase = ''
-        runHook preBuild
-        export HOME="$NIX_BUILD_TOP/home"
-        mkdir -p "$HOME/.bb-crs"
-        ${lib.concatMapStrings (c: ''
-          cp --no-preserve=mode ${c.file} "$HOME/.bb-crs/${c.name}"
-        '') crs}
-        # Copies, not links: the artifacts record their sources' paths, and a store path in one would drag that
-        # source into the output's closure.
-        ${lib.concatMapStrings (key: ''
-          mkdir -p "$HOME/nargo/$(dirname ${key})"
-          cp -r --no-preserve=mode ${fetchGitDep (gitEntry key)} "$HOME/nargo/${key}"
-        '') gitKeys}
-        ${lib.concatMapStrings (d: ''
-          mkdir -p "repo/${d}"
-          cp -r --no-preserve=mode ${noirSource d}/. "repo/${d}/"
-        '') graph.dirs}
-        cd "repo/${dir}"
-        ${aztec}/node_modules/.bin/aztec compile ${lib.escapeShellArgs args}
-        # The artifacts record absolute source paths (debug information only). Outside the sandbox the build
-        # directory is random, so name it the way the sandbox does and the output is the same bytes either way.
-        sed -i "s#$NIX_BUILD_TOP/#/build/#g" target/*.json
-        runHook postBuild
-      '';
-      installPhase = ''
-        mkdir -p $out
-        cp target/*.json $out/
-      '';
-      dontFixup = true;
-      allowedReferences = [ ];
-    };
+    pkgs.stdenv.mkDerivation (
+      {
+        name = "obsidion-noir-${package}";
+        dontUnpack = true;
+        nativeBuildInputs = [ nargo ] ++ lib.optional toolchain nodejs;
+        buildPhase = ''
+          runHook preBuild
+          export HOME="$NIX_BUILD_TOP/home"
+          ${lib.optionalString toolchain ''
+            mkdir -p "$HOME/.bb-crs"
+            ${lib.concatMapStrings (c: ''
+              cp --no-preserve=mode ${c.file} "$HOME/.bb-crs/${c.name}"
+            '') crs}''}
+          # Copies, not links: the artifacts record their sources' paths, and a store path in one would drag that
+          # source into the output's closure.
+          ${lib.concatMapStrings (key: ''
+            mkdir -p "$HOME/nargo/$(dirname ${key})"
+            cp -r --no-preserve=mode ${fetchGitDep (gitEntry key)} "$HOME/nargo/${key}"
+          '') gitKeys}
+          ${lib.concatMapStrings (d: ''
+            mkdir -p "repo/${d}"
+            cp -r --no-preserve=mode ${noirSource d}/. "repo/${d}/"
+          '') graph.dirs}
+          cd "repo/${dir}"
+          ${if contract then "${aztec}/node_modules/.bin/aztec" else "nargo"} compile ${lib.escapeShellArgs args}
+          # The artifacts record absolute source paths (debug information only). Outside the sandbox the build
+          # directory is random, so name it the way the sandbox does and the output is the same bytes either way.
+          sed -i "s#$NIX_BUILD_TOP/#/build/#g" target/*.json
+          runHook postBuild
+        '';
+        installPhase = ''
+          mkdir -p $out
+          cp target/*.json $out/
+        '';
+        dontFixup = true;
+        allowedReferences = [ ];
+      }
+      # The verification key as <name>.vk beside the artifact, for the host to pin. The script resolves bb.js from
+      # the node_modules beside it.
+      // lib.optionalAttrs vk {
+        postBuild = ''
+          mkdir -p "$NIX_BUILD_TOP/vk" $out
+          cp ${generateVk} "$NIX_BUILD_TOP/vk/generate-vk.mjs"
+          ln -s ${aztec}/node_modules "$NIX_BUILD_TOP/vk/node_modules"
+          node "$NIX_BUILD_TOP/vk/generate-vk.mjs" --circuit ${package} --in target/${package}.json \
+            --vk-out $out/${package}.vk
+        '';
+      }
+    );
 
   # Each package's build, by directory.
   packages = lib.listToAttrs (map (p: lib.nameValuePair p.dir (compile p)) (builtins.fromJSON spec));

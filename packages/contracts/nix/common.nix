@@ -43,7 +43,12 @@ let
   };
 in
 {
-  inherit pkgs lib aztecToolchain;
+  inherit
+    pkgs
+    lib
+    aztecToolchain
+    manifest
+    ;
   repo = ../../..;
   lock = lib.importJSON ./lock.json;
 
