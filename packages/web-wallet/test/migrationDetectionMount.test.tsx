@@ -839,6 +839,31 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
         .filter(([, opts]) => filter(opts as RunOptions))
         .map(([controller]) => (controller as Controller).historic.portal)
 
+    // Each run's controller shows the phase the test sends it.
+    const sendingRuns = async () => {
+      const sending: Record<string, Record<string, unknown>> = {}
+      const listeners: (() => void)[] = []
+      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
+        .service
+      h.metadataSession.mockImplementation(async ({ historic }) => ({
+        controller: {
+          historic,
+          load: async () => {},
+          getSnapshot: () => sending[historic.portal] ?? null,
+          subscribe: (listener: () => void) => {
+            listeners.push(listener)
+            return () => {}
+          },
+        },
+        service,
+      }))
+      const send = (portal: string, phase: string) => {
+        sending[portal] = { phase, plan: "signed" }
+        for (const listener of listeners) listener()
+      }
+      return { sending, send }
+    }
+
     it("resumes the registration run first, and Continue queues the old version's run after it", async () => {
       both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
       h.runMetadata.mockImplementation(async (_c, opts: RunOptions & { prepareOnly?: boolean }) =>
@@ -942,26 +967,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
 
     it("shows the account's update first, then the old version's withdrawal, as the queue sends", async () => {
       both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
-      const sending: Record<string, Record<string, unknown>> = {}
-      const listeners: (() => void)[] = []
-      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
-        .service
-      h.metadataSession.mockImplementation(async ({ historic }) => ({
-        controller: {
-          historic,
-          load: async () => {},
-          getSnapshot: () => sending[historic.portal] ?? null,
-          subscribe: (listener: () => void) => {
-            listeners.push(listener)
-            return () => {}
-          },
-        },
-        service,
-      }))
-      const send = (portal: string, phase: string) => {
-        sending[portal] = { phase, plan: "signed" }
-        for (const listener of listeners) listener()
-      }
+      const { sending, send } = await sendingRuns()
       let registered!: () => void
       h.runMetadata.mockImplementation(
         async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
@@ -995,26 +1001,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
 
     it("never moves the ring back once the queue hands its last run to the follower", async () => {
       both(registration({ phase: "needsApproval", error: "needs you", bootstrapTx: undefined }))
-      const sending: Record<string, Record<string, unknown>> = {}
-      const listeners: (() => void)[] = []
-      const service = (await h.metadataSession.getMockImplementation()!({ historic: old } as never))
-        .service
-      h.metadataSession.mockImplementation(async ({ historic }) => ({
-        controller: {
-          historic,
-          load: async () => {},
-          getSnapshot: () => sending[historic.portal] ?? null,
-          subscribe: (listener: () => void) => {
-            listeners.push(listener)
-            return () => {}
-          },
-        },
-        service,
-      }))
-      const send = (portal: string, phase: string) => {
-        sending[portal] = { phase, plan: "signed" }
-        for (const listener of listeners) listener()
-      }
+      const { sending, send } = await sendingRuns()
       let handOff!: () => void
       h.runMetadata.mockImplementation(
         async (c: Controller, opts: RunOptions & { prepareOnly?: boolean }) => {
