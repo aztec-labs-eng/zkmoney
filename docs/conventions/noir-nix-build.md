@@ -4,7 +4,7 @@ title: Compiling Noir contracts with Nix
 
 # Compiling Noir contracts with Nix
 
-`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir contract package with Nix, in Docker, instead of with the host's `aztec compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
+`ENABLE_NIX=1 pnpm build-contracts` compiles every Noir package, contracts and circuits, with Nix, in Docker, instead of with the host's `aztec compile` and `aztec-nargo compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform, the circuits' verification-key pins and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes.
 
 The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packages to it.
 
@@ -14,7 +14,7 @@ Only where `ENABLE_NIX=1` is set: development machines, such as Conductor cloud 
 
 ## Which packages
 
-Every package `build_contracts.sh` selects whose `Nargo.toml` has `type = "contract"`, the vendored oxide contracts included, in one `nix-build`, so the packages that miss every cache compile in parallel. A new contract package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. That check knows each locked clone's dependencies only from the parts of it the locked packages use, so a dependency named from another part, such as a new aztec-packages crate, instead fails nargo's clone in the sandbox; `update-lock.sh` fixes that too. Of aztec-packages only `noir-projects/` is checked out (`sparseCheckout` in `lock.nix`), so a dependency elsewhere in it needs that list widened first. The circuits (`aztec-nargo compile`), codegen and the artifact transform run on the host.
+Every package `build_contracts.sh` selects, in one `nix-build`, so the packages that miss every cache compile in parallel: the contracts (`type = "contract"`), the vendored oxide contracts included, and the circuits (`type = "bin"`: `eligibility`, `golden_ticket` and `zkJWT`). A circuit's `target/` also holds tracked `proof/` and `vk/` fixtures; `build.sh` writes only files directly in a package's `target/` and refuses a build holding any other, so the fixtures are never overwritten or deleted. A new package needs no change here; if it names a git dependency `lock.json` lacks, the build stops and says to run `update-lock.sh`. That check knows each locked clone's dependencies only from the parts of it the locked packages use, so a dependency named from another part, such as a new aztec-packages crate, instead fails nargo's clone in the sandbox; `update-lock.sh` fixes that too. Of aztec-packages only `noir-projects/` is checked out (`sparseCheckout` in `lock.nix`), so a dependency elsewhere in it needs that list widened first.
 
 ## The cache key
 
@@ -22,10 +22,11 @@ Each package is one derivation, and Nix names its output after every input that 
 
 - the package's `Nargo.toml` and `src/**/*.nr`, and those of each local `path` dependency, transitively, read from the manifests at evaluation;
 - each git dependency nargo clones, by content hash, with the git dependencies its own manifests name (`gitDeps` in `lock.json`);
-- the toolchain: the `@aztec/aztec` and `@aztec/bb.js` releases `aztec-toolchain/package-lock.json` resolves, fetched as one fixed-output derivation whose hash `lock.json` records as `aztecToolchainNpmDeps`, the nargo release, Node and the pinned nixpkgs;
-- the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths.
+- the toolchain: the nargo release and the pinned nixpkgs, and for a contract or a circuit whose verification key is pinned the `@aztec/aztec` and `@aztec/bb.js` releases `aztec-toolchain/package-lock.json` resolves, fetched as one fixed-output derivation whose hash `lock.json` records as `aztecToolchainNpmDeps`, and Node;
+- the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths; a circuit compiles without arguments;
+- for a circuit whose verification key is pinned, `packages/sdk/scripts/generate-vk.mjs`.
 
-bb's CRS is an input too, but it never changes, so it adds the same store paths to every key. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
+bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to every key. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
 
 `target/`, codegen leftovers, other files in a package and the rest of the repository stay out, so a frontend change or another contract's change leaves a key alone. These are the per-package closures `.github/scripts/noir-cache.mjs` keys CI's artifact cache on, with the toolchain added by content rather than by version string.
 
@@ -33,9 +34,11 @@ Derivations are evaluated for `x86_64-linux` on every machine, and `docker.sh` r
 
 ## Parity with the host build
 
-The derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it. The toolchain fetches are named after their versions, so a bump that misses a hash fails the fetch instead of reusing the previous release's download.
+A contract's derivation runs the toolchain's own `aztec compile` from the npm release aztec-up installs, with the nargo release aztec-up installs (the same binary). Evaluation fails when the pins drift apart: nargo must be the version Aztec's `versions` file names for the release, `package-lock.json` must resolve the pinned `@aztec/aztec`, and the root `update-versions` script must target it. The toolchain fetches are named after their versions, so a bump that misses a hash fails the fetch instead of reusing the previous release's download.
 
-The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here, and the host's leftover `target/*.json.bak` files, which nothing reads. For every contract the class id `@aztec/stdlib` computes matches the host build's.
+A circuit compiles with `nargo compile` and no arguments: in 5.2.0 `aztec-nargo` is a link to that same nargo binary, and the host runs it without arguments. For `eligibility` and `golden_ticket` Nix also derives the verification key, with `generate-vk.mjs --vk-out` and the toolchain's bb.js, and the host pins it with `generate-vk.mjs --vk` into `packages/core/src/constants/index.ts` and the circuit's `target/vk/vk`, as it pins the key it derives itself without the flag.
+
+The artifacts equal the host's except `file_map[*].path`, each source file's absolute path, which starts with `/build/` here, and the host's leftover `target/*.json.bak` files, which nothing reads. For every contract the class id `@aztec/stdlib` computes matches the host build's, and both verification keys are byte-identical to the host's.
 
 ## Docker
 
@@ -45,7 +48,7 @@ The Nix sandbox needs namespaces only a privileged container gets, so the contai
 
 ## Nimbus
 
-Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` locate and open; the build stops if one of them is unset. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the contract outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead. With `NIMBUS_CACHE` unset or empty the other three are ignored and never reach the container, so `NIMBUS_CACHE= ENABLE_NIX=1 pnpm build-contracts` skips Nimbus for one build.
+Setting `NIMBUS_CACHE` opts into that Nimbus cache, which `NIMBUS_ENDPOINT`, `NIMBUS_CACHE_PUBLIC_KEY` and `NIMBUS_AUTH_TOKEN` locate and open; the build stops if one of them is unset. Nix then also substitutes from that cache, checking signatures against the public key, and the build pushes the package outputs this machine compiled. Outputs fetched from a cache, the toolchain and the dependencies are not pushed. `DISABLE_NIMBUS_PUSH=1` skips the push, and a failed push is a warning. The token reaches the container through the environment and Nix through a netrc file, never a command line. A miss is asked again on the next build rather than remembered, and a download that fails after a hit is compiled here instead. With `NIMBUS_CACHE` unset or empty the other three are ignored and never reach the container, so `NIMBUS_CACHE= ENABLE_NIX=1 pnpm build-contracts` skips Nimbus for one build.
 
 The npm dependencies are one fetch because one fetch per tarball means ~1,100 store paths, so ~1,100 `.narinfo` lookups per substituter on every cold build, under which the Nimbus cache answered HTTP 520 or stalled.
 
@@ -53,14 +56,15 @@ Measured on an 8-core Linux VM, `pnpm build-contracts` with `SKIP_CONTRACTS_DIST
 
 | Run | Whole build | Nix step |
 | --- | --- | --- |
-| Without `ENABLE_NIX` | 258 | — |
-| Ten contracts compiled and the toolchain built, three in the local store | 197 | 130 |
-| Empty Nix volume, all thirteen from Nimbus | 81 | 27 |
-| All thirteen in the local store | 59 | 3 |
+| Without `ENABLE_NIX` | 385 | — |
+| Empty Nix volume, Nimbus off: the toolchain built and all sixteen packages compiled | 183 | 158 |
+| Empty Nix volume, the thirteen contracts from Nimbus, the toolchain built and the three circuits compiled | 125 | 97 |
+| Empty Nix volume, all sixteen from Nimbus | 48 | 24 |
+| All sixteen in the local store | 25 | 2 |
 
-The rest runs on the host: codegen and the transform, about 2 s a contract, and the circuits, about 30 s, most of it `zkJWT`. On an empty volume Docker first copies the image's `/nix` into it, about 12 s of the Nix step.
+The rest runs on the host: codegen and the transform, about 2 s a contract, and the two verification-key pins, about 0.1 s each. On an empty volume Docker first copies the image's `/nix` into it, about 12 s of the Nix step.
 
 ## Updating
 
 - New git dependency: `packages/contracts/nix/update-lock.sh <package dir>...` with the packages that name it. Existing entries keep their hashes.
-- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix` and the two versions in `aztec-toolchain/package.json`, which `update-versions` does not rewrite, then run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/` (npm, not pnpm: `fetchNpmDeps` reads npm's `package-lock.json`, and the directory is no pnpm workspace member), then `update-lock.sh` with every contract package, which refreshes `aztecToolchainNpmDeps` too.
+- Aztec bump: set `aztecVersion`, `noirVersion` and the `versions` and nargo hashes in `default.nix` and the two versions in `aztec-toolchain/package.json`, which `update-versions` does not rewrite, then run `npm install --package-lock-only --ignore-scripts` in `aztec-toolchain/` (npm, not pnpm: `fetchNpmDeps` reads npm's `package-lock.json`, and the directory is no pnpm workspace member), then `update-lock.sh` with every package, which refreshes `aztecToolchainNpmDeps` too.
