@@ -1,0 +1,175 @@
+---
+title: Web wallet refactor, agent preamble
+description: The preamble pasted at the top of every prompt that builds a refactor slice, so the architecture rules and the hard-won invariants hold
+status: Draft
+---
+
+# Preamble for refactor prompts
+
+Paste everything below the line at the top of every prompt that builds part of the web wallet refactor. The slice-specific task follows it.
+
+---
+
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the task approves.
+
+## Stop and report instead of guessing
+
+Stop, and report back without implementing, when any of these applies:
+
+- A change would alter user-visible behavior, stored data meaning, analytics event names or `flow` values, or an e2e assertion, and the task does not approve it.
+- A design choice is not settled by this preamble or the task.
+- An invariant below seems to block the refactor. Do not work around it.
+- You would need to copy, port or patch `@oxide/*` or `@aztec/*` logic. Upstream it instead (CLAUDE.md rule).
+- An environment failure (build outputs, sandbox, OPFS) is not caused by your change. Report it; do not repair it.
+
+## Architecture rules for new and converted code
+
+**Engine** (`front-core/src/engine/` and the domain stores)
+- No React, DOM or copy. It must run in plain node.
+- Dependencies are passed in. No new singletons, `getInstance`, module-level mutable state or `*ForTests` exports.
+- State lives only in stores: `memoryStore` for a value of this page load, `persistentStore` for saved records, `derived` for computed values. One store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
+- Derived values (feeds, totals, "arriving", notification lists, labels) are pure selectors. Never store them.
+- **React never writes engine state.** A store gets its inputs when it is built. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
+- A source not yet converted enters the engine through `legacyStore`, a temporary adapter that subscribes before it reads and carries its own loaded flag. It is deleted when its source becomes a persistent store.
+- `openSession(account)` builds the account's stores once per page, after sign-in, and hands them down through one context. There is no `switched` and no `getX()` getter: switching account reloads the page.
+- **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
+- Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
+- Domain facts come from record fields, never parsed back out of display strings.
+
+**Storage**
+- Only through persistent stores: `persistentStore(kv, spec)` keeps one key per record, with a schema version and a migration at open. It is itself the read-only store of saved records. `latest(id)` is the writer's read; `put`, `remove` and `ready` complete it.
+- No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage.
+- Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), its store migrates to empty with `migrate: () => ({ records: [] })` and the scan refills it. Carry data forward only when the chain cannot give it back, and say in the report why a rebuild was not enough.
+- Legacy keys are read once by the migration and kept for one release; they are never written again.
+
+**Background work**
+- Only as runtime tasks (`runtime.ts`), with a declared stage, cadence, single flight, persisted backoff and an `AbortSignal`.
+- No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
+
+**Errors**
+- Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
+- `catch` is allowed only in I/O adapters (which convert with `toWalletError`), in the screen-level presenter or boundary, and in `bestEffort(code, …)`.
+- Never `.catch(() => {})`, and never put `err.message` into UI state.
+
+**Views**
+- Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
+- Hooks never return JSX.
+- Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
+- No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`.
+
+**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
+
+**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint enforces the rules above and the repo's Prettier format in one run, inside the package's `typecheck`. Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
+
+**Review findings**
+- Every review finding gets a fix or a reasoned reply.
+- A stack is done only when no review thread on any of its PRs is unanswered. Check every PR's unreplied threads, not just the new comments.
+- Classify a finding before fixing it:
+  - a mishap is a one-off mistake: fix that instance;
+  - an architectural finding is one of the §11 shapes: fix the shape everywhere, in one change.
+- A fix adds a test that fails without it.
+
+**No accidental complexity**
+- When a bug class recurs, delete the layer that causes it instead of adding a primitive to patch it.
+- Fix findings with what exists: stores, transitions, fields, `kv.batch`, `bestEffort`.
+- If a fix needs a new record type, store or abstraction, stop and report. Declining a finding with reasoning is a valid outcome.
+- Do not build an option nothing uses yet, even if the plan names it.
+
+## Invariants that must survive
+
+These cost real incidents to learn. If your change touches one, preserve it exactly and name it in your report.
+
+**Platform and storage**
+- The wallet runs in exactly one tab, because the PXE's OPFS sqlite lock is exclusive and `ActiveTabGate` enforces it. Do not add cross-tab locks, leader election, storage events or reload paths, and you may delete the ones that exist.
+- Never IndexedDB for the PXE. Probe OPFS and fall back to memory. Map Safari's "invalid state" error to busy. Every extra OPFS database is one more lock to manage.
+- Storage is scoped by rollup, and the PXE store also by custom-node digest. The account namespace is `storageIdFromSecret` (derived from the MSK).
+- A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an activity row's pending insert and its tx hash commit before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
+- Page exits flush queued writes (`leavePage` / `reloadPage`).
+- A failed read of a store that can be locked is not an empty store. Never overwrite saved records after a failed load.
+- **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact save together, in one `kv.batch`. A persistent store holds saved records only, so a dedupe check (`hasTxHash`, a fire-once event) or a watcher that writes or sends acts on durable state; a writer reads its own pending write through `latest(id)`.
+- The MSK cache is installed only after it re-derives and matches.
+
+**Operations and the submit boundary**
+- There is one durable operation record per user transaction: `local → sent → settled | failed`.
+- A record reaches `sent` only once its tx hash is saved, and the hash is saved before the node accepts the transaction (`emitStageStart(Mining)` precedes `aztecNode.sendTx`).
+- After submit, ambiguity means the transaction exists: report it as pending, not failed (`TxInFlightError`, `trackSubmission.survived`).
+- At boot, hashes are reconciled before anything is failed. A record that never started proving is dropped, not failed.
+- Reload and resume behavior is fixed in the operation layer, never per store. Every flow must meet three goals:
+  1. show when the tab cannot be closed, without blocking;
+  2. show when it can;
+  3. after submit, let the user leave or reload and pick up seamlessly.
+- One user transaction runs at a time. There is no transaction queue.
+- Broadcasts check `landed()` before every attempt and never give up; backoff caps at 1 h.
+
+**SIPA pipeline** (`docs/bridge/sipa-pipeline.md`)
+- Every SIPA flavor is one subject: address plus commitment.
+- A pass has a fixed request budget: 3 `getLogs` plus 1 Multicall3, whatever the SIPA count. Claim inputs come from the `Deposit` log.
+- A `Deposit` is attributed to the SIPA that sent tokens in the same transaction, never by commitment alone. A deposit no tracked SIPA sent is a stray, adopted with one receipt read.
+- Each portal has one cursor, with a 128-block reorg overlap. It advances only after every strict write lands. The head is read once per pass, uncached.
+- The batched nullifier check runs before any claim. Claims run one at a time, followed by one balance refresh. A record reads `claimed` only once the balance holds it.
+- Nothing expires on chain. Bound the work with cursors, never with expiry.
+- Benchmarks not to regress: fresh device 1.3 s / 60 RPC; a steady pass is 3 HTTP requests.
+
+**Withdrawals and reorgs**
+- One pass carries a record through every phase the chain allows.
+- Every patch carries `reorgEpoch`, and stale forward writes are fenced off.
+- `delayed` is derived.
+- Only receipt evidence fails a mined burn.
+
+**Boot and balance**
+- `BOOT_ORDER` and its stages (notes → deposits → settled → history, with `restore`) are the one place where boot order is set. Every wait is bounded.
+- The target is an operational app (balance settled, history loaded), not first paint.
+- The balance is read first. While the replay runs, show the early figure with the "Syncing deposits" pill and the shimmer.
+- The transfer-scan cursor never passes the PXE anchor. Only the first chunk syncs, because each sync wipes note discovery. The balance is read before ingest on every chunk.
+- Live-scope balances are written only by the sync coordinator. A write at an older anchor never replaces a newer one.
+
+**Recovery and privacy**
+- Everything a fresh device needs must be recoverable from the master secret plus chain data.
+- Data the chain can rebuild (history, balances, SIPA observations, withdrawals, cursors) migrates to empty on a new schema version, and the scan refills it. Data it cannot (operations, broadcast ledger, pending registration, hand-out stamps, approvals, contacts, requests, notification state, preferences) is carried forward by its store's migration.
+
+**Generations and migration** (done last, in their own slice)
+- A generation is an Aztec runtime. It holds rollups, and each rollup holds one deployment per asset.
+- A transition is per portal pair, source portal to destination portal. Each account also has one identity step, which its funds transitions wait on.
+- "Current" is four answers, never a date in code. From the chain: whether a portal is frozen, whether the account's L1 record is stale, and which runtime the node needs. From the registry: the scheduled freeze time.
+- Each generation has its own account address.
+- Only primitive data crosses into another generation's code, with calls both ways.
+- A probe that throws means "unknown", never "none".
+- Production refuses stub refund circuits.
+- Migration records store their coordinates (portal, recipient, asset) and verify them on every pass. Sent operation bytes are stored, because proofs are not deterministic and a re-send must be byte-identical.
+- A retired generation's history rebuilds only with its own code, and needs the passkey public key and an archive node.
+
+**Product and copy**
+- Copy moves verbatim. Every existing string is human-vetted, so never reword it. New strings for new states are marked proposed.
+- CLAUDE.md style applies: "funds", not "money"; US spelling; an undone transaction is "reverted".
+- Background work shows in the notification area. Follow the Figma mockups and add no new surfaces.
+
+## Tests
+
+- Unit tests run in node, cover engine logic only (stores, selectors, reducers, pipelines), and use in-memory fakes of the public interfaces.
+- Every fake has a contract test that runs the same cases against the real implementation.
+- Banned:
+  - `vi.mock` of `@obsidion/*`, `src/` modules, the design system or the router;
+  - tests that read source files;
+  - asserting copy text;
+  - snapshots;
+  - test files over 600 lines.
+- When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
+- The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
+
+## Process
+
+- **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (inputs given when a store is built, `kv.batch`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
+
+- Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
+- Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
+- Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
+- PRs are drafts (`gh pr create --draft`).
+- Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
+
+## Report back with
+
+1. What changed, per PR.
+2. LOC delta for source and tests separately, from `scripts/slice-loc.mjs`.
+3. Every invariant above your change touched, and how it is preserved.
+4. Any behavior change. It must match one the task approves; otherwise you should have stopped.
+5. What failed or was not run, with the output.
