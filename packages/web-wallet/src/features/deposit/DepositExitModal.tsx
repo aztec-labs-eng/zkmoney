@@ -137,7 +137,7 @@ export function DepositExitModal({
   sweepable?: boolean
   /** A token named in Settings, with its balance at the address; the sheet recovers it. */
   stranded?: { token: SipaFundingToken; balance: string }
-  /** A recovery confirmed in `hash`. */
+  /** Called with the recovery's hash once its receipt confirms it; never after a sweep. */
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {

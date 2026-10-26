@@ -83,7 +83,10 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
   "not-cancellable": panelCopy.notCancellable,
 }
 
-/** The recovery's read refused; its message is the Settings recovery's own, written for the user. */
+/**
+ * The read before the recovery sheet opens failed. Its message comes from the Settings recovery and
+ * is written for the user, so the panel shows it as is.
+ */
 class RecoveryReadError extends Error {}
 
 function failureLine(error: unknown): string {

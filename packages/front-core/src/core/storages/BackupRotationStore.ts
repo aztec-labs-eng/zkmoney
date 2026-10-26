@@ -165,7 +165,10 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
   }
 }
 
-/** The deposit address's CREATE2 origin: what the account's recovery deploys and signs over with the salt. */
+/**
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the user-op
+ * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
+ */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
   factories: { sipaFactory: Address; accountFactory: Address },

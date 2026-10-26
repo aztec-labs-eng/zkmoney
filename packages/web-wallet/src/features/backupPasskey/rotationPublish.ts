@@ -20,9 +20,9 @@ export interface RotationDepositInput {
 }
 
 /**
- * The deposit address's rail record, with the origin its recovery deploys and signs over: the
- * account recovers it with the salt the rail record keeps. A record written without the origin
- * gains it, whether or not the attempt still holds the salt.
+ * Writes the deposit address's rail record with the origin its recovery needs
+ * (`rotationDepositOrigin`); the rail record keeps the salt. A record written without the origin
+ * gains it, even after the attempt dropped its own salt.
  */
 export async function seedRotationDeposit(input: RotationDepositInput): Promise<SIPADepositRecord> {
   const { plan, rotation } = input.record

@@ -135,7 +135,10 @@ export interface RotationL1 {
   sipaBalance(sipa: Address, at?: "finalized" | "latest"): Promise<bigint>
   /** The deposit address's sweep since `fromBlock`, if one ran. */
   sweep(sipa: Address, fromBlock: number): Promise<SweepSeen | undefined>
-  /** The latest transfer out of the deposit address since `fromBlock` with no sweep in its transaction: a recovery. */
+  /**
+   * The latest transfer out of the deposit address since `fromBlock` in a transaction with no sweep.
+   * Only a sweep or a recovery moves tokens out, so it is a recovery.
+   */
   recovery(sipa: Address, fromBlock: number): Promise<Hex | undefined>
   /** Whether the portal shows the withdrawal spent at the finalized block. */
   releaseFinal(withdrawalId: string): Promise<boolean>
@@ -1025,7 +1028,8 @@ async function resumeOnce(
   record: BackupRotationRecord,
 ): Promise<FlowResult | typeof MOVED> {
   let current = record
-  // A damaged record whose money was recovered only ends, so it is not judged again.
+  // A damaged record with a recovery noted skips the check: it would fail again and return before the
+  // record can end at `recovered`.
   const rotation = current.attention === "corrupt" && current.recovery ? undefined : whole(current)
   if (rotation) {
     let verdict: PersistedRotationVerdict
@@ -1129,9 +1133,10 @@ async function resumeOnce(
 /**
  * A parked record returns to the phase it left when the reason has passed: the route paying again,
  * a late sweep, money gone from the deposit address, nothing left to land there. Money gone by a
- * recovery ends the attempt at `recovered` instead, unless its change ran anyway. A finished attempt
- * stays parked while money may sit there, with nothing run twice; a paused move and a corrupt
- * record wait for the user.
+ * recovery ends the attempt at `recovered` instead, unless the signed change ran anyway: then the
+ * backup is installed and the attempt goes on. A finished attempt stays parked while money may sit
+ * there, with nothing run twice. A paused move waits for the user; a corrupt record waits until its
+ * money is recovered.
  */
 async function resumeAttention(
   deps: RotationFlowDeps,
@@ -1154,7 +1159,7 @@ async function resumeAttention(
     case "stranded": {
       if (finished) return strandedStanding(deps, record, suspended)
       if (await nothingLanding(deps, record)) {
-        // A recovery this wallet did not see confirm is read from the chain.
+        // No recovery is noted when the tab closed before its receipt: read it from the chain.
         const recovery = record.recovery ?? (await recoverySeen(deps, record))
         const rotation = whole(record)
         const live = recovery && rotation ? await readFundability(deps, rotation) : undefined
@@ -1185,7 +1190,8 @@ async function resumeAttention(
       return { record: await rerootRotation(deps, installed) }
     }
     case "corrupt": {
-      // A damaged record is never re-rooted: once its money is recovered, ending it is the way out.
+      // A damaged record never moves on, and cancelling refuses it over a funding, so it would block
+      // every new add: once its money is recovered, end it.
       if (!record.recovery || finished) return { record }
       if (!(await nothingLanding(deps, record))) return { record, wait: "recovery" }
       return { record: await save(deps, record, endRecovered(record, record.recovery)) }
@@ -1206,7 +1212,10 @@ async function recoverySeen(
   return txHash && { txHash }
 }
 
-/** The attempt ends at `recovered`: with nothing left to land, the signed change, the envelope and the salt leave the record. */
+/**
+ * Ends the attempt at `recovered`. Callers check that nothing can land first, so `stripSettled`
+ * drops the salt along with the signature and the envelope.
+ */
 const endRecovered =
   (record: BackupRotationRecord, recovery: NonNullable<BackupRotationRecord["recovery"]>): Patch =>
   (c) =>
@@ -1257,7 +1266,8 @@ async function lateFunding(
   if (!sipa) return { record }
   const held = inFlight(record) || record.unswept || (await depositHeld(deps, sipa))
   if (!held) return { record }
-  // An earlier recovery is history: what sits there now has yet to be recovered.
+  // Drop the earlier recovery: kept, it would read as sent for this new money and end the new park on
+  // the old transaction.
   return {
     record: await save(deps, record, (c) =>
       unmoved(c, record) ? { ...attention(c, "stranded"), recovery: undefined } : null,
@@ -1265,14 +1275,18 @@ async function lateFunding(
   }
 }
 
-/** Whether the user may send the deposit address's money back out: stranded, or damaged with a funding that may have landed. */
+/**
+ * Whether the user may send the deposit address's money back out: from a stranded record, or a
+ * damaged one that cannot be cancelled. A damaged record that can be cancelled is started over.
+ */
 const recoverable = (record: BackupRotationRecord) =>
   record.phase === "attention" &&
   (record.attention === "stranded" || (record.attention === "corrupt" && !cancellable(record)))
 
 /**
- * Keeps the L1 transaction that sent the deposit address's money back out on a parked attempt. A
- * resume ends the attempt once nothing can land there and nothing is held.
+ * Keeps the L1 transaction that sent the deposit address's money back out on a parked attempt. The
+ * attempt stays parked until the recovery is final: a resume ends it once nothing can land and the
+ * finalized block shows nothing held.
  */
 export async function noteRecovery(
   deps: Pick<RotationFlowDeps, "store" | "now">,

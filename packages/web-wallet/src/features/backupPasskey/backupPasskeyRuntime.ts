@@ -167,7 +167,10 @@ export async function buildBackupAddDeps(input: {
 export interface BackupFlowDeps extends RotationFlowDeps {
   /** The change for the record's backup, priced and planned over the chain now. */
   prepare(record: BackupRotationRecord): Promise<SignInput>
-  /** The deposit address's rail record and the fee token it holds, for the Settings recovery. */
+  /**
+   * Writes the recovery origin on the deposit address's rail record if it lacks one, then reads the
+   * fee token held there, for the Settings recovery sheet.
+   */
   strandedDeposit(record: BackupRotationRecord): Promise<StrandedToken>
 }
 
@@ -294,7 +297,11 @@ export async function buildBackupFlowDeps(input: {
     if (!seen) throw new Error("the deposit address read did not complete")
     return seen
   }
-  /** The factory that predicts `owner` from this session's bootstrap key, as the recovery checks it. */
+  /**
+   * The account factory the origin names. `recoverDeposit` refuses unless it predicts `owner` from
+   * this session's bootstrap key, and the tuple's factory does not predict an account an earlier
+   * generation's factory made.
+   */
   const ownerFactory = async (): Promise<Address> => {
     const bootstrap = deriveBootstrapKey(keys.secretKey).address
     const predicts = (factory: Address) =>
