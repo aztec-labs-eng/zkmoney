@@ -1578,7 +1578,7 @@ describe("recovery", () => {
     expect(deps.verify).toHaveBeenCalled()
   })
 
-  it("installs a change that ran anyway once its money is gone, never ending it", async () => {
+  it("installs a change that ran anyway once its money is gone, instead of ending it at recovered", async () => {
     const { deps, store } = await stranded({ balance: 0n }, { recovery: { txHash: RECOVERY } })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
     const record = (await resumeRotation(deps, (await store.get(OWNER))!)).record
@@ -1600,6 +1600,23 @@ describe("recovery", () => {
     const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
     expect(deps.verify).toHaveBeenCalledTimes(0)
+  })
+
+  it("ends a damaged record whose recovery confirmed after the tab closed, re-checking until it is final", async () => {
+    const { deps, store, world } = await stranded({}, { attention: "corrupt" })
+    const parked = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "corrupt" })
+    expect(parked.wait).toBeUndefined()
+    world.recovery = RECOVERY
+    balances(deps, 0n, 1400n)
+    expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({
+      record: { phase: "attention", attention: "corrupt" },
+      wait: "recovery",
+    })
+    balances(deps, 0n, 0n)
+    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(deps.verify).not.toHaveBeenCalled()
   })
 
   it("notes a recovery only on an attempt parked over its money", async () => {

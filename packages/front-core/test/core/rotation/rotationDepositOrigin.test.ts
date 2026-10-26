@@ -1,6 +1,6 @@
 /**
- * A stranded rotation's deposit address goes back out through the account recovery: the origin a
- * rotation's record yields must pass that recovery's own checks and deploy the user-op clone.
+ * A stranded rotation's funding leaves through the account recovery: the origin a rotation's record
+ * yields must pass that recovery's own checks and deploy the user-op clone.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"

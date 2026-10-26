@@ -1028,9 +1028,9 @@ async function resumeOnce(
   record: BackupRotationRecord,
 ): Promise<FlowResult | typeof MOVED> {
   let current = record
-  // A damaged record with a recovery noted skips the check: it would fail again and return before the
-  // record can end at `recovered`.
-  const rotation = current.attention === "corrupt" && current.recovery ? undefined : whole(current)
+  // A damaged record is not checked again: the check reads the same record and keys, so it would fail
+  // again and return before the record can end at `recovered`.
+  const rotation = current.attention === "corrupt" ? undefined : whole(current)
   if (rotation) {
     let verdict: PersistedRotationVerdict
     try {
@@ -1159,12 +1159,13 @@ async function resumeAttention(
     case "stranded": {
       if (finished) return strandedStanding(deps, record, suspended)
       if (await nothingLanding(deps, record)) {
-        // No recovery is noted when the tab closed before its receipt: read it from the chain.
         const recovery = record.recovery ?? (await recoverySeen(deps, record))
-        const rotation = whole(record)
-        const live = recovery && rotation ? await readFundability(deps, rotation) : undefined
-        if (recovery && live !== "applied" && live !== "applied-pending") {
-          return { record: await save(deps, record, endRecovered(record, recovery)) }
+        if (recovery) {
+          const rotation = whole(record)
+          const live = rotation ? await readFundability(deps, rotation) : undefined
+          if (live !== "applied" && live !== "applied-pending") {
+            return { record: await save(deps, record, endRecovered(record, recovery)) }
+          }
         }
         return resumeRotation(
           deps,
@@ -1192,16 +1193,23 @@ async function resumeAttention(
     case "corrupt": {
       // A damaged record never moves on, and cancelling refuses it over a funding, so it would block
       // every new add: once its money is recovered, end it.
-      if (!record.recovery || finished) return { record }
+      if (finished) return { record }
+      // Read the recovery before the balance: the panel re-checks a damaged record only while this
+      // returns a `wait`, so a recovery still settling must return one.
+      const recovery = record.recovery ?? (await recoverySeen(deps, record))
+      if (!recovery) return { record }
       if (!(await nothingLanding(deps, record))) return { record, wait: "recovery" }
-      return { record: await save(deps, record, endRecovered(record, record.recovery)) }
+      return { record: await save(deps, record, endRecovered(record, recovery)) }
     }
     default:
       return { record }
   }
 }
 
-/** The recovery's L1 transaction, read from the chain. */
+/**
+ * The recovery's L1 transaction, read from the chain: none is noted when the tab closed before its
+ * receipt.
+ */
 async function recoverySeen(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
@@ -1288,7 +1296,7 @@ export const recoverable = (record: BackupRotationRecord): boolean =>
 /**
  * Keeps the L1 transaction that sent the deposit address's money back out on a parked attempt. The
  * attempt stays parked until the recovery is final: a resume ends it once nothing can land and the
- * finalized block shows nothing held.
+ * address holds nothing.
  */
 export async function noteRecovery(
   deps: Pick<RotationFlowDeps, "store" | "now">,
