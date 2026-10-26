@@ -72,15 +72,18 @@ export function markOldHoldingsRead(account: string): void {
 const fundsKey = (account: string) =>
   `webwallet.upgradeMovesFunds/${pinned()}/${account.toLowerCase()}`
 
-/** Whether the last check that answered for `account` offered an upgrade that moves funds. */
-export function upgradeMovedFunds(account: string): boolean {
-  return walletStorage.getItem(fundsKey(account)) === "1"
+/**
+ * Whether the last check that answered for `account` in this browser offered an upgrade that moves
+ * funds; undefined when none answered.
+ */
+export function upgradeMovedFunds(account: string): boolean | undefined {
+  const mark = walletStorage.getItem(fundsKey(account))
+  return mark === null ? undefined : mark === "1"
 }
 
 export function markUpgradeMovesFunds(account: string, moves: boolean): void {
   if (upgradeMovedFunds(account) === moves) return
-  if (moves) walletStorage.setItem(fundsKey(account), "1")
-  else walletStorage.removeItem(fundsKey(account))
+  walletStorage.setItem(fundsKey(account), moves ? "1" : "0")
 }
 
 /** Nothing can be read in this page, such as with the wallet locked: Home shows what it has. */
