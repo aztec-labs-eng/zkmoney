@@ -7,6 +7,9 @@ note.md
 temp.md
 dist
 dest
+vendor/oxide/yarn-project/*/tsconfig.build.json
+vendor/oxide/yarn-project/*/tsconfig.export.json
+vendor/oxide/yarn-project/*/tsconfig.wallet-build.json
 .env
 # Local-only env files for compose stack (e.g. .env.dev, .env.local, .env.testnet).
 # Keep .env.example tracked (negation below).
@@ -21,6 +24,8 @@ dest
 .tsbuildinfo
 .eslintcache
 *.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/*.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/cabundle/*.pem
 *.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
@@ -121,6 +126,3 @@ ds-bundle/
 
 packages/web-wallet-desktop/config/mainnet.env
 !**/.env.mainnet.example
-
-# scripts/build-oxide-tee.mjs writes this file, because Oxide does not supply one.
-vendor/oxide/yarn-project/telemetry/tsconfig.build.json

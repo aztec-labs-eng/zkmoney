@@ -2,7 +2,7 @@ import { decode } from '/mnt/user-data/alvaro/oxide_poc/aztec_packages/noir/noir
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
-const URL = process.env.ENCLAVE_URL ?? 'http://localhost:8080/rpc';
+const URL = process.env.ENCLAVE_URL ?? 'http://23.20.223.75:8080/rpc';
 const OUT = process.env.OUT ?? '/tmp/sample-attestation';
 
 mkdirSync(`${OUT}/cabundle`, { recursive: true });

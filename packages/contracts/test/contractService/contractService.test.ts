@@ -143,7 +143,7 @@ describe("ContractService", () => {
       updatedAt: "2026-06-30T14:36:14.825Z",
       portal: PROD_PORTAL,
       l2Token: "0x095dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
-      enclaveUrl: "https://enclave.example/rpc",
+      enclaveUrl: "http://54.144.26.3:8080/rpc",
       rollupVersion: "4127419662",
       chainId: "1",
       plainWithdrawalExecutor: "0x1111111111111111111111111111111111111111",

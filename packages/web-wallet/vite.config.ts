@@ -9,7 +9,7 @@ import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.j
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { bbWasmAsset } from "./bbWasmAsset.js"
 import { resolveBuildCommit } from "./buildCommit.js"
-import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
+import { desktopMaintenanceGuard, desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { l1RpcCapability } from "./l1RpcCapability.js"
 import { nativePasskeyLock } from "./nativePasskeyLock.js"
 import { slimArtifactsIfAsked } from "./slimArtifacts.js"
@@ -212,6 +212,7 @@ export default defineConfig(({ mode }) => {
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       desktopSettingsGuard(),
+      desktopMaintenanceGuard(),
       l1RpcCapability(),
       socialPreview(env),
       nativePasskeyLock(),

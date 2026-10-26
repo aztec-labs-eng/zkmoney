@@ -2,7 +2,7 @@
 
 At viewport widths up to 640px, the shell header is the `TagSearchBar` pill beside the notification bell and the menu button. A tab bar with Home and the four payment actions sits fixed above the browser bar on every phone route that keeps the shell header. The menu head is the identity pill, which carries Share @tag and the one-tap way home, beside Close menu. Search lookup, contact verification and navigation use the existing contacts implementation.
 
-The composition follows the Mobile nav section: Home, Home with cards, and Home with the menu open. The frames are 402×879; their wallet content region is 402×678 (Home begins at y=123; Menu at y=124). Browser controls are outside the app. Runtime sizing never subtracts their height.
+The composition follows the [Mobile nav](https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=11756-64098) section: Home, Home with cards, and Home with the menu open. The frames are 402×879; their wallet content region is 402×678 (Home begins at y=123; Menu at y=124). Browser controls are outside the app. Runtime sizing never subtracts their height.
 
 ## Page interfaces
 

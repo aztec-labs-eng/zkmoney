@@ -39,7 +39,7 @@ profiling build pointed at the staging tier — the recipe in the package
 
 ```shell
 export ACCOUNT_SERVICE_TARGET=https://account.staging.zk.money
-export ENCLAVE_TARGET=<enclave-url>
+export ENCLAVE_TARGET=http://100.58.229.205:8080
 VITE_PROFILER=true pnpm build && pnpm preview --port 5173 --strictPort
 ```
 

@@ -10,11 +10,11 @@
     }
   },
   "scripts": {
+    "check": "node check.mjs",
     "check:artifact": "node build.mjs",
     "test": "node --test *.test.mjs"
   },
   "engines": {
     "node": ">=20.10.0"
-  },
-  "license": "MIT"
+  }
 }

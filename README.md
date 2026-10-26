@@ -1,6 +1,6 @@
 # zk.money wallet
 
-Source of the zk.money web wallet and the zk.money Desktop app. This tree builds the release that runs on mainnet today: config profile `prod-v5`, Oxide label v6 (Oxide commit `20fcd8093`), Aztec `5.2.0`.
+Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST.json` records the private source commit and the exact Oxide pin used for this export. This candidate has not been released. Aztec is pinned to `5.2.0`.
 
 ## Layout
 
@@ -63,6 +63,8 @@ ENV_FILE=config/mainnet.env SKIP_MONOREPO_BUILD=1 pnpm build:web
 pnpm start                  # run from source
 pnpm dist:mac               # or dist:linux, dist:win
 ```
+
+Desktop builds exclude the hosted wallet's maintenance page, scheduled action freeze, and maintenance notice. A frozen on-chain portal still permits only refund withdrawals.
 
 The installers are in `packages/web-wallet-desktop/dist`. They are not signed. macOS shows a Gatekeeper warning for an unsigned app.
 

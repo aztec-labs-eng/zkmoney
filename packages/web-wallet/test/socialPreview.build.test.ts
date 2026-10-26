@@ -3,7 +3,7 @@
  * The plugin through a real, minimal `vite build` of the wallet's own index.html: the card must be
  * in the HTML a crawler fetches, after vite's HTML pass has injected the bundle's tags.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build, createServer, type Rollup } from "vite"
@@ -18,7 +18,7 @@ const PAY = ROUTE_PAGES["pay.html"]
 let root: string
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "social-preview-"))
+  root = realpathSync(mkdtempSync(join(tmpdir(), "social-preview-")))
   mkdirSync(join(root, "src"))
   writeFileSync(join(root, "src/boot.tsx"), 'document.body.dataset.booted = "yes"\n')
   writeFileSync(join(root, "index.html"), INDEX_HTML)

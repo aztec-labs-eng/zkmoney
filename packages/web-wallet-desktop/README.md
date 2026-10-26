@@ -3,9 +3,10 @@
 An Electron launcher that lets a user run the zk.money web wallet entirely on their own machine,
 with the passkeys they registered on the hosted wallet still working.
 
-This README is for developers building and releasing the app. The user guide is at
-https://download.zk.money/docs/desktop and the explanation of the local origin is at
-https://download.zk.money/docs/how-it-works.
+This README is for developers building and releasing the app. The user-facing docs live with the
+download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
+(published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
+(published at `/docs/how-it-works`). Edits there go live on the next page deploy.
 
 ## How it works
 
@@ -34,10 +35,12 @@ launched profile.
 ## Build & run
 
 Not a pnpm workspace member (own npm lockfile — keeps the Electron download out of root `pnpm i`).
+The repo root declares npm workspaces over `packages/*`, so plain `npm install` here would climb to
+the root and choke on `workspace:*` deps — use the flag (or `npm run setup`):
 
 ```shell
 cd packages/web-wallet-desktop
-npm install
+npm install --workspaces=false
 
 # Bundle the wallet (full monorepo chain: contracts → front-core → vite build).
 # The committed config targets the LOCAL SANDBOX (web-wallet's own env.ts defaults),
@@ -101,7 +104,8 @@ The app is meant to keep working when zk.money's hosting is down, so the endpoin
 degrade in these ways:
 
 - **Ethereum RPC, Aztec node (plus its API key), and enclave URLs — the wallet's own endpoint editor.**
-  The wallet keeps them in this Chrome profile's storage, exactly as on the web, and every place the web wallet offers its editor works
+  The wallet keeps them in this Chrome profile's storage, exactly as on the web
+  (`docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
   here too: Settings, the pill and card link before sign-in, and "Change endpoints" on a boot error.
   The launcher neither stores nor injects them; endpoint keys an earlier release saved in
   `endpoints.json` are ignored and dropped on the next save, so users re-enter them once. None of
@@ -232,12 +236,12 @@ earlier approval can still send after a refusal or supersede, so its reported ha
 `window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
 without it.
 
-To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different.
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
 
 ## Security notes
 
-User-facing caveats (single window, per-profile state, per-platform passkey availability) are in the
-user guide. The developer-relevant ones:
+User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
+`desktop-download-web/content/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -255,4 +259,93 @@ user guide. The developer-relevant ones:
 
 ## Releasing
 
-The root [README](../../README.md#desktop-releases) describes the release workflow, `.github/workflows/release-desktop.yml`. The comment at the top of the workflow lists the signing secrets.
+`.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
+`WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
+macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file,
+electron-updater's `latest*.yml` metadata, and the docs site's own `content/desktop.md` and
+`content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
+pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
+down with the rest of zk.money.
+Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
+`WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+
+**GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
+either from the releases page directly or through the download page's stable permalinks
+(`releases/latest/download/<asset>`), which work because the artifact names carry no version:
+`zkmoney-desktop-mac-arm64.dmg`/`.zip` and `zkmoney-desktop-mac-x64.dmg`/`.zip`,
+`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x86_64.AppImage` (package.json
+`build.*.artifactName`). Those names and the repo slug are the permanent public contract — the
+download page embeds them, and once auto-update ships every installed app polls them — so treat
+renaming either like changing the passkey RP ID. The `${arch}` half of a name is pinned by the
+explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot drift when a
+`*-latest` runner label moves to a different architecture.
+
+**Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
+`releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
+staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
+updaters never see it — testers install it from the release page itself. A hyphenated tag
+(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
+publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
+pre-release.
+
+**macOS signing + notarization** activates automatically when these repo secrets exist (absent →
+deterministic unsigned build, so releases never block on credentials):
+
+| Secret                                | Value                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DESKTOP_MAC_CSC_LINK`                | base64 of the Developer ID Application `.p12` (export from the team's Apple Developer account — a different certificate type from the iOS distribution cert) |
+| `DESKTOP_MAC_CSC_KEY_PASSWORD`        | the `.p12` password                                                                                                                                          |
+| `DESKTOP_APPLE_ID`                    | Apple ID on the team (enables notarization)                                                                                                                  |
+| `DESKTOP_APPLE_APP_SPECIFIC_PASSWORD` | app-specific password for that Apple ID                                                                                                                      |
+| `DESKTOP_APPLE_TEAM_ID`               | the team id (`YL5MS3Z639`)                                                                                                                                   |
+
+With only the first two set, builds are signed but not notarized; all five gives sign + notarize +
+staple.
+
+**Windows signing (Azure Trusted Signing)** is wired the same way — it activates when all six of
+these secrets exist and builds unsigned when the first is absent (a partial set fails the build
+rather than shipping unsigned by accident):
+
+| Secret                                   | Value                                                                                   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `DESKTOP_WIN_AZURE_TENANT_ID`            | Entra tenant id of the Azure subscription                                               |
+| `DESKTOP_WIN_AZURE_CLIENT_ID`            | service principal with the Trusted Signing Certificate Profile Signer role              |
+| `DESKTOP_WIN_AZURE_CLIENT_SECRET`        | that service principal's client secret                                                  |
+| `DESKTOP_WIN_AZURE_ENDPOINT`             | the Trusted Signing account's region endpoint, e.g. `https://eus.codesigning.azure.net` |
+| `DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT` | the Trusted Signing account name                                                        |
+| `DESKTOP_WIN_AZURE_CERT_PROFILE`         | the certificate profile name inside that account                                        |
+
+The code side is complete; what remains is procurement (see Follow-ups): an Azure subscription with
+a Trusted Signing account, and Microsoft's identity validation of the legal entity — that validation
+is also what determines the certificate's publisher name.
+
+### One-time enablement runbook
+
+Everything needed to turn releases on. No infrastructure, no cloud accounts — the repo being
+**public** is the one hard prerequisite (release assets on a private repo aren't anonymously
+downloadable).
+
+1. **GitHub settings** (Settings → Secrets and variables → Actions): set the repo variable
+   `WEB_WALLET_DESKTOP_RELEASE_ENABLED` to `true`, and make sure the `WEB_WALLET_*` build vars and
+   secrets used by `deploy-web-wallet.yml` exist (the desktop bundle bakes the same tier). Signing
+   is optional and independently switchable — the macOS and Windows secret tables above; unsigned
+   releases still ship.
+2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish
+   (pre-release for the staging channel, full release for prod). That's the whole pipeline.
+
+**The download page is optional and can come later.** Users can be pointed straight at the GitHub
+releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain
+are a separate one-time setup documented in `packages/desktop-download-web/README.md` ("Deploy" →
+one-time setup); until then its deploy workflow skips PR previews with a notice and nothing blocks.
+A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
+on the Vercel project — no AWS) and not set up yet.
+
+One maintenance note: the download-verification commands live in two places —
+`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
+and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
+
+## Follow-ups
+
+- auto-update via electron-updater’s GitHub provider (the releases already attach `latest*.yml`, so
+  releases shipped before the updater still count as update targets; viable for macOS once signing
+  secrets are configured).

@@ -93,11 +93,15 @@ jobs:
 
       - run: pnpm build-contracts
 
-      - name: Build the wallet dependencies
+      - run: pnpm build:web-deps
         env:
-          # The wallet proves frozen-deployment refunds with these circuits and refuses a stub.
           OXIDE_REFUND_CIRCUITS: required
-        run: pnpm build:web-deps
+
+      - run: pnpm --filter @obsidion/web-wallet typecheck
+
+      - run: >-
+          pnpm --filter @obsidion/web-wallet test
+          test/upgradeFreeze.test.ts test/actionGate.test.ts test/desktopSettingsGuard.build.test.ts
 
       - name: Build wallet bundle
         env:

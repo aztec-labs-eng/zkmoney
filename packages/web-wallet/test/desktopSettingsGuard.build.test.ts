@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build, type Rollup } from "vite"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { desktopSettingsGuard } from "../desktopSettingsGuard"
+import { desktopMaintenanceGuard, desktopSettingsGuard } from "../desktopSettingsGuard"
 
 const SCREEN = "SETTINGS_SCREEN_MARKER"
 
@@ -28,14 +28,19 @@ async function buildEntry(entry: string) {
   const root = mkdtempSync(join(tmpdir(), "desktop-settings-guard-"))
   try {
     mkdirSync(join(root, "src/desktopSettings"), { recursive: true })
+    mkdirSync(join(root, "src/ui"), { recursive: true })
+    mkdirSync(join(root, "maintenance"), { recursive: true })
     writeFileSync(join(root, "bridge.js"), 'export const PATH = "/desktop-settings"\n')
     writeFileSync(join(root, "src/desktopSettings/index.js"), `export default () => "${SCREEN}"\n`)
+    writeFileSync(join(root, "src/upgradeFreeze.ts"), 'export default () => "FREEZE_MARKER"\n')
+    writeFileSync(join(root, "src/ui/MaintenanceNotice.tsx"), 'export default "NOTICE_MARKER"\n')
+    writeFileSync(join(root, "maintenance/maintenance.html"), "<p>MAINTENANCE_MARKER</p>\n")
     writeFileSync(join(root, "entry.js"), entry)
     const result = (await build({
       root,
       configFile: false,
       logLevel: "silent",
-      plugins: [desktopSettingsGuard()],
+      plugins: [desktopSettingsGuard(), desktopMaintenanceGuard()],
       build: {
         write: false,
         lib: { entry: join(root, "entry.js"), formats: ["es"], fileName: () => "entry.js" },
@@ -70,5 +75,37 @@ describe("desktopSettingsGuard through vite build", () => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "true")
     expect(await buildEntry(ROUTED)).toContain(SCREEN)
     expect(await buildEntry(EAGER)).toContain(SCREEN)
+  })
+})
+
+describe("desktopMaintenanceGuard through vite build", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  const modules = [
+    "./src/upgradeFreeze.ts",
+    "./src/ui/MaintenanceNotice.tsx",
+    "./maintenance/maintenance.html?raw",
+  ]
+
+  it.each(modules)("rejects a desktop build carrying %s", async (module) => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    await expect(buildEntry(`import value from "${module}"; export default value`)).rejects.toThrow(
+      /web maintenance in a desktop build/,
+    )
+  })
+
+  it.each(modules)("allows web maintenance in a web build: %s", async (module) => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "")
+    expect(await buildEntry(`import value from "${module}"; export default value`)).toContain("MARKER")
+  })
+
+  it("drops a web-only maintenance import from a desktop build", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    const code = await buildEntry(`
+      export default import.meta.env.VITE_DESKTOP_BUILD !== "true"
+        ? () => import("./src/upgradeFreeze.ts")
+        : "wallet"
+    `)
+    expect(code).not.toContain("FREEZE_MARKER")
   })
 })
