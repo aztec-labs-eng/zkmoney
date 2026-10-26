@@ -199,13 +199,13 @@ let
         allowedReferences = [ ];
       }
       # The verification key as <name>.vk beside the artifact, for the host to pin. The script resolves bb.js from
-      # the node_modules beside it.
+      # the node_modules beside it. Capped as on the host: Barretenberg has hung deriving it.
       // lib.optionalAttrs vk {
         postBuild = ''
           mkdir -p "$NIX_BUILD_TOP/vk" $out
           cp ${generateVk} "$NIX_BUILD_TOP/vk/generate-vk.mjs"
           ln -s ${aztec}/node_modules "$NIX_BUILD_TOP/vk/node_modules"
-          node "$NIX_BUILD_TOP/vk/generate-vk.mjs" --circuit ${package} --in target/${package}.json \
+          timeout 15m node "$NIX_BUILD_TOP/vk/generate-vk.mjs" --circuit ${package} --in target/${package}.json \
             --vk-out $out/${package}.vk
         '';
       }
