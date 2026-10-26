@@ -25,13 +25,14 @@ let
   coordinate =
     dep:
     let
-      path = lib.splitString "/" (lib.last (lib.splitString "://" (lib.removeSuffix "/" dep.git)));
+      clone = gitKey dep;
+      path = lib.splitString "/" clone;
       repoName = lib.removeSuffix ".git" (lib.elemAt path 2);
     in
     assert lib.assertMsg (lib.head path == "github.com") "nargo git dependency ${dep.git} is not on GitHub";
     {
-      key = "${gitKey dep}:${dep.directory or ""}";
-      gitKey = gitKey dep;
+      key = "${clone}:${dep.directory or ""}";
+      gitKey = clone;
       directory = dep.directory or "";
       owner = lib.elemAt path 1;
       repo = repoName;
@@ -40,15 +41,13 @@ let
       sparseCheckout = lib.optional (lib.elem repoName [ "aztec-packages" "aztec-node" ]) "noir-projects";
     };
 
+  # The git dependencies a node's directory names, read from its locked clone.
+  gitsIn = node: (closure (fetchGitDep lock.${node.gitKey}) node.directory).gits;
+
   # One node per (clone, directory), since two directories of one clone can name different dependencies.
   reached = builtins.genericClosure {
     startSet = map coordinate (lib.unique (lib.concatMap (dir: (closure repo dir).gits) (builtins.fromJSON dirs)));
-    operator =
-      node:
-      if lock ? ${node.gitKey} then
-        map coordinate (closure (fetchGitDep lock.${node.gitKey}) node.directory).gits
-      else
-        [ ];
+    operator = node: if lock ? ${node.gitKey} then map coordinate (gitsIn node) else [ ];
   };
   byClone = lib.groupBy (node: node.gitKey) reached;
 in
@@ -65,10 +64,7 @@ in
       lock.${key}
       // {
         deps = lib.sort lib.lessThan (
-          lib.unique (
-            lock.${key}.deps or [ ]
-            ++ lib.concatMap (node: map gitKey (closure (fetchGitDep lock.${key}) node.directory).gits) nodes
-          )
+          lib.unique (lock.${key}.deps or [ ] ++ lib.concatMap (node: map gitKey (gitsIn node)) nodes)
         );
       }
     ) byClone;

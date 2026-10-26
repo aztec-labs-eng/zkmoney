@@ -64,6 +64,9 @@ build() {
     echo "noir-nix: warning: the build succeeded but pushing it to the Nimbus cache failed" >&2
 }
 
+# The hash a fixed-output fetch got, from the mismatch error on stdin.
+got_hash() { grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' | grep -oE 'sha256-.+'; }
+
 # The npm dependencies' hash: lock.json's when the fetch still matches it, else the one the fetch gets.
 npm_deps_hash() {
   local recorded log
@@ -73,7 +76,7 @@ npm_deps_hash() {
       in c.aztecNpmDeps (if recorded == \"\" then c.lib.fakeHash else recorded)" 2>&1)"; then
     echo "$recorded"
   else
-    grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' <<<"$log" | grep -oE 'sha256-.+' || {
+    got_hash <<<"$log" || {
       echo "$log" >&2
       exit 1
     }
@@ -101,8 +104,7 @@ lock() {
     [ -n "$missing" ] || break
     while read -r entry; do
       echo "noir-nix: hashing $entry" >&2
-      hash="$(nix-build --no-out-link --argstr entry "$entry" -E "$probe" 2>&1 |
-        grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' | grep -oE 'sha256-.+')" || true
+      hash="$(nix-build --no-out-link --argstr entry "$entry" -E "$probe" 2>&1 | got_hash)" || true
       [ -n "$hash" ] || {
         echo "noir-nix: could not fetch $entry" >&2
         exit 1
