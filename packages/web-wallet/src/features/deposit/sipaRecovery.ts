@@ -283,6 +283,8 @@ export interface DesktopBridgeChannelParams {
    * is the withdrawal's own recipient, which takes the relayer tip.
    */
   destination: Address
+  /** The only account the helper page may pay from. */
+  from?: Address
   chainId: number
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
@@ -300,7 +302,7 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
       params.onStage?.("awaiting-browser")
       return submitViaDesktopBridge({
         onHelperOpened: params.onHelperOpened,
-        tx: { to, data, chainId: params.chainId },
+        tx: { from: params.from, to, data, chainId: params.chainId },
         display: {
           title: params.display.title,
           lines: [...params.display.lines, ["Network", l1ChainFor(params.chainId).name]],
@@ -437,6 +439,7 @@ async function recoveryDeployment(
       ...config.oxideProfile,
       network: config.network,
       publicClient,
+      sourcePortals: new Set(config.sourceRollupNodes?.keys()),
     })
     for (const candidate of [tuple, ...historic]) {
       if (

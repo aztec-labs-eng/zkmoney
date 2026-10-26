@@ -67,8 +67,11 @@ function terminalPhaseForItem(item: BridgeActivityItem): TerminalBridgePhase | n
  * What a deposit's live row says it is waiting on; undefined for one not yet funded, parked, or
  * settled, where a spinner would claim progress that is not happening.
  */
-export function sipaDepositInflightLabel(record: SIPADepositRecord): string | undefined {
-  return depositPhaseCopy(record).live
+export function sipaDepositInflightLabel(
+  record: SIPADepositRecord,
+  portalFrozen = false,
+): string | undefined {
+  return depositPhaseCopy(record, { portalFrozen }).live
 }
 
 /** Phases a rebuilt withdrawal sits in until the tracker has seen its L1 release. */
@@ -85,7 +88,7 @@ const UNRELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
  * record rebuilt from chain starts at the burn: its release was never observed here, so until the
  * tracker sees it spent on L1 a live row would report an old, settled withdrawal as in progress.
  */
-function inflightLabel(item: BridgeActivityItem): string | undefined {
+function inflightLabel(item: BridgeActivityItem, portalFrozen: boolean): string | undefined {
   if (item.kind === "bridge.sipaDeposit" && sipaReasonShown(item.processing, item.record)) {
     return SIPA_PROCESSING_COPY[item.processing.reason.kind].short
   }
@@ -101,7 +104,7 @@ function inflightLabel(item: BridgeActivityItem): string | undefined {
       ? undefined
       : WITHDRAWAL_PHASE_COPY[item.record.phase].live
   }
-  return sipaDepositInflightLabel(item.record)
+  return sipaDepositInflightLabel(item.record, portalFrozen)
 }
 
 /**
@@ -361,6 +364,8 @@ export interface BridgeNotificationOptions {
    * it forever beside the completion row.
    */
   liveRows?: boolean
+  /** Whether the deposits' portal is frozen, so a swept deposit has no claim in flight. */
+  portalFrozen?: () => boolean
 }
 
 export class BridgeNotificationProducer implements NotificationProducer {
@@ -368,6 +373,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
   private liveRows: boolean
+  private portalFrozen: () => boolean
   private hasSeenBridgeItems = false
   readonly id = "bridge"
 
@@ -378,6 +384,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   ) {
     this.notifications = notifications
     this.liveRows = options.liveRows ?? false
+    this.portalFrozen = options.portalFrozen ?? (() => false)
     this.runner = new SnapshotNotificationProducer<ActivityItem>({
       id: this.id,
       feed,
@@ -440,7 +447,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
     const stillFlying = new Set<string>()
     for (const item of items) {
       const migration = isMigration(item)
-      const label = inflightLabel(item)
+      const label = inflightLabel(item, this.portalFrozen())
       if (!label) continue
       // No baseline gate: a deposit that started before this session is still worth a live row.
       stillFlying.add(inflightSourceId(item))

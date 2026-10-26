@@ -182,6 +182,12 @@
 .ww-shell .ww-nav-item:hover {
   background: rgba(255, 255, 255, 0.03);
 }
+.ww-shell .ww-nav-item:disabled,
+.ww-shell .ww-tabbar__item:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
 .ww-shell .ww-nav-item--active {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
@@ -2375,6 +2381,9 @@
   }
   .ww-home__phone-actions .zkm-quick-action {
     min-width: 0;
+  }
+  .ww-home__phone-actions .zkm-quick-action--disabled .zkm-quick-action__tile {
+    opacity: 0.35;
   }
   /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
   .ww-home__phone-actions .zkm-quick-action__caption {
@@ -6094,6 +6103,143 @@
 }
 .ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-chevron {
   margin-left: 0;
+}
+/* Frozen-portal withdraw: one centered step card. */
+.ww-frozen-exit {
+  align-items: center;
+  text-align: center;
+}
+.ww-frozen-exit > * {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ww-frozen-exit .ww-withdraw__warning {
+  text-align: left;
+}
+.ww-frozen-exit > svg,
+.ww-frozen-exit > .ww-frozen-exit__eyebrow,
+.ww-frozen-exit > [class*="spinner"] {
+  width: auto;
+}
+.ww-frozen-exit__eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--purple-light, #b49cff);
+}
+.ww-frozen-exit__lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__routes,
+.ww-frozen-exit__to {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.ww-frozen-exit__route {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__route b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-frozen-exit__route[aria-disabled] {
+  opacity: 0.45;
+}
+.ww-frozen-exit__route[data-selected] {
+  border-color: rgba(167, 92, 255, 0.7);
+  background: rgba(167, 92, 255, 0.12);
+}
+.ww-frozen-exit__fee {
+  margin-left: auto;
+  font-weight: 500;
+}
+.ww-frozen-exit__tag {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-frozen-exit__hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__box {
+  margin: 0;
+  padding: 4px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: left;
+}
+.ww-frozen-exit__address {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__address code {
+  font-size: 14px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ww-frozen-exit__steps {
+  padding: 12px 16px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-frozen-exit__step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-frozen-exit__step[data-state="done"] svg {
+  color: rgb(86, 231, 157);
+}
+.ww-frozen-exit__step[data-state="todo"] {
+  color: var(--text-secondary);
+}
+.ww-frozen-exit__dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  box-sizing: border-box;
+}
+.ww-frozen-exit__back {
+  padding: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 .ww-withdraw__warning p {
   margin: 0;

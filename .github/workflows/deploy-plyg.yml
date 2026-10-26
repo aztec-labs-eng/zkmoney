@@ -1,0 +1,70 @@
+name: Deploy Playground
+on:
+  workflow_dispatch:
+    inputs:
+      deployment:
+        description: "Stable deployment name, 1-8 lowercase slug characters (for example migr-a)"
+        required: true
+        type: string
+      oxide_manifest_url:
+        description: "Oxide manifest URL"
+        required: true
+        type: string
+      oxide_portal:
+        description: "Portal selected from the Oxide manifest"
+        required: true
+        type: string
+      susds_portal:
+        description: "Optional sUSDS Portal from the same Oxide manifest, enabling Savings"
+        required: false
+        type: string
+      manifest_aztec_version:
+        description: "Generation matching the selected source branch"
+        required: true
+        type: choice
+        options: [v5]
+        default: v5
+      node_url:
+        description: "Aztec node override (defaults to playground's PLYG_V5_NODE_URL)"
+        required: false
+        type: string
+      infra:
+        type: boolean
+        default: true
+      contracts:
+        type: boolean
+        default: true
+      backend:
+        type: boolean
+        default: true
+      web_wallet:
+        type: boolean
+        default: true
+      bootstrap_generation:
+        description: "Start this generation's profile and artifact history"
+        type: boolean
+        default: false
+      bootstrap_infra:
+        description: "First infrastructure apply, without backend image tracking"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-new-version.yml
+    secrets: inherit
+    with:
+      target: playground/${{ inputs.deployment }}
+      oxide_manifest_url: ${{ inputs.oxide_manifest_url }}
+      oxide_portal: ${{ inputs.oxide_portal }}
+      susds_portal: ${{ inputs.susds_portal }}
+      manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
+      node_url: ${{ inputs.node_url }}
+      infra: ${{ inputs.infra }}
+      contracts: ${{ inputs.contracts }}
+      backend: ${{ inputs.backend }}
+      web_wallet: ${{ inputs.web_wallet }}
+      bootstrap_generation: ${{ inputs.bootstrap_generation }}
+      bootstrap_infra: ${{ inputs.bootstrap_infra }}

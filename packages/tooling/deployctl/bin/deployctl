@@ -9,12 +9,12 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "${REPO_ROOT}"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/deployctl <layer> <action> --target <target>
+Usage: pnpm deployctl <layer> <action> --target <target>
 
   infra deploy      --target dev|staging|prod [--dry-run]
                     terraform apply of iac/zkmoney-app (--dry-run plans only)
@@ -28,16 +28,20 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     (build the bundle first; not part of 'all deploy')
   all deploy        --target dev|staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
                     [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
-                    [--bootstrap-generation]
+                    [--bootstrap-generation [--no-previous-generation]]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
                     -> backend build -> profile publish -> pinned backend roll under one identity
                     and one source commit; infra and contracts compose their profile slices locally,
                     then --promote points `current` at the version only after the roll succeeds.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
                     the bundle first). --bootstrap-generation starts the artifact history of a
-                    generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
+                    generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump).
+                    It derives the preceding generation's version-profile URL automatically.
+                    Use --no-previous-generation when starting a fresh tier.
 
-Targets are defined in targets/<target>.json.
+Named targets use playground/<deployment>; protocol selection comes from environment inputs.
+  target resolve --target <target> prints the selected deployment and source generation.
+Legacy targets are defined in targets/<target>.json.
 EOF
 }
 
@@ -49,6 +53,7 @@ layer="$1" action="$2"; shift 2
 
 target="" pr="" root=zkmoney-app dry_run=false services="" slot="" build_only=false roll_only=false
 skip_infra=false skip_contracts=false skip_backend=false promote=false web=false bootstrap_generation=false
+no_previous_generation=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -65,6 +70,7 @@ while [ $# -gt 0 ]; do
     --promote) promote=true; shift ;;
     --web) web=true; shift ;;
     --bootstrap-generation) bootstrap_generation=true; shift ;;
+    --no-previous-generation) no_previous_generation=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -76,8 +82,11 @@ done
   die "--root applies to 'infra plan', not '${layer} ${action}'"
 [ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
-target_file="targets/${target}.json"
-[ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
+[ "${no_previous_generation}" = false ] || [ "${bootstrap_generation}" = true ] ||
+  die "--no-previous-generation requires --bootstrap-generation"
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
+target="${TARGET}"
+target_file="${TARGET_FILE}"
 
 check_aws_account() {
   need jq
@@ -105,6 +114,10 @@ skips="${skip_infra}${skip_contracts}${skip_backend}${promote}${web}"
 phase() { printf '\n=== %s ===\n' "$*"; }
 
 case "${layer} ${action}" in
+  "target resolve")
+    cat "${target_file}"
+    exit 0
+    ;;
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
       allowed_args="--target and --dry-run"
@@ -177,6 +190,7 @@ case "${layer} ${action}" in
     [ "${bootstrap_generation}" != true ] || [ "${skip_infra}${skip_contracts}" = falsefalse ] ||
       die "--bootstrap-generation needs both profile slices — the first manifest is pinned into the version they compose"
     export BOOTSTRAP_GENERATION="${bootstrap_generation}"
+    export NO_PREVIOUS_GENERATION="${no_previous_generation}"
 
     need jq
     need aws
@@ -213,9 +227,12 @@ case "${layer} ${action}" in
       trap 'rm -rf "${run_dir}"' EXIT
       export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
       export DEPLOY_SOURCE_COMMIT="${commit}"
+      if [ -n "${TARGET_DEPLOYMENT}" ] && [ -z "${MANIFEST_DIR:-}" ]; then
+        export MANIFEST_DIR="${run_dir}/profiles"
+      fi
     fi
 
-    self="${REPO_ROOT}/scripts/deployctl"
+    self="${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
@@ -228,9 +245,12 @@ case "${layer} ${action}" in
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
       [ ${#publish_layers[@]} -eq 0 ] ||
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
-      if [ "${promote}" = true ]; then
+      if [ ${#publish_layers[@]} -gt 0 ]; then
         phase "snapshot — config-service current (${target})"
-        expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
+        profile_snapshot="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
+        expected_current_etag="$(jq -er '.currentEtag' <<< "${profile_snapshot}")"
+        PREVIOUS_GENERATION_PROFILE="$(jq -r '.previousGenerationProfile // empty' <<< "${profile_snapshot}")"
+        export PREVIOUS_GENERATION_PROFILE
       fi
       [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
         .github/scripts/publish-artifacts.sh preflight "${target}"
@@ -244,7 +264,7 @@ case "${layer} ${action}" in
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
-      TIER="${target}" iac/scripts/validate-secrets.sh
+      TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${target_file}")" iac/scripts/validate-secrets.sh
     fi
 
     # Infra first: iac/zkmoney-app publishes the facts bus the other layers resolve names from.
@@ -258,6 +278,7 @@ case "${layer} ${action}" in
     else
       phase "1/3 infra — skipped"
     fi
+
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
     if [ "${skip_contracts}" != true ]; then

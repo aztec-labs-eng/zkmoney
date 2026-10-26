@@ -12,6 +12,7 @@ vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ address: "0xabc", handle: "taga" }),
 }))
+vi.mock("../src/features/withdraw/portalFrozen", () => ({ usePortalFrozen: () => false }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
@@ -33,10 +34,18 @@ const ready: State = {
   locked: false,
   lockChecked: true,
   demo: false,
+  frozen: false,
 }
 const ACTIONS: Action[] = ["send", "receive", "deposit", "withdraw", "link", "savings", "claim"]
 
 describe("whether an action may start", () => {
+  it.each(ACTIONS)("closes %s on a frozen portal, except the withdrawal's exit", (action) => {
+    for (const state of [ready, { ...ready, named: false, upgrade: "offered" as const }])
+      expect(actionVerdict(action, { ...state, frozen: true })).toBe(
+        action === "withdraw" ? "exit" : "frozen",
+      )
+  })
+
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {
     expect(actionVerdict(action, ready)).toBe("open")
   })

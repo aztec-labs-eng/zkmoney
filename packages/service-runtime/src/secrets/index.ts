@@ -8,7 +8,7 @@
 
 import { SSMClient, GetParametersByPathCommand } from "@aws-sdk/client-ssm"
 
-export type SecretsEnvironment = "dev" | "staging" | "prod"
+export type SecretsEnvironment = "dev" | "staging" | "prod" | "playground"
 
 export interface LoadSecretsOptions {
   environment: SecretsEnvironment
@@ -17,10 +17,23 @@ export interface LoadSecretsOptions {
   region?: string
   /** Override existing process.env values. Default false (env wins so local overrides work). */
   override?: boolean
+  namespace?: string
 }
 
 export function pathPrefix(opts: LoadSecretsOptions): string {
-  return `/obsidion/${opts.environment}/${opts.service}/`
+  const root = `/obsidion/${opts.environment === "playground" ? "plyg" : opts.environment}`
+  const namespace = opts.namespace ?? root
+  if (
+    namespace !== root &&
+    !(
+      opts.environment === "playground" &&
+      /^\/obsidion\/plyg\/deployments\/[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(namespace)
+    )
+  ) {
+    throw new Error("Secret namespace does not belong to this environment")
+  }
+  if (!/^[a-z][a-z0-9-]*$/.test(opts.service)) throw new Error("Invalid service namespace")
+  return `${namespace}/${opts.service}/`
 }
 
 async function fetchPath(client: SSMClient, path: string): Promise<Record<string, string>> {
@@ -62,12 +75,14 @@ export async function loadSecretsIntoEnv(opts: LoadSecretsOptions): Promise<void
 
   // Load only the workload's namespace. Values shared by multiple consumers are mirrored into
   // each consumer path so IAM can be narrowed after every service is running this loader.
-  const service = await fetchPath(client, pathPrefix(opts))
+  const path = pathPrefix({
+    ...opts,
+    namespace: opts.namespace ?? process.env.OBSIDION_SECRETS_PREFIX,
+  })
+  const service = await fetchPath(client, path)
 
   if (Object.keys(service).length === 0) {
-    throw new Error(
-      `No parameters found under /obsidion/${opts.environment}/${opts.service}/`,
-    )
+    throw new Error(`No parameters found under ${path}`)
   }
 
   for (const [k, v] of Object.entries(service)) {

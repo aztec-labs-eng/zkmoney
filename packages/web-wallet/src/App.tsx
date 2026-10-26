@@ -69,6 +69,7 @@ import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { FrozenExitScreen } from "./features/withdraw/FrozenExitScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
@@ -366,7 +367,10 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <BootSplash inShell />
     case "upgrade":
       return <UpgradeFirst action={action} to="/" />
+    case "exit":
+      return <FrozenExitScreen />
     case "home":
+    case "frozen":
       return <Navigate to="/" replace />
     default:
       return <NameRequiredScreen pending={verdict === "registering"} />
@@ -391,6 +395,8 @@ export function ContactRoute() {
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />
+  if (pay && verdict === "frozen")
+    return <Navigate to={location.pathname.replace(/\/send\/?$/, "")} replace />
   if (pay && (verdict === "registering" || verdict === "name")) {
     return <NameRequiredScreen pending={verdict === "registering"} />
   }

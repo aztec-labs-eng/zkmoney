@@ -992,6 +992,24 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("retires a swept deposit's live row once its portal is frozen", async () => {
+    let frozen = false
+    const frozenAware = new BridgeNotificationProducer(feed, notifications, {
+      liveRows: true,
+      portalFrozen: () => frozen,
+    })
+    frozenAware.start()
+    feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
+    await frozenAware.flush()
+    expect(notifications.list()).toMatchObject([{ description: "$10 · Crediting", pending: true }])
+
+    frozen = true
+    feed.emit([sipaDeposit({ phase: "pendingClaim", endTime: undefined })])
+    await frozenAware.flush()
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
+    frozenAware.stop()
+  })
+
   it("names an in-flight deposit's net once the fee is read, its gross until then", async () => {
     producer.start()
 

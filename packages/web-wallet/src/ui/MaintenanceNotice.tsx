@@ -44,7 +44,7 @@ export function MaintenanceNotice() {
       style={{ marginTop: -16, marginBottom: -16 }}
       onDismiss={dismiss}
     >
-      The wallet will be down for planned maintenance on 2026-10-26 at 8:00 UTC for about 5 hours.
+      The wallet will be down for planned maintenance on 2026-10-26 at 7:30 UTC for about 5 hours.
     </Warning>
   )
 }
