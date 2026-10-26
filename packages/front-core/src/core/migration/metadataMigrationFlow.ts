@@ -353,6 +353,14 @@ export async function advanceMetadataMigration(
       } else {
         await save({ phase: "broadcasting", error: undefined })
       }
+    } else if (
+      observed.bootstrapSpent &&
+      !observed.recurringSponsorship &&
+      (!observed.metadataSettled || record.phase === "awaitingMessages")
+    ) {
+      // An earlier run sent the account's one sponsored broadcast. Until its update runs, this run's
+      // own signed update can be sent on L1 in its place; once one ran, the run waits for its message.
+      await save({ phase: "awaitingMessages", error: undefined })
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
         throw new Error(

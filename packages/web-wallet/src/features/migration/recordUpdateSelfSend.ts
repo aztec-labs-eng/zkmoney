@@ -25,8 +25,8 @@ const POLL_MS = 15_000
 
 /**
  * Whether the user may send `record`'s record update: its broadcast landed, and no relayer ran it
- * within the wait a swap gets before Run swap manually. A run saved before the send time was kept
- * has waited long enough.
+ * within the wait a swap gets before Run swap manually. A run with no send time, saved before it was
+ * kept or waiting on an earlier run's broadcast, is offered at once.
  */
 export function recordUpdateStalled(
   record: MetadataMigrationRecord | null | undefined,

@@ -683,9 +683,26 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
   })
 
-  it("does not renew an allowance when the destination registry changes", async () => {
+  it("waits on an earlier run's broadcast instead of sending another", async () => {
     const { drive, observed, steps, stored } = fixture()
     observed.bootstrapSpent = true
+    await drive()
+    expect(stored()).toMatchObject({ phase: "awaitingMessages", allowance: "spent" })
+    expect(stored().error).toBeUndefined()
+    // Its update ran, and its message is not ready yet.
+    observed.metadataSettled = true
+    await drive({ start: true })
+    expect(stored().phase).toBe("awaitingMessages")
+    observed.messagesReady = true
+    await drive()
+    expect(steps.subscribe).toHaveBeenCalledTimes(1)
+    expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
+  it("does not renew an allowance whose earlier update already ran", async () => {
+    const { drive, observed, steps, stored } = fixture()
+    observed.bootstrapSpent = true
+    observed.metadataSettled = true
     await drive()
     expect(stored().error).toContain("does not renew")
     expect(steps.broadcast).not.toHaveBeenCalled()

@@ -286,7 +286,8 @@ export class MetadataMigrationService {
     signal?.throwIfAborted()
     // Preparing the real payload also checks the rails and the call budget before front-core
     // persists the plan. It does not prove or submit a transaction.
-    const prepared = signed && (await this.bootstrap(signed))
+    const prepared =
+      signed && !(await this.broadcastSpent()) ? await this.bootstrap(signed) : undefined
     const raw = await plan(signed ? { recordUpdate: serializeRecordUpdate(signed) } : {})
     this.prepared = prepared ? { plan: raw, batch: prepared } : undefined
     return raw
@@ -324,7 +325,7 @@ export class MetadataMigrationService {
     onApproval?: (approved: number, total: number) => Promise<void>,
   ): Promise<void> {
     const plan = await this.restore(raw)
-    if (!published && plan.recordUpdate) {
+    if (!published && plan.recordUpdate && !(await this.broadcastSpent())) {
       const signed = await this.fresh(plan)
       signal?.throwIfAborted()
       if (this.prepared?.plan !== raw)
@@ -431,6 +432,22 @@ export class MetadataMigrationService {
       if (String(error).includes("allowance exhausted")) return false
       throw error
     }
+  }
+
+  /**
+   * An earlier run, on another device or before this one's storage was cleared, sent the account's
+   * one sponsored broadcast, and no subscription pays for another.
+   */
+  private async broadcastSpent(): Promise<boolean> {
+    const o = this.options
+    return (
+      (await claimFpcIdentitySubscribed(
+        o.wallet.node,
+        o.bootstrap.fpcAddress,
+        o.owner,
+        o.bootstrap.railId,
+      )) && !(await this.recurring())
+    )
   }
 
   private async bootstrap(recordUpdate: PreparedRecordUpdate) {

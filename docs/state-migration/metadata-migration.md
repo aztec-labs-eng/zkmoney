@@ -14,7 +14,7 @@ The wallet derives the destination `UserRecord` from its own keys: destination a
 
 The update is one zero-fee user operation of the registered account: Oxide's record update writes the record and notifies the destination ClaimFPC through the NamePortal, in one call batch through the EntryPoint. It pays no fee and no relayer payout, so it needs no funds; only a relayer that runs operations without profit sends it. The account has at most one outstanding user operation: only the registration run signs one, under its run lock. Once the update is published, the wallet reads its result on L1. An update that failed, or whose nonce another operation used, or whose record no longer holds before any refund is sent, stops the run.
 
-A landed broadcast spent its sponsorship, so the update is never broadcast again. When no relayer has run it within the wait a swap gets before Run swap manually, the upgrade's page, and the zk.money withdrawal's while it claims the name, offer Process manually: the user's L1 wallet sends the signed operation to the EntryPoint and pays the gas. Anyone can send it, since it pays no fee and its signature does not name the sender.
+A landed broadcast spent its sponsorship, so the update is never broadcast again. When no relayer has run it within the wait a swap gets before Run swap manually, the upgrade's page, and the zk.money withdrawal's while it claims the name, offer Process manually: the user's L1 wallet sends the signed operation to the EntryPoint and pays the gas. Anyone can send it, since it pays no fee and its signature does not name the sender. A run that finds the sponsorship already spent by an earlier run, on another device or before its storage was cleared, broadcasts nothing: it signs the same update again and waits on it as on its own, and offers Process manually at once, since it can't tell when the broadcast was sent.
 
 ## Consent
 
@@ -22,7 +22,7 @@ One of the account's installed passkeys signs the record update's user operation
 
 ## Bootstrap transaction
 
-The first destination transaction is sponsored by the destination's ClaimFPC, through the account's registered rail or, failing that, its one-time NameClaim rail. An identity that already spent its NameClaim allowance on that FPC is refused; a metadata update does not renew it. The transaction broadcasts the record update alone, and its name notification is what the registered rail's subscription consumes. Preparing checks every binding and simulates the signed operation, and sends nothing.
+The first destination transaction is sponsored by the destination's ClaimFPC, through the account's registered rail or, failing that, its one-time NameClaim rail. An identity that already spent its NameClaim allowance on that FPC gets no second sponsored transaction; a metadata update does not renew it. The transaction broadcasts the record update alone, and its name notification is what the registered rail's subscription consumes. Preparing checks every binding and simulates the signed operation, and sends nothing.
 
 When the destination record is already current and the account has recurring sponsorship, the wallet publishes no bootstrap and goes straight to recovering the source.
 

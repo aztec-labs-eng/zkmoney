@@ -5,6 +5,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { keccak256, toHex, zeroHash, type Address, type Hex } from "viem"
 import {
+  CANONICAL_ENTRY_POINT_V08,
   decodeMetadataUpdateIntentData,
   decodeUserRecordMetadata,
   userRecordStateHash,
@@ -143,6 +144,7 @@ function fixture() {
     readContract,
     getCode: async () => "0x",
     getLogs: vi.fn(async () => []),
+    getContractEvents: vi.fn(async () => []),
     call: vi.fn(async () => ({})),
   }
   const sends: any[] = []
@@ -375,12 +377,24 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     await expect(service.broadcast(plan, vi.fn())).rejects.toThrow("registry or controller changed")
     expect(f.sends).toHaveLength(0)
   })
-  it("does not use a new registry to renew the spent bootstrap allowance", async () => {
+  it("waits on an earlier run's broadcast without sending another, with an update the user can send", async () => {
     const f = fixture()
     f.state.bootstrapSpent = true
-    const { controller } = f.make({ external: true })
+    const { controller, service } = f.make({ external: true })
     await controller.advance(true)
-    expect(controller.getSnapshot()?.error).toContain("allowance is already spent")
+    const record = controller.getSnapshot()!
+    expect(record).toMatchObject({ phase: "awaitingMessages", metadataSettled: false })
+    expect(record.error).toBeUndefined()
+    expect(f.sends).toHaveLength(0)
+    expect(await service.recordUpdateStatus(record.plan!)).toBe("pending")
+    expect((await service.recordUpdateCall(record.plan!)).to).toBe(
+      CANONICAL_ENTRY_POINT_V08.toLowerCase(),
+    )
+    // A reload's start rebuilds no broadcast.
+    const reloaded = f.make({ external: true }).controller
+    await reloaded.load()
+    await reloaded.advance(true)
+    expect(reloaded.getSnapshot()).toMatchObject({ phase: "awaitingMessages", error: undefined })
     expect(f.sends).toHaveLength(0)
   })
   it("rejects a saved plan when the destination metadata coordinates change", async () => {
