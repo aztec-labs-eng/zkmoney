@@ -76,6 +76,8 @@ export interface Contact {
    * pays it, or it pays one of the user's own requests.
    */
   autoAdded?: boolean
+  /** Addresses this L2 contact held on retired rollups; its history there still matches them. */
+  retiredAddresses?: string[]
   // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
@@ -474,6 +476,12 @@ export class ContactStorage {
     if (v.verified !== undefined && typeof v.verified !== "boolean") return false
     if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
     if (v.autoAdded !== undefined && typeof v.autoAdded !== "boolean") return false
+    if (
+      v.retiredAddresses !== undefined &&
+      (!Array.isArray(v.retiredAddresses) || v.retiredAddresses.some((a) => typeof a !== "string"))
+    ) {
+      return false
+    }
 
     const addressKind = v.addressKind
     if (
@@ -595,8 +603,9 @@ export class ContactStorage {
   }
 
   /**
-   * Adds another book's contacts, skipping each one this book already holds by address or tag. A
-   * name another contact holds falls back to the tag. Returns how many were added.
+   * Adds another book's contacts, skipping each one this book already holds by address or tag. An
+   * L2 contact whose name another contact holds falls back to its tag; wallet names may repeat.
+   * Returns how many were added.
    */
   public importContacts(entries: readonly unknown[]): Promise<number> {
     return this.mutate(async () => {
@@ -609,7 +618,7 @@ export class ContactStorage {
         const taken = (name: string) =>
           this.entries.some((e) => normalizeName(e.name) === normalizeName(name))
         let entry = candidate
-        if (taken(entry.name)) {
+        if (addressKindOf(entry) !== "ethereum-l1" && taken(entry.name)) {
           if (!entry.tag || taken(entry.tag)) continue
           entry = { ...entry, name: entry.tag }
         }
@@ -621,7 +630,10 @@ export class ContactStorage {
     })
   }
 
-  /** Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. */
+  /**
+   * Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. The
+   * old address joins `retiredAddresses`.
+   */
   public updateL2Address(tag: string, l2Address: string): Promise<void> {
     return this.mutate(async () => {
       const needle = tag.toLowerCase()
@@ -638,7 +650,12 @@ export class ContactStorage {
       ) {
         return
       }
-      this.entries[index] = { ...this.entries[index], address: l2Address }
+      const { address: retired, retiredAddresses = [] } = this.entries[index]
+      this.entries[index] = {
+        ...this.entries[index],
+        address: l2Address,
+        retiredAddresses: [...retiredAddresses, retired],
+      }
       await this.saveToStorage()
     })
   }

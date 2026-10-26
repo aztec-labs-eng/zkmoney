@@ -75,6 +75,11 @@ describe("importHistoricContacts", () => {
     expect((await contacts.getEntries()).map((c) => c.name)).toEqual(["Ali", "alice"])
   })
 
+  it("keeps wallet contacts that share a name", async () => {
+    const other = { ...wallet, address: "0x" + "22".repeat(20) }
+    expect(await run([book("5", [wallet, other])])).toBe(2)
+  })
+
   it("leaves no marker when a database cannot be read", async () => {
     await expect(
       importHistoricContacts({
@@ -116,7 +121,9 @@ describe("ContactStorage.updateL2Address", () => {
   it("points the tag's contact at its new address", async () => {
     await contacts.addEntry(alice)
     await contacts.updateL2Address("ALICE", V6_ALICE)
-    expect(await contacts.getEntries()).toEqual([{ ...alice, address: V6_ALICE }])
+    expect(await contacts.getEntries()).toEqual([
+      { ...alice, address: V6_ALICE, retiredAddresses: [V5_ALICE] },
+    ])
   })
 
   it("leaves it when another contact holds the address", async () => {

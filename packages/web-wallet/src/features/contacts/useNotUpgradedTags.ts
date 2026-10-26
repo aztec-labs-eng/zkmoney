@@ -4,16 +4,14 @@ import { resolveTagViaRegistry } from "./registryResolution"
 
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
-/** One read per tag and page load. A failed read is answered by none. */
-function resolveOnce(tag: string): Promise<RegistryTagResolution | undefined> {
-  const key = tag.toLowerCase()
-  let read = resolutions.get(key)
+/** Shares a read still running; each list visit reads again. A failed read gives undefined. */
+function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
+  let read = resolutions.get(tag)
   if (!read) {
-    read = resolveTagViaRegistry(tag).catch(() => {
-      resolutions.delete(key)
-      return undefined
-    })
-    resolutions.set(key, read)
+    read = resolveTagViaRegistry(tag)
+      .catch(() => undefined)
+      .finally(() => resolutions.delete(tag))
+    resolutions.set(tag, read)
   }
   return read
 }
@@ -30,7 +28,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     let live = true
     void Promise.all(
       key.split("\n").map(async (tag) => {
-        const resolution = await resolveOnce(tag)
+        const resolution = await resolve(tag)
         if (resolution?.status === "resolved") {
           await ContactStorage.get()
             .updateL2Address(tag, resolution.l2Address)

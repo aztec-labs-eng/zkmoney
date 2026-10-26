@@ -39,4 +39,15 @@ describe("useNotUpgradedTags", () => {
     expect(m.updateL2Address).toHaveBeenCalledWith("new", "0xnew")
     expect(m.updateL2Address).toHaveBeenCalledTimes(1)
   })
+
+  it("reads again on the next visit", async () => {
+    m.resolve.mockResolvedValueOnce({ status: "staleRollup" })
+    await act(async () => root.render(<Probe tags={["late"]} />))
+    expect([...seen]).toEqual(["late"])
+    await act(async () => root.unmount())
+    root = createRoot(document.createElement("div"))
+    m.resolve.mockResolvedValueOnce({ status: "resolved", l2Address: "0xlate" })
+    await act(async () => root.render(<Probe tags={["late"]} />))
+    expect([...seen]).toEqual([])
+  })
 })
