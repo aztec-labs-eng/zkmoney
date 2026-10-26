@@ -380,6 +380,18 @@ test("an incomplete diff fails open", async () => {
     }),
   )
   assert.deepEqual(dispatched, ["packages/sdk/a.ts"])
+  const nightly = await githubChangedFiles(
+    fakeGithub({
+      eventName: "workflow_dispatch",
+      sha: "head",
+      payload: {
+        inputs: { cold: "true" },
+        associated: [{ state: "open", head: { sha: "head" }, number: 7 }],
+      },
+      items: [{ filename: "packages/sdk/a.ts" }],
+    }),
+  )
+  assert.equal(nightly, null)
 })
 
 test("GitHub outputs carry every capability and the requirements as booleans", () => {

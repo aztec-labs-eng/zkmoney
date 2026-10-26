@@ -4,13 +4,18 @@ name: CI — Postgres-backed Services
 # the package-plan and draft gating. A direct trigger here would double every run.
 on:
   workflow_call:
+    inputs:
+      # The nightly run, which keeps its own concurrency group.
+      cold:
+        type: boolean
+        default: false
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
-  group: ci-postgres-${{ github.ref }}
+  group: ci-postgres-${{ github.ref }}${{ inputs.cold && '-cold' || '' }}
   cancel-in-progress: true
 
 env:

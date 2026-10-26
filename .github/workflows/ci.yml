@@ -124,6 +124,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.postgres == 'true'
     uses: ./.github/workflows/ci-postgres.yml
+    with:
+      cold: ${{ inputs.cold == true }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -243,6 +245,10 @@ jobs:
       contains(fromJSON('["success", "failure"]'), needs.gate.result)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One reporter per branch at a time, so a cold and a warm failure cannot both open an issue.
+    concurrency:
+      group: ci-full-red-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read

@@ -10,10 +10,21 @@ const environmentSuites = ["postgres", "sandboxSdk", "sandboxFpc", "sandboxE2e",
 export const skippedSuites = (plan) =>
   environmentSuites.filter((capability) => !plan?.capabilities?.[capability])
 
+const shaMarker = (sha) => `<!-- ci-full-red sha=${sha} -->`
+
+/** The commit of the newest red run an issue records, from its body and comments. */
+export function lastFailedSha(texts) {
+  const shas = texts.flatMap((text) => [
+    ...(text ?? "").matchAll(/<!-- ci-full-red sha=(\w+) -->/g),
+  ])
+  return shas.at(-1)?.[1]
+}
+
 /** The comment for a red run: what failed, and the commits since the last green full run. */
 export function failureComment({ runUrl, sha, failedJobs, lastGreenSha, commits }) {
   const authors = [...new Set(commits.map((c) => c.author).filter(Boolean))]
   return [
+    shaMarker(sha),
     `Full CI failed at ${sha.slice(0, 10)}: ${runUrl}`,
     "",
     `Failed jobs: ${
@@ -73,6 +84,25 @@ export async function report({ github, context, core, conclusion, plan }) {
       core.info(`Keeping #${open.number} open: this run skipped ${skipped.join(", ")}`)
       return
     }
+    // A nightly run can finish green on a commit older than a red push that came after it.
+    const comments = await github.paginate(github.rest.issues.listComments, {
+      owner,
+      repo,
+      issue_number: open.number,
+      per_page: 100,
+    })
+    const failed = lastFailedSha([open.body, ...comments.map((c) => c.body)])
+    if (failed && failed !== context.sha) {
+      const { data } = await github.rest.repos.compareCommitsWithBasehead({
+        owner,
+        repo,
+        basehead: `${failed}...${context.sha}`,
+      })
+      if (data.status !== "ahead") {
+        core.info(`Keeping #${open.number} open: ${context.sha} does not contain ${failed}`)
+        return
+      }
+    }
     await github.rest.issues.createComment({
       owner,
       repo,
@@ -128,7 +158,12 @@ export async function report({ github, context, core, conclusion, plan }) {
   try {
     await github.rest.issues.getLabel({ owner, repo, name: LABEL })
   } catch {
-    await github.rest.issues.createLabel({ owner, repo, name: LABEL, color: "b60205" })
+    try {
+      await github.rest.issues.createLabel({ owner, repo, name: LABEL, color: "b60205" })
+    } catch (error) {
+      // The other branch's reporter created it first.
+      if (error.status !== 422) throw error
+    }
   }
   const { data: issue } = await github.rest.issues.create({
     owner,

@@ -98,6 +98,7 @@ The plan JSON carries `version: 6`; the executor rejects any other. `node --test
 - A rename affects both the old and new package owners.
 - Pull-request planning uses the complete PR file list; push planning uses the complete pushed range.
 - A draft workflow dispatch resolves the open pull request at the dispatched head; if it cannot establish that diff completely, planning fails open.
+- A cold dispatch, the nightly run, plans the complete graph without looking for a pull request.
 - Only declared `build`, `test`, and `typecheck` scripts become package tasks.
 - A byte-identical `typecheck` following `build` is omitted as duplicate work.
 - Package build tasks are emitted before package test and typecheck tasks; an empty task plan is valid and unknown plan schema versions are rejected.

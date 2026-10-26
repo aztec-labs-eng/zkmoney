@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { failureComment, report, title } from "./ci-full-red.mjs"
+import { failureComment, lastFailedSha, report, title } from "./ci-full-red.mjs"
 
 const context = {
   repo: { owner: "o", repo: "r" },
@@ -10,7 +10,14 @@ const context = {
   sha: "c".repeat(40),
 }
 
-function fakeGithub({ openIssue, jobs = [], greenRuns = [], commits = [] }) {
+function fakeGithub({
+  openIssue,
+  jobs = [],
+  greenRuns = [],
+  commits = [],
+  comments = [],
+  status = "ahead",
+}) {
   const calls = []
   const record =
     (name, result = {}) =>
@@ -25,6 +32,7 @@ function fakeGithub({ openIssue, jobs = [], greenRuns = [], commits = [] }) {
       issues: {
         listForRepo: record("listForRepo", openIssue ? [openIssue] : []),
         createComment: record("createComment"),
+        listComments: record("listComments", comments),
         update: record("update"),
         getLabel: record("getLabel"),
         createLabel: record("createLabel"),
@@ -35,7 +43,7 @@ function fakeGithub({ openIssue, jobs = [], greenRuns = [], commits = [] }) {
         getWorkflowRun: record("getWorkflowRun", { created_at: "2026-10-25T03:00:00Z" }),
         listWorkflowRuns: record("listWorkflowRuns", { workflow_runs: greenRuns }),
       },
-      repos: { compareCommitsWithBasehead: record("compare", { commits }) },
+      repos: { compareCommitsWithBasehead: record("compare", { commits, status }) },
     },
   }
   return github
@@ -116,5 +124,27 @@ test("a green run that skipped an environment suite keeps the issue open", async
     const github = fakeGithub({ openIssue: { number: 3, title: title("next") } })
     await report({ github, context, core, conclusion: "success", plan })
     assert.ok(!github.calls.some(([name]) => name === "update" || name === "createComment"))
+  }
+})
+
+test("a green run closes the issue only when it contains the newest red commit", async () => {
+  const red = failureComment({ runUrl: "u", sha: "b".repeat(40), failedJobs: [], commits: [] })
+  assert.equal(lastFailedSha(["x", red]), "b".repeat(40))
+  for (const [status, closes] of [
+    ["ahead", true],
+    ["behind", false],
+    ["diverged", false],
+  ]) {
+    const github = fakeGithub({
+      openIssue: { number: 3, title: title("next"), body: "old" },
+      comments: [{ body: red }],
+      status,
+    })
+    await report({ github, context, core, conclusion: "success", plan: complete })
+    assert.equal(
+      github.calls.some(([name]) => name === "update"),
+      closes,
+      status,
+    )
   }
 })

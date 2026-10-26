@@ -36,6 +36,9 @@ inputs:
   aztec-version:
     description: Aztec toolchain version — the Noir compiler the artifacts came from.
     required: true
+  fresh:
+    description: "`true` builds without restoring, so the cached artifact copies cannot stand in for this run's."
+    default: "false"
 
 outputs:
   cache-hit:
@@ -48,6 +51,7 @@ runs:
     # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ cannot shorten the rebuild —
     # the build step is skipped wholesale on a hit instead.
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.fresh != 'true'
       id: cache
       with:
         path: |

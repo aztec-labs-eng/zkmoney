@@ -216,6 +216,8 @@ export async function githubChangedFiles({ github, context }) {
   }
 
   if (context.eventName === "workflow_dispatch") {
+    // The nightly run tests the whole branch, even when an open pull request heads it.
+    if (String(context.payload.inputs?.cold) === "true") return null
     try {
       const { data: pullRequests } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
         owner: context.repo.owner,
