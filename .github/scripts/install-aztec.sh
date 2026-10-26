@@ -17,6 +17,13 @@ if [ "${baked}" = "${AZTEC_VERSION}" ]; then
   exit 0
 fi
 
+# The AMI can bake several versions so branches on different pins all skip the install.
+if [ -d "${HOME}/.aztec/versions/${AZTEC_VERSION}" ]; then
+  echo "::notice::aztec ${AZTEC_VERSION} already installed — switching from ${baked:-none}"
+  "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
+  exit 0
+fi
+
 if [ -x "${HOME}/.aztec/bin/aztec-up" ]; then
   echo "::warning::runner has aztec ${baked:-none}, repo pins ${AZTEC_VERSION} — installing. Rebake with gantry images/build-aztec.sh ${AZTEC_VERSION}"
   "${HOME}/.aztec/bin/aztec-up" install "${AZTEC_VERSION}"
