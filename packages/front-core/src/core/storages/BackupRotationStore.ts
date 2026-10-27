@@ -583,6 +583,24 @@ export const moveDeclined = (record: Pick<BackupRotationRecord, "phase" | "move"
   (record.phase === "rerooted" || record.phase === "moved") && !!record.move?.runs.at(-1)?.declined
 
 /**
+ * Whether the balance move can be spending now: from the re-root's switch until the move ends. Its
+ * chunks pay with the one-key account's subscription note, the same note the two-key account's
+ * sponsored sends pay with. A move parked at `attention` sends nothing until the user retries it.
+ */
+export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroot">): boolean {
+  switch (record.phase) {
+    case "swept":
+    case "installed":
+      return record.reroot?.switched === true
+    case "rerooted":
+    case "moved":
+      return true
+    default:
+      return false
+  }
+}
+
+/**
  * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
  * can land unswept and nothing is held. A record whose funding resolves later is stripped again by
  * the same function.

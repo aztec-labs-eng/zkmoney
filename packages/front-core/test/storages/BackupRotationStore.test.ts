@@ -9,6 +9,7 @@ import {
   RotationStrippedError,
   fundingLocalId,
   moveProgress,
+  movesBalance,
   persistedRotation,
   storeRotation,
   stripSettled,
@@ -517,5 +518,24 @@ describe("moveProgress", () => {
         },
       }),
     ).toEqual({ included: 1, total: 2, depositBound: false })
+  })
+})
+
+describe("movesBalance", () => {
+  it("holds from the re-root's switch until the move ends", () => {
+    for (const phase of ["created", "signed", "published", "funded", "swept", "installed"] as const)
+      expect(movesBalance({ phase })).toBe(false)
+    for (const phase of ["swept", "installed"] as const) {
+      expect(movesBalance({ phase, reroot: { batch: word(1) } })).toBe(false)
+      expect(movesBalance({ phase, reroot: { switched: true } })).toBe(true)
+    }
+    expect(movesBalance({ phase: "rerooted" })).toBe(true)
+    expect(movesBalance({ phase: "moved" })).toBe(true)
+    for (const phase of ["done", "recovered", "conflict"] as const)
+      expect(movesBalance({ phase, reroot: { switched: true } })).toBe(false)
+  })
+
+  it("lets a move parked for the user hold nothing", () => {
+    expect(movesBalance({ phase: "attention", reroot: { switched: true } })).toBe(false)
   })
 })
