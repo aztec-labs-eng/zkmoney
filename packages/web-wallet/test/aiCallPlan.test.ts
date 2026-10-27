@@ -345,6 +345,22 @@ describe("curated vaults", () => {
     expect(result.verdict!.review.join("\n")).toContain("receiver (address) = " + USER)
   })
 
+  it("refuses a curated protocol other than the one the user named", async () => {
+    const simulate = fakeSimulation()
+    const result = await planAndVerify(
+      inputs({
+        request: "deposit 50 DAI into Morpho DAI Prime",
+        output: ANY_VAULT,
+        contract: DEMO.vaults[0].vault,
+      }),
+      environment(vaultDeposit("morpho-dai-high-yield"), simulate),
+    )
+
+    expect(result.verdict?.approved).toBe(false)
+    expect(result.verdict?.problems[0]).toContain("You named Morpho DAI Prime")
+    expect(simulate.calls).toBe(0)
+  })
+
   it("refuses vault shares when the model picks no curated vault", async () => {
     for (const proposal of [routerSwap(), vaultDeposit("none")]) {
       const simulate = fakeSimulation()

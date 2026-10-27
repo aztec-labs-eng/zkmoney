@@ -20,6 +20,7 @@ import {
   aiCallSetup,
   claimFallback,
   LLM_ENDPOINT,
+  findRedepositTx,
   readAiCallOutcome,
   submitAiCall,
   type AiCallOutcome,
@@ -502,7 +503,8 @@ function History({
   setup: AiCallSetup
   deps: Parameters<typeof claimFallback>[0]
 }) {
-  const entries = useAiCallEntries()
+  const account = deps.account.getAddress().toString()
+  const entries = useAiCallEntries().filter((e) => e.account === account)
   const { records } = useWithdrawals()
   if (entries.length === 0) return null
   return (
@@ -546,12 +548,20 @@ function EntryStatus({
   const [outcome, setOutcome] = useState<AiCallOutcome>()
   const [claim, setClaim] = useState<string>()
   const l1TxHash = record?.l1TxHash
+  const released = record?.phase === "done"
   useEffect(() => {
-    if (!l1TxHash) return
-    void readAiCallOutcome(setup.l1, setup.environment.executor, l1TxHash, entry.fallbackCommitment)
-      .then(setOutcome)
-      .catch(() => {})
-  }, [l1TxHash, setup, entry.fallbackCommitment])
+    if (!l1TxHash && !released) return
+    void (async () => {
+      // The tracker can finish a release without its transaction hash. A redeposit still names the transaction.
+      const txHash =
+        l1TxHash ?? (await findRedepositTx(setup.l1, setup.portal, entry.fallbackCommitment))
+      if (txHash) {
+        setOutcome(
+          await readAiCallOutcome(setup.l1, entry.executor, txHash, entry.fallbackCommitment),
+        )
+      }
+    })().catch(() => {})
+  }, [l1TxHash, released, setup, entry.executor, entry.fallbackCommitment])
 
   const doClaim = async (deposit: { index: bigint; amount: bigint }) => {
     setClaim("Claiming…")

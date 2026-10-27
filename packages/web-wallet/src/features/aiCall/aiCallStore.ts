@@ -7,6 +7,10 @@ import type { Hex } from "viem"
 
 export interface AiCallEntry {
   operationId: string
+  /** The L2 account that sent the burn. */
+  account: string
+  /** The `CallExecutor` the burn paid. A redeploy replaces the sandbox executor. */
+  executor: Hex
   createdAt: number
   request: string
   summary: string

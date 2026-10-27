@@ -169,6 +169,17 @@ export async function planAndVerify(
     asset: env.asset,
     spendable: executorAmount - env.relayerTip,
   })
+  const named = env.registry.protocols.find(
+    (p) => p.address.toLowerCase() === inputs.contract?.toLowerCase(),
+  )
+  if (named && proposal.protocol !== named.id) {
+    const problem = `You named ${named.name}, but the model picked "${proposal.protocol}".`
+    return {
+      executorAmount,
+      proposal,
+      verdict: { approved: false, problems: [problem], review: [] },
+    }
+  }
   const share = vaultShareToken(env.registry, proposal.protocol)
   let output: CuratedToken
   if (inputs.output === ANY_VAULT) {

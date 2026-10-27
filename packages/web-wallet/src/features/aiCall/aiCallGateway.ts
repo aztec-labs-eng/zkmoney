@@ -160,6 +160,8 @@ export function submitAiCall(
       const { userPayload } = buildCallPayload(payload, submission.executorAmount)
       aiCallStore.put({
         operationId: op.operationId,
+        account: deps.account.getAddress().toString(),
+        executor: submission.executor,
         createdAt: Date.now(),
         request: submission.request,
         summary,
@@ -206,6 +208,21 @@ export type AiCallOutcome = (
   | { kind: "fell-back"; reason: string; detail?: string; txHash: Hex }
 ) &
   Redeposit
+
+/** The L1 transaction that redeposited under `commitment`, for a release whose record has no transaction hash. */
+export async function findRedepositTx(
+  l1: PublicClient,
+  portal: Address,
+  commitment: Hex,
+): Promise<Hex | undefined> {
+  const [log] = await l1.getLogs({
+    address: portal,
+    event: DEPOSIT_EVENT[0],
+    args: { recipientCommitment: commitment },
+    fromBlock: "earliest",
+  })
+  return log?.transactionHash ?? undefined
+}
 
 /** What the executor did in the withdrawal's L1 transaction. */
 export async function readAiCallOutcome(
