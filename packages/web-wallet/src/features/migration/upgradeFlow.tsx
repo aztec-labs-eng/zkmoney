@@ -131,6 +131,11 @@ export function UpgradeChoose(props: {
         testId="cutover-choose"
         footer={
           <div className="ww-cutover__actions">
+            {props.checking && (
+              <span className="ww-cutover__caption" role="status">
+                {chooseCopy.preparing}
+              </span>
+            )}
             <PrimaryGradientButton
               title={chooseCopy.upgrade}
               isDisabled={!!waiting || !!props.checking}
