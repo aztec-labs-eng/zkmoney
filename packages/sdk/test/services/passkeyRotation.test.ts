@@ -119,7 +119,6 @@ const TUPLE: BackupRotationTuple = {
 const TRUTH: RotationLocalTruth = {
   derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? ONE_KEY : TWO_KEY),
   publicKey: PUBLIC_KEY,
-  resolverOperator: OPERATOR,
 }
 const PREPARE = {
   tuple: TUPLE,
@@ -674,6 +673,17 @@ describe("verifyPersistedRotation", () => {
     expect(verdict.verdict).toBe("verified")
   })
 
+  it("verifies a rotation over the account's own resolver operator and keeps it", async () => {
+    const { chain, record } = await preparedAndSigned(
+      fakeChain({ record: { ...RECORD, resolverOperator: BENEFICIARY } }),
+    )
+    const verdict = await verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)
+    if (verdict.verdict !== "verified") throw new Error(verdict.reason)
+    expect(verdict.rotation.newRecord.resolverOperator.toLowerCase()).toBe(
+      BENEFICIARY.toLowerCase(),
+    )
+  })
+
   it("calls out each field a corrupt record disagrees on", async () => {
     const { chain, prepared, record } = await preparedAndSigned()
     const corrupt = async (
@@ -777,9 +787,6 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ builtOver: { ...RECORD, rollupVersion: 8n } })).toBe("the call data")
     expect(await corrupt({}, TUPLE, { ...TRUTH, publicKey: { x: 1n, y: 2n } })).toBe(
       "the record built over names another public key",
-    )
-    expect(await corrupt({}, TUPLE, { ...TRUTH, resolverOperator: BENEFICIARY })).toBe(
-      "the record built over names another resolver operator",
     )
     expect(
       await corrupt({
