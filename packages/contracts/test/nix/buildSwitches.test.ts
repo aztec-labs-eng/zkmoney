@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const repo = fileURLToPath(new URL("../../../../", import.meta.url))
-const buildContracts = join(repo, "scripts/build_contracts.sh")
+const buildContracts = join(repo, "packages/contracts/scripts/build_contracts.sh")
 const dockerSh = join(repo, "packages/contracts/nix/docker.sh")
 
 // A bare environment, so the runner's CI flags and a developer's NIMBUS_* never reach the scripts.
@@ -49,7 +49,7 @@ describe("build_contracts.sh", () => {
       "package.json",
       JSON.stringify({ scripts: { "update-versions": "x --newVersion v1.2.3" } }),
     )
-    write("scripts/transform-artifact.js", "")
+    write("packages/contracts/scripts/transform-artifact.cjs", "")
     write(
       "packages/contracts/contracts/app/Nargo.toml",
       '[package]\nname = "app"\ntype = "contract"\n',

@@ -151,10 +151,10 @@ test("documentation schedules nothing; bundled product markdown resolves to its 
   assert.deepEqual(bundled.directPackages, ["@obsidion/desktop-download-web"])
 })
 
-test("structural inputs outside package directories seed their real owner", () => {
+test("build inputs resolve to their real package owner", () => {
   const result = classify([
     "vendor/oxide/yarn-project/oxide-lib/src/x.ts",
-    "scripts/build_contracts.sh",
+    "packages/contracts/scripts/build_contracts.sh",
     "packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
   ])
   assert.deepEqual(result.directPackages, [

@@ -10,7 +10,7 @@
 set -e
 
 #make it usable
-#  chmod +x scripts/build_contracts.sh
+#  chmod +x packages/contracts/scripts/build_contracts.sh
 
 # Extract version from update-versions script in package.json if not already set
 PINNED_VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" |
@@ -20,10 +20,10 @@ echo "Using version: $VERSION"
 
 # -----------------------------------------------
 # Example usage:
-#   ./scripts/build_contracts.sh                         # Build all contracts
-#   ./scripts/build_contracts.sh -contract_name identity # Build only contract containing "identity"
-#   ./scripts/build_contracts.sh -exclude identity       # Build all contracts except those containing "identity"
-#   ./scripts/build_contracts.sh -exclude identity token # Build all except contracts containing "identity" or "token"
+#   ./packages/contracts/scripts/build_contracts.sh                         # Build all contracts
+#   ./packages/contracts/scripts/build_contracts.sh -contract_name identity # Build only contract containing "identity"
+#   ./packages/contracts/scripts/build_contracts.sh -exclude identity       # Build all contracts except those containing "identity"
+#   ./packages/contracts/scripts/build_contracts.sh -exclude identity token # Build all except contracts containing "identity" or "token"
 #   or from pnpm:
 #   pnpm build-contracts                                 # Build all contracts
 #   pnpm build-contracts -c identity                     # Short form with single parameter
@@ -39,7 +39,7 @@ echo "Using version: $VERSION"
 #        - type = "contract"  → aztec compile + codegen + transform-artifact (existing path)
 #        - any other type     → aztec-nargo compile (no codegen, no transform)
 #   3) For contracts: remove codegenCache.json, run aztec codegen into .../src/artifacts,
-#      and run transform-artifact.js so the artifact is injectable.
+#      and run transform-artifact.cjs so the artifact is injectable.
 #   4) For circuits: skip codegen / transform — circuits don't have multiple functions
 #      to wrap in an injectable artifact format.
 #   5) Copy each package's target/ output to the central target directory in the
@@ -147,7 +147,7 @@ with_retry() {
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
 COMPILED_TARGET_DIR="$ARTIFACTS_DIR/target"
-TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
+TRANSFORM_SCRIPT="$REPO_ROOT/packages/contracts/scripts/transform-artifact.cjs"
 VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/generate-vk.mjs"
 
 # Check if transform script exists

@@ -163,7 +163,7 @@ else
 fi
 
 # NOTE: packages/contracts/circuits/zkJWT/target/ is a sub-project
-# with its own Nargo.toml, not built by scripts/build_contracts.sh. We deliberately
+# with its own Nargo.toml, not built by packages/contracts/scripts/build_contracts.sh. We deliberately
 # leave it alone — wiping would strand it with no rebuild path.
 
 # pxe-* runtime dirs (SDK + backend create these)

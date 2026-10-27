@@ -29,6 +29,8 @@ Shared behavior must also have one dependency-free owner rather than being dupli
 
 The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `packages/oxide-build/scripts/build-oxide-tee.mjs` implements it. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.
 
+Contract compilation, codegen and artifact transformation live under `packages/contracts/scripts/`, selected through normal package ownership. Root `pnpm build-contracts` and `pnpm codegen` remain the entry points. The transformer uses `.cjs` to retain CommonJS execution inside the contracts ESM package.
+
 ## Graph guard
 
 Run:
@@ -68,7 +70,7 @@ The human-readable output is useful locally. The JSON form is the stable hand-of
 - `repositoryFiles`: GitHub automation that runs repository invariants without invalidating product packages;
 - `outsideWorkspaceFiles`: changed files that the package graph cannot own.
 
-Root manifests, the root TypeScript configuration, patches, shared parity fixtures, and the planner, executor and graph guard themselves are workspace-global inputs and deliberately select every package. A small number of sources outside package directories are assigned to the structural seam they implement: the vendored Oxide tree seeds `@obsidion/oxide-build`, the root contract build/codegen scripts seed `@obsidion/contracts`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also still selects the Terraform target. This is package ownership, not a list of downstream product domains; pnpm derives every consumer from declared dependencies.
+Root manifests, the root TypeScript configuration, patches, shared parity fixtures, and the planner, executor and graph guard themselves are workspace-global inputs and deliberately select every package. A small number of sources outside package directories are assigned to the structural seam they implement: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also still selects the Terraform target. This is package ownership, not a list of downstream product domains; pnpm derives every consumer from declared dependencies.
 
 Everything under `.github/` selects the repository invariants only. It never widens package or environment selection, whatever it might affect at run time; CODEOWNERS review protects that tree instead. Root developer-tool configuration (`.editorconfig`, `.gitignore`, `.nvmrc`, `.prettierignore`, `.prettierrc`, and `.prettierrc.json`) is repository-only rather than an unknown input that fails open across every product target. Developer tooling with no product output (`scripts/passkeys/`, the core isolation assertion, the nuke-and-rebuild and version-bump scripts) and harnesses whose workflows trigger on their own paths (the reorg harness) are repository-only for the same reason. Any other file under `scripts/` is unknown and fails open.
 
@@ -87,7 +89,7 @@ The plan JSON carries `version: 6`; the executor rejects any other. `node --test
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.
 - A package change selects that package, its transitive dependents, and the dependency closure required to build their declared tasks.
-- Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, contract compiler/codegen inputs seed `@obsidion/contracts`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
+- Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
 - Every package the planner names by string — structural-input owners, capability owners and the build requirements — must exist in the workspace; a stale name fails the plan rather than selecting nothing.
 - Root manifests, the root lockfile, shared patches and the planner, executor and graph guard select the complete workspace without enabling external targets.
 - An unknown non-documentation input fails open instead of silently skipping CI.

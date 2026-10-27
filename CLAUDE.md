@@ -209,10 +209,7 @@ packages/
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
 
 scripts/
-  build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
-  codegen.sh            — Generate TS from compiled contracts
   update_versions.sh    — Update Aztec SDK versions across repo
-  transform-artifact.js — Convert codegen output to injectable artifact format
 
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
@@ -342,7 +339,7 @@ never the reverse.
 - The `.nr` source under `contracts/` and the codegen pipeline that produces TS artifacts from it.
 - `ContractService` / `ServiceContractBase` and the artifact-loading runtime that wires compiled
   artifacts into PXE.
-- The transformed-injectable artifact format (the `transform-artifact.js` output shape and the
+- The transformed-injectable artifact format (the `transform-artifact.cjs` output shape and the
   loader on the consumer side).
 - Re-exports of `@obsidion/core` types/constants for backward compat with consumers that pull them
   from `@obsidion/contracts`.
