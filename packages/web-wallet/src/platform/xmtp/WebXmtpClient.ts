@@ -453,28 +453,18 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
 
   /** Post request records to the self-group, so the account's other installations receive them. */
   async sendRequestSync(content: RequestSyncContent): Promise<string> {
-    const group = await this.requestSyncGroup()
+    const group = await this.findOrCreateSelfGroup()
     const encoded = webRequestSyncCodec.encode(content)
     return group.send(encoded as Parameters<typeof group.send>[0], {
       shouldPush: webRequestSyncCodec.shouldPush(content),
     })
   }
 
-  private selfGroup: Promise<Group<unknown>> | null = null
-
   /**
-   * The oldest named group whose only member is this inbox, created when none exists. Two devices
-   * that create one at the same time each end up posting to the older one after the next sync.
-   * Receivers read every conversation, so nothing posted to the newer group is lost.
+   * The oldest named group whose only member is this inbox, created when none exists. It is looked
+   * up on every send, so two devices that created one at the same time move to the older one after
+   * their next sync. Receivers read every conversation, so nothing posted to the newer one is lost.
    */
-  private requestSyncGroup(): Promise<Group<unknown>> {
-    this.selfGroup ??= this.findOrCreateSelfGroup().catch((err) => {
-      this.selfGroup = null
-      throw err
-    })
-    return this.selfGroup
-  }
-
   private async findOrCreateSelfGroup(): Promise<Group<unknown>> {
     const own = this.client.inboxId
     if (!own) throw new Error("xmtp client has no inbox id")

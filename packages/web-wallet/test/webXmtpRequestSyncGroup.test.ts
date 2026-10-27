@@ -42,7 +42,19 @@ describe("WebXmtpClient.sendRequestSync", () => {
     expect(newer.send).not.toHaveBeenCalled()
     expect(shared.send).not.toHaveBeenCalled()
     expect(conversations.createGroup).not.toHaveBeenCalled()
-    expect(conversations.listGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it("moves to an older group another device created at the same time", async () => {
+    const mine = group(REQUEST_SYNC_GROUP_NAME, 5n, [OWN])
+    const { client, conversations } = fixture([mine])
+    await client.sendRequestSync(content)
+    const theirs = group(REQUEST_SYNC_GROUP_NAME, 4n, [OWN])
+    conversations.listGroups.mockResolvedValue([mine, theirs])
+
+    await client.sendRequestSync(content)
+
+    expect(mine.send).toHaveBeenCalledTimes(1)
+    expect(theirs.send).toHaveBeenCalledTimes(1)
   })
 
   it("creates the self-group when none exists", async () => {
