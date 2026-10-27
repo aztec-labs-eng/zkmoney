@@ -828,7 +828,7 @@ describe("BackupPasskeyPanel", () => {
     expect(errorText()).toBe("Could not check, try again")
   })
 
-  it("says plainly when the deposit address holds nothing, without an error", async () => {
+  it("says plainly when the deposit address holds nothing, without an error, and checks again", async () => {
     const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
     const held = await mount(
       signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
@@ -860,7 +860,12 @@ describe("BackupPasskeyPanel", () => {
     await click("Check the address")
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing new at the deposit address.")
-    expect(button("Check the address")).toBeUndefined()
+    // Funding that lands after the empty check leaves the recovery as it was, so the link must stay.
+    expect(container.querySelector('[data-testid="backup-recover-later"]')).not.toBeNull()
+    await click("Check the address")
+    await click("Recover 1.4 DAI")
+    await untilText("Recovery sent.")
+    expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
   })
 
   it("drops a finished record on Done", async () => {

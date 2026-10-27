@@ -337,6 +337,8 @@ function RecoveryCard({
         </>
       )}
       {state === "sent" && (
+        // The link stays after an empty check: funding that lands later keeps the same recovery, so
+        // the empty note would never clear on its own.
         <p className="ww-backup__recovery-note" aria-live="polite">
           {empty ? (
             <span className="ww-backup__recovery-checked">
@@ -344,19 +346,17 @@ function RecoveryCard({
               {recoveryCopy.nothingNew}
             </span>
           ) : (
-            <>
-              {recoveryCopy.later}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={onRecover}
-                disabled={busy}
-                data-testid="backup-recover-later"
-              >
-                {recoveryCopy.checkAddress}
-              </button>
-            </>
-          )}
+            recoveryCopy.later
+          )}{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__link"
+            onClick={onRecover}
+            disabled={busy}
+            data-testid="backup-recover-later"
+          >
+            {recoveryCopy.checkAddress}
+          </button>
         </p>
       )}
       {state === "recovered" && (
