@@ -7,7 +7,6 @@
  */
 import {
   ContactStorage,
-  NOTIFICATION_WINDOW_MS,
   WalletError,
   createActivity,
   createNotifications,
@@ -17,7 +16,6 @@ import {
   memoryStore,
   openDatabase,
   prefixedKv,
-  timeKey,
   useStore,
   watchNotifications,
   watchPayerApprovals,
@@ -30,7 +28,7 @@ import {
 } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
-import { bell, notificationSources } from "../features/notifications/notifications"
+import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -79,14 +77,7 @@ function views(
   })
   const identity = walletIdentity()
   const base = feedBase(requests, observer)
-  // Receives and claims since the bell's oldest unread one; escrowed links, for their notices.
-  const since = timeKey(bellSince(notifications))
-  const bellRows = mergedRows([
-    activity.query("time", { after: since }),
-    activity.query("claimed", { after: since }),
-    reads.open,
-  ])
-  const sources = notificationSources(base, bellRows, identity)
+  const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -103,29 +94,12 @@ function views(
   }
 }
 
-/** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
-const ROW_ENTRIES = ["transfer:receive:", "paylink:claimed:"]
-
-/**
- * How far back the bell reads rows: its window, or that of the oldest unread receive or claim,
- * which settled within the window of when it first showed.
- */
-function bellSince(notifications: Notifications, now = Date.now()): number {
-  let since = now
-  for (const row of notifications.state.get().values()) {
-    const fromRow = ROW_ENTRIES.some((prefix) => row.id.startsWith(prefix))
-    if (!fromRow || row.readAt !== undefined || row.dismissedAt !== undefined) continue
-    since = Math.min(since, row.firstSeenAt)
-  }
-  return since - NOTIFICATION_WINDOW_MS
-}
-
 function build(account: Account, storage: KvStore, database: Database) {
   const ended = new AbortController()
   const kv = prefixedKv(storage, account.prefix, ended.signal)
   const db = database.scoped(account.prefix, ended.signal)
   const activity = createActivity({ db, networkId: getActiveNetworkId })
-  const notifications = createNotifications(kv)
+  const notifications = createNotifications(db)
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {

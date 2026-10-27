@@ -3,7 +3,7 @@
  */
 
 import { useEffect } from "react"
-import { createReorgMonitor, useAztecContext } from "@obsidion/front-core"
+import { bestEffort, createReorgMonitor, useAztecContext } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { useSession } from "../../platform/session"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
@@ -19,7 +19,8 @@ export function ReorgMonitorMount(): null {
       wallet: obsidionWallet,
       storage: webStorage,
       activity,
-      onOutcome: (outcome) => recordReorgOutcome(notifications, outcome),
+      onOutcome: (outcome) =>
+        void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     })
     // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
     // is looked at again; returning to it runs a side-effect pass before the loop resumes.

@@ -116,7 +116,7 @@ export const claimedNotificationId = (txHash: string) => `paylink:claimed:${lowe
 
 const claimReversedId = (txHash: string) => `paylink:claim-reversed:${lower(txHash)}`
 
-const reorgFailedId = (txHash: string, epoch = 0) => `reorg:failed:${lower(txHash)}:${epoch}`
+export const reorgFailedId = (txHash: string, epoch = 0) => `reorg:failed:${lower(txHash)}:${epoch}`
 
 const isPaylinkRow = (tx: Transaction): tx is PaylinkTransaction =>
   (tx as PaylinkTransaction).emailPaymentAction !== undefined
@@ -310,8 +310,10 @@ export function notificationsStamped(
   state: ReadonlyMap<string, NotificationState>,
   events: ReadonlyMap<string, NotificationEvent>,
   now: number,
+  /** Ids the writer found or gave a state row, loaded or not. */
+  stamped: ReadonlySet<string> = new Set(),
 ): boolean {
-  const known = (id: string) => state.has(id)
+  const known = (id: string) => state.has(id) || stamped.has(id)
   return (
     sources.loaded &&
     deriveNotifications(sources, events, now).every((e) => known(e.id) || isOld(e, known, now))

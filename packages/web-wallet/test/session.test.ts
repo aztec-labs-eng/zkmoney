@@ -8,6 +8,7 @@ import {
   scannedRow,
   type Database,
   type KvStore,
+  type MemoryBackend,
 } from "@obsidion/front-core"
 import { closeSession, openSession, openedSession, session } from "../src/platform/session"
 
@@ -137,9 +138,13 @@ describe("openSession", () => {
         amountAtomic: 1n,
         timestamp,
       })
-    const entry = (kv: KvStore, id: string, firstSeenAt: number, readAt?: number) => {
-      kv.setItem("a.acct/meta/notificationState", "1")
-      kv.setItem(`a.acct/notificationState/${id}`, encodeRecord({ id, firstSeenAt, readAt }))
+    /** A state row as the previous version kept it, which the store carries over at open. */
+    const entry = (backend: MemoryBackend, id: string, firstSeenAt: number, readAt?: number) => {
+      backend.entries.set("a.acct/meta/notificationState", "1")
+      backend.entries.set(
+        `a.acct/notificationState/${id}`,
+        encodeRecord({ id, firstSeenAt, readAt }),
+      )
     }
     /** The rows the bell reads, once they include one received now. */
     const bellRows = async (kv: KvStore, db: Database) => {
@@ -153,22 +158,22 @@ describe("openSession", () => {
     }
 
     it("reach back to an unread receive, never to an older entry of another kind", async () => {
-      const { kv, db } = page()
+      const { kv, db, backend } = page()
       const now = Date.now()
       const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
       await activity.record(receive("0xold", now - 3 * DAY))
       await activity.record(receive("0xancient", now - 30 * DAY))
-      entry(kv, "transfer:receive:0xold", now - 3 * DAY)
-      entry(kv, "bridge:deposit:0xsipa", now - 90 * DAY)
+      entry(backend, "transfer:receive:0xold", now - 3 * DAY)
+      entry(backend, "bridge:deposit:0xsipa", now - 90 * DAY)
       expect(await bellRows(kv, db)).toEqual(["0xold"])
     })
 
     it("leave a read receive outside the window", async () => {
-      const { kv, db } = page()
+      const { kv, db, backend } = page()
       const now = Date.now()
       const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
       await activity.record(receive("0xread", now - 3 * DAY))
-      entry(kv, "transfer:receive:0xread", now - 3 * DAY, now - 3 * DAY)
+      entry(backend, "transfer:receive:0xread", now - 3 * DAY, now - 3 * DAY)
       expect(await bellRows(kv, db)).toEqual([])
     })
   })

@@ -51,7 +51,10 @@ const notes = vi.hoisted(() => ({
 vi.mock("../src/platform/session", async () => {
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../src/ui/notificationText")
-  const bell = core.createNotifications(core.createMemoryKv())
+  const bell = core.createNotifications(core.openDatabase(core.memoryBackend()))
+  // Watched, as the session's are, so its loaded records follow its writes.
+  bell.state.subscribe(() => {})
+  bell.events.subscribe(() => {})
   const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
@@ -82,10 +85,9 @@ vi.mock("../src/platform/session", async () => {
       void bell.dismiss([id])
     },
   }
-  bell.report = (event) => {
-    const saved = report(event)
+  bell.report = async (event) => {
+    await report(event)
     notes.store.upsert(get(event.id)!)
-    return saved
   }
   bell.retract = async (id) => notes.store.remove(id)
   notes.bell = bell
