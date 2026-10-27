@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { BroadcastAbandoned, BroadcastDeferred, OperationStore } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { L2_ADDRESS } from "./support/registrationFixtures"
+import { PLAN, signedRecord } from "./support/backupAdd"
 
 const h = vi.hoisted(() => ({
   nonce: 0,
@@ -69,6 +70,10 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { walletStorage } = await import("../src/platform/storage/walletStorage")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { SIPADepositStore } = await import("@obsidion/front-core")
+const { WAITING_FOR_BALANCE_MOVE } = await import("../src/features/broadcasts/broadcasts")
+const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
+  "../src/features/backupPasskey/backupRotationStore"
+)
 
 const wallet = {} as never
 const address = (n: number) => `0x${(0xd00 + n).toString(16).padStart(40, "0")}` as Address
@@ -77,7 +82,9 @@ const CACHE_KEY = `webwallet.sipa.address.sandbox.${TUPLE.forwardingTable}.${L2_
 /** The gateway with its derivation, unlock and prover replaced at their boundaries. */
 function gateway() {
   const gw = getSipaDepositGateway() as never as Record<string, (...args: never[]) => unknown>
-  vi.spyOn(gw, "unlockedKeys").mockImplementation(async () => ({ account: {}, msk: {} } as never))
+  vi.spyOn(gw, "unlockedKeys").mockImplementation(
+    async () => ({ account: { getAddress: () => L2_ADDRESS }, msk: {} } as never),
+  )
   vi.spyOn(gw, "nextNonce").mockImplementation(async () => h.nonce++ as never)
   vi.spyOn(gw, "deriveSipa").mockImplementation(async (...args: never[]) => {
     const nonce = args[4] as unknown as number
@@ -113,6 +120,7 @@ beforeEach(async () => {
   localStorage.clear()
   resetBroadcastsForTests()
   resetSipaDepositGatewayForTests()
+  resetBackupRotationStoreForTests()
   OperationStore.reset()
   Object.assign(h, { nonce: 0, derived: [], sent: [], landed: new Set(), sponsor: undefined })
   Object.assign(TUPLE, PINNED)
@@ -307,6 +315,23 @@ describe("deposit addresses on the broadcast ledger", () => {
     )
     expect(walletStorage.getItem(`${retiredTable}.pool`)).toBeNull()
     expect(h.sent).toEqual([])
+  })
+
+  it("waits out a backup passkey's balance move, which spends the note the broadcast pays with", async () => {
+    const gw = gateway()
+    await refill(gw)
+    const job = getBroadcastLedger().get(address(0))!
+    const attempt = { onTxHash: async () => {} }
+    const plan = { ...PLAN, address: L2_ADDRESS }
+    await getBackupRotationStore().put(signedRecord({ phase: "rerooted", plan }))
+    const waiting = gw.slotExecutor(wallet).send(job, attempt)
+    await expect(waiting).rejects.toBeInstanceOf(BroadcastDeferred)
+    await expect(waiting).rejects.toThrow(WAITING_FOR_BALANCE_MOVE)
+    expect(h.sent).toEqual([])
+
+    await getBackupRotationStore().put(signedRecord({ phase: "done", plan }))
+    await gw.slotExecutor(wallet).send(job, attempt)
+    expect(h.sent).toEqual([address(0)])
   })
 
   it("drops a retired deployment's pool fill from the ledger without proving it", async () => {

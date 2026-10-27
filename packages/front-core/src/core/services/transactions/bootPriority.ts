@@ -51,6 +51,8 @@ export const BOOT_ORDER = {
   savings: "notes",
   /** Owed SIPA broadcasts: tagging sources, then a proof. */
   broadcasts: "notes",
+  /** A saved backup-passkey rotation: L1 and node reads, a re-root, the move's balance reads. */
+  backupRotation: "notes",
   /** The reorg monitor's PXE sync after it settles records. */
   reorgSync: "notes",
   /** The XMTP client: a large WASM, a database and a network sync. */

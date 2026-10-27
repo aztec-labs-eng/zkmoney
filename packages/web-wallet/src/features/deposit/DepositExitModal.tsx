@@ -125,6 +125,7 @@ export function DepositExitModal({
   canSweep: offered,
   sweepable = false,
   stranded,
+  onRecovered,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -136,6 +137,8 @@ export function DepositExitModal({
   sweepable?: boolean
   /** A token named in Settings, with its balance at the address; the sheet recovers it. */
   stranded?: { token: SipaFundingToken; balance: string }
+  /** Called with the recovery's hash once its receipt confirms it; never after a sweep. */
+  onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -289,6 +292,7 @@ export function DepositExitModal({
           : await selfSweep(record, opts)
       setTxHash(hash)
       setPhase("done")
+      if (next === "recover") onRecovered?.(hash)
       // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "sweep")
         fireEvent("deposit_self_swept", {

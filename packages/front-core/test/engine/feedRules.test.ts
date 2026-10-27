@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import {
   depositDetailOffer,
   depositExitOffer,
+  migrationAmounts,
   registrationTagForDeposit,
   type RegistrationRef,
 } from "../../src/engine/feedRules"
@@ -97,6 +99,28 @@ describe("depositDetailOffer", () => {
     ).toBeNull()
     expect(depositDetailOffer({ ...stuck, phase: "broadcast", amount: "0" }, at)).toBeNull()
   })
+
+  it("offers nothing on a backup passkey's deposit address, whose panel recovers it", () => {
+    const origin = {
+      protocol: "account",
+      sipaFactory: "0x00000000000000000000000000000000000000fa",
+      implementation: "0x00000000000000000000000000000000000000f1",
+      intentHash: `0x${"04".repeat(32)}`,
+      rollupVersion: "6",
+      resweepable: false,
+      recoveryAccount: "0x00000000000000000000000000000000000000a1",
+      recoveryCommitment: `0x${"05".repeat(32)}`,
+      accountFactory: "0x00000000000000000000000000000000000000af",
+      forwardingTable: "0x00000000000000000000000000000000000000f7",
+    } as const
+    const at = { processing: cleared, now: NOW }
+    for (const record of [stuck, fresh]) {
+      const rotation = { ...record, recoveryAddress: "", origin, intent: "user-op" as const }
+      expect(depositDetailOffer({ ...rotation, intent: undefined }, at)).not.toBeNull()
+      expect(depositExitOffer(rotation, at)).toBeNull()
+      expect(depositDetailOffer(rotation, at)).toBeNull()
+    }
+  })
 })
 
 describe("registrationTagForDeposit", () => {
@@ -106,5 +130,25 @@ describe("registrationTagForDeposit", () => {
     expect(registrationTagForDeposit(regs, { ...stuck, phase: "recovered" })).toBeUndefined()
     const other = { ...stuck, sipaAddress: "0x1", intent: "registration" as const }
     expect(registrationTagForDeposit(regs, other)).toBe("me")
+  })
+})
+
+describe("migrationAmounts", () => {
+  it("takes the tip, the executor fee and the arrival fee off the amount", () => {
+    // 85 less the 0.1 tip, the 0.05 executor fee and the 0.25 arrival fee.
+    expect(
+      migrationAmounts({
+        amount: "85",
+        rawAmount: (85n * 10n ** 18n).toString(),
+        tokenDecimals: 18,
+        relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+        withdrawalFee: (5n * 10n ** 16n).toString(),
+        arrivalFee: (25n * 10n ** 16n).toString(),
+      })?.netDisplay,
+    ).toBe("84.6")
+  })
+
+  it("prices nothing while a fee is missing", () => {
+    expect(migrationAmounts({ amount: "85", relayerTip: "1", tokenDecimals: 18 })).toBeUndefined()
   })
 })

@@ -1849,6 +1849,10 @@
   padding-left: 120px;
   cursor: default;
 }
+/* A banner whose action is its own link, not the whole row. */
+.ww-shell .ww-banner--static {
+  cursor: default;
+}
 .ww-shell .ww-banner--ios img {
   position: absolute;
   left: 0;

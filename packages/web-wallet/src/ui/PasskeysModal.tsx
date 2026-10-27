@@ -638,7 +638,7 @@ export function PasskeysModal({
             )}
           </section>
         )}
-        {backupPasskeySettingsEnabled && obsidionWallet && record && panelDeps && (
+        {obsidionWallet && record && panelDeps && (
           <BackupPasskeyPanel
             record={record}
             deps={panelDeps}
@@ -650,7 +650,7 @@ export function PasskeysModal({
             }}
           />
         )}
-        {backupPasskeySettingsEnabled && obsidionWallet && record && !panelDeps && (
+        {obsidionWallet && record && !panelDeps && (
           <p className="ww-sheet__note" aria-live="polite">
             {depsFailed ? (
               <>
@@ -669,7 +669,7 @@ export function PasskeysModal({
             )}
           </p>
         )}
-        {backupPasskeySettingsEnabled && pending === "unreadable" && (
+        {pending === "unreadable" && (
           <p className="ww-sheet__note" aria-live="polite">
             {entryCopy.unreadable}{" "}
             <button
@@ -682,22 +682,20 @@ export function PasskeysModal({
             </button>
           </p>
         )}
+        {cancelled && pending === null && (
+          <p className="ww-sheet__note" data-testid="backup-cancelled">
+            {panelCopy.cancelled} {panelCopy.leftoverPasskey}
+          </p>
+        )}
         {showEntry && (
-          <>
-            {cancelled && (
-              <p className="ww-sheet__note" data-testid="backup-cancelled">
-                {panelCopy.cancelled} {panelCopy.leftoverPasskey}
-              </p>
-            )}
-            <BackupEntry
-              keys={keys}
-              wallet={obsidionWallet}
-              contractService={contractService}
-              attempt={attempt}
-              onStarted={() => setCancelled(false)}
-              onAction={onAction}
-            />
-          </>
+          <BackupEntry
+            keys={keys}
+            wallet={obsidionWallet}
+            contractService={contractService}
+            attempt={attempt}
+            onStarted={() => setCancelled(false)}
+            onAction={onAction}
+          />
         )}
       </div>
     </Modal>
