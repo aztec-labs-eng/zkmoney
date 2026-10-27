@@ -160,6 +160,61 @@ jobs:
       - name: Smoke test
         run: npm test
 
+  # ── Test ratchets ──────────────────────────────────────────────────────────
+  # Independent of the package plan. Both read their mode from .github/test-ratchets.json. The
+  # merge checkout's first parent is the base tip, so `HEAD^1 HEAD` is the PR's diff.
+  test-growth:
+    name: Test growth
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # live labels and body, so a re-run sees a waiver added after the push
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+      - name: Report test growth
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/test-growth.mjs HEAD^1 HEAD
+
+  # Optional and outside the gate: runs a fix PR's new unit tests against the unfixed code.
+  fail-first:
+    name: Fail-first check
+    if: >-
+      github.event_name == 'pull_request' &&
+      (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft')) &&
+      (startsWith(github.event.pull_request.title, 'fix(') ||
+      startsWith(github.event.pull_request.title, 'fix:') ||
+      startsWith(github.event.pull_request.title, 'fix!') ||
+      contains(github.event.pull_request.labels.*.name, 'bugfix'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+
+      # pnpm installs the vendored @oxide members only when they are on disk.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Run the PR's tests on the unfixed code
+        run: node .github/scripts/fail-first.mjs HEAD^1 HEAD
+
   # Report every suite failure, but let a cancelled workflow stop without starting the gate.
   # Narrowing this to a package capability would leave unrelated PRs without the required check.
   # Unlabelled draft PRs are the one exception: nothing can merge, so nothing needs
@@ -175,6 +230,7 @@ jobs:
       - sandbox-tests
       - infra-checks
       - desktop-checks
+      - test-growth
     runs-on: ubuntu-latest
     if: >-
       !cancelled() && (github.event_name != 'pull_request' ||
@@ -186,7 +242,8 @@ jobs:
           sparse-checkout: .github/scripts
 
       # `plan` is in the list because an errored plan skips every suite, which
-      # would otherwise read as green on a run that tested nothing.
+      # would otherwise read as green on a run that tested nothing. The `advisory-` prefix keeps
+      # test-growth out of the verdict; drop it to make the job blocking.
       - name: Check all required jobs
         env:
           RESULTS: |
@@ -196,4 +253,5 @@ jobs:
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
+            test-growth    advisory-${{ needs.test-growth.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

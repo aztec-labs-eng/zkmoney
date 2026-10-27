@@ -1,0 +1,22 @@
+{
+  "growth": {
+    "mode": "warn",
+    "budget": {
+      "netTestLines": 400,
+      "netTestCases": 15,
+      "newE2eSpecs": 2,
+      "newSandboxFiles": 1
+    },
+    "waiverLabel": "test-growth-ok",
+    "waiverPrefix": "Test growth:"
+  },
+  "failFirst": {
+    "mode": "warn",
+    "heavyPackages": [
+      "@obsidion/contracts",
+      "@obsidion/oxide-build",
+      "@obsidion/generation-v5",
+      "@oxide/*"
+    ]
+  }
+}
