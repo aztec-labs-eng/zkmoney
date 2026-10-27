@@ -150,7 +150,7 @@ Wait until Home shows the notes, then run this.`)
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
+  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings and swaps stay on A's,
   // whose escrow factory is bound to A's DAI portal.
   const outputs = await deployLocalOxideSandbox({
     l1RpcUrl,
@@ -158,6 +158,7 @@ Wait until Home shows the notes, then run this.`)
     pcr0: pcr0Bytes(retiringTuple.pcr0),
     adoptShared,
     sky: false,
+    swaps: false,
   })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)

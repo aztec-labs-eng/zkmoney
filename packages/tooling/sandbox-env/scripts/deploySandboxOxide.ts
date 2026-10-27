@@ -56,6 +56,7 @@ import {
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { deploySandboxSwaps, type SandboxSwaps } from "./lib/sandboxSwaps.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -288,6 +289,7 @@ export type { OxideSandboxOutputs }
 /** The forwarding-table row keys. DAI is the fee token's row. */
 const DAI_ROW = "dai"
 const SKY_ROW = "susds"
+const WETH_ROW = "weth"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
@@ -685,7 +687,7 @@ async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
   dai: Address,
-): Promise<string> {
+): Promise<{ swapEscrowFactoryV2: string; weth: Address }> {
   const deployToken = async (name: string, symbol: string): Promise<Address> => {
     const { address } = await deployL1Contract(client, MintableTokenAbi, MintableTokenBytecode, [
       name,
@@ -816,11 +818,12 @@ async function deploySwapOnWithdrawStack(
   )
 
   // The vendored viem's PublicClient is structurally incompatible with the workspace one.
-  return await deploySwapEscrowFactory(
+  const swapEscrowFactoryV2 = await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
     { dai, usdc, usdt, weth, router, threePool, ethUsdFeed, daiWethPair },
   )
+  return { swapEscrowFactoryV2, weth }
 }
 
 export async function ensureSandboxResolver(params: {
@@ -1169,6 +1172,8 @@ export async function deployLocalOxideSandbox(params: {
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
+  /** Deploy a WETH bridge and the swap feature between it and DAI. */
+  swaps: boolean
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1454,11 +1459,68 @@ export async function deployLocalOxideSandbox(params: {
         priceFeed,
       )
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
-    const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
+    const { swapEscrowFactoryV2, weth } = await deploySwapOnWithdrawStack(
       extendedClient,
       publicClient,
       token as Address,
     )
+    const swaps: SandboxSwaps | undefined = params.swaps
+      ? await deploySandboxSwaps({
+          client: extendedClient,
+          publicClient,
+          owner,
+          dai: token as Address,
+          daiPortal: portalContract.address.toString() as Address,
+          weth,
+          daiFee: {
+            fee: withdrawalFee,
+            beneficiary: (withdrawalFee > 0n
+              ? feeBeneficiary()
+              : EthAddress.ZERO.toString()) as Address,
+          },
+          deployPortal: async (underlying) => {
+            const deployed = await deployPortal(underlying)
+            return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
+          },
+        })
+      : undefined
+    const wethPlain =
+      swaps &&
+      (await deployPlainWithdrawalExecutor(
+        extendedClient,
+        EthAddress.fromString(swaps.weth.portal),
+        0n,
+        EthAddress.ZERO,
+        owner,
+        priceFeed,
+      ))
+    const swapOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+      swaps && wethPlain
+        ? {
+            bridges: [
+              {
+                key: WETH_ROW,
+                token: weth,
+                portal: swaps.weth.portal,
+                l2Token: swaps.weth.l2Token,
+                deployedAtBlock: swaps.weth.deployedAtBlock,
+                depositSubsidy: (
+                  await depositSubsidyOf(EthAddress.fromString(swaps.weth.portal))
+                ).toString(),
+                withdrawalSubsidy: wethPlain.withdrawalSubsidy.toString(),
+                proverSubsidy: swaps.weth.proverSubsidy,
+                plainWithdrawalExecutor: wethPlain.executor.toString(),
+              },
+            ],
+            features: {
+              swap: {
+                project: "swap",
+                bridges: { dai: DAI_ROW, weth: WETH_ROW },
+                contracts: swaps.contracts,
+              },
+            },
+          }
+        : {}
 
     console.log("Deploying the L2 Broadcaster...")
     const { contract: l2Broadcaster } = await BroadcasterContract.deploy(wallet).send({
@@ -1511,6 +1573,12 @@ export async function deployLocalOxideSandbox(params: {
     return {
       bridgeKey: DAI_ROW,
       ...skyOutputs,
+      ...(swapOutputs.bridges
+        ? { bridges: [...(skyOutputs.bridges ?? []), ...swapOutputs.bridges] }
+        : {}),
+      ...(swapOutputs.features
+        ? { features: { ...skyOutputs.features, ...swapOutputs.features } }
+        : {}),
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
@@ -1654,6 +1722,8 @@ for the DAI bridge from those supplied addresses.`)
         newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
         // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
         sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
+        // The swaps' mock market mints DAI too.
+        swaps: env("OXIDE_SANDBOX_SWAPS", adoptShared ? "0" : "1") !== "0",
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",

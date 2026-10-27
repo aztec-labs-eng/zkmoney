@@ -374,6 +374,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "request-link",
     "migration",
     "migration-arrival",
+    "swap",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,

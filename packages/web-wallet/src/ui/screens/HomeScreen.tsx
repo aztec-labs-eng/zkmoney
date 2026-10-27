@@ -34,6 +34,8 @@ import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
+import { SwapSheet } from "../../features/swaps/SwapSheet"
+import { useSwaps } from "../../features/swaps/SwapsProvider"
 import { SavingsArt } from "../../features/savings/SavingsArt"
 import { SavingsCards } from "../../features/savings/SavingsCards"
 import {
@@ -96,6 +98,7 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
+  const swaps = useSwaps()
   const apy = savings.position?.apy
   const slides = [
     ...(savings.available
@@ -110,6 +113,19 @@ function QuickActions() {
             body: "Watch your balance tick up in real time.",
             art: earnCoin,
             path: "/savings",
+          },
+        ]
+      : []),
+    ...(swaps
+      ? [
+          {
+            id: "swap",
+            label: "Swap between balances",
+            title: "Swap between your balances",
+            body: "Trade DAI and ETH without leaving zk.money.",
+            art: quickFresh,
+            path: "/swap",
+            action: "withdraw" as const,
           },
         ]
       : []),
@@ -268,6 +284,7 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
+  const swaps = useSwaps()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
@@ -694,6 +711,7 @@ export function HomeScreen() {
 
       {claim.modal}
       {detailModals}
+      {pathname === "/swap" && swaps && <SwapSheet onClose={() => navigate("/")} />}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

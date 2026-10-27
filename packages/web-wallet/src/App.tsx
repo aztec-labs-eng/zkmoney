@@ -117,6 +117,7 @@ const ProfilePanel =
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
+import { WebSwapsProvider } from "./features/swaps/SwapsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -331,11 +332,13 @@ function WalletGate() {
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <WebSavingsProvider>
-        <NotificationsMount />
-        <Outlet />
-        {/* Last so the upgrade dialog stacks above route-level sheets. */}
-        <MigrationDetectionMount />
-        <CutoverLogoutMount />
+        <WebSwapsProvider>
+          <NotificationsMount />
+          <Outlet />
+          {/* Last so the upgrade dialog stacks above route-level sheets. */}
+          <MigrationDetectionMount />
+          <CutoverLogoutMount />
+        </WebSwapsProvider>
       </WebSavingsProvider>
     </UnlockGate>
   )
@@ -544,6 +547,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
                                         <Route path="savings" element={<HomeScreen />} />
+                                        <Route path="swap" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route element={<ActionGate action="receive" />}>
