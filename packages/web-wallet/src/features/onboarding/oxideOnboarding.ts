@@ -120,6 +120,7 @@ import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { nameGrantToken } from "./nameGrant"
+import { attributeInboundInvite } from "../invite/inboundInvite"
 export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -1061,6 +1062,8 @@ export async function claimTag(
     const refund = await assertRegistrationRefunded(refundedRecord, config)
     entry = refundedEntry(refundedRecord, refund)
   }
+  // Before anything registers: account-service refuses an invitee who already is.
+  void attributeInboundInvite(accountServiceFor(config, keys))
   const deps = await registrationSessionDeps(handle, keys, config, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint

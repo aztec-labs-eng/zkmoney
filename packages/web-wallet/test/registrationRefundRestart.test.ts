@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { captureInboundInvite } from "../src/features/invite/inboundInvite"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   encodeAbiParameters,
@@ -58,6 +59,7 @@ import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "./support/registrationPrices
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
+  attribute: vi.fn(async () => {}),
   redeem: vi.fn(),
   registeredOwner: vi.fn(),
   heldName: vi.fn(),
@@ -83,6 +85,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<object>()),
   AccountServiceClient: class {
     signDomain = h.sign
+    attributeInvite = h.attribute
   },
   createRegistrationSipaDeriver: () => h.derive,
   buildRegistrationSelfSweepCall: h.buildSweep,
@@ -690,6 +693,13 @@ describe("refund then restart the earned registration", () => {
     expect(terms?.deadline).toBe(Number(unpriced.deadline))
     // Absent is "no schedule named a kind", which is not the same as the standard one.
     expect(terms && "feeWaived" in terms).toBe(false)
+  })
+  it("names an invite link's inviter before the claim is signed", async () => {
+    captureInboundInvite("https://wallet.zk.money/?invite=k7mv2xq")
+    h.sign.mockResolvedValue(nameClaim())
+    await claimTag("demo", keys, h.config, {} as never)
+    expect(h.attribute).toHaveBeenCalledWith("k7mv2xq")
+    expect(h.attribute.mock.invocationCallOrder[0]).toBeLessThan(h.sign.mock.invocationCallOrder[0])
   })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
     await signOut()

@@ -31,6 +31,8 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.endpoints",
   // The signup analytics' channel and source, kept an hour.
   "webwallet.attribution",
+  // An invite link's code, until the signup it brought names its inviter.
+  "webwallet.inbound-invite",
 ])
 
 /** Families older builds kept wallet state under, at the top level and in partitions. */

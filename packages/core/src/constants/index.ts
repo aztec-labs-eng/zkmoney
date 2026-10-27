@@ -543,6 +543,12 @@ export const ELIGIBILITY_ROOT = "0x1593dd7edddda73cac8f9442017e6ad99bccca8bd1f66
 // is asked for, and the floor rule relating them. Every consumer reads it from there.
 export * from "./registration.js"
 
+/** An invite code: drawn by account-service for an inviter, carried by the wallet from an invite link.
+ * The campaign's format, so codes copied from it stay valid. */
+export const INVITE_CODE_ALPHABET = "bcdfghjkmnpqrstvwxz23456789"
+export const INVITE_CODE_LENGTH = 7
+export const INVITE_CODE = new RegExp(`^[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}$`)
+
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
  * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the

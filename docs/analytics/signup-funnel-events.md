@@ -17,6 +17,8 @@ Every acquisition step carries two props, worked out once per page load before r
 
 A visit that lands with a channel or a source saves both to `localStorage` (`webwallet.attribution`) with the time. A later visit in the same browser within one hour keeps each field it does not set itself, so a reload, a second tab or the reload after a passkey stays attributed. Only a visit with a channel or a source restarts the hour. A payment link marks the channel `ticket` when it offers the ticket. Only the two values and the time are stored; the URL and the referrer are not kept.
 
+An invite link's code (`?invite=<code>`) is also kept, for a week, under `webwallet.inbound-invite` (`packages/web-wallet/src/features/invite/inboundInvite.ts`). When the signup claims its tag, before anything registers, the wallet sends it to account-service's `POST /domain/invite/attribute`; account-service credits the inviter once the invitee's name registers. A refusal that will not change (unknown code, own code, already registered) drops it, and any other failure keeps it for the next claim. A tag invite (`?invite=@tag`) counts for `channel` only.
+
 The hops in front of the wallet carry what the wallet needs:
 
 - `paylink.zk.money` passes its query on, and when there is no `utm_source` it adds `ref=<referrer host>`, because the hop becomes the wallet's referrer.

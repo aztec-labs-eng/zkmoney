@@ -1,23 +1,22 @@
 import { randomBytes } from "crypto"
+import { INVITE_CODE, INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH } from "@obsidion/core/constants"
 import type { Pool, PoolClient } from "pg"
 
 import { HttpError } from "../httpError.js"
 import type { IdentityHasher } from "../stores/identityHash.js"
 
-/** The campaign's code format, so codes copied from it stay valid. */
-const ALPHABET = "bcdfghjkmnpqrstvwxz23456789"
-const LENGTH = 7
-export const INVITE_CODE = new RegExp(`^[${ALPHABET}]{${LENGTH}}$`)
+export { INVITE_CODE }
 
-// 243 is the largest multiple of 27 below 256; rejecting bytes above it keeps the draw uniform.
+// 243 is the largest multiple of the alphabet's 27 below 256; rejecting bytes above it keeps the draw uniform.
 const UNIFORM_BELOW = 243
 const MAX_DRAWS = 8
 
 export function drawInviteCode(): string {
   let code = ""
-  while (code.length < LENGTH) {
+  while (code.length < INVITE_CODE_LENGTH) {
     for (const byte of randomBytes(16)) {
-      if (byte < UNIFORM_BELOW && code.length < LENGTH) code += ALPHABET[byte % ALPHABET.length]
+      if (byte < UNIFORM_BELOW && code.length < INVITE_CODE_LENGTH)
+        code += INVITE_CODE_ALPHABET[byte % INVITE_CODE_ALPHABET.length]
     }
   }
   return code
