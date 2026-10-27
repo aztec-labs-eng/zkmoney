@@ -11,7 +11,7 @@
  * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
  * walks it to `done` like any other. Its provenance says nobody here owns the destination.
  */
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
 import {
   decodePaylinkInline,
@@ -59,6 +59,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
+import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import { oxideTokenImmutablesOf, txAmountCap } from "../token/oxideToken"
 import { session } from "../../platform/session"
 
@@ -144,6 +145,8 @@ export function cashOutLink(
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
+  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
@@ -151,10 +154,21 @@ export function cashOutLink(
     {
       operationId: nextOperationId("paylink-claim"),
       flow: "paylink-claim-l1",
-      summary: "Cash-out to Ethereum",
+      summary: `Cash-out to ${bridge?.chain.name ?? "Ethereum"}`,
     },
     (op) =>
-      cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
+      cashOutLinkFlow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        onStage,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        bridge,
+      ),
   ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
@@ -189,6 +203,7 @@ async function cashOutLinkFlow(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   planned?: SwapLeg,
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const network = getConfig().network
@@ -221,10 +236,24 @@ async function cashOutLinkFlow(
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap =
-    planned ?? (await planCashOutSwap(deps, fragment, amount, recipient, receiveAsset, quote))
+  // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
+  const bridgeLeg =
+    bridge &&
+    (await planBridgeLeg(deps, tuple, {
+      ...bridge,
+      // The builder's own withdraw operation is never sent; only its payload and run are used.
+      from: AztecAddress.ZERO,
+      amount,
+      recipient,
+      recoverer: { account: recipient, secret: params.secret },
+    }))
+  const swap = bridgeLeg
+    ? undefined
+    : planned ?? (await planCashOutSwap(deps, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = bridgeLeg
+    ? { ...withdrawalOptions(tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to Ethereum`)
@@ -258,7 +287,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),
-      ...swapRecordFields(swap, quote),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       if (getConfig().network !== network) throw new Error("Network changed — reopen the link")

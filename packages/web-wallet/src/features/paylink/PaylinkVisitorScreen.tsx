@@ -412,6 +412,7 @@ export function PaylinkVisitorScreen({
                 choice.quote,
                 choice.zkProof,
                 choice.swap,
+                choice.bridge,
               )
             }
             planSwap={(recipient, receiveAsset, quote, amount) =>

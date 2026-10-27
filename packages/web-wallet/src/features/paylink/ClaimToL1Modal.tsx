@@ -48,6 +48,15 @@ import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
+import { ChainIcon } from "../../ui/ChainIcon"
+import { PickerList } from "../../ui/PickerList"
+import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import {
+  bridgeOutChains,
+  quoteBridgeOut,
+  type BridgeOutChain,
+  type BridgeOutChoice,
+} from "../withdraw/bridgeOut"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -61,6 +70,8 @@ export interface ClaimToL1Choice {
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
   swap?: SwapLeg
+  /** Another chain: the burn pays an Across escrow for the recipient there. */
+  bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip: bigint
 }
@@ -145,6 +156,15 @@ export function ClaimToL1Modal({
   }>()
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
+  // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
+  const [routes, setRoutes] = useState<BridgeOutChain[]>([])
+  const [choosingChain, setChoosingChain] = useState(false)
+  const [bridgeChainId, setBridgeChainId] = useState<number>()
+  const [bridgeToken, setBridgeToken] = useState<BridgeOutChoice["token"]>()
+  const [bridgeQuote, setBridgeQuote] = useState<BridgeOutChoice["quote"]>()
+  const [bridgeFailed, setBridgeFailed] = useState(false)
+  const bridgeRoute = routes.find((r) => r.chain.chainId === bridgeChainId)
+  const bridging = !!bridgeRoute && !!bridgeToken
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
@@ -230,6 +250,31 @@ export function ClaimToL1Modal({
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple(link.tokenAddress)
   }, [link.tokenAddress])
+  useEffect(() => {
+    if (isEmail) return
+    let live = true
+    readSource()
+      .then((tuple) => live && setRoutes(bridgeOutChains(tuple)))
+      .catch(() => live && setRoutes([]))
+    return () => {
+      live = false
+    }
+  }, [isEmail, readSource])
+  useEffect(() => {
+    setBridgeQuote(undefined)
+    setBridgeFailed(false)
+    if (!bridgeRoute || !bridgeToken || amountAtomic === undefined) return
+    let live = true
+    quoteBridgeOut({ chainId: bridgeRoute.chain.chainId, token: bridgeToken, amount: amountAtomic })
+      .then((next) => live && setBridgeQuote(next))
+      .catch((e: unknown) => {
+        console.warn("[claim] bridge quote failed", e)
+        if (live) setBridgeFailed(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [bridgeRoute, bridgeToken, amountAtomic])
   const simulateSourceSwap = useCallback<SimulateSwap>(
     async (args) => simulateSwapForTuple(args, await readSource()),
     [readSource],
@@ -272,16 +317,20 @@ export function ClaimToL1Modal({
   const { proverTip } = speedOutcome
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
-    !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
+    !bridging &&
+    !receiveOption.direct &&
+    amountAtomic !== undefined &&
+    amountAtomic <= swapMinimumAtomic
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
   // A planned leg's escrow is funded net of its tip, so that tip is the one the burn carries.
   const burnTip = swapLeg?.proverTip ?? proverTip
-  const confirmable =
-    (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
-    displayQuote.fee?.proverTip === burnTip
+  const confirmable = bridging
+    ? bridgeQuote !== undefined
+    : (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
+      displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
   const emailPayee =
@@ -396,8 +445,12 @@ export function ClaimToL1Modal({
           receiveAsset,
           quote: swapLeg?.quote ?? swapCommit,
           zkProof,
-          swap: swapLeg?.leg,
-          proverTip: burnTip,
+          swap: bridging ? undefined : swapLeg?.leg,
+          proverTip: bridging ? 0n : burnTip,
+          bridge:
+            bridging && bridgeQuote
+              ? { chain: bridgeRoute!.chain, token: bridgeToken!, quote: bridgeQuote }
+              : undefined,
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
@@ -464,11 +517,13 @@ export function ClaimToL1Modal({
       : shortL1Addr(recipient)
     : ""
 
-  const directFeeAtomic = receiveOption.direct ? displayQuote.fee?.floorAtomic : undefined
+  const directFeeAtomic =
+    receiveOption.direct && !bridging ? displayQuote.fee?.floorAtomic : undefined
   // The direct route cannot be confirmed before its fee is priced.
-  const directFeeUnknown = receiveOption.direct && directFeeAtomic === undefined
+  const directFeeUnknown = !bridging && receiveOption.direct && directFeeAtomic === undefined
   // The direct route's counterpart of `belowSwapFloor`.
   const belowDirectFloor =
+    !bridging &&
     receiveOption.direct &&
     amountAtomic !== undefined &&
     directFeeAtomic !== undefined &&
@@ -478,7 +533,14 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
       : 0n
-  const fee = withdrawalFeeDisplay(displayQuote)
+  const bridgeReceived = bridgeQuote ? formatUnits(bridgeQuote.minReceived, 6) : undefined
+  const fee = bridging
+    ? bridgeReceived && amountAtomic !== undefined
+      ? String(
+          Math.max(0, Number(formatUnits(amountAtomic, DEFAULT_DECIMALS)) - Number(bridgeReceived)),
+        )
+      : undefined
+    : withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = "Confirm and claim"
   // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
@@ -493,7 +555,18 @@ export function ClaimToL1Modal({
 
   const facts = (
     <div className="ww-deposit__facts">
-      {receiveOption.direct ? (
+      {bridging ? (
+        <div className="ww-deposit__fact">
+          <span>You receive</span>
+          <b data-testid="claim-bridge-receive">
+            {bridgeReceived
+              ? `≈ ${Number(bridgeReceived).toFixed(2)} ${bridgeToken}`
+              : bridgeFailed
+              ? "Couldn't get a quote"
+              : "…"}
+          </b>
+        </div>
+      ) : receiveOption.direct ? (
         <div className="ww-deposit__fact">
           <span>You receive</span>
           <b>
@@ -517,26 +590,59 @@ export function ClaimToL1Modal({
           <b>{destination}</b>
         </div>
       )}
-      {phase === "recipient" ? (
+      {phase === "recipient" && bridging ? (
+        <AssetPicker
+          label="Token"
+          value={bridgeToken!}
+          options={bridgeRoute!.tokens.map((t) => withdrawalReceiveAsset(t.symbol))}
+          onChange={(token) => setBridgeToken(token as BridgeOutChoice["token"])}
+        />
+      ) : phase === "recipient" ? (
         <WithdrawalAssetPicker label="Token" value={receiveAsset} onChange={setReceiveAsset} />
       ) : (
         <div className="ww-deposit__fact">
           <span>Token</span>
           <b>
-            <img src={receiveOption.icon} alt="" width={16} height={16} />
-            {receiveOption.symbol}
+            <img
+              src={bridging ? withdrawalReceiveAsset(bridgeToken!).icon : receiveOption.icon}
+              alt=""
+              width={16}
+              height={16}
+            />
+            {bridging ? bridgeToken : receiveOption.symbol}
           </b>
         </div>
       )}
       <div className="ww-deposit__fact">
         <span>Network</span>
-        <b>
-          <img src={ethIcon} alt="" width={16} height={16} />
-          Ethereum
-        </b>
+        {phase === "recipient" && routes.length > 0 ? (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__pill"
+            data-testid="claim-network"
+            onClick={() => setChoosingChain(true)}
+          >
+            {bridgeRoute ? (
+              <ChainIcon
+                chainId={bridgeRoute.chain.chainId}
+                name={bridgeRoute.chain.name}
+                size={16}
+              />
+            ) : (
+              <img src={ethIcon} alt="" width={16} height={16} />
+            )}
+            {bridgeRoute?.chain.name ?? "Ethereum"}
+            <Icon name="chevron-down" size={16} />
+          </button>
+        ) : (
+          <b>
+            <img src={ethIcon} alt="" width={16} height={16} />
+            {bridgeRoute?.chain.name ?? "Ethereum"}
+          </b>
+        )}
       </div>
       <hr className="ww-divider" />
-      {phase === "confirm" && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
+      {phase === "confirm" && !bridging && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
@@ -563,12 +669,44 @@ export function ClaimToL1Modal({
             <Icon name="coins" size={24} color="#fff" />
           </span>
           <GradientText size={24} weight={700}>
-            {phase === "confirm" ? "Review your claim" : "Claim to an Ethereum wallet"}
+            {phase === "confirm"
+              ? "Review your claim"
+              : bridging
+              ? `Claim to a wallet on ${bridgeRoute!.chain.name}`
+              : "Claim to an Ethereum wallet"}
           </GradientText>
         </>
       )}
 
-      {phase === "recipient" && (
+      {phase === "recipient" && choosingChain && (
+        <PickerList
+          searchLabel="Search chains"
+          section="Where the funds land"
+          selected={String(bridgeRoute?.chain.chainId ?? config.l1ChainId)}
+          items={[
+            {
+              id: String(config.l1ChainId),
+              icon: <ChainIcon chainId={config.l1ChainId} name="Ethereum" />,
+              title: "Ethereum",
+              detail: "Direct withdrawal · no bridge fee",
+            },
+            ...routes.map(({ chain }) => ({
+              id: String(chain.chainId),
+              icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
+              title: chain.name,
+              detail: `~${chain.etaMinutes} min`,
+            })),
+          ]}
+          onPick={(id) => {
+            const next = routes.find((r) => r.chain.chainId === Number(id))
+            setBridgeChainId(next?.chain.chainId)
+            setBridgeToken(next?.tokens[0]?.symbol)
+            setChoosingChain(false)
+          }}
+        />
+      )}
+
+      {phase === "recipient" && !choosingChain && (
         <>
           <div className="ww-fund__fields">
             <label className="ww-withdraw__field">
