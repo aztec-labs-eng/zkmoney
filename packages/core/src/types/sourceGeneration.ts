@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 8
+export const SOURCE_GENERATION_PROTOCOL = 9
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -162,8 +162,8 @@ export interface SourceGenerationSession {
   >
   /**
    * The account's history on the source deployment, as the source wallet's own sync files it into
-   * a store of its own: the entries a source browser's database holds for the account. A sync that
-   * reads short rejects.
+   * a store of its own: the entries a source browser's database holds for the account. A part that
+   * reads short keeps what it read and names itself in `short`.
    */
   history(
     o: SourceSipaScan & {
@@ -179,7 +179,7 @@ export interface SourceGenerationSession {
        */
       resolveTag?(tag: string): Promise<string | null>
     },
-  ): Promise<Record<string, string>>
+  ): Promise<{ entries: Record<string, string>; short: string[] }>
   /** Savings moves recovered from this account's withdrawals on the source token. */
   savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
   /** What a frozen portal can still refund, or `undefined` while it is live. Amounts decimal. */

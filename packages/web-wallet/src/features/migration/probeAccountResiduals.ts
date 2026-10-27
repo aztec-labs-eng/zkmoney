@@ -318,25 +318,26 @@ export async function probeAccountResiduals(
         }/${tuple.l2Token.toLowerCase()}/tags`
         const replay = importHistoricActivityOnce({
           key,
-          read: async () =>
-            retiredDatabaseOf(
-              tuple.rollupVersion,
-              await session.history({
-                ...(await sourceSipaScanParams({
-                  tuple,
-                  publicClient,
-                  masterSecret: msk,
-                  scanHead,
-                })),
-                accountTag: loadWalletIdentity()?.handle ?? session.address,
-                linkBase: `${location.origin}/link#`,
-                // A settled source still names the portal of a Savings move made through it.
-                deployments: [...historic, ...settled].filter(
-                  (t) => t.rollupVersion === tuple.rollupVersion,
-                ),
-                resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
-              }),
-            ),
+          read: async () => {
+            const { entries, short } = await session.history({
+              ...(await sourceSipaScanParams({
+                tuple,
+                publicClient,
+                masterSecret: msk,
+                scanHead,
+              })),
+              accountTag: loadWalletIdentity()?.handle ?? session.address,
+              linkBase: `${location.origin}/link#`,
+              // A settled source still names the portal of a Savings move made through it.
+              deployments: [...historic, ...settled].filter(
+                (t) => t.rollupVersion === tuple.rollupVersion,
+              ),
+              resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
+            })
+            if (short.length)
+              console.warn(`[migration] ${tuple.portal} read short: ${short.join(", ")}`)
+            return retiredDatabaseOf(tuple.rollupVersion, entries, short.length > 0)
+          },
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )

@@ -59,6 +59,7 @@ vi.mock("@obsidion/front-core", () => ({
   deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
   retiredDatabaseOf: (_version: string, db: unknown) => db,
+  sourceTagResolver: () => undefined,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
@@ -556,7 +557,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       incomplete: false,
       hasResiduals: false,
     }
-    const replayKey = `imported/0xv5rollup/${v5.l2Token}`
+    const replayKey = `imported/0xv5rollup/${v5.l2Token}/tags`
     beforeEach(() => {
       h.importOnce.mockImplementation(async () => null)
       h.detect.mockResolvedValue({ current, historic: [v5], destinations: new Map() })
@@ -654,7 +655,10 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         destinations: new Map([["0xv5susds", savings]]),
       })
       h.settled.mockImplementation((_account, source) => source === v5Savings.portal)
-      const history = vi.fn(async (_scan: { deployments: unknown[] }) => ({}))
+      const history = vi.fn(async (_scan: { deployments: unknown[] }) => ({
+        entries: {},
+        short: [],
+      }))
       h.sourceChain.mockResolvedValue({
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },

@@ -437,6 +437,22 @@ describe("importHistoricActivity from a source generation", () => {
     expect(await importHistoricActivity({ ...deps([db]), key })).toBeNull()
   })
 
+  it("imports a short read's rows and leaves the marker for a full read", async () => {
+    const { storage, transactions, deps } = setup()
+    const db = { ...database("7", { scanned: [OLD], rows: [row({})] }), partial: true }
+    const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${OLD}/0xtoken`
+
+    expect(await importHistoricActivity({ ...deps([db]), key })).toMatchObject({ transactions: 1 })
+    expect(transactions.rows.get()).toHaveLength(1)
+    expect(await storage.getItem(key)).toBeNull()
+
+    const full = database("7", { scanned: [OLD], rows: [row({})] })
+    expect(await importHistoricActivity({ ...deps([full]), key })).toMatchObject({
+      transactions: 0,
+    })
+    expect(await storage.getItem(key)).not.toBeNull()
+  })
+
   it("names a held row's counterparty by the tag a later read verified", async () => {
     const { transactions, deps } = setup()
     const sender = "0x" + "5e".repeat(32)
