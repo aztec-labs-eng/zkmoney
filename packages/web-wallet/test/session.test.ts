@@ -172,4 +172,45 @@ describe("openSession", () => {
       expect(await bellRows(kv, db)).toEqual([])
     })
   })
+  it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
+    const { kv, db } = page()
+    const now = Date.now()
+    const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
+    const link = (txHash: string, over: object) =>
+      activity.record({
+        id: txHash,
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        flavor: "direct",
+        status: "success",
+        txHash,
+        token,
+        amountAtomic: 1n,
+        timestamp: now - 90 * 24 * 60 * 60 * 1000,
+        ...over,
+      } as never)
+    await link("0xescrowed", {})
+    await link("0xclaimed", { isClaimed: true, claimedAt: now - 60 * 24 * 60 * 60 * 1000 })
+    for (let i = 0; i < 12; i++) {
+      await activity.record(
+        scannedRow({
+          txHash: `0x${i + 10}`,
+          from: "alice",
+          senderL2Address: "0xa11ce",
+          to: "me",
+          token,
+          amountAtomic: 1n,
+          timestamp: now - i,
+        }),
+      )
+    }
+    const open = openSession(a, kv, db)
+    const stop = open.feed.subscribe(() => {})
+    await vi.waitFor(() => expect(open.feed.get().rows.loaded).toBe(true))
+    const ids = open.feed.get().rows.records.map((row) => row.id)
+    expect(ids).toHaveLength(11)
+    expect(ids).toContain("0xescrowed")
+    expect(ids).not.toContain("0xclaimed")
+    stop()
+  })
 })

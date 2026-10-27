@@ -53,20 +53,6 @@ export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<read
   })
 }
 
-/** Several sets as one, each record once by `id`: loaded once all are, failed if any is. */
-export function mergeRecords<R>(
-  sets: readonly RecordSet<R>[],
-  id: (record: R) => string,
-): RecordSet<R> {
-  const records = new Map<string, R>()
-  for (const set of sets) for (const record of set.records) records.set(id(record), record)
-  return {
-    records: [...records.values()],
-    loaded: sets.every((set) => set.loaded),
-    failed: sets.some((set) => set.failed),
-  }
-}
-
 /** Part of one index, in key order. Keys are `<value>/<id>`; `after` and `before` are exclusive. */
 export interface IndexRange {
   after?: string

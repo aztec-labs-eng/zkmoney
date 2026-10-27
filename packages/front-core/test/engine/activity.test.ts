@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
-import { activityPages, createActivity, PENDING, type Activity } from "../../src/engine/activity"
+import {
+  activityPages,
+  createActivity,
+  OPEN,
+  PENDING,
+  type Activity,
+} from "../../src/engine/activity"
 import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord, loadRecords, timeKey } from "../../src/engine/persistentStore"
@@ -239,6 +245,23 @@ describe("activity: indexes", () => {
     expect(await loadRecords(pending)).toEqual([])
   })
 
+  it("keeps a created link under open while escrowed, and under its claim time once claimed", async () => {
+    const activity = open()
+    await activity.record(link("0xl"))
+    const escrowed = async () => (await loadRecords(activity.query("open", OPEN))).map((r) => r.id)
+    const claimed = async () => (await loadRecords(activity.query("claimed", {}))).map((r) => r.id)
+    expect(await escrowed()).toEqual(["0xl"])
+    await activity.apply("0xl", { type: "claimed", at: 7, refundInFlight: false, by: "chain" })
+    expect(await escrowed()).toEqual([])
+    expect(await claimed()).toEqual(["0xl"])
+    expect(await loadRecords(activity.query("claimed", { after: timeKey(8) }))).toEqual([])
+    // A reorg that undoes the claim keeps its time, so the bell still reads the reversal.
+    await activity.apply("0xl", { type: "unclaimed" })
+    expect(await claimed()).toEqual(["0xl"])
+    await activity.apply("0xl", { type: "refunded" })
+    expect(await escrowed()).toEqual([])
+  })
+
   it("holds the newest rows in its view, newest first", async () => {
     const activity = open()
     for (let i = 1; i <= 12; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
@@ -425,7 +448,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/activity")).toBe("2")
+    expect(backend.entries.get("acct/meta/activity")).toBe("3")
     expect((await activity.byHash("0xc"))?.id).toBe("0xc")
   })
 

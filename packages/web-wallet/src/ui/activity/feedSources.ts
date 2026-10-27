@@ -5,8 +5,8 @@
 import {
   UpgradeActivity,
   derived,
-  mergeRecords,
   onRefundInFlightChanged,
+  OPEN,
   PENDING,
   processingStates,
   legacyRecords,
@@ -69,26 +69,39 @@ export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingS
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
-/** The activity reads every feed shares: pending rows, paylink rows and request payments. */
+/**
+ * The activity rows Home reads beside its window: every pending row, every link still in escrow,
+ * and every row that pays a request.
+ */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
-  links: ReadonlyStore<RecordSet<Transaction>>
+  open: ReadonlyStore<RecordSet<Transaction>>
   paying: ReadonlyStore<RecordSet<Transaction>>
 }
 
 export function activityReads(activity: Activity): ActivityReads {
   return {
     pending: activity.query("pending", PENDING),
-    links: activity.query("link", {}),
+    open: activity.query("open", OPEN),
     paying: activity.query("request", {}),
   }
 }
 
-export type FeedBase = Omit<FeedSources, "rows"> & { related: RecordSet<Transaction> }
+/** Several row reads as one, each row once: loaded once all are, failed if any is. */
+export function mergedRows(
+  sets: readonly ReadonlyStore<RecordSet<Transaction>>[],
+): ReadonlyStore<RecordSet<Transaction>> {
+  return derived(sets, (...read) => ({
+    records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
+    loaded: read.every((set) => set.loaded),
+    failed: read.some((set) => set.failed),
+  }))
+}
 
-/** What every feed reads beside the rows it lists. */
+export type FeedBase = Omit<FeedSources, "rows">
+
+/** What every feed reads beside its rows. */
 export function feedBase(
-  reads: ActivityReads,
   requests: Requests,
   observer: SipaProcessingObserver | undefined,
 ): ReadonlyStore<FeedBase> {
@@ -100,9 +113,6 @@ export function feedBase(
   }
   return derived(
     [
-      reads.pending,
-      reads.links,
-      reads.paying,
       requests.view,
       depositRecords(),
       withdrawalRecords(),
@@ -115,9 +125,6 @@ export function feedBase(
       wallClock,
     ] as const,
     (
-      pending,
-      links,
-      paying,
       requests,
       deposits,
       withdrawals,
@@ -129,7 +136,6 @@ export function feedBase(
       catching,
       now,
     ) => ({
-      related: mergeRecords([pending, links, paying], rowId),
       requests,
       deposits,
       withdrawals,
@@ -144,17 +150,12 @@ export function feedBase(
   )
 }
 
-const rowId = (row: Transaction) => row.id
-
-/** A feed listing `rows`, with the rows every feed looks up. */
+/** A feed listing `rows`. */
 export function feedSources(
   base: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<RecordSet<Transaction>>,
 ): ReadonlyStore<FeedSources> {
-  return derived([base, rows] as const, ({ related, ...base }, rows) => ({
-    ...base,
-    rows: mergeRecords([rows, related], rowId),
-  }))
+  return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
 }
 
 /** The rows exchanged with these L2 addresses. */
@@ -162,8 +163,7 @@ export function peerRows(
   activity: Pick<Activity, "query">,
   addresses: readonly string[],
 ): ReadonlyStore<RecordSet<Transaction>> {
-  const queries = addresses.map((address) => activity.query("peer", address.toLowerCase()))
-  return derived(queries, (...sets) => mergeRecords(sets, rowId))
+  return mergedRows(addresses.map((address) => activity.query("peer", address.toLowerCase())))
 }
 
 /** This wallet's registrations, live and replaced. */

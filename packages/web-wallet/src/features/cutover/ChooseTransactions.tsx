@@ -10,6 +10,7 @@ import {
 import { useSession } from "../../platform/session"
 import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../ui/activity/pagedRows"
+import { mergedRows } from "../../ui/activity/feedSources"
 import { ActivityRow } from "../../ui/activity/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "./TransactionsSheet"
 
@@ -27,10 +28,12 @@ export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {
 }
 
 export function ChooseTransactions({ onClose }: { onClose: () => void }) {
-  const { activity } = useSession()
+  const { activity, reads } = useSession()
   const pages = useMemo(() => activityPages(activity), [activity])
+  // A paid link's row dates it, wherever the row sits.
+  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
   return (
-    <ActivityDetailHost rows={pages.rows}>
+    <ActivityDetailHost rows={rows}>
       <Transactions pages={pages} onClose={onClose} />
     </ActivityDetailHost>
   )

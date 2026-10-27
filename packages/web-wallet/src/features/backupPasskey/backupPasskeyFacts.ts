@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   fundingFits,
   getActiveNetworkId,
@@ -110,10 +110,8 @@ export async function readChainFacts(
 function useOpenLink(account: string | undefined): boolean | "unreadable" | undefined {
   const rescanned = usePaylinksRescanned(account)
   const network = getActiveNetworkId()
-  const { activity } = useSession()
-  // Every row, once loaded: a link not yet read is not "none".
-  const all = useMemo(() => activity.query("time", {}), [activity])
-  const rows = useStore(all)
+  // The links still in escrow, once loaded: a link not yet read is not "none".
+  const rows = useStore(useSession().reads.open)
   const open =
     !!account &&
     rows.records.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))

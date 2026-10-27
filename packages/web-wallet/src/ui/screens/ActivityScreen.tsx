@@ -26,6 +26,7 @@ import { fmt } from "../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
 import { PageEnd, pagedItems } from "../activity/pagedRows"
+import { mergedRows } from "../activity/feedSources"
 import { ActivityListSkeleton } from "../Skeletons"
 import copy from "./ActivityScreen.copy"
 
@@ -68,10 +69,12 @@ function useWalletToken(): ActivityCsvToken | undefined {
  * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
  */
 export function ActivityScreen() {
-  const { activity } = useSession()
+  const { activity, reads } = useSession()
   const pages = useMemo(() => activityPages(activity), [activity])
+  // A paid link's row dates it, wherever the row sits.
+  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
   return (
-    <ActivityDetailHost rows={pages.rows}>
+    <ActivityDetailHost rows={rows}>
       <Activity pages={pages} />
     </ActivityDetailHost>
   )

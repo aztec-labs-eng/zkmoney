@@ -212,6 +212,20 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
+  it("a pending send that settles outside the rows read triggers a refresh", async () => {
+    const h = harness()
+    h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
+    h.publish()
+    await h.start()
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
+    // Settled past the newest rows: it leaves the pending rows and is in no other read.
+    h.txs.splice(0, 1)
+    h.publish()
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(2)
+    h.stop()
+  })
+
   it("a withdrawal leaving `submitting` triggers a refresh", async () => {
     const h = harness()
     await h.start()

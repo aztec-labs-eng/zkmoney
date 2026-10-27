@@ -1,8 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react"
 import {
-  derived,
   getActiveNetworkId,
-  mergeRecords,
   selectFeed,
   useAssetContext,
   useContactsDirectory,
@@ -18,7 +16,7 @@ import { getPreviousAccountWatcher } from "../../features/backupPasskey/previous
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession } from "../../platform/session"
-import { feedSources } from "./feedSources"
+import { feedSources, mergedRows } from "./feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
@@ -94,9 +92,7 @@ export function useFeed({
   const sources = useMemo(() => {
     const listed = rows ?? activity.view
     if (!txHash) return rows ? feedSources(feedBase, listed) : session.feed
-    const routed = activity.query("hash", txHash.toLowerCase())
-    const merged = derived([listed, routed] as const, (a, b) => mergeRecords([a, b], (r) => r.id))
-    return feedSources(feedBase, merged)
+    return feedSources(feedBase, mergedRows([listed, activity.query("hash", txHash.toLowerCase())]))
   }, [session, activity, feedBase, rows, txHash])
   return { feed: useStore(sources, select), registrations: records, handle }
 }

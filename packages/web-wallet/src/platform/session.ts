@@ -15,7 +15,6 @@ import {
   derived,
   getActiveNetworkId,
   memoryStore,
-  mergeRecords,
   openDatabase,
   prefixedKv,
   timeKey,
@@ -36,6 +35,7 @@ import { wallClock } from "../lib/clock"
 import {
   activityReads,
   contactActivity,
+  mergedRows,
   feedBase,
   feedSources,
   registrationRecords,
@@ -78,17 +78,22 @@ function views(
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const base = feedBase(reads, requests, observer)
-  const bellRows = derived(
-    [activity.query("time", { after: timeKey(bellSince(notifications)) }), reads.links] as const,
-    (recent, links) => mergeRecords([recent, links], (row) => row.id),
-  )
+  const base = feedBase(requests, observer)
+  // Receives and claims since the bell's oldest unread one; escrowed links, for their notices.
+  const since = timeKey(bellSince(notifications))
+  const bellRows = mergedRows([
+    activity.query("time", { after: since }),
+    activity.query("claimed", { after: since }),
+    reads.open,
+  ])
   const sources = notificationSources(base, bellRows, identity)
   return {
     requests,
     identity,
+    reads,
     base,
-    feed: feedSources(base, activity.view),
+    // Home: the window, with every pending row, escrowed link and request payment.
+    feed: feedSources(base, mergedRows([activity.view, reads.pending, reads.open, reads.paying])),
     contactActivity: contactActivity(activity, requests),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
@@ -96,18 +101,18 @@ function views(
   }
 }
 
-/** The bell's entries read off an activity row by its time; a link's come from the `link` index. */
-const ROW_ENTRY = "transfer:receive:"
+/** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
+const ROW_ENTRIES = ["transfer:receive:", "paylink:claimed:"]
 
 /**
- * How far back the bell reads rows: its window, or that of the oldest unread receive, whose row
- * settled within the window of when it first showed.
+ * How far back the bell reads rows: its window, or that of the oldest unread receive or claim,
+ * which settled within the window of when it first showed.
  */
 function bellSince(notifications: Notifications, now = Date.now()): number {
   let since = now
   for (const row of notifications.state.get().values()) {
-    if (!row.id.startsWith(ROW_ENTRY) || row.readAt !== undefined || row.dismissedAt !== undefined)
-      continue
+    const fromRow = ROW_ENTRIES.some((prefix) => row.id.startsWith(prefix))
+    if (!fromRow || row.readAt !== undefined || row.dismissedAt !== undefined) continue
     since = Math.min(since, row.firstSeenAt)
   }
   return since - NOTIFICATION_WINDOW_MS
@@ -131,7 +136,7 @@ function build(account: Account, storage: KvStore, database: Database) {
       stops.push(
         watchPayerApprovals({
           requests: built.requests,
-          rows: derived([activity.query("request", {})], (rows) => rows.records),
+          rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
       )
@@ -156,6 +161,10 @@ function build(account: Account, storage: KvStore, database: Database) {
     /** What every activity feed reads beside its rows. */
     get feedBase() {
       return open().base
+    },
+    /** Home's reads beside its window. */
+    get reads() {
+      return open().reads
     },
     /** Home's feed: the newest rows. */
     get feed() {

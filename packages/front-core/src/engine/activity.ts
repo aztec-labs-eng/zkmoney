@@ -1,4 +1,4 @@
-import { QueueStatus } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import { TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import { normalizeTag } from "../utils/normalizeTag"
@@ -30,10 +30,21 @@ export const RECENT_ROWS = 10
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
  * - `link`: a paylink row's secret.
  * - `pending`: every pending row, under `PENDING`.
+ * - `open`: every created link still in escrow, under `OPEN`.
+ * - `claimed`: a created link's claim time, kept when a reorg undoes the claim.
  */
-export type ActivityIndex = "time" | "hash" | "request" | "peer" | "link" | "pending"
+export type ActivityIndex =
+  | "time"
+  | "hash"
+  | "request"
+  | "peer"
+  | "link"
+  | "pending"
+  | "open"
+  | "claimed"
 
 export const PENDING = "1"
+export const OPEN = "1"
 
 export type Recorded<T extends Transaction> =
   | { tx: T; inserted: true }
@@ -142,6 +153,16 @@ const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = 
       ? values((row as PaylinkTransaction).payToEmailSecret)
       : [],
   pending: (row) => (row.status === "pending" ? [PENDING] : []),
+  open: (row) => {
+    const link = row as PaylinkTransaction
+    const escrowed = !link.isClaimed && !link.isRefunded && !link.isMigrated
+    return link.emailPaymentAction === PaylinkActionEnum.PAY && escrowed ? [OPEN] : []
+  },
+  claimed: (row) => {
+    const link = row as PaylinkTransaction
+    const created = link.emailPaymentAction === PaylinkActionEnum.PAY
+    return created && link.claimedAt !== undefined ? [timeKey(link.claimedAt)] : []
+  },
 }
 
 /**
@@ -161,7 +182,7 @@ export function storedActivity(db: {
 
 /** Imports the legacy blob's rows on the first open; rows saved under the store already win. */
 async function migrate(from: number | undefined, w: Write): Promise<void> {
-  if (from === 1) return
+  if (from === 1 || from === 2) return
   if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
   const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
   const legacy = new Map<string, string | undefined>([
@@ -184,7 +205,7 @@ export function createActivity(deps: ActivityDeps): Activity {
   const { db } = deps
   const store = persistentStore<Transaction, ActivityIndex>(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 3,
     id: (row) => row.id,
     migrate,
     indexes: INDEXES,
