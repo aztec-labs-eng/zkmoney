@@ -965,6 +965,17 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # The next run of the same PR reruns the suites that failed here (docs/ci-test-tiers.md#selection-guards).
+      - name: Upload shared suite results
+        if: always() && matrix.shard.mode
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-suite-results-${{ matrix.shard.name }}-${{ github.run_attempt }}
+          path: /tmp/obsidion-shared-e2e/*/*/result.json
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload shared suite reports
         if: ${{ !cancelled() && matrix.shard.mode }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

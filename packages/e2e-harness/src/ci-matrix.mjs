@@ -50,26 +50,88 @@ export function fullReason(plan) {
 
 /** A suite entry older than this no longer describes the code it ran against. */
 export const COVERAGE_MAX_AGE_DAYS = 14
+/** A map whose last capture is older than this means the nightly recording stopped. */
+export const MAP_MAX_AGE_DAYS = 7
+/** A changed file that this share of the measured suites executed makes a near-full run. */
+export const HOT_FILE_SHARE = 0.9
+
+/**
+ * Inputs that change what suites run on without executing in the browser, so coverage cannot see
+ * them. `fullReason` already covers the harness, sandbox bring-up, Playwright config and Oxide pin.
+ */
+const coverageBlindInputs = [
+  ["an env file", (path) => /(^|\/)\.env(\.[^/]*)?$/.test(path)],
+  [
+    "a Noir source or contract artifact",
+    (path) =>
+      path.endsWith(".nr") ||
+      ["contracts/", "circuits/", "src/artifacts/"].some((dir) =>
+        path.startsWith(`packages/contracts/${dir}`),
+      ),
+  ],
+  ["the Vite config", (path) => path === "packages/web-wallet/vite.config.ts"],
+  ["feature-flag defaults", (path) => path === "packages/web-wallet/src/config/features.ts"],
+  ["sandbox bring-up", (path) => path.startsWith("packages/tooling/sandbox-env/")],
+]
 
 const isUnitTest = (path) => /\.test\.[cm]?[jt]sx?$/.test(path)
+const DAY = 86_400_000
+
+/** Each suite's result from the latest attempt. A rerun leaves every attempt's results. */
+function latestResults(results) {
+  const latest = new Map()
+  for (const result of results)
+    if ((latest.get(result.id)?.finished ?? -1) < (result.finished ?? 0))
+      latest.set(result.id, result)
+  return latest
+}
+
+/** The ids of the suites whose latest result failed. `tolerated` is a known flake that passes. */
+const failedSuites = (results) =>
+  [...latestResults(results).values()]
+    .filter((r) => r.status === "failed")
+    .map((r) => r.id)
+    .sort()
+
+const full = (reason) => ({ fullReason: reason, suites: [], hot: [] })
 
 /**
  * The suites the measured coverage map selects for a plan (docs/ci-test-tiers.md#coverage-map), or
  * the reason the diff needs the complete inventory. A changed file the map has never seen executed
- * fails open, since the map cannot tell which suites it reaches.
+ * fails open, since the map cannot tell which suites it reaches. `previousResults` holds the suite
+ * results of this pull request's previous run, and is empty when that run left none.
  */
-export function coverageSelection(plan, map, now = Date.now()) {
+export function coverageSelection(
+  plan,
+  map,
+  now = Date.now(),
+  { maxAgeDays = MAP_MAX_AGE_DAYS, previousResults } = {},
+) {
   const reason = fullReason(plan)
-  if (reason) return { fullReason: reason, suites: [] }
-  if (map?.version !== 1) return { fullReason: "no coverage map", suites: [] }
+  if (reason) return full(reason)
+  for (const path of plan.changedFiles)
+    for (const [rule, matches] of coverageBlindInputs)
+      if (matches(path)) return full(`${rule} ${path}, which coverage cannot see`)
+  if (map?.version !== 1) return full("no coverage map")
+  const age = (now - Date.parse(map.captured)) / DAY
+  if (!(age <= maxAgeDays))
+    return full(
+      Number.isNaN(age)
+        ? "a coverage map with no capture time"
+        : `a coverage map last captured ${Math.floor(
+            age,
+          )} days ago, past the ${maxAgeDays}-day cutoff`,
+    )
 
   const scheduled = suites.filter((suite) => suite.phase !== "preflight")
-  const fresh = (entry) =>
-    entry && now - Date.parse(entry.captured) <= COVERAGE_MAX_AGE_DAYS * 86_400_000
+  const fresh = (entry) => entry && now - Date.parse(entry.captured) <= COVERAGE_MAX_AGE_DAYS * DAY
   const reaches = new Map()
   for (const [id, entry] of Object.entries(map.suites))
     if (fresh(entry))
       for (const file of entry.files) reaches.set(file, [...(reaches.get(file) ?? []), id])
+  const measured = scheduled.filter(
+    (suite) => suite.runner === "playwright" && fresh(map.suites[suite.id]),
+  ).length
 
   // A Node suite and a suite with no fresh entry are unmeasured, so they keep their graph selection.
   const selected = new Set(
@@ -84,22 +146,38 @@ export function coverageSelection(plan, map, now = Date.now()) {
   const specs = new Map(scheduled.map((suite) => [suiteFile(suite), suite.id]))
   // Repository-only inputs such as `.github/**` never widen suite selection.
   const ignored = new Set([...(plan.documentationFiles ?? []), ...(plan.repositoryFiles ?? [])])
+  const hot = []
   for (const path of plan.changedFiles) {
     if (specs.has(path)) selected.add(specs.get(path))
     else if (ignored.has(path) || isUnitTest(path)) continue
-    else if (!reaches.has(path))
-      return { fullReason: `${path} is not in the coverage map`, suites: [] }
-    else for (const id of reaches.get(path)) selected.add(id)
+    else if (!reaches.has(path)) return full(`${path} is not in the coverage map`)
+    else {
+      const reached = reaches.get(path)
+      if (reached.length >= HOT_FILE_SHARE * measured) hot.push(path)
+      for (const id of reached) selected.add(id)
+    }
   }
+  const ids = new Set(scheduled.map((suite) => suite.id))
+  // null: the previous run left no results to read.
+  const rerun =
+    previousResults === undefined
+      ? undefined
+      : previousResults.length
+      ? failedSuites(previousResults).filter((id) => ids.has(id))
+      : null
+  for (const id of rerun ?? []) selected.add(id)
   return {
     fullReason: null,
     suites: scheduled.filter((suite) => selected.has(suite.id)).map((suite) => suite.id),
+    hot,
+    ...(rerun === undefined ? {} : { rerun }),
   }
 }
 
 /** The coverage selection as Markdown for a job summary. Shadow mode: it changes nothing. */
 export function describeCoverage(selection) {
   const total = suites.filter((suite) => suite.phase !== "preflight").length
+  const share = `${HOT_FILE_SHARE * 100}%`
   return [
     "### Coverage selection (shadow, runs nothing)",
     "",
@@ -109,23 +187,37 @@ export function describeCoverage(selection) {
           selection.suites.join(", ") || "none"
         }.`,
     "",
+    ...(selection.hot?.length
+      ? [
+          `Hot files, each executed by at least ${share} of the measured suites, make this a near-full run: ${selection.hot.join(
+            ", ",
+          )}.`,
+          "",
+        ]
+      : []),
+    ...(selection.rerun === null
+      ? ["This pull request's previous run left no suite results, so no failed suite is added.", ""]
+      : selection.rerun?.length
+      ? [
+          `Adds the suites that failed on this pull request's previous run: ${selection.rerun.join(
+            ", ",
+          )}.`,
+          "",
+        ]
+      : []),
   ].join("\n")
 }
+
+/** Full runs with a failure and a measured selection that must show no miss before enforcement. */
+export const MISS_RULE_RUNS = 20
 
 /**
  * Compares a full run's suite results with the selection. A miss is a failed suite the selection
  * and the canaries leave out. A rerun leaves every attempt's results, so the latest one counts.
  */
 export function coverageCheck(selection, results) {
-  const latest = new Map()
-  for (const result of results)
-    if ((latest.get(result.id)?.finished ?? -1) < (result.finished ?? 0))
-      latest.set(result.id, result)
-  const failed = [...latest.values()]
-    // `tolerated` is a known flake the harness lets pass.
-    .filter((r) => r.status === "failed")
-    .map((r) => r.id)
-    .sort()
+  const latest = latestResults(results)
+  const failed = failedSuites(results)
   // Selecting one expiry suite runs the whole ordered expiry group.
   const expiry = suites.some((s) => s.phase === "expiry" && selection.suites.includes(s.id))
   const ran = new Set(
@@ -143,10 +235,12 @@ export function coverageCheck(selection, results) {
     failed,
     misses: selection.fullReason ? [] : failed.filter((id) => !ran.has(id)),
     missing,
+    // Only a run that could have missed a failure tests the selector.
+    sample: !selection.fullReason && failed.length > 0 && missing.length === 0,
   }
 }
 
-export function describeCoverageCheck({ failed, misses, missing }) {
+export function describeCoverageCheck({ failed, misses, missing, sample }) {
   const total = suites.filter((suite) => ["ordinary", "expiry"].includes(suite.phase)).length
   return [
     "### Coverage selection misses",
@@ -160,6 +254,10 @@ export function describeCoverageCheck({ failed, misses, missing }) {
     ...(missing.length && missing.length < total
       ? [`No result for ${missing.join(", ")}, so the comparison is incomplete.`, ""]
       : []),
+    sample
+      ? `This run counts toward the enforcement rule of no misses across ${MISS_RULE_RUNS} such runs (docs/ci-test-tiers.md#enforcement-rule).`
+      : "This run does not count toward the enforcement rule: it needs a measured selection, complete results and a failure.",
+    "",
   ].join("\n")
 }
 
@@ -251,8 +349,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0)
   }
   // `coverage` prints the coverage selection as JSON. An unreadable map selects the full inventory.
+  // `--previous-results` names this pull request's previous run's results; an empty one means none.
   if (mode === "coverage") {
-    console.log(JSON.stringify(coverageSelection(plan, readJson(option("--map")))))
+    const previous = option("--previous-results")
+    const maxAgeDays = Number(process.env.COVERAGE_MAP_MAX_AGE_DAYS) || MAP_MAX_AGE_DAYS
+    const previousResults = previous === undefined ? undefined : resultFiles(previous)
+    const selection = coverageSelection(plan, readJson(option("--map")), Date.now(), {
+      maxAgeDays,
+      previousResults,
+    })
+    console.log(JSON.stringify(selection))
     process.exit(0)
   }
   // `coverage-check` writes the miss report to the summary and prints a warning for each miss.
@@ -261,6 +367,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!selection) process.exit(0)
     const check = coverageCheck(selection, resultFiles(option("--results")))
     if (summaryIndex >= 0) appendFileSync(rest[summaryIndex + 1], describeCoverageCheck(check))
+    if (check.sample)
+      console.log(
+        `::notice title=Coverage selection sample::${check.failed.length} failed, ${check.misses.length} missed`,
+      )
     for (const id of check.misses)
       console.log(
         `::warning title=Coverage selection miss::${id} failed, and the coverage selection would have skipped it`,

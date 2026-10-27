@@ -128,6 +128,7 @@ const now = Date.parse("2026-10-26T00:00:00Z")
 const coverageMap = (entries, captured = "2026-10-25T00:00:00Z") => ({
   version: 1,
   branch: "next",
+  captured: "2026-10-25T00:00:00Z",
   suites: Object.fromEntries(
     suites
       .filter((suite) => suite.runner === "playwright" && suite.phase !== "preflight")
@@ -149,7 +150,11 @@ test("coverage selects the suites that executed a changed file", () => {
     map,
     now,
   )
-  assert.deepEqual(selection, { fullReason: null, suites: ["payments-send", "payments-request"] })
+  assert.deepEqual(selection, {
+    fullReason: null,
+    suites: ["payments-send", "payments-request"],
+    hot: [],
+  })
   assert.match(describeCoverage(selection), /Would run 2 of \d+ suites/)
 })
 
@@ -204,6 +209,7 @@ test("a miss is a failed suite outside the selection and the canaries", () => {
     failed: ["bridge-withdraw", "payments-send"],
     misses: ["bridge-withdraw"],
     missing: [],
+    sample: true,
   })
   assert.deepEqual(coverageCheck({ fullReason: "x", suites: [] }, results).misses, [])
 
@@ -236,5 +242,105 @@ test("repository-only inputs never widen the coverage selection", () => {
   assert.deepEqual(coverageSelection(changed, map, now), {
     fullReason: null,
     suites: ["payments-send"],
+    hot: [],
   })
+})
+
+test("a stale coverage map fails open and names its age", () => {
+  const map = coverageMap({ "payments-send": ["a.ts"] })
+  const changed = plan(["a.ts"], { affectedPackages: [] })
+  const later = Date.parse("2026-11-02T12:00:00Z")
+  assert.equal(
+    coverageSelection(changed, map, later).fullReason,
+    "a coverage map last captured 8 days ago, past the 7-day cutoff",
+  )
+  assert.equal(coverageSelection(changed, map, later, { maxAgeDays: 10 }).fullReason, null)
+  delete map.captured
+  assert.match(coverageSelection(changed, map, now).fullReason, /no capture time/)
+})
+
+test("inputs coverage cannot see select the full inventory and name the rule", () => {
+  const map = coverageMap({ "payments-send": ["packages/web-wallet/src/config/features.ts"] })
+  for (const [path, rule] of [
+    ["packages/web-wallet/.env.sandbox", /env file/],
+    ["packages/contracts/contracts/deposit/src/main.nr", /Noir source/],
+    ["packages/contracts/src/artifacts/Deposit.ts", /contract artifact/],
+    ["packages/web-wallet/vite.config.ts", /Vite config/],
+    ["packages/web-wallet/src/config/features.ts", /feature-flag defaults/],
+    ["packages/tooling/sandbox-env/scripts/deployContracts.ts", /sandbox bring-up/],
+  ]) {
+    const selection = coverageSelection(plan([path], { affectedPackages: [] }), map, now)
+    assert.match(selection.fullReason, rule, path)
+    assert.match(describeCoverage(selection), /which coverage cannot see/, path)
+  }
+  assert.equal(
+    coverageSelection(plan(["packages/contracts/src/ContractService.ts"]), map, now).fullReason,
+    "packages/contracts/src/ContractService.ts is not in the coverage map",
+  )
+})
+
+test("a pull request reruns the suites that failed on its previous run", () => {
+  const map = coverageMap({ "payments-send": ["a.ts"] })
+  const changed = plan(["a.ts"], { affectedPackages: [] })
+  const previousResults = [
+    { id: "bridge-withdraw", status: "failed", finished: 1 },
+    // A passed retry replaces the earlier failure; a known flake is not a failure.
+    { id: "savings-balances", status: "failed", finished: 1 },
+    { id: "savings-balances", status: "passed", finished: 2 },
+    { id: "payments-request", status: "tolerated", finished: 1 },
+    { id: "retired-suite", status: "failed", finished: 1 },
+  ]
+  const selection = coverageSelection(changed, map, now, { previousResults })
+  assert.deepEqual(selection.rerun, ["bridge-withdraw"])
+  assert.ok(selection.suites.includes("bridge-withdraw"))
+  assert.match(
+    describeCoverage(selection),
+    /failed on this pull request's previous run: bridge-withdraw/,
+  )
+
+  const none = coverageSelection(changed, map, now, { previousResults: [] })
+  assert.equal(none.rerun, null)
+  assert.match(describeCoverage(none), /previous run left no suite results/)
+  assert.equal("rerun" in coverageSelection(changed, map, now), false)
+})
+
+test("a file most measured suites execute is labeled hot without changing the selection", () => {
+  const playwright = suites.filter((s) => s.runner === "playwright" && s.phase !== "preflight")
+  const entries = Object.fromEntries(playwright.map((s) => [s.id, ["shared.ts"]]))
+  entries["payments-send"].push("pay.ts")
+  const map = coverageMap(entries)
+  const selection = coverageSelection(
+    plan(["shared.ts", "pay.ts"], { affectedPackages: [] }),
+    map,
+    now,
+  )
+  assert.deepEqual(selection.hot, ["shared.ts"])
+  assert.deepEqual(
+    selection.suites,
+    playwright.map((s) => s.id),
+  )
+  assert.match(
+    describeCoverage(selection),
+    /at least 90% of the measured suites, make this a near-full run: shared.ts/,
+  )
+  const one = coverageSelection(plan(["pay.ts"], { affectedPackages: [] }), map, now)
+  assert.deepEqual(one.hot, [])
+  assert.doesNotMatch(describeCoverage(one), /Hot files/)
+})
+
+test("only a measured run with a failure and complete results counts toward enforcement", () => {
+  const all = suites.filter((suite) => ["ordinary", "expiry"].includes(suite.phase))
+  const passed = all.map((suite) => ({ id: suite.id, status: "passed", finished: 1 }))
+  const failing = [...passed, { id: "bridge-withdraw", status: "failed", finished: 2 }]
+  const selection = { fullReason: null, suites: [] }
+  const counted = coverageCheck(selection, failing)
+  assert.equal(counted.sample, true)
+  assert.match(
+    describeCoverageCheck(counted),
+    /counts toward the enforcement rule of no misses across 20/,
+  )
+  assert.equal(coverageCheck(selection, passed).sample, false)
+  assert.equal(coverageCheck({ fullReason: "x", suites: [] }, failing).sample, false)
+  assert.equal(coverageCheck(selection, failing.slice(1)).sample, false)
+  assert.match(describeCoverageCheck(coverageCheck(selection, passed)), /does not count/)
 })

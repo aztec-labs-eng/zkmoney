@@ -121,7 +121,20 @@ A selector must treat those as unknown and fail open. It must not skip a suite o
 
 The selection runs nothing. The `E2E Suite Map` summary shows it beside the suites that actually ran. On a full run with a diff, such as a push to `next`, the `E2E coverage shadow check` job compares it with the suites that failed. A failed suite that is neither selected nor a canary is a miss. The job lists it in its summary and adds a warning annotation. A rerun counts only each suite's latest result. When a suite has no result, the summary says the comparison is incomplete. The job is outside `gate`.
 
-The selector earns the right to skip suites when two weeks of shadow runs show it would have missed nothing, and the fallback rate leaves a saving worth taking.
+The selector earns the right to skip suites when it meets the [enforcement rule](#enforcement-rule), and the fallback rate leaves a saving worth taking.
+
+### Selection guards
+
+Every comparable coverage-based selector adds these guards. The selection applies them in `ci-matrix.mjs`:
+
+- **Stale map.** The map's `captured` time is the last run in which any suite captured coverage. A map older than 7 days fails open to the full inventory, and the summary gives its age. `COVERAGE_MAP_MAX_AGE_DAYS` changes the cutoff. A map with no capture time also fails open.
+- **Inputs coverage cannot see.** Some inputs change what a suite runs on without executing in the browser. A change to one of them fails open, and the summary names the rule. The tier rules already cover the harness, sandbox bring-up in `scripts/dev-env/`, the Playwright config and the Oxide pin. The selection adds env files, Noir sources and contract artifacts, the Vite config, feature-flag defaults in `src/config/features.ts`, and `packages/tooling/sandbox-env/`. This list names inputs the map cannot measure. It does not route product paths to suites.
+- **Previous failures.** On a pull request, the selection adds every suite that failed on the newest earlier run of the same branch. Each shard uploads its suite results as a small `e2e-suite-results-<shard>-<attempt>` artifact for this. When none of the last five runs left results, the summary says so and adds nothing.
+- **Hot files.** A changed file that at least 90% of the measured Playwright suites executed is hot. The summary names it as the cause of a near-full run. The suites that run do not change.
+
+### Enforcement rule
+
+The selector may skip suites only after the miss check sees no misses across at least 20 qualifying full runs. A qualifying run has a measured selection that did not fail open, complete suite results, and at least one failed suite. A run with no failure cannot show a miss, so it does not count. The miss check's summary says whether the run qualifies. A qualifying run also adds a `Coverage selection sample` notice annotation with its failure and miss counts, so the runs can be counted from the check annotations.
 
 ## Decisions for David
 

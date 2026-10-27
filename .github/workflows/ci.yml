@@ -127,13 +127,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
+          HEAD_BRANCH: ${{ github.head_ref }}
           PLAN: ${{ steps.plan.outputs.plan }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
           .github/scripts/fetch-coverage-map.sh "$BRANCH" "$RUNNER_TEMP/map" ||
             .github/scripts/fetch-coverage-map.sh next "$RUNNER_TEMP/map" || echo "No coverage map"
+          # A PR also reruns the suites that failed on its previous run.
+          previous=()
+          if [ -n "$HEAD_BRANCH" ]; then
+            previous=(--previous-results "$RUNNER_TEMP/previous")
+            timeout 60 .github/scripts/fetch-previous-suite-results.sh "$HEAD_BRANCH" "$GITHUB_RUN_ID" \
+              "$RUNNER_TEMP/previous" || echo "No suite results from a previous run"
+          fi
           selection=$(node packages/e2e-harness/src/ci-matrix.mjs coverage --plan "$RUNNER_TEMP/plan.json" \
-            --map "$RUNNER_TEMP/map/e2e-coverage-map.json")
+            --map "$RUNNER_TEMP/map/e2e-coverage-map.json" "${previous[@]}")
           echo "selection=$selection" >> "$GITHUB_OUTPUT"
 
   # ── Stage 2: Canonical package tasks ───────────────────────────────────────
