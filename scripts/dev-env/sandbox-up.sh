@@ -335,8 +335,8 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
 fi
 say "oxide sandbox stack OK"
 
-# The AI call demo beside it: the CallExecutor experiment, a mock router, a toggle swap and two vaults. A no-op while
-# the executor is live.
+# The AI call demo beside it: the CallExecutor experiment, a toggle swap, two vaults and the DeFi contracts. It adds
+# only the missing parts.
 say "deploying the AI call demo"
 (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-ai-call) > "$LOG_DIR/ai-call-deploy.log" 2>&1 || {
   echo "AI call demo deploy failed (see $LOG_DIR/ai-call-deploy.log)"; exit 1; }
