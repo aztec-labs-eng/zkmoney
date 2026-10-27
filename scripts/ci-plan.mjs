@@ -38,6 +38,8 @@ const repositoryOnlyFiles = new Set([
   "scripts/reorg-l1.mjs",
   "scripts/update_versions.sh",
   "scripts/verify-core-isolation.mjs",
+  "scripts/verify.mjs",
+  "scripts/verify.test.mjs",
 ])
 
 const bundledDocumentationPrefixes = ["packages/desktop-download-web/content/"]

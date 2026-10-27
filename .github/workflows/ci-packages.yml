@@ -132,6 +132,9 @@ jobs:
           pnpm graph:check
           node --test scripts/check-package-graph.test.mjs
 
+      - name: Local verify gate
+        run: node --test scripts/verify.test.mjs
+
       - name: Planner and runner invariants
         run: node --test scripts/ci-plan.test.mjs
 

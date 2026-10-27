@@ -232,6 +232,8 @@ test("known developer tooling and self-triggering harnesses are repository-only"
     "scripts/passkeys/assert-target.mjs",
     "scripts/reorg-l1.mjs",
     "scripts/verify-core-isolation.mjs",
+    "scripts/verify.mjs",
+    "scripts/verify.test.mjs",
   ]
   const result = classify(files)
   assert.deepEqual(result.repositoryFiles, files)

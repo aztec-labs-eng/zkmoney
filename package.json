@@ -17,6 +17,7 @@
     "graph:check": "node scripts/check-package-graph.mjs",
     "ci:plan": "node scripts/ci-plan.mjs",
     "ci:run-plan": "node scripts/run-ci-plan.mjs",
+    "verify": "node scripts/verify.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",

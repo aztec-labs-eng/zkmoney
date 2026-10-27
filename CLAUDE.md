@@ -120,6 +120,15 @@ ENABLE_NIX=1 pnpm build-contracts  # The same, compiling the contracts with Nix 
 pnpm codegen               # Re-run codegen alone
 ```
 
+### Pre-push check
+
+```shell
+pnpm verify                # Run CI's package plan for the diff against the origin/next merge base, uncommitted changes included
+pnpm verify --quick        # Changed packages only: stale dependency builds, typecheck, and Vitest --changed tests
+```
+
+Run `pnpm verify --quick` before every push, and `pnpm verify` before you mark a PR ready. Each task prints one line. A failure prints a trimmed excerpt and the command that reproduces it. `--verbose` prints all output. Sandbox, Postgres and other environment suites are listed but not run. A sample pre-push hook for Claude Code is in [docs/conventions/verify-hook.md](./docs/conventions/verify-hook.md).
+
 ### Per-package
 
 ```shell
