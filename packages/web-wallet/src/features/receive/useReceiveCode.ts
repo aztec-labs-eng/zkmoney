@@ -10,6 +10,9 @@ import {
   useAztecContext,
   useContactsDirectory,
   useContractServiceContext,
+  type Activity,
+  type ContactRow,
+  type Requests,
 } from "@obsidion/front-core"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -57,6 +60,61 @@ async function sweptAmount(code: ReceiveCode, requested: number): Promise<number
   await store.load()
   const credited = Number(store.get(code.address)?.amount)
   return credited > 0 ? credited : requested
+}
+
+/**
+ * Calls `onPaid` once, when the code's request reads paid: by a receive carrying its id, else by a
+ * deposit to its address. A failed read leaves it to the next update. Returns the stop.
+ */
+export function watchRequestPayment(
+  code: ReceiveCode,
+  deps: {
+    requests: Pick<Requests, "view">
+    activity: Pick<Activity, "query">
+    contacts: () => readonly ContactRow[]
+    onPaid: (found: Omit<PaidCode, "hadAddress">) => void
+  },
+): () => void {
+  const { requests, activity } = deps
+  let done = false
+  // One read at a time; a failed one lets the next update try again.
+  let reading = false
+  const check = async () => {
+    const row = requests.view.get().find((r) => r.id === code.requestId)
+    if (done || reading || row?.status !== "fulfilled") return
+    reading = true
+    try {
+      const hash = row.fulfillmentTxHash?.toLowerCase()
+      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
+      const receives = receivesForRequest(paying, code.requestId)
+      const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
+      if (!tx) {
+        const amount = await sweptAmount(code, row.amount)
+        if (done) return
+        done = true
+        return deps.onPaid({ via: "ethereum", amount })
+      }
+      if (done) return
+      done = true
+      const payer = payerForPaidLink(row, receives, deps.contacts())
+      deps.onPaid({
+        via: "private",
+        amount: tx.token.amount * (tx.token.price || 1),
+        payer: payer?.displayName,
+        payerId: payer?.contact?.id,
+      })
+    } finally {
+      reading = false
+    }
+  }
+  const onChange = () =>
+    void check().catch((err) => console.warn("[receive] payment read failed:", err))
+  onChange()
+  const unsubscribe = requests.view.subscribe(onChange)
+  return () => {
+    done = true
+    unsubscribe()
+  }
 }
 
 /**
@@ -221,32 +279,12 @@ export function useReceiveCode(enabled: boolean) {
   // Private: a receive carrying the code's request id pays it.
   useEffect(() => {
     if (!code || payment) return
-    let done = false
-    const check = async () => {
-      const row = requests.view.get().find((r) => r.id === code.requestId)
-      if (done || row?.status !== "fulfilled") return
-      done = true
-      const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
-      const receives = receivesForRequest(paying, code.requestId)
-      const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
-      if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
-      const payer = payerForPaidLink(row, receives, directory.current.contacts)
-      paid(code, {
-        via: "private",
-        amount: tx.token.amount * (tx.token.price || 1),
-        payer: payer?.displayName,
-        payerId: payer?.contact?.id,
-      })
-    }
-    const onChange = () =>
-      void check().catch((err) => console.warn("[receive] payment read failed:", err))
-    onChange()
-    const unsubscribe = requests.view.subscribe(onChange)
-    return () => {
-      done = true
-      unsubscribe()
-    }
+    return watchRequestPayment(code, {
+      requests,
+      activity,
+      contacts: () => directory.current.contacts,
+      onPaid: (found) => paid(code, found),
+    })
   }, [code, payment, paid, activity, requests])
 
   const setAmount = useCallback(

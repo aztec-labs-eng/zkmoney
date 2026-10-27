@@ -79,5 +79,6 @@ export default migrated({
     "test/session.test.ts",
     "test/support/balances.ts",
     "test/useFeed.test.tsx",
+    "test/watchRequestPayment.test.ts",
   ],
 })
