@@ -90,8 +90,16 @@ vi.mock("uqr", () => ({
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    testId,
+  }: {
+    title: string
+    onClick?: () => void
+    testId?: string
+  }) => (
+    <button type="button" data-testid={testId} onClick={onClick}>
       {title}
     </button>
   ),
@@ -101,6 +109,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+const { openDepositSheet } = await import("./support/depositFlow")
 import { seedBootConfig } from "./seedBootConfig"
 
 describe("DepositScreen — funding click held across the wallet picker", () => {
@@ -125,8 +134,13 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
       )
     })
 
+  /** The sheet's wallet button, the only way to fund from a wallet. */
+  const walletButton = async (text: string) => {
+    if (!buttonContaining(text)) await openDepositSheet("TEST")
+    return buttonContaining(text)
+  }
   const clickConnect = async () => {
-    const connect = buttonContaining("connect a wallet")
+    const connect = await walletButton("connect a wallet")
     expect(connect?.disabled).toBe(false)
     await act(async () => connect!.click())
   }
@@ -172,8 +186,8 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     // Restored from storage, or connected from another screen: not this click's wallet.
     walletLands()
     await render()
+    expect(await walletButton("Deposit from")).toBeDefined()
     expect(sheets()).toBe(0)
-    expect(container.textContent).toContain("Deposit from")
   })
 
   it("drops the click when the attempt fails and the picker is then closed", async () => {
@@ -243,7 +257,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
   it("funds straight away from a connected wallet, and on the desktop bridge", async () => {
     walletLands()
     await render()
-    await act(async () => buttonContaining("Deposit from")!.click())
+    await act(async () => (await walletButton("Deposit from"))!.click())
     expect(sheets()).toBe(1)
     expect(l1.connect).not.toHaveBeenCalled()
 
@@ -253,7 +267,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     l1.accounts = []
     bridge.active = true
     await render()
-    await act(async () => buttonContaining("deposit from your browser")!.click())
+    await act(async () => (await walletButton("deposit from your browser"))!.click())
     expect(sheets()).toBe(1)
     expect(l1.connect).not.toHaveBeenCalled()
   })

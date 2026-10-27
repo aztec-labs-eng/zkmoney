@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Outlet, useMatch, useNavigate } from "react-router-dom"
 import { GradientText, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
+import { MethodOption } from "../../ui/MethodOption"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
 
@@ -34,47 +35,6 @@ const WALLET_GUIDES = [
     ],
   },
 ] as const
-
-/** A card that opens its branch; the recommended one is framed. */
-function MethodOption({
-  icon,
-  title,
-  body,
-  recommended = false,
-  onOpen,
-  children,
-}: {
-  icon: ReactNode
-  title: string
-  body: string
-  recommended?: boolean
-  onOpen: () => void
-  children?: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      className={
-        "zkm-btn-reset zkm-pressable ww-deposit__connect" +
-        (recommended ? " ww-paymethod--best" : "")
-      }
-      style={{ position: "relative" }}
-      onClick={onOpen}
-    >
-      <span className="ww-deposit__connect-icon" style={{ alignSelf: "flex-start" }}>
-        {icon}
-      </span>
-      <span className="ww-deposit__connect-text">
-        <b>{title}</b>
-        <span style={{ lineHeight: 1.4 }}>{body}</span>
-        {children}
-      </span>
-      <span style={{ marginLeft: "auto", flexShrink: 0, display: "flex" }}>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-      </span>
-    </button>
-  )
-}
 
 function FreshAddressHowTo() {
   const [open, setOpen] = useState(false)

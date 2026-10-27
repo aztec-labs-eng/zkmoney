@@ -17,11 +17,16 @@ export interface WithdrawalReceiveAssetOption {
 
 /** Output choices for the web withdrawal; the swap ones route through oxide's SwapEscrow. */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
-  { id: "DAI", symbol: "DAI", name: "Dai (direct)", icon: daiIcon, direct: true },
+  { id: "DAI", symbol: "DAI", name: "Dai", icon: daiIcon, direct: true },
   { id: "USDC", symbol: "USDC", name: "USD Coin", icon: usdcIcon, direct: false },
-  { id: "USDT", symbol: "USDT", name: "Tether", icon: usdtIcon, direct: false },
+  { id: "USDT", symbol: "USDT", name: "Tether USD", icon: usdtIcon, direct: false },
   { id: "ETH", symbol: "ETH", name: "Ether", icon: ethIcon, direct: false },
 ]
+
+/** A token's full name, or its symbol where the wallet has none. */
+export function tokenName(symbol: string): string {
+  return WITHDRAWAL_RECEIVE_ASSETS.find((asset) => asset.symbol === symbol)?.name ?? symbol
+}
 
 /** Native ETH is not an ERC20, so its network row drops the token standard. */
 export function withdrawalNetworkLabel(asset: WithdrawalReceiveAsset | undefined): string {

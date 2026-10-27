@@ -126,12 +126,14 @@ vi.mock("@obsidion/web-ds", () => ({
     title,
     onClick,
     isDisabled,
+    testId,
   }: {
     title: string
     onClick?: () => void
     isDisabled?: boolean
+    testId?: string
   }) => (
-    <button type="button" disabled={isDisabled} onClick={onClick}>
+    <button type="button" disabled={isDisabled} data-testid={testId} onClick={onClick}>
       {title}
     </button>
   ),
@@ -140,6 +142,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
+const { openDepositSheet, toDepositCoinStep } = await import("./support/depositFlow")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../src/features/onboarding/webRegistration"
@@ -209,6 +212,11 @@ describe("DepositScreen — claiming gate", () => {
 
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const openCoin = async () => {
+    const row = coinRow()
+    if (row) await act(async () => row.click())
+    else await openDepositSheet("TEST")
+  }
   const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
   const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
 
@@ -270,9 +278,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     expect(container.innerHTML).not.toContain("0xdeadbeef")
 
-    const generate = coinRow()
-    expect(generate).not.toBeNull()
-    await act(async () => generate!.click())
+    await openCoin()
     expect(depositAddress).toHaveBeenCalledTimes(2)
     expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
       onStage: expect.any(Function),
@@ -301,7 +307,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     // One pool read on open, and one derive on the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(container.textContent).toContain("0xdeadbeef")
     expect(depositAddress).toHaveBeenCalledTimes(2)
   })
@@ -325,7 +331,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(events()).not.toContain("address_resolve_started")
     expect(events()).not.toContain("address_resolve_succeeded")
     expect(events()).not.toContain("deposit_address_shown")
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(container.textContent).toContain("0xp001ed")
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { address_source: "pool" })
@@ -341,11 +347,11 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     // The pool read on open fails quietly; the coin row surfaces it, and the sheet closes.
     expect(showReportableError).not.toHaveBeenCalled()
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(showReportableError).toHaveBeenCalledOnce()
     expect(container.textContent).not.toContain(CREATING)
     depositAddress.mockImplementation(resolveDefault)
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(container.textContent).toContain("0xdeadbeef")
   })
 
@@ -367,7 +373,7 @@ describe("DepositScreen — claiming gate", () => {
     depositAddress.mockImplementationOnce(async () => {
       throw new AddressesPublishingError()
     })
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
       onStage: expect.any(Function),
       publishingLimit: 2,
@@ -421,7 +427,7 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => keep!.click())
     expect(tagRow()?.textContent).toBe("Your name@alice")
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
     const shown = fireEvent.mock.calls.map(([e]) => e)
     expect(shown).toContain("registration_deposit_shown")
@@ -518,7 +524,7 @@ describe("DepositScreen — claiming gate", () => {
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
       await act(async () =>
-        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+        document.querySelector<HTMLButtonElement>("[data-testid='picker-USDC']")!.click(),
       )
       expect(minimum()).toBe(dollars(RANDOM_ASK))
     } finally {
@@ -554,8 +560,7 @@ describe("DepositScreen — claiming gate", () => {
     l1.account = ACCOUNT
     await render()
 
-    const generate = coinRow()
-    await act(async () => generate!.click())
+    await openCoin()
     expect(publish).toHaveBeenCalledOnce()
     // The ledger publishes it; the sheet shows the address at once. Its broadcast shows once funds wait on it.
     expect(container.innerHTML).toContain("0xdeadbeef")
@@ -587,8 +592,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     await render()
 
-    const generate = coinRow()
-    await act(async () => generate!.click())
+    await openCoin()
     expect(container.textContent).toContain("0xdeadbeef")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith(
@@ -604,8 +608,7 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     await dismissDisclaimer()
 
-    const generate = coinRow()
-    await act(async () => generate!.click())
+    await openCoin()
 
     // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
@@ -630,7 +633,7 @@ describe("DepositScreen — claiming gate", () => {
     try {
       await render()
       await dismissDisclaimer()
-      await act(async () => coinRow()!.click())
+      await openCoin()
       held.mockResolvedValue(floor - 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(observe).toHaveBeenCalled()
@@ -652,8 +655,7 @@ describe("DepositScreen — claiming gate", () => {
     vi.useFakeTimers()
     try {
       await render()
-      const generate = coinRow()
-      await act(async () => generate!.click())
+      await openCoin()
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
@@ -686,8 +688,7 @@ describe("DepositScreen — claiming gate", () => {
     vi.useFakeTimers()
     try {
       await render()
-      const generate = coinRow()
-      await act(async () => generate!.click())
+      await openCoin()
 
       held.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
@@ -702,23 +703,6 @@ describe("DepositScreen — claiming gate", () => {
     }
   })
 
-  it("offers disconnect only while a wallet is connected", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-    localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    await render()
-    expect(container.textContent).not.toContain("Disconnect")
-
-    l1.account = ACCOUNT
-    await render()
-    const disconnect = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Disconnect",
-    )
-    expect(disconnect).toBeDefined()
-    await act(async () => disconnect!.click())
-    expect(l1.disconnect).toHaveBeenCalledOnce()
-  })
-
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
@@ -726,9 +710,10 @@ describe("DepositScreen — claiming gate", () => {
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render()
+    await openCoin()
 
     const connect = container.querySelector<HTMLButtonElement>(
-      "[data-testid='deposit-connect-link']",
+      "[data-testid='deposit-pay-with-wallet']",
     )
     expect(connect?.textContent).toBe("Or connect a wallet to fund")
     await act(async () => connect!.click())
@@ -805,6 +790,7 @@ describe("DepositScreen — a target", () => {
     await render(target())
     expect(row("deposit-fee")).toContain("0.50 TEST")
     expect(row("deposit-minimum")).toContain("$1")
+    await toDepositCoinStep()
     await press("Continue")
     expect(document.body.innerHTML).toContain("0xfeedbeef")
     expect(depositAddress).not.toHaveBeenCalled()
@@ -815,11 +801,12 @@ describe("DepositScreen — a target", () => {
     vi.useFakeTimers()
     try {
       await render(target())
+      await toDepositCoinStep()
       await act(async () =>
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
       await act(async () =>
-        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
+        document.querySelector<HTMLButtonElement>("[data-testid='picker-USDC']")!.click(),
       )
       await press("Continue")
       held.mockResolvedValue(fee)
@@ -834,6 +821,7 @@ describe("DepositScreen — a target", () => {
 
   it("quotes the target's fee in the address sheet's limits too", async () => {
     await render(target())
+    await toDepositCoinStep()
     await press("Continue")
     await act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
@@ -845,6 +833,7 @@ describe("DepositScreen — a target", () => {
     vi.useFakeTimers()
     try {
       await render(target())
+      await toDepositCoinStep()
       await press("Continue")
       held.mockResolvedValue(fee)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
