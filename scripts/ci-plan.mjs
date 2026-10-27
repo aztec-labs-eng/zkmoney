@@ -66,7 +66,6 @@ const matchesInput = (input, path) =>
 // environment and to nothing else. The error-report reader provisioner is operator tooling whose
 // SQL zkmoney-api's Postgres suite executes; it keeps selecting the Terraform target too.
 const externalPackageInputs = [
-  { path: ".dockerignore", package: "@obsidion/backend" },
   { path: "iac/scripts/cloud-console-reader.sh", package: "@obsidion/zkmoney-api" },
   { path: "vendor/oxide", prefix: "vendor/oxide/", package: "@obsidion/oxide-build" },
   { path: "scripts/build-oxide-tee.mjs", package: "@obsidion/oxide-build" },

@@ -37,9 +37,7 @@ ARG NODE_IMAGE=node:22.23.4-trixie-slim
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
 #
-# Pairs with the repo-root .dockerignore (the context root's is the one that
-# applies) which keeps node_modules and other noise out of the context tarball
-# that arrives at the daemon.
+# Dockerfile.service.dockerignore filters the repo-root build context.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
