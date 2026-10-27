@@ -532,6 +532,19 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(await contactStorage.getEntries()).toEqual([{ ...tagged, name: "Landlord" }])
     })
 
+    it("folds a pending handshake for the same person into the named row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact({
+        name: "jo",
+        address: `0x${"ab".repeat(20)}`,
+        addressKind: "pending-handshake",
+        tag: "jo",
+      })
+      await contactStorage.addEntry(nickname)
+      await contactStorage.addOrMergeContact(tagged)
+      expect(await contactStorage.getEntries()).toEqual([{ ...tagged, name: "Landlord" }])
+    })
+
     it("leaves a handshake row named by its messaging address alone", async () => {
       const { contactStorage } = setup()
       const handshake = { ...nickname, name: `0x${"ab".repeat(20)}` }

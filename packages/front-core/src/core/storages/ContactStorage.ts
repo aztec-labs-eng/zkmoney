@@ -955,9 +955,17 @@ export class ContactStorage {
           addressKindOf(existing) === "pending-handshake" &&
           addressKindOf(entry) === "aztec-l2"
         ) {
-          this.entries[existingIndex] = entry
+          const named = this.nicknameIndex(entry)
+          if (named === -1) {
+            this.entries[existingIndex] = entry
+            await this.saveToStorage()
+            return entry
+          }
+          const merged = withNickname(entry, this.entries[named])
+          this.entries[named] = merged
+          this.entries.splice(existingIndex, 1)
           await this.saveToStorage()
-          return entry
+          return merged
         }
         const named = this.nicknameIndex(entry)
         if (named !== -1 && !this.entries.some((e) => sameTag(e, entry))) {
