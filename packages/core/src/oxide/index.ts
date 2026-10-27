@@ -185,6 +185,9 @@ export function assertProdOxideTuple(
     if (tuple.skyEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
     }
+    if (tuple.cctpBridgeEscrowFactory !== undefined) {
+      requireNonZeroL1Address(tuple.cctpBridgeEscrowFactory, "cctpBridgeEscrowFactory")
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -356,6 +359,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
+    cctpBridgeEscrowFactory: optionalString(entry.cctpBridgeEscrowFactory),
     features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),

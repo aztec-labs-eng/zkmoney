@@ -260,6 +260,8 @@ export interface OxideEnvTuple {
    * that lists one names its factory in {@link OxideEnvTuple.features}.
    */
   skyEscrowFactory?: string
+  /** L1 CCTPBridgeEscrowFactory for bridge-on-withdraw. Without it the wallet offers no Hyperliquid funding. */
+  cctpBridgeEscrowFactory?: string
   /** The deployment's features, in manifest order. */
   features?: readonly OxideFeature[]
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
