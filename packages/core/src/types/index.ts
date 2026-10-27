@@ -562,6 +562,7 @@ export type WithdrawalPhase =
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
   | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
+  | "bridging" // Bridge-out only: the escrow ran and deposited to the bridge; waiting for the fill on the other chain.
   | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
   | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.

@@ -39,6 +39,7 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   awaiting_proven: "pending",
   finalizing_l1: "pending",
   swapping: "pending",
+  bridging: "pending",
   recoverable: "failed",
   recovered: "cancelled",
   done: "awaitingClaim",

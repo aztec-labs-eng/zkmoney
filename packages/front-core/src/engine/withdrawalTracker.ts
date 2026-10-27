@@ -14,6 +14,11 @@
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
  *                            → recovered         (the user's recoverERC20 emptied it: the escrow's recovery log)
  *
+ * A bridge-out's escrow run deposits to the bridge, so it waits once more, on the bridge's report:
+ *
+ *   swapping → bridging → done                 (filled on the other chain)
+ *                       → recoverable          (the bridge refunded the escrow)
+ *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
  *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
@@ -52,6 +57,7 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
+import type { BridgeInStatus } from "../core/services/crossChain/types"
 import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
 import type {
@@ -176,6 +182,8 @@ export interface TrackerRails {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
+  /** The bridge's report on a bridge-out escrow's deposit, by the L1 tx that ran the escrow. */
+  bridgeStatus?: (executeTxHash: Hex) => Promise<BridgeInStatus | undefined>
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -212,6 +220,7 @@ export function withdrawalStepper(
     deployment,
     readerForDeployment,
     swapEscrowReader,
+    bridgeStatus,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
   } = wiring
@@ -375,6 +384,24 @@ export function withdrawalStepper(
 
     if (record.phase === "swapping" || record.phase === "recoverable") {
       await stepSwap(record)
+    } else if (record.phase === "bridging") {
+      await stepBridge(record)
+    }
+  }
+
+  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
+    if (!bridgeStatus || !record.swapExecuteTxHash || !record.bridgeOut) return
+    const status = await bridgeStatus(record.swapExecuteTxHash)
+    if (status?.status === "filled") {
+      await patch(record.l2TxHash!, {
+        phase: "done",
+        bridgeOut: { ...record.bridgeOut, fillTxHash: status.fillTxHash },
+        endTime: rebuiltSettledAt(record),
+        reorgEpoch: record.reorgEpoch,
+      })
+    } else if (status?.status === "refunded") {
+      await advancePhase(record, "recoverable")
     }
   }
 
@@ -408,6 +435,18 @@ export function withdrawalStepper(
           recoveryTarget: recovered.target,
           reorgEpoch: record.reorgEpoch,
         })
+        return
+      }
+      // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
+      if (record.bridgeOut) {
+        if (!executed) return
+        const bridging = await patch(l2TxHash, {
+          phase: "bridging",
+          phaseEnteredAt: now(),
+          swapExecuteTxHash: executed,
+          reorgEpoch: record.reorgEpoch,
+        })
+        await stepBridge(bridging)
         return
       }
       await patch(l2TxHash, {

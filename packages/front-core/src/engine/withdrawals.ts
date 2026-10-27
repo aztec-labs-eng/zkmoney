@@ -80,10 +80,11 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   awaiting_proven: 2,
   finalizing_l1: 3,
   swapping: 4,
-  recoverable: 5,
-  failed: 6,
-  recovered: 7,
-  done: 8,
+  bridging: 5,
+  recoverable: 6,
+  failed: 7,
+  recovered: 8,
+  done: 9,
 }
 
 /** Two saved copies of one record: the furthest phase, and every field either one learned. */

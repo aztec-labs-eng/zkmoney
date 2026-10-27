@@ -22,6 +22,10 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: env.network, l1ChainId: 1 }),
 }))
+// No WagmiProvider in the test tree; bridging out is offered only with a profile bridge.
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => ({ account: null, pickerOpen: false, connect: vi.fn() }),
+}))
 const RAINBOW = "0x5c1A4e9D8b2F71c0a6E3d5B9f8C2e4A7d1b37e02"
 const saved = vi.hoisted(() => ({ wallets: [] as object[] }))
 vi.mock("../../../src/features/withdraw/WithdrawScreen", () => ({

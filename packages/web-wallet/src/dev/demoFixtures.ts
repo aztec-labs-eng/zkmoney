@@ -74,6 +74,8 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
   // Every burn settles into it; the withdrawal rails resolve only when it is present.
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
+  // Shows the bridge-out banner over the demo profile's bridge.
+  acrossBridgeEscrowFactory: "0xac40550000000000000000000000000000000fac",
 }
 
 /** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */

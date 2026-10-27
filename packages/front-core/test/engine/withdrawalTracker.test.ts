@@ -11,6 +11,7 @@ import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { Address, Hex } from "viem"
 import type { SwapEscrowReader, WithdrawalFinalizationReader } from "@obsidion/sdk"
+import type { BridgeInStatus } from "../../src/core/services/crossChain/types"
 
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
@@ -917,6 +918,77 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(done.swapExecuteTxHash).toBe(EXEC_TX)
       expect(done.endTime).toBeGreaterThan(0)
       expect(reader.executedTxHash).toHaveBeenCalledWith(FACTORY, ESCROW)
+    })
+
+    describe("bridge-out", () => {
+      const FILL_TX = `0x${"f1".repeat(32)}` as Hex
+      const bridgeOut = {
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "499000000",
+        acrossFee: "500000",
+        nonce: `0x${"0a".repeat(32)}` as Hex,
+        recoveryCommitment: `0x${"0c".repeat(32)}` as Hex,
+        relayerTip: "1",
+      }
+
+      /** A bridge-out released to its escrow, whose run then empties it. */
+      async function ranBridge(status: () => Promise<BridgeInStatus | undefined>) {
+        const store = await seedStore()
+        const reader = makeEscrowReader()
+        await store.create({
+          ...submittingRecord("w1"),
+          swapOutput: "USDC",
+          swapEscrow: ESCROW,
+          swapEscrowFactory: FACTORY,
+          bridgeOut,
+        })
+        await store.apply("w1", {
+          type: "mined",
+          l2TxHash: L2TX_1,
+          blockNumber: 100,
+          rawAmount: "1000000",
+        })
+        const bridgeStatus = vi.fn(status)
+        const tracker = stepper({
+          store,
+          node: makeNode(TxStatus.PROVEN),
+          finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+          swapEscrowReader: reader,
+          bridgeStatus,
+        })
+        await tracker.syncOnce()
+        await tracker.syncOnce()
+        ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+        ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+        ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+        await tracker.syncOnce()
+        return { store, tracker, bridgeStatus }
+      }
+
+      it("a run deposits to the bridge: bridging until the fill lands, then done with the fill", async () => {
+        let filled = false
+        const { store, tracker, bridgeStatus } = await ranBridge(async () =>
+          filled ? { status: "filled", fillTxHash: FILL_TX } : { status: "pending" },
+        )
+        expect(await store.get("w1")).toMatchObject({
+          phase: "bridging",
+          swapExecuteTxHash: EXEC_TX,
+        })
+        expect(bridgeStatus).toHaveBeenCalledWith(EXEC_TX)
+
+        filled = true
+        await tracker.syncOnce()
+        expect(await store.get("w1")).toMatchObject({
+          phase: "done",
+          bridgeOut: { ...bridgeOut, fillTxHash: FILL_TX },
+        })
+      })
+
+      it("a refunded deposit leaves the funds at the escrow: recoverable", async () => {
+        const { store } = await ranBridge(async () => ({ status: "refunded" }))
+        expect((await store.get("w1"))?.phase).toBe("recoverable")
+      })
     })
 
     it("an empty escrow with no code is a release not yet visible: the tick defers", async () => {

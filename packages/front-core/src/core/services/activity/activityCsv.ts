@@ -113,6 +113,7 @@ const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   awaiting_proven: false,
   finalizing_l1: false,
   swapping: false,
+  bridging: false,
   recoverable: false,
   failed: false,
 }

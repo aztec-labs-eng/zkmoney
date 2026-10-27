@@ -20,6 +20,7 @@ import {
   createWithdrawEventSource,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
+  fetchAcrossDepositStatus,
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
@@ -72,6 +73,7 @@ import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { profileBridge } from "../deposit/bridgeChains"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -120,6 +122,16 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
     swapEscrowReader: new L1SwapEscrowReader(publicClient, {
       dai: requireTupleField(tuple, "token") as Address,
     }),
+    // A bridge-out's fill on the other chain, as Across reports the escrow's deposit.
+    bridgeStatus: async (executeTxHash) => {
+      const bridge = profileBridge()
+      const status = await fetchAcrossDepositStatus(executeTxHash, {
+        baseUrl: bridge?.provider === "across" ? bridge.apiUrl : undefined,
+      })
+      if (status?.status === "filled") return status
+      if (status?.status === "refunded") return status
+      return status && { status: "pending" }
+    },
     l1BlockAt: async (ms) =>
       findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
   }

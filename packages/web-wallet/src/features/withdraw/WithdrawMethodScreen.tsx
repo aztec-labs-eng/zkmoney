@@ -11,6 +11,10 @@ import { PrivacyBadge, PrivacyRatedModal } from "./PrivacyBadge"
 import { useWalletPrivacy } from "./useWalletPrivacy"
 import { useSavedL1Wallets } from "./WithdrawScreen"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
+import { BridgeOutModal } from "./BridgeOutModal"
+import { bridgeOutChains } from "./bridgeOut"
+import { useOxideTuple } from "./useOxideTuple"
+import { useL1Wallet } from "../deposit/l1Wallet"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
 
@@ -106,6 +110,24 @@ export function WithdrawMethodScreen() {
   const saved = useSavedL1Wallets(Infinity)
   const rated = useWalletPrivacy(saved)
   const [ratedOpen, setRatedOpen] = useState(false)
+  const tuple = useOxideTuple()
+  const routes = tuple ? bridgeOutChains(tuple) : []
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const [bridgingOut, setBridgingOut] = useState(false)
+  // Bridging out pays the connected wallet; a click while disconnected waits for the pick.
+  const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
+  const beginBridgeOut = () => {
+    if (l1.account) return setBridgingOut(true)
+    setBridgeOnConnect(true)
+    void l1.connect()
+  }
+  useEffect(() => {
+    if (!bridgeOnConnect) return
+    if (l1.account) {
+      setBridgeOnConnect(false)
+      setBridgingOut(true)
+    } else if (!l1.pickerOpen) setBridgeOnConnect(false)
+  }, [bridgeOnConnect, l1.account, l1.pickerOpen])
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
   const pickerReported = useRef(false)
@@ -120,25 +142,64 @@ export function WithdrawMethodScreen() {
       <h1>Withdraw</h1>
       {available !== undefined && etherfi !== undefined && (
         <>
-          {available && (
+          {(available || routes.length > 0) && (
             <div className="ww-move-landing__intro">
               <div className="ww-method-banners">
-                <MethodOption
-                  glow="green"
-                  title="Withdraw to a fresh address"
-                  body="Exit to a new Ethereum address with no history. Add gas simultaneously."
-                  testId="withdraw-fresh"
-                  onOpen={() => navigate("/withdraw/fresh")}
-                >
-                  <IconStack>
-                    {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                      <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
-                    ))}
-                  </IconStack>
-                </MethodOption>
+                {available && (
+                  <MethodOption
+                    glow="green"
+                    title="Withdraw to a fresh address"
+                    body="Exit to a new Ethereum address with no history. Add gas simultaneously."
+                    testId="withdraw-fresh"
+                    onOpen={() => navigate("/withdraw/fresh")}
+                  >
+                    <IconStack>
+                      {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
+                        <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
+                      ))}
+                    </IconStack>
+                  </MethodOption>
+                )}
+                {routes.length > 0 && (
+                  <MethodOption
+                    glow="blue"
+                    title="Bridge out privately"
+                    body="Exit to another chain. Choose the token and the network it lands on."
+                    testId="withdraw-bridge-out"
+                    onOpen={beginBridgeOut}
+                  >
+                    <IconStack>
+                      <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={26} />
+                      {routes.map(({ chain }) => (
+                        <ChainIcon
+                          key={chain.chainId}
+                          chainId={chain.chainId}
+                          name={chain.name}
+                          size={26}
+                        />
+                      ))}
+                    </IconStack>
+                  </MethodOption>
+                )}
               </div>
-              <FreshAddressHowTo />
+              {available && <FreshAddressHowTo />}
             </div>
+          )}
+          {bridgingOut && l1.account && (
+            <BridgeOutModal
+              routes={routes}
+              recipient={l1.account}
+              walletName={l1.walletName ?? "Wallet"}
+              l1ChainId={config.l1ChainId}
+              onEthereum={() => {
+                setBridgingOut(false)
+                navigate("/withdraw/existing", {
+                  state: { recipient: l1.account, alias: l1.walletName ?? undefined, go: true },
+                })
+              }}
+              onFresh={available ? () => navigate("/withdraw/fresh") : undefined}
+              onClose={() => setBridgingOut(false)}
+            />
           )}
           <section className="ww-move-landing__wallets">
             <div className="ww-move-landing__wallets-head">
