@@ -12,7 +12,7 @@ const WALLET = "https://wallet.zk.money"
 beforeEach(() => localStorage.clear())
 
 describe("captureInboundInvite", () => {
-  it("keeps an invite link's code for a week", () => {
+  it("keeps an invite link's code for an hour", () => {
     captureInboundInvite(`${WALLET}/?invite=k7mv2xq`, 0)
     expect(inboundInvite(INBOUND_INVITE_TTL_MS - 1)).toBe("k7mv2xq")
     expect(inboundInvite(INBOUND_INVITE_TTL_MS)).toBeUndefined()
@@ -20,7 +20,7 @@ describe("captureInboundInvite", () => {
 
   it("keeps nothing for a tag invite, a malformed code or a visit without one", () => {
     captureInboundInvite(`${WALLET}/?invite=@alice`, 0)
-    captureInboundInvite(`${WALLET}/?invite=k7mv2xa`, 0)
+    captureInboundInvite(`${WALLET}/?invite=a/b`, 0)
     captureInboundInvite(`${WALLET}/claim`, 0)
     expect(inboundInvite(1)).toBeUndefined()
   })
