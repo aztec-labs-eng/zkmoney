@@ -92,6 +92,10 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
     switch (content.kind) {
       case "request-declined":
         return "Request declined"
+      case "recurring-request":
+        return "Recurring payment request"
+      case "recurring-status":
+        return "Recurring request update"
       default:
         return "Payment request"
     }

@@ -84,6 +84,8 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
+ *   - `recurring-request` — the requester asks for the same amount every period.
+ *   - `recurring-status`  — either side answers or ends a recurring request.
  *
  * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
@@ -91,6 +93,22 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  * strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
+/** Upper bound on a recurring request's payment count. */
+export const RECURRING_REQUEST_MAX_PERIODS = 1000
+
+/** How often a recurring request falls due: every `every` weeks or months. */
+export const RecurringIntervalSchema = z.object({
+  unit: z.enum(["week", "month"]),
+  every: z.number().int().min(1).max(12),
+})
+
+export type RecurringInterval = z.infer<typeof RecurringIntervalSchema>
+
+/** A payer's or payee's answer to a recurring request. */
+export const RecurringStatusSchema = z.enum(["subscribed", "declined", "cancelled"])
+
+export type RecurringStatus = z.infer<typeof RecurringStatusSchema>
+
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
@@ -120,6 +138,36 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     kind: z.literal("request-declined"),
     requestId: PaymentRequestIdSchema,
     networkId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("recurring-request"),
+    /** Series key minted by the requester; each period's request id derives from it (`recurringPeriodRequestId`). */
+    seriesId: PaymentRequestIdSchema,
+    requesterTag: z.string().min(1),
+    /** Raw amount per period in the token's base units. Always positive. */
+    amountAtomic: z.string().regex(/^[0-9]*[1-9][0-9]*$/),
+    token: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]+$/)
+      .min(4),
+    tokenSymbol: z.string().max(16).optional(),
+    decimals: z.number().int().min(0).max(36),
+    networkId: z.string().min(1),
+    note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
+    interval: RecurringIntervalSchema,
+    /** When the first period falls due (epoch ms). */
+    startAt: z.number().int().nonnegative(),
+    /** Number of payments. Absent with no `endsAt`: until cancelled. */
+    count: z.number().int().min(1).max(RECURRING_REQUEST_MAX_PERIODS).optional(),
+    /** No period falls due after this time (epoch ms). */
+    endsAt: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    /** `subscribed` and `declined` come from the payer, `cancelled` from the requester. */
+    kind: z.literal("recurring-status"),
+    seriesId: PaymentRequestIdSchema,
+    networkId: z.string().min(1),
+    status: RecurringStatusSchema,
   }),
 ])
 

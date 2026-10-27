@@ -19,6 +19,10 @@ export {
   CONNECT_BACK_UUID_MAX_LEN,
   AztecPaymentRequestContentSchema,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
+  RECURRING_REQUEST_MAX_PERIODS,
+  RecurringIntervalSchema,
+  type RecurringInterval,
+  type RecurringStatus,
   type ConnectBackContent,
   type AztecPaymentRequestContent,
 } from "./types.js"
@@ -32,6 +36,12 @@ export {
 export {
   buildPaymentRequest,
   buildPaymentRequestDeclined,
+  buildRecurringRequest,
+  buildRecurringStatus,
   type BuildPaymentRequestArgs,
   type BuildPaymentRequestDeclinedArgs,
+  type BuildRecurringRequestArgs,
+  type BuildRecurringStatusArgs,
 } from "./buildPaymentRequest.js"
+
+export { recurringPeriodRequestId } from "./recurringPeriod.js"

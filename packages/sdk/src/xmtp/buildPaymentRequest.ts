@@ -1,6 +1,6 @@
 /**
  * Builders for the `AztecPaymentRequestContent` payloads — one per lifecycle
- * kind (announce / declined). Fulfillment has no payload: it rides the on-chain
+ * kind. Fulfillment has no payload: it rides the on-chain
  * `Transfer.meta`.
  *
  * Pure functions — no side effects, no I/O — so they can be unit-tested in Node
@@ -9,7 +9,12 @@
  * second Zod validation on encode.
  */
 
-import { AztecPaymentRequestContentSchema, type AztecPaymentRequestContent } from "./types.js"
+import {
+  AztecPaymentRequestContentSchema,
+  type AztecPaymentRequestContent,
+  type RecurringInterval,
+  type RecurringStatus,
+} from "./types.js"
 
 export interface BuildPaymentRequestArgs {
   /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfillment. */
@@ -72,6 +77,47 @@ export function buildPaymentRequestDeclined(
     requestId: args.requestId,
     networkId: args.networkId,
   })
+}
+
+export interface BuildRecurringRequestArgs
+  extends Omit<BuildPaymentRequestArgs, "requestId" | "expiresAt"> {
+  seriesId: string
+  interval: RecurringInterval
+  startAt: number
+  count?: number
+  endsAt?: number
+}
+
+/** Build the `recurring-request` announcement payload. */
+export function buildRecurringRequest(args: BuildRecurringRequestArgs): AztecPaymentRequestContent {
+  const draft: Record<string, unknown> = {
+    kind: "recurring-request",
+    seriesId: args.seriesId,
+    requesterTag: args.requesterTag,
+    amountAtomic:
+      typeof args.amountAtomic === "bigint" ? args.amountAtomic.toString() : args.amountAtomic,
+    token: normalizeHex(args.token.address),
+    decimals: args.token.decimals,
+    networkId: args.networkId,
+    interval: args.interval,
+    startAt: args.startAt,
+  }
+  if (args.token.symbol) draft.tokenSymbol = args.token.symbol
+  if (args.note) draft.note = args.note
+  if (args.count !== undefined) draft.count = args.count
+  if (args.endsAt !== undefined) draft.endsAt = args.endsAt
+  return AztecPaymentRequestContentSchema.parse(draft)
+}
+
+export interface BuildRecurringStatusArgs {
+  seriesId: string
+  networkId: string
+  status: RecurringStatus
+}
+
+/** Build the `recurring-status` signal payload. */
+export function buildRecurringStatus(args: BuildRecurringStatusArgs): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({ kind: "recurring-status", ...args })
 }
 
 function normalizeHex(input: string): string {
