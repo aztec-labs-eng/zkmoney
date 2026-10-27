@@ -139,14 +139,14 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
 # vendor/oxide ships @oxide/* workspace packages and Foundry sources.
 # The Oxide build adapter runs build-oxide-tee.mjs, which
-# compiles the l1-contracts sources + emits TS ABIs. The .dockerignore
-# allows the relevant vendor/ subtree while excluding nested .git,
-# node_modules, out, dest noise — the per-package node_modules from deps
+# compiles the l1-contracts sources + emits TS ABIs. Dockerfile.service.dockerignore
+# drops vendor/'s node_modules, so the per-package node_modules from the deps
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
 # Dependency sources precede service sources so service edits reuse the compiled closure.
 COPY packages/core packages/core
+COPY packages/oxide-build packages/oxide-build
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web
