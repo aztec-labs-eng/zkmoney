@@ -8,8 +8,10 @@ import {
 import { describe, expect, it } from "vitest"
 import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
 import {
+  EVERY_SIGN_IN_ROUTE,
   checkAssertionRoute,
   checkCreationRoute,
+  chosenKeyHints,
   creationHintsFor,
   creationTimeoutMs,
   offerableTransports,
@@ -19,6 +21,7 @@ import {
   requestedAttachment,
   residentKeyFor,
   signInHintsFor,
+  signInKeyChoices,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
 
@@ -453,5 +456,106 @@ describe("hints", () => {
     expect(signInHintsFor("phone")).toBeUndefined()
     expect(signInHintsFor("phone", ["hybrid"])).toBeUndefined()
     expect(signInHintsFor("phone", null)).toBeUndefined()
+  })
+})
+
+describe("a chosen key's hints", () => {
+  it("name every route when this browser has no record, this computer first", () => {
+    expect(EVERY_SIGN_IN_ROUTE).toEqual(["client-device", "hybrid", "security-key"])
+    expect(chosenKeyHints()).toEqual(EVERY_SIGN_IN_ROUTE)
+    expect(chosenKeyHints([])).toEqual(EVERY_SIGN_IN_ROUTE)
+    // A list naming nothing this rule knows says nothing either.
+    expect(chosenKeyHints(["carrier-pigeon"])).toEqual(EVERY_SIGN_IN_ROUTE)
+  })
+
+  it("name the routes a record names, in route order rather than the record's sorted order", () => {
+    // A synced passkey's sorted list leads with hybrid; its sheet must still open on this computer.
+    expect(chosenKeyHints(["hybrid", "internal"])).toEqual(["client-device", "hybrid"])
+    expect(chosenKeyHints(["internal"])).toEqual(["client-device"])
+    expect(chosenKeyHints(["hybrid"])).toEqual(["hybrid"])
+    // A hardware key's goes straight to the key: no local sheet to cancel first.
+    expect(chosenKeyHints(["nfc", "usb"])).toEqual(["security-key"])
+    expect(chosenKeyHints(["ble"])).toEqual(["security-key"])
+    expect(chosenKeyHints(["smart-card"])).toEqual(["security-key"])
+    expect(chosenKeyHints(["hybrid", "usb"])).toEqual(["hybrid", "security-key"])
+  })
+
+  it("apply on a laptop's local route only, under a consumer's own hints and its suppression", () => {
+    const chosen = { transports: ["usb"] }
+    expect(signInHintsFor("laptop", undefined, true, false, chosen)).toEqual(["security-key"])
+    expect(signInHintsFor("laptop", undefined, true, false, {})).toEqual(EVERY_SIGN_IN_ROUTE)
+    // A chosen key with no record names a key even where `securityKey` is false.
+    expect(signInHintsFor("laptop", undefined, true, false, {})).toContain("security-key")
+    // Steered to the phone, the cross-device pair stands.
+    expect(signInHintsFor("laptop", undefined, false, false, chosen)).toEqual([
+      "hybrid",
+      "security-key",
+    ])
+    expect(signInHintsFor("laptop", ["hybrid"], true, false, chosen)).toEqual([
+      "hybrid",
+      "security-key",
+    ])
+    expect(signInHintsFor("laptop", null, true, false, chosen)).toBeUndefined()
+    expect(signInHintsFor("phone", undefined, true, false, chosen)).toBeUndefined()
+  })
+})
+
+describe("the sign-in key choice", () => {
+  const signUp = { credentialId: "root", backup: false }
+  const backup = { credentialId: "spare", backup: true }
+
+  it("is not offered for an account with one key to ask for", () => {
+    expect(signInKeyChoices([])).toBeUndefined()
+    expect(signInKeyChoices([signUp])).toBeUndefined()
+    // L1 may list a key twice; it is still one key.
+    expect(signInKeyChoices([signUp, { ...signUp }])).toBeUndefined()
+  })
+
+  it("lists the sign-up key first, then the backup, whatever the chain's order", () => {
+    expect(signInKeyChoices([backup, signUp])).toEqual([
+      { credentialId: "root", label: "Sign-up passkey" },
+      { credentialId: "spare", label: "Backup passkey" },
+    ])
+  })
+
+  it("names the provider only where this browser recorded one it can name", () => {
+    expect(
+      signInKeyChoices([
+        { ...signUp, aaguid: APPLE_ICLOUD_AAGUID },
+        { ...backup, aaguid: YUBIKEY_5_NFC_AAGUID },
+      ]),
+    ).toEqual([
+      { credentialId: "root", label: "Sign-up passkey", provider: "iCloud Keychain" },
+      { credentialId: "spare", label: "Backup passkey", provider: "YubiKey 5 NFC" },
+    ])
+    // An all-zero id is a provider that did not report itself: nothing to name.
+    expect(signInKeyChoices([signUp, { ...backup, aaguid: ZERO_AAGUID }])?.[1]).toEqual({
+      credentialId: "spare",
+      label: "Backup passkey",
+    })
+  })
+
+  it("marks the key this browser last opened the wallet with, and keeps the sign-up key first", () => {
+    const choices = signInKeyChoices([
+      { ...signUp, usedAt: 100 },
+      { ...backup, usedAt: 200 },
+    ])
+    expect(choices?.map((c) => [c.label, c.lastUsed])).toEqual([
+      ["Sign-up passkey", undefined],
+      ["Backup passkey", true],
+    ])
+    // Only one key carries a time: it is the last used.
+    expect(signInKeyChoices([{ ...signUp, usedAt: 5 }, backup])?.[0]?.lastUsed).toBe(true)
+    // No time on any key, as on a fresh device: nothing is marked.
+    expect(signInKeyChoices([signUp, backup])?.some((c) => c.lastUsed)).toBe(false)
+  })
+
+  it("numbers the backups when there is more than one", () => {
+    const second = { credentialId: "spare-2", backup: true }
+    expect(signInKeyChoices([signUp, backup, second])?.map((c) => c.label)).toEqual([
+      "Sign-up passkey",
+      "Backup passkey 1",
+      "Backup passkey 2",
+    ])
   })
 })

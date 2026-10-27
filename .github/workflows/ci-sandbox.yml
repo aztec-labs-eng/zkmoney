@@ -212,7 +212,7 @@ jobs:
           --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           pkill -f "npm start" || true
@@ -357,7 +357,7 @@ jobs:
         timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 
       - name: Upload sandbox and suite logs
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: metadata-migration-${{ matrix.mode }}
@@ -545,7 +545,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
@@ -685,11 +685,10 @@ jobs:
       # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
       # the tree restores the signal and the outputs together.
       #
-      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
-      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
-      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
-      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
-      # when the vendor pin moves.
+      # A cache only — on a miss, sandbox-up builds both under its deploys. This workflow cannot start them
+      # sooner: they need vendor/oxide/.../l1-contracts/src/abis, which `Build @obsidion dist chain`
+      # generates, and must finish before the launcher's own run.sh runs. A miss only happens when the
+      # vendor pin moves.
       # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
       # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
       # reuse it ("state database deployment mismatch").
@@ -714,10 +713,12 @@ jobs:
           path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
-      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles four vendored L2
-      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
-      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
-      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # sandbox-up's @oxide/noir-contracts.js materialization compiles oxide's two test contracts, copies the token
+      # and Broadcaster from the contract artifacts downloaded above, and codegens all four contracts' bindings into
+      # artifacts/, src/, dest/ and codegenCache.json. Its stamp, dest/.vendor-sha, also covers the two copied
+      # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
+      # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
+      # deploy.
       # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
       # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
@@ -854,8 +855,7 @@ jobs:
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
-      # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
-      # always() artifact upload) — a job-level cancel destroys both.
+      # A step timeout fails without cancelling the job, leaving time to publish its logs.
       - name: Bring up migration sandbox stack
         if: matrix.shard.name == 'migration'
         env:
@@ -869,7 +869,7 @@ jobs:
       # The bb.js CRS cache every bring-up process shares. Listed into the artifact so a CRS
       # failure in servers.log can be read against what was on disk.
       - name: List the CRS cache
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           { ls -la --time-style=full-iso ~/.bb-crs; sha256sum ~/.bb-crs/*; } > /tmp/webwallet-sandbox-logs/bb-crs.log 2>&1 || true
           cat /tmp/webwallet-sandbox-logs/bb-crs.log
@@ -884,12 +884,12 @@ jobs:
 
       - name: Stop sandbox services
         id: sandbox-cleanup
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: pnpm sandbox:down
 
       - name: Publish shared E2E summary
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         run: |
           summary="$E2E_RESULTS_DIR/$E2E_RUN_KEY/summary.md"
           if [[ -f "$summary" ]]; then
@@ -898,12 +898,10 @@ jobs:
             echo "Shared E2E produced no summary." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
-      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       # continue-on-error: the report is diagnostic. When the account's artifact storage quota is
       # full, CreateArtifact fails; that must not fail a shard whose tests passed.
       - name: Upload Playwright report + sandbox logs
-        if: always()
+        if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -916,7 +914,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload shared suite reports
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shared-e2e-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}

@@ -221,3 +221,51 @@ describe("arrivingFunds beside an upgrade", () => {
     ).toEqual({ main: NET + 59n * E18, savings: 40n * E18 })
   })
 })
+
+/** A rotated wallet's previous account shows its own arrivals on Home, apart from Main. */
+describe("arrivingFunds beside a previous account", () => {
+  const NET = 50n * E18
+  const SESSION = `0x${"5e".repeat(32)}`
+  const PREVIOUS = `0x${"0d".repeat(32)}`
+  const swept = (recipientL2Address: string, fill: string) =>
+    deposit({
+      sipaAddress: `0x${fill.repeat(20)}`,
+      phase: "pendingClaim",
+      netAmount: NET.toString(),
+      recipientL2Address,
+    })
+
+  it("adds nothing to Main for a swept deposit to the previous account", () => {
+    const funds = arrivingFunds({
+      ...none,
+      deposits: [swept(`0x${"0D".repeat(32)}`, "d1")],
+      previousAccount: PREVIOUS,
+    })
+
+    expect(funds.main).toBe(0n)
+  })
+
+  it("still counts the session account's own deposit beside it", () => {
+    const funds = arrivingFunds({
+      ...none,
+      deposits: [swept(PREVIOUS, "d1"), swept(SESSION, "d2")],
+      previousAccount: PREVIOUS,
+    })
+
+    expect(funds.main).toBe(NET)
+  })
+
+  it("counts a deposit with no recipient in Main, as before", () => {
+    const funds = arrivingFunds({
+      ...none,
+      deposits: [swept("", "d3")],
+      previousAccount: PREVIOUS,
+    })
+
+    expect(funds.main).toBe(NET)
+  })
+
+  it("counts every deposit in Main while no previous account is known", () => {
+    expect(arrivingFunds({ ...none, deposits: [swept(PREVIOUS, "d1")] }).main).toBe(NET)
+  })
+})

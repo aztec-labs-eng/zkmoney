@@ -114,7 +114,7 @@ import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt } from "@obsidion/front-core"
+import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -1581,6 +1581,10 @@ async function recoverSponsoredLinkFlow(
   // proven or recorded.
   const row = creatorRowFor(fragment)
   const now = await latestChainSeconds(liveDeps.wallet.node)
+  // The escrow pays only its creator: another account's refund would fail after proving.
+  if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
+    throw new Error("Only the account that made this link can take it back")
+  }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })

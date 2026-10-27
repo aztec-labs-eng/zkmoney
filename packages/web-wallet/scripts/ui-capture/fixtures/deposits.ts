@@ -54,6 +54,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     warm: () => real.warm(),
     sync: (...args) => real.sync(...args),
     observe: (...args) => real.observe(...args),
+    syncRecipient: (...args) => real.syncRecipient(...args),
     // Captures read no chain.
     resolverPayments: () => ({ tick: async () => 60_000 }),
     broadcastTxHashes: async () => new Set<string>(),

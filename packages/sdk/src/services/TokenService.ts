@@ -794,6 +794,8 @@ export class TokenService extends ServiceContractBase {
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
       onTxHash?: TxHashCallback
+      /** Stops the send up to its passkey prompt. */
+      signal?: AbortSignal
     }>,
   ): Promise<{
     txHash: string
@@ -843,6 +845,7 @@ export class TokenService extends ServiceContractBase {
       { caller: sponsor.fpcAddress, action: transferInteraction },
       { chainId, version },
     )
+    options?.signal?.throwIfAborted()
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
@@ -851,6 +854,7 @@ export class TokenService extends ServiceContractBase {
       userAccount.getAuthProvider(),
       [intentHash],
       { chainId, version },
+      options?.signal,
     )
 
     const op = await buildSponsoredTeeOperation(
