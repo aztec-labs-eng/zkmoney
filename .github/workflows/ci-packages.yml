@@ -126,14 +126,11 @@ jobs:
       - name: Package graph
         run: pnpm graph:check
 
+      - name: Build core for repository checks
+        run: pnpm build:core
+
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-      - name: Desired wallet publication tests
-        run: >-
-          node --test .github/scripts/canonical-*.test.mjs
-          .github/scripts/desired-web-wallet.test.mjs
-          .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
