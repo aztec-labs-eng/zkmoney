@@ -486,6 +486,15 @@ describe("selectFeed", () => {
     expect(feedOf({ oldVersionWithdrawals: [run("done")] }).items[0].pending).toBe(false)
   })
 
+  it("leaves a deposit to a rotated wallet's previous account out of what Home counts as arriving", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const swept = deposit({ phase: "pendingClaim", recipientL2Address: previous })
+    expect(feedOf({ deposits: [swept] }).arriving.main).toBe(20n * E18)
+    expect(
+      feedOf({ deposits: [swept] }, { previousAccount: `0x${"0D".repeat(32)}` }).arriving.main,
+    ).toBe(0n)
+  })
+
   it("holds the skeleton while a chain scan rebuilds history", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)

@@ -122,6 +122,8 @@ export interface FeedContext {
   sharePrice?: bigint
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
+  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  previousAccount?: string
 }
 
 interface Base {
@@ -656,6 +658,7 @@ export function arrivingFunds(input: {
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
   oldVersions?: ArrivingFunds
+  previousAccount?: string
 }): ArrivingFunds {
   const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
@@ -672,10 +675,12 @@ export function arrivingFunds(input: {
     !!claimLanded &&
     claimLanded.inboxIndex === inboxIndex &&
     (balanceReadAt.main ?? 0) >= claimLanded.at
+  const previous = input.previousAccount && lower(input.previousAccount)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
-    if (swept(record) && !held(record) && !upgrade) main += BigInt(record.netAmount!)
+    const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
+    if (swept(record) && !held(record) && !upgrade && !toPrevious) main += BigInt(record.netAmount!)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -815,6 +820,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
       oldVersions: ctx.oldVersions,
+      previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,
     savings: {

@@ -11,6 +11,7 @@ import {
   signAccountUserOp,
   unreadDeposits,
   type BackupRotationRecord,
+  type OutcomeNode,
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
@@ -121,7 +122,7 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 }
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
-async function sponsoredTokenService(
+export async function sponsoredTokenService(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
@@ -132,6 +133,26 @@ async function sponsoredTokenService(
   ])
   service.setTeeSigner(signer)
   return service
+}
+
+/** The wallet's node as `txOutcome` reads it. */
+export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
+  return {
+    getTxReceipt: async (txHash) => {
+      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
+      return {
+        status: receipt.status,
+        blockNumber: receipt.blockNumber,
+        blockHash: receipt.blockHash?.toString(),
+        executionResult: receipt.executionResult,
+      }
+    },
+    finalizedTimestampMs: async () => {
+      const block = await wallet.node.getBlockData("finalized")
+      if (!block) throw new Error("no finalized block")
+      return Number(block.header.globalVariables.timestamp) * 1000
+    },
+  }
 }
 
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
@@ -432,22 +453,7 @@ export async function buildBackupFlowDeps(input: {
       releaseFinal: (withdrawalId) =>
         isWithdrawalSpent(finalizedClient, tuple.portal, withdrawalId as Hex),
     },
-    node: {
-      getTxReceipt: async (txHash) => {
-        const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
-        return {
-          status: receipt.status,
-          blockNumber: receipt.blockNumber,
-          blockHash: receipt.blockHash?.toString(),
-          executionResult: receipt.executionResult,
-        }
-      },
-      finalizedTimestampMs: async () => {
-        const block = await wallet.node.getBlockData("finalized")
-        if (!block) throw new Error("no finalized block")
-        return Number(block.header.globalVariables.timestamp) * 1000
-      },
-    },
+    node: walletOutcomeNode(wallet),
     tracker: {
       row: async (localId) => {
         const rows = getWithdrawalStore()
