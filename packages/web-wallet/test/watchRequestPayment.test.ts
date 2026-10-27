@@ -2,7 +2,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   createActivity,
-  createMemoryKv,
   createRequests,
   memoryBackend,
   memoryStore,
@@ -50,10 +49,10 @@ describe("watchRequestPayment", () => {
     const activity = createActivity({ db, networkId: () => undefined })
     await activity.record(receive)
     const payments = memoryStore({ rows: [receive], deposits: [] })
-    const requests = createRequests({ kv: createMemoryKv(), payments: payments.readonly })
+    const requests = createRequests({ db, payments: payments.readonly })
     await requests.add(request)
     const off = requests.view.subscribe(() => {})
-    expect(requests.view.get()[0]?.status).toBe("fulfilled")
+    await vi.waitFor(() => expect(requests.view.get()[0]?.status).toBe("fulfilled"))
 
     backend.failing = { reads: true }
     const onPaid = vi.fn()

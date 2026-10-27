@@ -4,9 +4,9 @@ import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFu
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
-import { kvPersistentStore } from "./kvPersistentStore"
+import type { Database, Write } from "./database"
 import { bestEffort } from "./errors"
-import type { KvStore } from "./kv"
+import { decodeRecord, encodeRecord, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
 
 export type RequestDirection = "outgoing" | "incoming"
@@ -71,19 +71,20 @@ export interface PaymentRequest extends Omit<StoredRequest, "status"> {
 export interface Requests {
   /** Every saved request with its status as the chain has it, oldest first. */
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
+  /** The saved requests loaded. */
+  readonly loaded: ReadonlyStore<boolean>
   readonly ready: Promise<void>
-  /** The latest write, saved or not. */
-  latest(id: string): StoredRequest | undefined
-  /** Every write resolves once durable. */
-  add(request: StoredRequest): Promise<void>
+  get(id: string, w?: Write): Promise<StoredRequest | undefined>
+  /** Every write resolves once saved; with `w`, it joins that transaction. */
+  add(request: StoredRequest, w?: Write): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
-  addIfAbsent(request: StoredRequest): Promise<{ inserted: boolean }>
+  addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
-  remove(id: string): Promise<void>
+  remove(id: string, w?: Write): Promise<void>
 }
 
 type SipaEvidence = Pick<
@@ -127,7 +128,8 @@ export interface RequestPayments {
 }
 
 export interface RequestsDeps {
-  kv: KvStore
+  /** The account's database. */
+  db: Database
   payments: ReadonlyStore<RequestPayments>
   /** Lowercase ids of Receive codes minted without an amount, from before the flag was stored. */
   legacyUnlisted?: () => Iterable<string>
@@ -207,59 +209,70 @@ function withUnlisted(
   ])
 }
 
-export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): Requests {
-  const saved = kvPersistentStore<StoredRequest>(kv, {
-    scope: "acct",
-    name: "requests",
+export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): Requests {
+  const PREFIX = "acct/requests"
+  const store = persistentStore<StoredRequest>(db, {
+    prefix: PREFIX,
     version: 3,
-    migrate: (from, saved, kv) => {
+    id: (request) => request.id,
+    async migrate(from, w) {
       if (from !== undefined && from !== 1 && from !== 2) {
         throw new Error(`requests: unknown version ${from}`)
       }
-      const records = from === undefined ? legacyRequests(kv.getItem(REQUEST_STORAGE_KEY)) : []
-      for (const [id, row] of saved) records.push([id, row as StoredRequest])
+      const records =
+        from === undefined ? legacyRequests((await w.get(REQUEST_STORAGE_KEY)) ?? null) : []
+      for (const [key, raw] of await db.range(`${PREFIX}/`))
+        records.push([key.slice(PREFIX.length + 1), decodeRecord(raw) as StoredRequest])
       // A request paid before the migration had its payer approved when it was paid.
       const approved = records.map(([id, row]): [string, StoredRequest] => [
         id,
         row.status === "paid" ? { ...row, payerApproved: true } : row,
       ])
-      return { records: withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])) }
+      for (const [id, row] of withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])))
+        w.put(`${PREFIX}/${id}`, encodeRecord(row))
     },
+    load: "all",
   })
-  const { latest } = saved
-  const list = derived([saved], (map) =>
-    [...map.values()].sort((a, b) => a.createdAt - b.createdAt),
+  const list = derived([store.view], ({ records }) =>
+    [...records].sort((a, b) => a.createdAt - b.createdAt),
   )
   const view = derived([list, payments], resolveRequests)
-  const save = (request: StoredRequest) => kv.batch(() => saved.put(request.id, request))
-  const apply = async (id: string, event: RequestEvent) => {
-    const row = latest(id)
-    // The chain's word comes from the saved view; the user's from the latest write.
-    const paid =
-      row?.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
-    const next =
-      row && requestTransition(row, event, paid ? "fulfilled" : (row.status as RequestAction))
-    if (!next) return { applied: false }
-    await save(next)
-    return { applied: true }
+  const writing = async <T>(w: Write | undefined, fn: (w: Write) => Promise<T>): Promise<T> => {
+    if (w) return fn(w)
+    await store.ready
+    return db.write(fn)
   }
+  const apply = (id: string, event: RequestEvent) =>
+    writing(undefined, async (w) => {
+      const row = await store.get(id, w)
+      // The chain's word comes from the saved view; the user's from the saved row.
+      const paid =
+        row?.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
+      const next =
+        row && requestTransition(row, event, paid ? "fulfilled" : (row.status as RequestAction))
+      if (!next) return { applied: false }
+      await store.put(next, w)
+      return { applied: true }
+    })
 
   return {
     view,
-    ready: saved.ready,
-    latest,
-    add: save,
-    async addIfAbsent(request) {
-      if (latest(request.id)) return { inserted: false }
-      await save(request)
-      return { inserted: true }
-    },
+    loaded: derived([store.view], ({ loaded, failed }) => loaded && !failed),
+    ready: store.ready,
+    get: store.get,
+    add: store.put,
+    addIfAbsent: (request, w) =>
+      writing(w, async (w) => {
+        if (await store.get(request.id, w)) return { inserted: false }
+        await store.put(request, w)
+        return { inserted: true }
+      }),
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
-    remove: (id) => kv.batch(() => saved.remove(id)),
+    remove: store.remove,
   }
 }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
-  createMemoryKv,
   createRequests,
+  memoryBackend,
+  openDatabase,
   memoryStore,
   type StoredRequest,
 } from "@obsidion/front-core"
@@ -13,7 +14,7 @@ import {
 
 const memRequests = () =>
   createRequests({
-    kv: createMemoryKv(),
+    db: openDatabase(memoryBackend()),
     payments: memoryStore({ rows: [], deposits: [] }).readonly,
   })
 
@@ -147,7 +148,7 @@ describe("declineIncomingRequest", () => {
       networkId: "fallback-net",
     })
     expect(applied).toBe(true)
-    expect(store.latest("req-1")!.status).toBe("declined")
+    expect((await store.get("req-1"))!.status).toBe("declined")
     expect(signalDeclined).toHaveBeenCalledWith({
       recipientXmtpAddress: "0xabc",
       requestId: "req-1",
@@ -179,6 +180,6 @@ describe("declineIncomingRequest", () => {
       networkId: "testnet",
     })
     expect(applied).toBe(true)
-    expect(store.latest("req-1")!.status).toBe("declined")
+    expect((await store.get("req-1"))!.status).toBe("declined")
   })
 })

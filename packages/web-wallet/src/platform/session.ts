@@ -61,14 +61,14 @@ export const activeAccount = (): Account => accountOf(getActiveStorageId())
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
-  kv: KvStore,
+  db: Database,
   activity: Activity,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
 ) {
   const reads = activityReads(activity)
   const requests = createRequests({
-    kv,
+    db,
     payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
       rows: rows.records,
       deposits: sipa.records,
@@ -104,7 +104,7 @@ function build(account: Account, storage: KvStore, database: Database) {
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(kv, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
+    built = views(db, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (account.id) {
       const contacts = ContactStorage.get(webStorage, contactsWriteLock)

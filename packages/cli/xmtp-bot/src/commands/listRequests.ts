@@ -22,10 +22,15 @@ export interface ListRequestsOptions {
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const activity = createActivity({ db: storage.db, networkId: () => undefined })
-  const { requests, paying } = botRequests(storage.kv, activity)
-  // Watched while it reads, so the view resolves over the read payments.
+  const { requests, paying } = botRequests(storage.db, activity)
+  // Watched while it reads, so the view resolves over the read requests and payments.
   const off = requests.view.subscribe(() => {})
   await loadRecords(paying)
+  await new Promise<void>((resolve) => {
+    const check = () => requests.loaded.get() && (stop(), resolve())
+    const stop = requests.loaded.subscribe(check)
+    check()
+  })
   let rows = [...requests.view.get()]
   off()
 

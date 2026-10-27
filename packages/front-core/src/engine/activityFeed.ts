@@ -93,6 +93,8 @@ export interface FeedSources {
   /** The time of the oldest row listed while older rows are not read: older items wait for them. */
   cutoff?: number
   requests: readonly PaymentRequest[]
+  /** False until the saved requests load. */
+  requestsLoaded?: boolean
   deposits: Loaded<SIPADepositRecord>
   withdrawals: Loaded<WithdrawalRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
@@ -805,6 +807,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     hydrated:
       sources.rows.loaded &&
       !sources.rows.failed &&
+      sources.requestsLoaded !== false &&
       sources.deposits.hydrated &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&

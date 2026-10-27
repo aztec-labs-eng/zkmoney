@@ -13,7 +13,6 @@ import {
   TagValidationError,
   TransferEventScanner,
   createActivity,
-  createMemoryKv,
   memoryBackend,
   openDatabase,
   type Database,
@@ -40,7 +39,7 @@ import {
 
 const memRequests = () =>
   createRequests({
-    kv: createMemoryKv(),
+    db: openDatabase(memoryBackend()),
     payments: memoryStore({ rows: [], deposits: [] }).readonly,
   })
 
@@ -309,7 +308,7 @@ describe("createRequestStoreWrites", () => {
       asyncStorage: storage,
     })
     await driver.pollOnce()
-    expect(requests.latest("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
+    expect(await requests.get("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
   })
 })
 
@@ -373,7 +372,7 @@ describe("requests from a sender added from a transfer", () => {
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.getEntries()).filter(isPaymentContactEntry)
-      const request = requests.latest(announce.requestId)!
+      const request = (await requests.get(announce.requestId))!
       return isFromNonContact(request, approvedContactTags(rows.map(contactRowFromEntry)))
     }
     return { contacts, receiver, listedAsNonContact }
