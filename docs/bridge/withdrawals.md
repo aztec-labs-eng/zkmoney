@@ -167,6 +167,10 @@ The method step offers "Withdraw to ether.fi" wherever the manifest names the sw
 
 It then runs the balance withdrawal with the receive picker narrowed to USDC and USDT: ether.fi Cash credits only those two on Ethereum, and the card, the sheet and the amount step all say so. A saved ether.fi row picked from the existing-address sheet is narrowed the same way. The recipient screener still runs. Constants and the availability hook live in [`features/withdraw/etherfi.ts`](../../packages/web-wallet/src/features/withdraw/etherfi.ts).
 
+## Withdrawal to Hyperliquid
+
+The method step offers "Fund a Hyperliquid account" when the build sets `VITE_PERPS=true` and the manifest names a `cctpBridgeEscrowFactory`. The burn pays a CCTP bridge escrow that credits a Hyperliquid account the wallet derives. See [Hyperliquid funding](hyperliquid-funding.md).
+
 ## Enclave co-signature and Portal verification
 
 The user's account authorization and the enclave signature perform different checks. The user authorizes the L2 token burn. The enclave signs the withdrawal effects so the L1 Portal can reject a fabricated or altered release even if someone constructs arbitrary `withdraw` calldata.

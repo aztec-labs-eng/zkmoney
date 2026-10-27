@@ -43,6 +43,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `proposal` | [`bridge/sipa-pipeline.md`](bridge/sipa-pipeline.md) | One L1 observation per tick for every tracked SIPA and flavor: portal deposits by commitment, token flows by topic, holdings by Multicall3, one cursor per deployment, the RPC budget, the stranded-funds gaps and the phased plan. |
 | `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn into the plain withdrawal executor, finalization-request broadcast and owner recovery events, proven-message lifecycle, Oxide-hosted relaying and self-finalization from recovery data, the L1 `TeeRegistry`, client tracking, delays, and freeze/refund paths. |
 | `current` | [`bridge/savings-moves.md`](bridge/savings-moves.md) | Savings moves between the DAI and sUSDS bridges: how the deployment's Sky feature names them, the protocol fee, release tip and escrow tip a move pays, their DAI unit, the executor that takes each fee and where it goes. |
+| `current` | [`bridge/hyperliquid-funding.md`](bridge/hyperliquid-funding.md) | Funding a wallet-derived Hyperliquid account through a CCTP bridge escrow, returning USDC to a fresh deposit address, the privacy promise, the regional gate and the sandbox path. |
 
 ## Fees and sponsorship
 
