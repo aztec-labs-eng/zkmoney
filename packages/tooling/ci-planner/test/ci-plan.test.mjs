@@ -137,7 +137,7 @@ test("a file belongs to the most specific package containing it", () => {
   )
 })
 
-test("documentation schedules nothing; bundled product markdown resolves to its package", () => {
+test("documentation selects no package or environment tasks; bundled markdown resolves to its package", () => {
   const docs = classify(["docs/README.md", "README.md", "packages/sdk/README.md"])
   assert.equal(docs.documentationFiles.length, 3)
   assert.deepEqual(docs.directPackages, [])
@@ -162,14 +162,12 @@ test("build inputs resolve to their real package owner", () => {
     "@obsidion/oxide-build",
     "@obsidion/sandbox-env",
   ])
-  assert.deepEqual(result.outsideWorkspaceFiles, [])
 })
 
 test("the reader provisioner seeds its Postgres owner and keeps the Terraform target", () => {
   const p = plan(["iac/scripts/cloud-console-reader.sh"])
   assert.deepEqual(p.directPackages, ["@obsidion/zkmoney-api"])
   assert.deepEqual(p.externalTargets, ["iac"])
-  assert.deepEqual(p.outsideWorkspaceFiles, [])
   assert.equal(p.capabilities.postgres, true)
   assert.equal(p.capabilities.iac, true)
   assert.equal(p.capabilities.sandbox, false)
@@ -179,80 +177,28 @@ test("the reader provisioner seeds its Postgres owner and keeps the Terraform ta
   assert.equal(sibling.capabilities.postgres, false)
 })
 
-test("GitHub automation runs repository invariants without widening selection", () => {
-  const files = [
-    ".github/workflows/ci.yml",
-    ".github/workflows/ci-sandbox.yml",
-    ".github/workflows/ci-infra.yml",
-    ".github/workflows/deploy-infra.yml",
-    ".github/workflows/deploy-web-wallet.yml",
-    ".github/scripts/tf-check.sh",
-    ".github/scripts/tf-plan.sh",
-    ".github/scripts/tf-apply.sh",
-    ".github/scripts/publish-manifest.sh",
-    ".github/actions/setup-pnpm/action.yml",
-  ]
-  const result = classify(files)
-  assert.deepEqual(result.repositoryFiles, files)
-  assert.deepEqual(result.workspaceGlobalFiles, [])
-  assert.deepEqual(result.directPackages, [])
-  const p = plan(files)
-  assert.deepEqual(p.affectedPackages, [])
-  assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
-})
-
-test("root developer-tool configuration is repository-only", () => {
-  const files = [
-    ".editorconfig",
-    ".gitignore",
-    ".nvmrc",
-    ".prettierignore",
-    ".prettierrc",
-    ".prettierrc.json",
-  ]
-  const result = classify(files)
-  assert.deepEqual(result.repositoryFiles, files)
-  assert.deepEqual(result.outsideWorkspaceFiles, [])
-
-  const p = plan(files)
-  assert.deepEqual(p.affectedPackages, [])
-  assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
-})
-
 test("standalone Electron sources select their independently managed target", () => {
   const desktop = plan(["packages/web-wallet-desktop/src/main.ts"])
   assert.deepEqual(desktop.externalTargets, ["desktop"])
-  assert.deepEqual(enabled(desktop.capabilities), ["desktop", "repoChecks"])
-  assert.deepEqual(desktop.repositoryFiles, [])
+  assert.deepEqual(enabled(desktop.capabilities), ["desktop"])
 })
 
-test("known developer tooling and self-triggering harnesses are repository-only", () => {
-  const files = [
-    "scripts/ci-plan.test.mjs",
-    "scripts/passkeys/assert-target.mjs",
-    "scripts/reorg-l1.mjs",
-    "scripts/verify-core-isolation.mjs",
-  ]
-  const result = classify(files)
-  assert.deepEqual(result.repositoryFiles, files)
-  assert.deepEqual(result.outsideWorkspaceFiles, [])
-})
-
-test("root manifests and the planner select the whole graph without external fail-open", () => {
-  for (const file of ["pnpm-lock.yaml", "package.json", "patches/x.patch", "scripts/ci-plan.mjs"]) {
-    const p = plan([file])
-    assert.deepEqual(p.workspaceGlobalFiles, [file])
-    assert.equal(p.affectedPackages.length, graph.length, file)
-    assert.equal(p.capabilities.iac, false, file)
-    assert.equal(p.capabilities.desktop, false, file)
-    assert.equal(p.capabilities.sandboxSdk, true, file)
+test("repository checks and unowned-file buckets are absent from the plan contract", () => {
+  const files = ["packages/backend/zkmoney-api/src/app.ts"]
+  const p = plan(files)
+  for (const field of ["repositoryFiles", "outsideWorkspaceFiles", "workspaceGlobalFiles"]) {
+    assert.equal(field in p, false)
   }
+  assert.equal("repoChecks" in p.capabilities, false)
 })
 
-test("an unknown non-documentation input fails open everywhere", () => {
-  const p = plan(["scripts/some-new-tool.sh"])
-  assert.deepEqual(p.outsideWorkspaceFiles, ["scripts/some-new-tool.sh"])
+test("explicit all selection includes the complete graph and external targets", () => {
+  const p = createPlan(
+    { files: ["package.json"], all: true },
+    { projects: graph, selectProjects: selectorFor(graph) },
+  )
   assert.equal(p.affectedPackages.length, graph.length)
+  assert.equal(p.capabilities.sandboxSdk, true)
   assert.equal(p.capabilities.iac, true)
   assert.equal(p.capabilities.desktop, true)
 })
@@ -290,14 +236,13 @@ test("environment suites come from affected graph owners", () => {
   const p = plan(["packages/front-core/src/x.ts"])
   assert.deepEqual(enabled(p.capabilities), [
     "packageTasks",
-    "repoChecks",
     "sandbox",
     "sandboxE2e",
     "sandboxFrontCore",
   ])
   const caps = capabilitiesFor(
-    { affectedPackages: ["@obsidion/ci-postgres"], externalTargets: [], repositoryFiles: [] },
-    { selectAll: false, failOpenAll: false },
+    { affectedPackages: ["@obsidion/ci-postgres"], externalTargets: [] },
+    { selectAll: false },
   )
   assert.equal(caps.postgres, true)
   assert.equal(caps.sandbox, false)
@@ -307,7 +252,7 @@ test("an explicit file list is isolated from the working tree", () => {
   const p = plan(["packages/sdk/src/x.ts"])
   assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
   assert.equal(p.source.workingTree, false)
-  assert.equal(p.version, 6)
+  assert.equal(p.version, 7)
 })
 
 test("a package the planner names by string must exist in the workspace", () => {
@@ -392,16 +337,17 @@ test("GitHub outputs carry every capability and the requirements as booleans", (
   assert.equal(outputs.get("sandbox_front_core"), "true")
   assert.equal(outputs.get("postgres"), "false")
   assert.equal(outputs.get("requires_oxide"), "true")
-  assert.equal(JSON.parse(outputs.get("plan")).version, 6)
+  assert.equal(outputs.has("repo_checks"), false)
+  assert.equal(JSON.parse(outputs.get("plan")).version, 7)
   for (const [key, value] of outputs) {
     if (key !== "plan") assert.ok(value === "true" || value === "false", `${key}=${value}`)
   }
 })
 
 test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
-  assert.throws(() => commandsForPlan({ version: 5, tasks: {} }), /unsupported CI plan version/)
+  assert.throws(() => commandsForPlan({ version: 6, tasks: {} }), /unsupported CI plan version/)
   assert.deepEqual(
-    commandsForPlan({ version: 6, tasks: { build: [], test: [], typecheck: [] } }),
+    commandsForPlan({ version: 7, tasks: { build: [], test: [], typecheck: [] } }),
     [],
   )
   const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))

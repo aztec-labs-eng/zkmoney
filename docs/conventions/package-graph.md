@@ -70,15 +70,13 @@ The human-readable output is useful locally. The JSON form is the stable hand-of
 - `buildPackages`: the dependency closure required to build the affected set;
 - `tasks`: declared build, test, and typecheck commands for those sets;
 - `capabilities`: environment-backed suites selected from affected package owners;
-- `requirements`: heavyweight prerequisites such as the Oxide build boundary and compiled contract artifacts;
-- `repositoryFiles`: GitHub automation that runs repository invariants without invalidating product packages;
-- `outsideWorkspaceFiles`: changed files that the package graph cannot own.
+- `requirements`: heavyweight prerequisites such as the Oxide build boundary and compiled contract artifacts.
 
-Root manifests, the root TypeScript configuration, patches, shared parity fixtures, and the planner, executor and graph guard themselves are workspace-global inputs and deliberately select every package. A small number of sources outside package directories are assigned to the structural seam they implement: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also still selects the Terraform target. This is package ownership, not a list of downstream product domains; pnpm derives every consumer from declared dependencies.
+Repository invariants run on every CI run that passes the existing draft guard, including documentation-only changes. They are unconditional workflow work, not a planner capability. Files without a package owner or explicit external mapping add no package tasks or environment capabilities. There is no global-input category, repository-only allowlist, or unknown-input fallback to the complete graph. Root manifests, lockfiles, scripts, configuration and `.github/` changes therefore do not widen package or environment selection, alone or alongside a package change; CODEOWNERS review protects `.github/`.
 
-Everything under `.github/` selects the repository invariants only. It never widens package or environment selection, whatever it might affect at run time; CODEOWNERS review protects that tree instead. Root developer-tool configuration (`.editorconfig`, `.gitignore`, `.nvmrc`, `.prettierignore`, `.prettierrc`, and `.prettierrc.json`) is repository-only rather than an unknown input that fails open across every product target. Developer tooling with no product output (`scripts/passkeys/`, the core isolation assertion, the nuke-and-rebuild and version-bump scripts) and harnesses whose workflows trigger on their own paths (the reorg harness) are repository-only for the same reason. Any other file under `scripts/` is unknown and fails open.
+A small number of sources outside package directories retain explicit ownership: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also selects the Terraform target. These are explicit exceptions to ordinary directory ownership; pnpm derives their consumers from declared dependencies.
 
-`@obsidion/deployctl` owns the deployment router and uses normal package selection. The backend image recipe and its Dockerfile-specific ignore file live together in `packages/backend`, so normal package ownership selects them. Terraform and the standalone Electron launcher are explicit external targets. Ordinary markdown schedules no work, bundled product markdown resolves to its owning package, and any other unknown non-documentation input fails open to the complete package graph rather than silently skipping CI.
+`@obsidion/deployctl` owns the deployment router and uses normal package selection. The backend image recipe and its Dockerfile-specific ignore file live together in `packages/backend`, so normal package ownership selects them. Terraform and the standalone Electron launcher are explicit external targets. Ordinary markdown adds no package or environment tasks; bundled product markdown resolves to its owning package. Explicit `--all` selection and an incomplete event diff still select the complete graph and all external targets.
 
 The required gate asks the planner for the changed-file inventory, executes the returned build tasks topologically, then runs only the affected packages' canonical `test` and `typecheck` tasks. If a package declares byte-identical `build` and `typecheck` commands, the latter is omitted as a duplicate. Environment-backed suites are attached to package owners: for example, the full sandbox e2e suite has a graph-only package that depends on every service it boots, so changing config-service reaches that suite through an ordinary dependency edge rather than a routing-table path. The runner shares the existing pnpm and Noir package caches; unaffected package tasks are omitted entirely.
 
@@ -88,19 +86,17 @@ A test that crosses a package boundary belongs in the consuming package's graph 
 
 ## Planner behaviour contract
 
-The plan JSON carries `version: 6`; the executor rejects any other. `pnpm --filter @obsidion/ci-planner test` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. Normal package selection schedules this test; the repository-invariants job runs the graph checker.
+The plan JSON carries `version: 7`; the executor rejects any other. Version 7 removes the `workspaceGlobalFiles`, `repositoryFiles`, and `outsideWorkspaceFiles` fields and the `repoChecks` capability. Repository invariants run unconditionally in the workflow. `pnpm --filter @obsidion/ci-planner test` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. Normal package selection schedules this test; the repository-invariants job runs the graph checker.
 
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.
 - A package change selects that package, its transitive dependents, and the dependency closure required to build their declared tasks.
 - Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
 - Every package the planner names by string — structural-input owners, capability owners and the build requirements — must exist in the workspace; a stale name fails the plan rather than selecting nothing.
-- Root manifests, the root lockfile, shared patches and the planner, executor and graph guard select the complete workspace without enabling external targets.
-- An unknown non-documentation input fails open instead of silently skipping CI.
-- Ordinary documentation schedules no work; bundled product documentation selects the package and external bundle that consume it.
-- Everything under `.github/` selects repository invariants only and never widens package or environment selection.
-- Known root developer-tool configuration selects repository invariants only instead of failing open across product and external targets.
-- Known developer tooling and self-triggering harnesses under `scripts/` are repository-only; unknown scripts fail open.
+- Repository invariants run on every CI run that passes the existing draft guard, independently of planner outputs.
+- Files without package or explicit external ownership add no package tasks or capabilities, including new files the planner has never seen.
+- Root manifests, lockfiles, shared configuration, scripts and `.github/` changes never widen package or environment selection.
+- Ordinary documentation adds no package or environment tasks; bundled product documentation selects the package and external bundle that consume it.
 - A rename affects both the old and new package owners.
 - Pull-request planning uses the complete PR file list; push planning uses the complete pushed range.
 - A draft workflow dispatch resolves the open pull request at the dispatched head; if it cannot establish that diff completely, planning fails open.

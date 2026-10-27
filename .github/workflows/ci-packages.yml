@@ -15,9 +15,6 @@ on:
       requires_contract_artifacts:
         type: boolean
         required: true
-      run_repo_checks:
-        type: boolean
-        required: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -107,7 +104,6 @@ jobs:
 
   repo-checks:
     name: Repository invariants
-    if: inputs.run_repo_checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
