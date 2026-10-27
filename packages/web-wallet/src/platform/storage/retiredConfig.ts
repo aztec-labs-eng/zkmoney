@@ -16,6 +16,8 @@ const ON_DISAGREEMENT: LocalConfig = {
   analyticsConsent: false,
   analyticsAsked: true,
   allowNonContactRequests: false,
+  savingsSuggestions: false,
+  savingsBuffer: LOCAL_CONFIG_DEFAULTS.savingsBuffer,
 }
 
 const SETTINGS = Object.keys(LOCAL_CONFIG_DEFAULTS) as (keyof LocalConfig)[]

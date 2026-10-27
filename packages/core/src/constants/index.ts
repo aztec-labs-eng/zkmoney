@@ -573,6 +573,10 @@ export interface LocalConfig {
   analyticsAsked: boolean
   /** Off: payment requests from people outside the contact book are dropped on receive and hidden. */
   allowNonContactRequests: boolean
+  /** On: Home suggests moving Main's idle funds above `savingsBuffer` to Savings. Never moves them. */
+  savingsSuggestions: boolean
+  /** Dollars Main keeps before a Savings suggestion counts the rest as idle; a decimal string. */
+  savingsBuffer: string
 }
 
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
@@ -580,6 +584,8 @@ export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
   analyticsConsent: false,
   analyticsAsked: false,
   allowNonContactRequests: true,
+  savingsSuggestions: false,
+  savingsBuffer: "100",
 }
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */

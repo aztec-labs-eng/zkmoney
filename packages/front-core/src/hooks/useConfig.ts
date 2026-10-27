@@ -30,8 +30,7 @@ export function useConfig(keys?: readonly ConfigKey[]): Partial<LocalConfig> {
     const cache = cacheRef.current
     const cacheKeysMatch = cache !== null && sameKeyList(cache.keys, keys)
     if (cacheKeysMatch && cache.source === source) return cache.picked
-    const picked: Partial<LocalConfig> = {}
-    for (const key of keys) picked[key] = source[key]
+    const picked = Object.fromEntries(keys.map((key) => [key, source[key]])) as Partial<LocalConfig>
     if (cacheKeysMatch && keys.every((key) => Object.is(cache.picked[key], picked[key]))) {
       cacheRef.current = { keys, source, picked: cache.picked }
       return cache.picked
