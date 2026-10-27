@@ -59,7 +59,7 @@ import { getSavingsTuple } from "./savingsGateway"
 const QUOTE_DEBOUNCE_MS = 400
 
 /** A payback time in the unit that fits: days under two months, months under two years, else years. */
-function paybackLabel(years: number): string {
+export function paybackLabel(years: number): string {
   const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
   if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
   if (years < 2) return unit(Math.round(years * 12), "month")

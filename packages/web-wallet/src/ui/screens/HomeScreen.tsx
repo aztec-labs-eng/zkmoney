@@ -33,7 +33,9 @@ import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/pa
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/EarningsCalculator"
+import { IdleSavingsSuggestion } from "../../features/savings/IdleSavingsSuggestion"
 import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
+import { SavingsDefaultSheet } from "../../features/savings/SavingsDefaultSheet"
 import { SavingsArt } from "../../features/savings/SavingsArt"
 import { SavingsCards } from "../../features/savings/SavingsCards"
 import {
@@ -271,9 +273,9 @@ export function HomeScreen() {
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
-  const [sheet, setSheet] = useState<SavingsDirection | { amount?: string } | "calculator" | null>(
-    null,
-  )
+  const [sheet, setSheet] = useState<
+    SavingsDirection | { amount?: string } | "calculator" | "idle" | null
+  >(null)
   const guard = useActionGuard()
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
@@ -298,6 +300,8 @@ export function HomeScreen() {
     lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const mainShown = frozen ? lock.main : mainAtomic + arriving.main
+  // Settled and readable: a syncing or held balance would end the idle watch early.
+  const mainSettled = mainKnown && !frozen && !balanceSyncing ? mainAtomic : undefined
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
@@ -570,6 +574,7 @@ export function HomeScreen() {
           {hydrated && lock.state === "released" && (
             <OldVersionLeftoversNotice left={oldVersionLeft} />
           )}
+          <IdleSavingsSuggestion main={mainSettled} onReview={(amount) => openMove("in", amount)} />
           {hydrated &&
             requestEntries.map((e) => (
               <div key={e.id} className="ww-home__request">
@@ -611,7 +616,10 @@ export function HomeScreen() {
         ) : onSavings ? (
           <div className="ww-savings__main">
             {card}
-            <SavingsCards onCalculator={() => setSheet("calculator")} />
+            <SavingsCards
+              onCalculator={() => setSheet("calculator")}
+              onIdleFunds={() => setSheet("idle")}
+            />
           </div>
         ) : (
           card
@@ -703,6 +711,9 @@ export function HomeScreen() {
           initialAmount={sheet.amount}
           onClose={() => setSheet(null)}
         />
+      )}
+      {sheet === "idle" && (
+        <SavingsDefaultSheet main={mainSettled} onClose={() => setSheet(null)} />
       )}
       {sheet === "calculator" && (
         <EarningsCalculatorSheet

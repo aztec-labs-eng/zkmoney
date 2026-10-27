@@ -10146,3 +10146,29 @@ details[open] .ww-withdraw__warning-chevron {
     left: 16px;
   }
 }
+
+/* Home's suggestion to move idle Main funds to Savings, and the opt-in sheet's off switch. */
+.ww-savings__suggest {
+  margin-bottom: 16px;
+}
+.ww-savings__suggest h3 {
+  font-size: 15px;
+}
+.ww-savings__suggest-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+}
+.ww-savings__review {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-savings__off {
+  align-self: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}

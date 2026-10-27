@@ -139,6 +139,18 @@ vi.mock("../src/features/invite/useInvite", () => ({
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
+// The idle-funds suggestion and its opt-in have their own suite; here only what Home hands them.
+vi.mock("../src/features/savings/IdleSavingsSuggestion", () => ({
+  IdleSavingsSuggestion: ({ main }: { main?: bigint }) => (
+    <div data-testid="idle-suggestion">{String(main)}</div>
+  ),
+}))
+vi.mock("../src/features/savings/SavingsDefaultSheet", () => ({
+  SavingsDefaultSheet: () => <div data-testid="idle-sheet" />,
+}))
+vi.mock("../src/features/savings/savingsDefault", () => ({
+  useSavingsSuggestionSettings: () => ({ enabled: false, buffer: "100" }),
+}))
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({
   MoveFundsSheet: () => <div data-testid="move-sheet" />,
 }))
@@ -498,6 +510,27 @@ describe("Savings Home", () => {
     expect(host.querySelector('[data-testid="calculator-sheet"]')).toBeNull()
     act(() => link.click())
     expect(host.querySelector('[data-testid="calculator-sheet"]')).not.toBeNull()
+  })
+
+  it("opens the idle-funds opt-in from its own card, and suggests nothing on Savings", async () => {
+    state.savings = empty
+    await renderHome(true, "/savings")
+    expect(host.querySelector('[data-testid="idle-suggestion"]')).toBeNull()
+    const card = [...host.querySelectorAll<HTMLButtonElement>(".ww-savings__calc")].find((b) =>
+      b.textContent?.includes("Keep idle funds in Savings"),
+    )!
+    expect(card.textContent).toContain("Get a suggestion when funds sit in Main Account")
+    act(() => card.click())
+    expect(host.querySelector('[data-testid="idle-sheet"]')).not.toBeNull()
+  })
+
+  it("hands Main's settled balance to the idle-funds suggestion", async () => {
+    state.savings = empty
+    state.walletBalance = 700n * 10n ** 18n
+    await renderHome(false)
+    expect(host.querySelector('[data-testid="idle-suggestion"]')?.textContent).toBe(
+      String(700n * 10n ** 18n),
+    )
   })
 })
 

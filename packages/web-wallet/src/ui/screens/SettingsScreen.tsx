@@ -13,7 +13,7 @@ import {
   StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
-import { useConfigValue } from "@obsidion/front-core"
+import { useBalance, useConfigValue, useSavings } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
@@ -34,6 +34,9 @@ import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { SavingsDefaultSheet } from "../../features/savings/SavingsDefaultSheet"
+import { useSavingsSuggestionSettings } from "../../features/savings/savingsDefault"
+import { usdFigure } from "../format"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -66,6 +69,17 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
   )
 }
 
+/** The idle-funds opt-in over Main's balance, read only while the sheet is open. */
+function SavingsSuggestionsSheet({ onClose }: { onClose: () => void }) {
+  const { walletAsset, assetsLoaded } = useBalance()
+  return (
+    <SavingsDefaultSheet
+      main={assetsLoaded ? walletAsset?.balanceAtomic : undefined}
+      onClose={onClose}
+    />
+  )
+}
+
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
@@ -85,7 +99,10 @@ export function SettingsScreen() {
     | "config"
     | "name"
     | "passkeys"
+    | "savings"
   >()
+  const savings = useSavings()
+  const suggestions = useSavingsSuggestionSettings()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
@@ -245,6 +262,44 @@ export function SettingsScreen() {
           />
         </Section>
 
+        {savings.available && (
+          <Section label="Savings">
+            <SettingsRow
+              icon="earn"
+              label="Suggest moving idle funds to Savings"
+              className="ww-settings__described"
+              description={
+                <>
+                  <span>
+                    {suggestions.enabled
+                      ? `Home suggests a move when Main Account stays above ${usdFigure(
+                          suggestions.buffer,
+                        )} for 7 days. You confirm every move.`
+                      : "Off. Nothing moves to Savings unless you move it."}
+                  </span>
+                  {suggestions.enabled && (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-settings__pending"
+                      onClick={() => setModal("savings")}
+                    >
+                      Change amount
+                      <Icon name="arrow-right-s-line" size={11} />
+                    </button>
+                  )}
+                </>
+              }
+              trailing={
+                <GradientToggle
+                  isOn={suggestions.enabled}
+                  // Turning on goes through the sheet, which shows the costs first.
+                  onChange={(on) => (on ? setModal("savings") : void suggestions.setEnabled(false))}
+                />
+              }
+            />
+          </Section>
+        )}
+
         <Section label="Others">
           <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
         </Section>
@@ -324,6 +379,7 @@ export function SettingsScreen() {
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
+      {modal === "savings" && <SavingsSuggestionsSheet onClose={() => setModal(undefined)} />}
       {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />

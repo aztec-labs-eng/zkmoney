@@ -43,3 +43,15 @@ Both tips are paid in DAI. A move out's release pays its tip after the Sky execu
 - `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas.
 
 The ETH/USD price comes from the subsidy's `PRICE_FEED`. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
+
+## Idle funds
+
+A user can opt in to suggestions that move idle Main funds to Savings. The opt-in is off by default, and the wallet never moves funds by itself. Each suggested move opens the move sheet, where the user confirms it and accepts the terms as for any move in.
+
+The opt-in sheet (`SavingsDefaultSheet`) opens from the Savings account's "Keep idle funds in Savings" card and from Settings → Savings. In it, the user sets a buffer, the amount Main keeps. The sheet prices a move in and the move back out of the shares it lands (`quoteSavingsRoundTrip`, front-core `savingsIdle.ts`). It prices them for the funds Main holds over the buffer, or for $1,000 when there are none. It shows the current APY, both fees, the time the rate takes to earn both fees back, and the net rate over 12 months after both fees. The way back is priced at today's fees and share price, and the copy says the rate is variable.
+
+Two settings hold the choice, `savingsSuggestions` and `savingsBuffer` (`LocalConfig` in `@obsidion/core/constants`). They live in the wallet's database and carry to a new rollup's database like the other settings. Settings never turns suggestions on directly: its toggle opens the sheet, so the user sees the costs first.
+
+While suggestions are on, Home records Main's settled balance against the buffer in the idle watch (`SavingsIdleWatchStorage`). The watch keeps when Main first stood above the buffer and the lowest balance seen since. A balance at or below the buffer ends the watch, and turning suggestions on or changing the buffer starts it again. Home skips a balance that is syncing or held by an upgrade. After 7 days above the buffer, the idle amount is the lowest balance less the buffer. Home then prices its round trip and suggests the move only if the rate earns both fees back within a year. "Review move" opens the move sheet at the amount the move in lands, so with the fee on top Main pays about the idle amount. "Not now" hides the suggestion for 7 days.
+
+The watch sees Main only while a page is open. A dip and recovery while every page is closed, for example from another device, does not end the watch.

@@ -31,6 +31,11 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("@obsidion/front-core", () => ({
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
+  useSavings: () => ({ available: false }),
+}))
+vi.mock("../src/features/savings/SavingsDefaultSheet", () => ({ SavingsDefaultSheet: () => null }))
+vi.mock("../src/features/savings/savingsDefault", () => ({
+  useSavingsSuggestionSettings: () => ({ enabled: false, buffer: "100", setEnabled: vi.fn() }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const name = vi.hoisted(() => ({ owed: false }))
