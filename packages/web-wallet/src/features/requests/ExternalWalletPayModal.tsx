@@ -30,6 +30,9 @@ import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../deposit/l1Wallet"
+import { BridgeInModal } from "../deposit/BridgeInModal"
+import { bridgeInProvider, profileBridge } from "../deposit/bridgeChains"
+import { groupedCents } from "../../ui/groupedCents"
 import {
   settlementToken,
   useDepositTokens,
@@ -105,6 +108,11 @@ export function ExternalWalletPayModal({
   const [payOnConnect, setPayOnConnect] = useState(false)
   const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
+  const bridge = profileBridge()
+  const bridgeIn = bridgeInProvider()
+  // Paying from another chain bridges to the payee's address; it needs a connected wallet too.
+  const [bridging, setBridging] = useState(false)
+  const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
   const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
   const [infoOpen, setInfoOpen] = useState(false)
@@ -212,6 +220,19 @@ export function ExternalWalletPayModal({
     if (capacityWarning) setWarning("qr")
     else setQr(true)
   }
+  const payFromAnotherChain = () => {
+    if (over) return
+    if (l1.account) return setBridging(true)
+    setBridgeOnConnect(true)
+    void l1.connect()
+  }
+  useEffect(() => {
+    if (!bridgeOnConnect) return
+    if (l1.account) {
+      setBridgeOnConnect(false)
+      if (!over) setBridging(true)
+    } else if (!l1.pickerOpen) setBridgeOnConnect(false)
+  }, [bridgeOnConnect, l1.account, l1.pickerOpen, over])
   const payWithWallet = () => {
     if (over) return
     if (canFund) return setFundOpen(true)
@@ -355,6 +376,17 @@ export function ExternalWalletPayModal({
               onClick={payWithWallet}
               testId="request-pay-with-wallet"
             />
+            {bridge && bridgeIn && !bridgeMode && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                data-testid="request-pay-other-chain"
+                disabled={!!over}
+                onClick={payFromAnotherChain}
+              >
+                Or pay from another chain
+              </button>
+            )}
 
             {over ? (
               <p className="ww-limit-reason" role="alert" data-testid="request-over-limit">
@@ -422,6 +454,43 @@ export function ExternalWalletPayModal({
           onNotApproved={(submission) => clearPayment(config.network, payee, submission)}
           onFeeChanged={onFeeChanged}
           onConfirmed={onPaid}
+        />
+      )}
+
+      {bridging && bridge && bridgeIn && l1.account && (
+        <BridgeInModal
+          bridge={bridge}
+          provider={bridgeIn}
+          account={l1.account}
+          walletName={l1.walletName ?? "Wallet"}
+          toLabel={packet.requesterTag}
+          fixedAmount={total}
+          l1ChainId={config.l1ChainId}
+          l1ChainName="Ethereum"
+          coins={[token]}
+          arriving={(coin, amount) => ({
+            amount:
+              groupedCents(
+                String(Math.max(0, Number(formatUnits(amount, coin.decimals)) - Number(fee))),
+              ) ?? "0",
+            symbol: coin.symbol,
+          })}
+          recipient={async () => payee}
+          onSent={(originTxHash) => {
+            // Kept until the payer chooses to pay again: the bridge may still be filling.
+            try {
+              holdPayment(config.network, payee, originTxHash)
+            } catch (err) {
+              console.warn("[pay] could not keep the bridged payment", err)
+            }
+            setSent(true)
+          }}
+          onEthereum={() => {
+            setBridging(false)
+            payWithWallet()
+          }}
+          onAddressInstead={() => setBridging(false)}
+          onClose={() => setBridging(false)}
         />
       )}
 
