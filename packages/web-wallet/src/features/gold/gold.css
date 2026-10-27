@@ -1,0 +1,71 @@
+.ww-gold {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ww-gold__balance {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-gold__ounces {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-gold__value {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ww-gold__actions {
+  display: flex;
+  gap: 12px;
+}
+.ww-gold__actions > * {
+  flex: 1;
+}
+.ww-gold__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-gold__fine {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-gold__link {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--text-link, var(--text-primary));
+  text-decoration: underline;
+}
+.ww-gold-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.ww-gold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface-secondary, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary);
+  font-size: 14px;
+}
+.ww-gold-row__figures {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.ww-gold-row__usd {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

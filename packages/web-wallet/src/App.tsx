@@ -62,6 +62,7 @@ import { NonContactRequestsScreen } from "./features/requests/NonContactRequests
 import { RequestsScreen } from "./features/requests/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen"
+import { GoldScreen } from "./features/gold/GoldScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
@@ -544,6 +545,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
                                         <Route path="savings" element={<HomeScreen />} />
+                                        <Route path="gold" element={<GoldScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route element={<ActionGate action="receive" />}>

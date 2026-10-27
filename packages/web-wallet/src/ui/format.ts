@@ -73,6 +73,16 @@ export function tokenFigure(display: string, symbol: string): string {
   return `${groupedCents(display) ?? display} ${symbol}`
 }
 
+/**
+ * `0.000025 XAUt` / `1,250.5 XAUt`: a token amount from base units with every significant decimal, for a token whose
+ * smallest amounts matter, such as an ounce of gold.
+ */
+export function tokenAmountFigure(atomic: bigint, decimals: number, symbol: string): string {
+  const [whole, fraction = ""] = formatUnits(atomic, decimals).split(".")
+  const grouped = BigInt(whole!).toLocaleString("en-US")
+  return `${fraction ? `${grouped}.${fraction}` : grouped} ${symbol}`
+}
+
 /** `$1,234.56` from base units. */
 export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
   return usdBalance(formatUnits(atomic, decimals))

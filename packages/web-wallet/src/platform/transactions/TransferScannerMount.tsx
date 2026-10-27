@@ -47,6 +47,7 @@ import {
 } from "../../features/migration/historicActivityImport"
 import { upgradeFirst } from "../../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
+import { goldRescanToken } from "../../features/gold/goldGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { createContactsByL2 } from "../xmtp/adapters"
@@ -116,9 +117,22 @@ export function TransferScannerMount(): null {
       ),
     )
 
+    // Gold's token, read beside Main's balance like Savings'. A failed lookup is tried again by the next ask.
+    let goldLookup: ReturnType<typeof goldRescanToken> | undefined
+    const goldToken = (account: NonNullable<typeof obsidionAccount>) => {
+      if (goldLookup) return goldLookup
+      const lookup = goldRescanToken(obsidionWallet, account)
+      lookup.catch(() => goldLookup === lookup && (goldLookup = undefined))
+      return (goldLookup = lookup)
+    }
+
     void bootPriority
       .whenReady("withdrawalRescan")
-      .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, [{ tokenService }])))
+      .then(async () => {
+        if (disposed) return
+        const gold = await goldToken(obsidionAccount).catch(() => undefined)
+        return rescanWithdrawals(obsidionWallet, [{ tokenService }, ...(gold ? [gold] : [])])
+      })
       .catch((err: unknown) =>
         console.warn(
           "[TransferScannerMount] withdrawal rescan failed (the Savings replay retries it)",
@@ -142,6 +156,19 @@ export function TransferScannerMount(): null {
             trackRetry = setTimeout(() => trackSavings(account), SAVINGS_LOOKUP_RETRY_MS)
         })
     trackSavings(obsidionAccount)
+    let goldRetry: ReturnType<typeof setTimeout> | undefined
+    const trackGold = (account: NonNullable<typeof obsidionAccount>) =>
+      void goldToken(account)
+        .then((gold) => {
+          if (!gold || disposed) return
+          alsoRead.set(gold.tokenService.tokenAddress.toString(), gold.tokenService)
+          return WalletSyncCoordinator.refreshBalance()
+        })
+        .catch((err: unknown) => {
+          console.warn("[TransferScannerMount] Gold balance not read yet, retrying", err)
+          if (!disposed) goldRetry = setTimeout(() => trackGold(account), SAVINGS_LOOKUP_RETRY_MS)
+        })
+    trackGold(obsidionAccount)
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
@@ -262,6 +289,7 @@ export function TransferScannerMount(): null {
     return () => {
       disposed = true
       clearTimeout(trackRetry)
+      clearTimeout(goldRetry)
       document.removeEventListener("visibilitychange", onVisibility)
       built?.release()
       stopReconciler()

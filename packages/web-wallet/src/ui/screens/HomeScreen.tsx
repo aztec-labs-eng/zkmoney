@@ -15,6 +15,7 @@ import {
   useSavings,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
+import { GoldRow } from "../../features/gold/GoldRow"
 import { DepositArt } from "../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
 import { PhoneIcon } from "../PhoneIcon"
@@ -565,6 +566,7 @@ export function HomeScreen() {
         )
       ) : (
         <>
+          <GoldRow />
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
           {/* Until the account is upgraded, the upgrade still moves these funds. */}
           {hydrated && lock.state === "released" && (

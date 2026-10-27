@@ -542,8 +542,11 @@ async function submitSponsoredWithdrawalFlow(
   return (await runSponsoredBurn(op, deps, ctx, burn, onStage)).record
 }
 
-/** What a sponsored burn to `recipient` settles against, read before any record exists. */
-export async function burnContext(deps: WithdrawDeps, recipient: Address) {
+/**
+ * What a sponsored burn to `recipient` settles against, read before any record exists. `source` is the burn's bridge;
+ * the pinned one when absent.
+ */
+export async function burnContext(deps: WithdrawDeps, recipient: Address, source?: OxideEnvTuple) {
   // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
   // the same policy at batching time, where a blocked recipient means a burned-but-never-
   // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
@@ -557,7 +560,7 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = source ?? (await getOxideTuple(getConfig()))
   return {
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
@@ -582,6 +585,8 @@ export interface SponsoredBurnInput {
   options?: Partial<WithdrawalOptions>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
+  /** What the release pays its relayer; `WITHDRAW_RELAYER_TIP` when absent. A gold burn prices its own. */
+  relayerTip?: bigint
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
@@ -591,7 +596,11 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...withdrawalOptions(tuple, swap), ...input.options },
+    withdrawal: {
+      ...withdrawalOptions(tuple, swap),
+      ...(input.relayerTip === undefined ? {} : { relayerTip: input.relayerTip }),
+      ...input.options,
+    },
     proverTip: input.proverTip,
   }
 }
@@ -608,6 +617,7 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
+  const relayerTip = (input.relayerTip ?? WITHDRAW_RELAYER_TIP).toString()
   const [exit, withdrawalFee] = await Promise.all([
     sponsoredExit(tuple, input),
     withdrawalExecutorFee(tuple),
@@ -622,7 +632,7 @@ export async function runSponsoredBurn(
       recipientAlias: recipientAlias?.trim() || undefined,
       amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip,
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
       tokenSymbol,
@@ -643,10 +653,7 @@ export async function runSponsoredBurn(
         proverTip: exit.proverTip,
       })
     },
-    minedFigures: async (burned) => ({
-      amount: burned.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    }),
+    minedFigures: async (burned) => ({ amount: burned.amount.toString(), relayerTip }),
   })
   if (!result) return { record, mined: false }
   onStage("submitting")

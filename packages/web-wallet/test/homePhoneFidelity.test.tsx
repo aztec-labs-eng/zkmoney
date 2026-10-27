@@ -139,6 +139,7 @@ vi.mock("../src/features/invite/useInvite", () => ({
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
+vi.mock("../src/features/gold/GoldRow", () => ({ GoldRow: () => null }))
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({
   MoveFundsSheet: () => <div data-testid="move-sheet" />,
 }))

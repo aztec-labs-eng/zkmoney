@@ -27,7 +27,7 @@ import {
   lapTimer,
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { shortL1Addr, tokenFigure } from "../../ui/format"
+import { shortL1Addr, tokenAmountFigure, tokenFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -122,6 +122,17 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
   },
 ]
 
+/** A product row's own deposit, such as Gold's: the screen offers only `token` and names amounts in its units. */
+export interface ProductDeposit {
+  token: string
+  title: string
+}
+
+/** The coin a product deposit offers: the product row's own token, never one that swaps into it. */
+function productCoins(tokens: DepositTokens, only: ProductDeposit): DepositTokenOption[] {
+  return tokens.options.filter((t) => !t.swapped && t.address.toLowerCase() === only.token.toLowerCase())
+}
+
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
@@ -145,15 +156,23 @@ export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
  * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
  * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(props: { onClose?: () => void } = {}) {
+export function DepositScreen(props: { onClose?: () => void; only?: ProductDeposit } = {}) {
   const owed = useOwedRegistration() !== null
   // A registration settles on the fee token's row.
   const intent = owed ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(intent)
-  if (tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
-  const title = owed ? "Deposit to activate your account" : "Deposit funds"
+  const coins = tokens && (props.only ? productCoins(tokens, props.only) : tokens.offered)
+  // A product's deposit waits for the registration, whose address takes only the fee token.
+  if (coins?.length && !(props.only && owed))
+    return <DepositScreenBody {...props} tokens={tokens!} coins={coins} intent={intent} />
+  const title = props.only?.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")
   // A table that offers Main no token has nothing to deposit, as when it cannot be read.
-  const status = <DepositTokensStatus failed={failed || !!tokens} onRetry={retry} />
+  const status =
+    props.only && owed ? (
+      <p className="ww-deposit-sheet__fine">Finish activating your account, then deposit here.</p>
+    ) : (
+      <DepositTokensStatus failed={failed || !!tokens} onRetry={retry} />
+    )
   if (props.onClose) {
     return <DepositCoinModal title={title} status={status} onClose={props.onClose} />
   }
@@ -171,11 +190,15 @@ export function DepositScreen(props: { onClose?: () => void } = {}) {
 
 function DepositScreenBody({
   onClose,
+  only,
   tokens,
+  coins,
   intent,
 }: {
   onClose?: () => void
+  only?: ProductDeposit
   tokens: DepositTokens
+  coins: DepositTokenOption[]
   intent: SipaIntentName
 }) {
   const navigate = useNavigate()
@@ -280,7 +303,6 @@ function DepositScreenBody({
     setHold({ status: "none" })
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
-  const coins = tokens.offered
   // The default pick, when Main offers it: a pinned product row is never offered.
   const [token, setToken] = useState<DepositTokenOption>(
     () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
@@ -494,6 +516,9 @@ function DepositScreenBody({
       ? formatUnits(target.fee, settlement.decimals)
       : undefined
     : fee
+  // A product's fee can be a fraction of a cent's worth of tokens, so it keeps every decimal.
+  const feeFigure = (display: string) =>
+    only ? `${display} ${settlement.symbol}` : tokenFigure(display, settlement.symbol)
   const ready = !!shown && !generating && fee != null
   const qrToken = token.address
   // A swapped token is converted into its row's token before the portal credits it.
@@ -524,9 +549,17 @@ function DepositScreenBody({
     !swap && capacityKnown && !capacityEligibility.zero
       ? maximumSendForCapacity(route, capacityEligibility.snapshot.availableAtomic, valuation)
       : undefined
+  // A product's token is not a dollar, so its limit is in its own units.
+  const productLimit = maxSend === undefined ? undefined : fitsNow !== undefined && fitsNow < maxSend ? fitsNow : maxSend
   const limitNow =
     capacityKnown && capacityEligibility.zero
-      ? "$0"
+      ? only
+        ? tokenAmountFigure(0n, token.decimals, token.symbol)
+        : "$0"
+      : only
+      ? productLimit === undefined
+        ? QUOTE_PENDING
+        : tokenAmountFigure(productLimit, token.decimals, token.symbol)
       : fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
       ? usdFigureGrouped(formatUnits(fitsNow, token.decimals))
       : formatPublicLimit()
@@ -545,7 +578,11 @@ function DepositScreenBody({
         ? target.ask - held
         : target.ask
   const depositMinimum = !target
-    ? MINIMUM_DEPOSIT
+    ? only
+      ? facts?.sweepFeeAtomic === undefined
+        ? QUOTE_PENDING
+        : `More than ${tokenAmountFigure(facts.sweepFeeAtomic, settlement.decimals, settlement.symbol)}`
+      : MINIMUM_DEPOSIT
     : askLeft === undefined
     ? QUOTE_PENDING
     : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
@@ -587,7 +624,7 @@ function DepositScreenBody({
         label="Fee"
         value={
           depositFee != null
-            ? tokenFigure(depositFee, settlement.symbol)
+            ? feeFigure(depositFee)
             : quoteFailed
               ? "Unavailable"
               : QUOTE_PENDING
@@ -1064,7 +1101,7 @@ function DepositScreenBody({
         {registration && <OweRegistrationBroadcast record={registration} />}
         {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
           <DepositCoinModal
-            title={owed ? "Deposit to activate your account" : "Deposit funds"}
+            title={only?.title ?? (owed ? "Deposit to activate your account" : "Deposit funds")}
             coins={coins}
             coinName={coinName}
             token={token}
@@ -1075,7 +1112,7 @@ function DepositScreenBody({
                   label="Fee"
                   value={
                     depositFee != null
-                      ? tokenFigure(depositFee, settlement.symbol)
+                      ? feeFigure(depositFee)
                       : quoteFailed
                       ? "Unavailable"
                       : QUOTE_PENDING
@@ -1116,7 +1153,7 @@ function DepositScreenBody({
       {registration && <OweRegistrationBroadcast record={registration} />}
       <div className="ww-deposit__stealth ww-deposit__stealth--top">
         <GradientText size={24} weight={700}>
-          Deposit funds
+          {only?.title ?? "Deposit funds"}
         </GradientText>
 
         {claimingBlock || holdBlock || (
