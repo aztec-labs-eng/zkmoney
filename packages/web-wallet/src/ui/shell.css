@@ -5484,6 +5484,167 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
+.ww-move-landing__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zkm-btn-reset.ww-move-landing__new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+.ww-move-landing__new > span:nth-child(2) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-move-landing__new b {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fdfdfd;
+}
+.ww-move-landing__new small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-move-landing__plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* A destination's privacy ring and label; hovering shows what each segment found. */
+.ww-privacy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-privacy__label {
+  white-space: nowrap;
+}
+.ww-privacy[data-level="Exposed"] .ww-privacy__label {
+  color: #fe708b;
+}
+.ww-privacy[data-level="Fully private"] .ww-privacy__label {
+  color: #56e79d;
+}
+.ww-privacy__pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #2c2c2c;
+  box-shadow: inset 0 0 0 1px #3a3a3a, 0 8px 24px rgba(0, 0, 0, 0.4);
+  cursor: default;
+}
+.ww-privacy:hover .ww-privacy__pop,
+.ww-privacy:focus-within .ww-privacy__pop {
+  display: flex;
+}
+.ww-privacy__pop > b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #fdfdfd;
+}
+.ww-privacy__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fdfdfd;
+}
+.ww-privacy__row small {
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+.ww-privacy__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.ww-privacy__legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-privacy__legend span::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #56e79d;
+}
+.ww-privacy__legend [data-tone="weak"]::before {
+  background: #f5c542;
+}
+.ww-privacy__legend [data-tone="direct"]::before {
+  background: #fe708b;
+}
+.ww-privacy__questions {
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+.ww-privacy__question {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ww-privacy__question > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-privacy__question b {
+  font-size: 14px;
+  color: #fdfdfd;
+}
+.ww-privacy__question small,
+.ww-privacy__level small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-privacy__level {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #fdfdfd;
+}
+.ww-privacy__level small {
+  margin-left: auto;
+}
+.ww-privacy__level[data-tone="direct"] {
+  color: #fe708b;
+}
 /* Entry banners of the deposit and withdraw pages: the glow names the kind of move. */
 .ww-method-banners {
   display: grid;

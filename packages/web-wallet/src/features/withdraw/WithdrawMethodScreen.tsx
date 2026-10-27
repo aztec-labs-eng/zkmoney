@@ -1,10 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Outlet, useMatch, useNavigate } from "react-router-dom"
-import { GradientText, Icon, NumberedStepRow } from "@obsidion/web-ds"
-import walletIcon from "../../assets/deposit/wallet-line.svg"
-import spyIcon from "../../assets/withdraw/spy-line.svg"
+import { ContactRow, Icon, NumberedStepRow } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
+import { ChainIcon, IconStack } from "../../ui/ChainIcon"
 import { MethodOption } from "../../ui/MethodOption"
+import { shortL1Addr } from "../../ui/format"
+import { CoinIcon } from "../deposit/DepositAddressSheet"
+import { PrivacyBadge, PrivacyRatedModal } from "./PrivacyBadge"
+import { useWalletPrivacy } from "./useWalletPrivacy"
+import { useSavedL1Wallets } from "./WithdrawScreen"
+import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
 
@@ -27,10 +33,10 @@ const WALLET_GUIDES = [
     ],
   },
   {
-    name: "Rabby",
+    name: "Coinbase",
     steps: [
-      "Open Rabby and click the address at the top.",
-      "Choose Add an address, then Add from current seed phrase.",
+      "Open Coinbase Wallet and tap the account name at the top.",
+      "Choose Add & manage wallets, then Create a new wallet.",
       "Copy the new address and paste it on the next step.",
     ],
   },
@@ -96,6 +102,10 @@ export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
   const navigate = useNavigate()
+  const config = getConfig()
+  const saved = useSavedL1Wallets(Infinity)
+  const rated = useWalletPrivacy(saved)
+  const [ratedOpen, setRatedOpen] = useState(false)
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
   const pickerReported = useRef(false)
@@ -106,42 +116,83 @@ export function WithdrawMethodScreen() {
   }, [atPicker])
 
   return (
-    <div className="ww-panel ww-withdraw">
-      <h2 className="ww-chat__head ww-invite-modal-title">
-        <GradientText weight={700}>Select withdrawal method</GradientText>
-      </h2>
+    <div className="ww-move-landing">
+      <h1>Withdraw</h1>
       {available !== undefined && etherfi !== undefined && (
-        <div className="ww-panel__scroll">
-          <div className="ww-paymethods" style={{ gap: 24 }}>
-            {available && (
-              <div className="ww-contacts__section">
+        <>
+          {available && (
+            <div className="ww-move-landing__intro">
+              <div className="ww-method-banners">
                 <MethodOption
-                  icon={<img src={spyIcon} alt="" width={24} height={24} />}
+                  glow="green"
                   title="Withdraw to a fresh address"
-                  body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
-                  recommended
+                  body="Exit to a new Ethereum address with no history. Add gas simultaneously."
+                  testId="withdraw-fresh"
                   onOpen={() => navigate("/withdraw/fresh")}
                 >
-                  <span className="ww-withdraw__tags">
-                    <span className="ww-withdraw__tag ww-withdraw__tag--private">
-                      Fully private
-                    </span>
-                    <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
-                      <GradientText gradient="brand" size={11} weight={600}>
-                        Recommended
-                      </GradientText>
-                    </span>
-                  </span>
+                  <IconStack>
+                    {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
+                      <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
+                    ))}
+                  </IconStack>
                 </MethodOption>
-                <FreshAddressHowTo />
+              </div>
+              <FreshAddressHowTo />
+            </div>
+          )}
+          <section className="ww-move-landing__wallets">
+            <div className="ww-move-landing__wallets-head">
+              <span>Wallet addresses</span>
+            </div>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-move-landing__new"
+              data-testid="withdraw-new-address"
+              onClick={() => navigate("/withdraw/existing")}
+            >
+              <span className="ww-move-landing__plus">
+                <Icon name="plus" size={24} color="#fff" />
+              </span>
+              <span>
+                <b>Withdraw to a new address</b>
+                <small>
+                  <IconStack>
+                    <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={16} />
+                  </IconStack>
+                  1 network
+                </small>
+              </span>
+              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+            </button>
+            {saved.length > 0 && (
+              <div className="ww-move-landing__list">
+                {saved.map((wallet) => {
+                  const privacy = rated.get(wallet.address.toLowerCase())
+                  return (
+                    <ContactRow
+                      key={wallet.address}
+                      name={wallet.name}
+                      tag={shortL1Addr(wallet.address)}
+                      isL1
+                      onClick={() =>
+                        navigate("/withdraw/existing", {
+                          state: { recipient: wallet.address, alias: wallet.name, go: true },
+                        })
+                      }
+                      trailing={
+                        privacy && (
+                          <PrivacyBadge
+                            privacy={privacy}
+                            onRated={() => setRatedOpen(true)}
+                            onFresh={available ? () => navigate("/withdraw/fresh") : undefined}
+                          />
+                        )
+                      }
+                    />
+                  )
+                })}
               </div>
             )}
-            <MethodOption
-              icon={<img src={walletIcon} alt="" width={19} height={17} />}
-              title="Withdraw to an existing address"
-              body="The destination address may have transaction history on the blockchain."
-              onOpen={() => navigate("/withdraw/existing")}
-            />
             {etherfi && (
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
@@ -156,9 +207,10 @@ export function WithdrawMethodScreen() {
                 </span>
               </MethodOption>
             )}
-          </div>
-        </div>
+          </section>
+        </>
       )}
+      {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}
       <Outlet />
     </div>
   )
