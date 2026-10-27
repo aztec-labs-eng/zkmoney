@@ -74,7 +74,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import type { BackupAddDeps } from "./backupPasskeyAdd"
+import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import { publishRotationAddress, republishRotationAddress } from "./rotationPublish"
@@ -620,6 +620,7 @@ export async function buildBackupFlowDeps(input: {
           fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
         })
       },
+      declined: passkeyDeclined,
     },
   }
 }

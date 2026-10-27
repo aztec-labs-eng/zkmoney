@@ -22,6 +22,7 @@ import {
   fundingLanding,
   fundingLocalId,
   fundingStarted,
+  moveDeclined,
   persistedRotation,
   storeRotation,
   stripSettled,
@@ -148,6 +149,8 @@ export interface MoveDeps {
   usesLeft(): Promise<boolean>
   /** One sponsored transfer of `amount` to the two-key account; the root key signs it. */
   send(token: string, amount: bigint, onTxHash: TxHashCallback): Promise<void>
+  /** Whether `send` failed because the user closed the root key's prompt. */
+  declined(err: unknown): boolean
 }
 
 export interface RotationFlowDeps {
@@ -201,6 +204,7 @@ export type FlowWait =
   | "burn"
   | "chunk"
   | "uses"
+  | "declined"
 
 export interface FlowResult {
   record: BackupRotationRecord
@@ -635,16 +639,17 @@ const chunkOpen = (c: MoveChunkRecord) =>
   c.state === "submitted" ||
   (c.state === "included" && c.effect === "reverted")
 
-/** The latest run with `fields` written on its chunk at `at`. */
+/** The latest run with `fields` written on its chunk at `at`, and `run` on the run. */
 const runsWith = (
   c: BackupRotationRecord,
   at: number,
   fields: Partial<MoveChunkRecord>,
+  run: Partial<MoveRun> = {},
 ): Partial<BackupRotationRecord> => {
   const runs = c.move?.runs ?? []
   const latest = runs.at(-1)!
   const chunks = latest.chunks.map((x, i) => (i === at ? { ...x, ...fields } : x))
-  return { move: { runs: [...runs.slice(0, -1), { ...latest, chunks }] } }
+  return { move: { runs: [...runs.slice(0, -1), { ...latest, ...run, chunks }] } }
 }
 
 /**
@@ -705,8 +710,8 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
 /**
  * `rerooted` → `moved` → `done`: the one-key account's balance forwarded in chunks, one sponsored
  * transfer per chunk, each re-cut from the live shape and sent only while no chunk of the run is
- * in flight. `moved` once every chunk is included; `done` once every chunk is checkpointed and nothing
- * is left to move.
+ * in flight and the user has not closed the run's last prompt. `moved` once every chunk is
+ * included; `done` once every chunk is checkpointed and nothing is left to move.
  */
 export async function moveRotation(
   deps: RotationFlowDeps,
@@ -748,7 +753,14 @@ export async function moveRotation(
           })),
         )
       }
-      run = { ...run, m: kept.length + recut.length, depositBound, chunks: [...kept, ...recut] }
+      run = {
+        ...run,
+        m: kept.length + recut.length,
+        depositBound,
+        // A decline holds only over a chunk still to send.
+        declined: recut.length > 0 ? run.declined : undefined,
+        chunks: [...kept, ...recut],
+      }
       runs = [...runs.slice(0, -1), run]
       current = await save(deps, current, write(current, { move: { runs } }))
     }
@@ -793,6 +805,7 @@ async function sendNextChunk(
   const run = runs.at(-1)!
   const at = run.chunks.findIndex((c) => c.state === "planned")
   if (at < 0) return { record, wait: "chunk" }
+  if (run.declined) return { record, wait: "declined" }
   if (!(await deps.move.usesLeft())) return { record, wait: "uses" }
   const chunk = run.chunks[at]!
   // The claim is the send's ownership: a second send of the same chunk finds it taken and stops here.
@@ -800,10 +813,15 @@ async function sendNextChunk(
   const claimed = await save(deps, record, (c) =>
     sameRuns(c, record) ? runsWith(c, at, { state: "claimed", claim }) : null,
   )
-  /** Writes `fields` on the chunk while this send still holds it, over the other chunks as they read now. */
-  const patchHeld = (fields: Partial<MoveChunkRecord>) =>
+  /**
+   * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
+   * over the rest as it reads now.
+   */
+  const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
     save(deps, claimed, (c) =>
-      c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id ? runsWith(c, at, fields) : null,
+      c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
+        ? runsWith(c, at, fields, runFields)
+        : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
@@ -811,16 +829,20 @@ async function sendNextChunk(
   try {
     await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash)
   } catch (err) {
+    const declined = deps.move.declined(err)
     // A chunk that got its hash is past the claim; the write over it declines.
-    await patchHeld({ state: "planned", claim: undefined }).catch(() => undefined)
+    await patchHeld(
+      { state: "planned", claim: undefined },
+      declined ? { declined: true } : undefined,
+    ).catch(() => undefined)
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    throw err
+    if (!declined) throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
-  return { record: after, wait: "chunk" }
+  return { record: after, wait: moveDeclined(after) ? "declined" : "chunk" }
 }
 
 /**
@@ -847,11 +869,21 @@ export async function finishRotation(
   })
 }
 
-/** Runs the move again from `attention: move`, once the user asks. */
+/** Runs the move again once the user asks: from `attention: move`, or after a declined prompt. */
 export async function retryMove(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
 ): Promise<FlowResult> {
+  if (moveDeclined(record)) {
+    return moveRotation(
+      deps,
+      await save(deps, record, (c) => {
+        if (!moveDeclined(c)) return null
+        const runs = c.move!.runs
+        return { move: { runs: [...runs.slice(0, -1), { ...runs.at(-1)!, declined: undefined }] } }
+      }),
+    )
+  }
   const suspended = record.suspended
   if (record.attention !== "move" || !suspended)
     throw new RotationFlowError("phase", "not a paused move")

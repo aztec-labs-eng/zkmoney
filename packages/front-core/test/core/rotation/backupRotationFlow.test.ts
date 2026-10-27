@@ -33,6 +33,7 @@ import {
 } from "../../../src/core/rotation/backupRotationFlow"
 import {
   BackupRotationStore,
+  moveDeclined,
   moveProgress,
   persistedRotation,
   type BackupPublish,
@@ -144,6 +145,9 @@ function harness(over: Partial<World> = {}) {
         world.receipts.set(hash, receipt(TxStatus.PENDING))
         await onTxHash(hash, { expiresAtMs: 5000 })
       }),
+      declined: vi.fn(
+        (err: unknown) => err instanceof DOMException && err.name === "NotAllowedError",
+      ),
     },
   }
   return { deps, world, store, storage }
@@ -1770,6 +1774,48 @@ describe("the move", () => {
     const resent = await moveRotation(deps, (await store.get(OWNER))!)
     expect(resent.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
     expect(deps.move.send).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits for the user after a declined prompt, sending nothing until they try again", async () => {
+    const { deps, store } = harness()
+    const send = deps.move.send as ReturnType<typeof vi.fn>
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await store.put(signedRecord("rerooted"))
+    const declined = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(declined.wait).toBe("declined")
+    expect(moveDeclined(declined.record)).toBe(true)
+    expect(declined.record.move?.runs[0]?.chunks[0]).toEqual({
+      token: "tok",
+      amount: expect.any(String),
+      state: "planned",
+    })
+    const resumed = await resumeRotation(deps, declined.record)
+    expect(resumed.wait).toBe("declined")
+    expect(moveDeclined(resumed.record)).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    const retried = await retryMove(deps, resumed.record)
+    expect(retried.wait).toBe("chunk")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
+    expect(send).toHaveBeenCalledTimes(2)
+    await expect(retryMove(deps, retried.record)).rejects.toThrow(RotationFlowError)
+  })
+
+  it("drops a decline once a re-cut leaves nothing to send", async () => {
+    const { deps, store, world } = harness()
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new DOMException("closed", "NotAllowedError"),
+    )
+    const declined = await moveRotation(deps, first.record)
+    expect(moveDeclined(declined.record)).toBe(true)
+    world.shape = { notes: [], depositTotal: 0n, balance: 0n }
+    const recut = await moveRotation(deps, declined.record)
+    expect(recut).toMatchObject({ wait: "chunk", record: { phase: "moved" } })
+    expect(recut.record.move?.runs[0]?.declined).toBeUndefined()
+    expect(moveDeclined(recut.record)).toBe(false)
   })
 
   it("waits on an included chunk that reverted, moving nothing, and re-cuts it once checkpointed", async () => {
