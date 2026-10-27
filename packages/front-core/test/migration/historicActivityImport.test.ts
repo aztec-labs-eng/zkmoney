@@ -412,6 +412,61 @@ describe("importHistoricActivity from a source generation", () => {
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
     expect(await importHistoricActivity({ ...deps([db]), key })).toBeNull()
   })
+
+  it("names a held row's counterparty by the tag a later read verified", async () => {
+    const { transactions, deps } = setup()
+    const sender = "0x" + "5e".repeat(32)
+    const recipient = "0x" + "7e".repeat(32)
+    const send = row({ txHash: "0xA1", to: recipient })
+    const receive = row({
+      txHash: "0xA2",
+      action: "receive",
+      from: sender,
+      senderL2Address: sender,
+      to: ACCOUNT,
+    })
+    const untagged = database("7", { scanned: [OLD], rows: [send, receive] })
+    await importHistoricActivity({ ...deps([untagged]), key: "first" })
+
+    const tagged = database("7", {
+      scanned: [OLD],
+      rows: [
+        { ...send, toTag: "bob" },
+        { ...receive, from: "alice" },
+      ],
+    })
+    const result = await importHistoricActivity({ ...deps([tagged]), key: "second" })
+
+    expect(result).toMatchObject({ transactions: 0 })
+    const rows = await transactions.getTransactions()
+    expect(rows.find((r) => r.txHash === "0xA1")).toMatchObject({ to: recipient, toTag: "bob" })
+    expect(rows.find((r) => r.txHash === "0xA2")).toMatchObject({
+      from: "alice",
+      senderL2Address: sender,
+    })
+  })
+
+  it("keeps a held row's tag over a later read's address", async () => {
+    const { transactions, deps } = setup()
+    const sender = "0x" + "5e".repeat(32)
+    const receive = row({
+      txHash: "0xA2",
+      action: "receive",
+      from: "alice",
+      senderL2Address: sender,
+      to: ACCOUNT,
+    })
+    await importHistoricActivity({
+      ...deps([database("7", { scanned: [OLD], rows: [receive] })]),
+      key: "first",
+    })
+    await importHistoricActivity({
+      ...deps([database("7", { scanned: [OLD], rows: [{ ...receive, from: sender }] })]),
+      key: "second",
+    })
+
+    expect((await transactions.getTransactions())[0]).toMatchObject({ from: "alice" })
+  })
 })
 
 describe("transferScanNetworkOf", () => {

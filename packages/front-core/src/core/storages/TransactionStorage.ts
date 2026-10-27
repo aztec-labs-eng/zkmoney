@@ -144,6 +144,29 @@ function historicRow(row: Transaction): Transaction {
   }
 }
 
+/** Copies `row`'s counterparty tag onto `held` where `held` names that counterparty by address. */
+function adoptCounterpartyTag(held: Transaction, row: Transaction): boolean {
+  if (held.action !== row.action) return false
+  const into = held as TokenTransaction
+  const from = row as TokenTransaction
+  let changed = false
+  if (row.action === TokenActionEnum.SEND && from.toTag && !into.toTag) {
+    into.toTag = from.toTag
+    changed = true
+  }
+  if (
+    row.action === TokenActionEnum.RECEIVE &&
+    from.from &&
+    from.senderL2Address &&
+    from.from !== from.senderL2Address &&
+    into.from?.toLowerCase() === from.senderL2Address.toLowerCase()
+  ) {
+    into.from = from.from
+    changed = true
+  }
+  return changed
+}
+
 function interruptedErrorFor(tx: Transaction): string {
   if (tx.action === "send") return INTERRUPTED_ERRORS.send
   if (tx.action === PaylinkActionEnum.PAY) return INTERRUPTED_ERRORS.paylinkCreate
@@ -331,16 +354,18 @@ export class TransactionStorage {
 
   /**
    * Rows from a retired version's database, as `historicRow` keeps them. A row already here by hash,
-   * or a link row by link, is skipped, and so is one with neither. Rows keep the network they were
-   * stamped with. Returns how many were added.
+   * or a link row by link, is skipped, and so is one with neither, except that a held row named only
+   * by address takes the row's counterparty tag. Rows keep the network they were stamped with.
+   * Returns how many were added.
    */
   public async importHistoricRows(rows: readonly Transaction[]): Promise<number> {
-    return this.withSerializedTransactions(
+    let tagged = false
+    const added = await this.withSerializedTransactions(
       (transactions) => {
-        const hashes = new Set<string>()
+        const hashes = new Map<string, Transaction>()
         const links = new Set<string>()
         const index = (tx: Transaction) => {
-          if (tx.txHash) hashes.add(normalizeTxHash(tx.txHash))
+          if (tx.txHash) hashes.set(normalizeTxHash(tx.txHash), tx)
           if (isPaylinkRow(tx) && tx.paylink) links.add(tx.paylink)
         }
         transactions.forEach(index)
@@ -349,7 +374,12 @@ export class TransactionStorage {
           const hash = row.txHash ? normalizeTxHash(row.txHash) : undefined
           const link = isPaylinkRow(row) ? row.paylink : undefined
           if (!hash && !link) continue
-          if ((hash && hashes.has(hash)) || (link && links.has(link))) continue
+          const held = hash ? hashes.get(hash) : undefined
+          if (held) {
+            tagged = adoptCounterpartyTag(held, row) || tagged
+            continue
+          }
+          if (link && links.has(link)) continue
           const kept = historicRow(row)
           index(kept)
           transactions.push(kept)
@@ -357,8 +387,9 @@ export class TransactionStorage {
         }
         return added
       },
-      (added) => added > 0,
+      (added) => added > 0 || tagged,
     )
+    return added
   }
 
   public async clearTransactions(): Promise<void> {

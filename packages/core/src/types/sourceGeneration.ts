@@ -173,6 +173,11 @@ export interface SourceGenerationSession {
       linkBase: string
       /** The source rollup's deployments: a Savings move settles on the one its factory names. */
       deployments?: OxideEnvTuple[]
+      /**
+       * The L2 address the tag's account held on the source rollup, or null. A transfer's claimed
+       * tag names its counterparty only when this returns the transfer's address. A throw defers it.
+       */
+      resolveTag?(tag: string): Promise<string | null>
     },
   ): Promise<Record<string, string>>
   /** Savings moves recovered from this account's withdrawals on the source token. */

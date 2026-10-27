@@ -16,6 +16,7 @@ import {
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   retiredDatabaseOf,
+  sourceTagResolver,
   TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
@@ -286,10 +287,11 @@ export async function probeAccountResiduals(
       .then(async (chain) => {
         if (chain.kind !== "generation") return
         const { session } = chain
+        // `/tags`: a source read before counterparty tags were checked is read once more for them.
         const replay = importHistoricActivityOnce({
           key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
             session.rollupAddress
-          }/${tuple.l2Token.toLowerCase()}`,
+          }/${tuple.l2Token.toLowerCase()}/tags`,
           read: async () =>
             retiredDatabaseOf(
               tuple.rollupVersion,
@@ -303,6 +305,7 @@ export async function probeAccountResiduals(
                 accountTag: loadWalletIdentity()?.handle ?? session.address,
                 linkBase: `${location.origin}/link#`,
                 deployments: historic.filter((t) => t.rollupVersion === tuple.rollupVersion),
+                resolveTag: sourceTagResolver(publicClient, tuple, historic, scanHead),
               }),
             ),
         }).catch((error) =>

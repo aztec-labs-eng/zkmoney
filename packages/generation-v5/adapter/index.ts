@@ -8,7 +8,7 @@ import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { createArtifactCatalog } from "@obsidion/config-client"
-import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
@@ -431,15 +431,26 @@ function session(o: {
           contractService,
         })
 
-        // ponytail: no v5 tag registry or contacts here, so a row names its counterparty by
-        // address.
+        // Counterparty tags the host verified on this rollup, by lowercase L2 address.
+        const tagged = new Map<string, string>()
         let caughtUp = false
         const scanner = new TransferEventScanner({
           source,
           storage,
           transactionStore: transactions,
-          tags: { resolveL2: async () => null },
-          contacts: { findByL2Address: async () => null },
+          tags: {
+            resolveL2: async (tag) => {
+              const l2Address = await scan.resolveTag?.(tag)
+              return l2Address ? { l2Address } : null
+            },
+          },
+          contacts: {
+            findByL2Address: async (address) => {
+              const tag = tagged.get(address.toLowerCase())
+              return tag ? { tag } : null
+            },
+            registerL2: async ({ tag, l2Address }) => void tagged.set(l2Address.toLowerCase(), tag),
+          },
           token,
           onCaughtUp: () => {
             caughtUp = true
@@ -455,6 +466,16 @@ function session(o: {
           scanner.stop()
         }
         if (!caughtUp) throw new Error("The source transfers could not all be read")
+        // A send row keeps the recipient's address in `to`; the view names it by `toTag`.
+        for (const tx of await transactions.getTransactions()) {
+          const to = tx.action === TokenActionEnum.SEND ? (tx as { to?: string }).to : undefined
+          const tag = to && tagged.get(to.toLowerCase())
+          if (!tag) continue
+          await transactions.updateTransaction(
+            (row) => row.txHash === tx.txHash,
+            (row) => void ((row as { toTag?: string }).toTag = tag),
+          )
+        }
 
         // The rescan defers a link whose note it cannot read, and holds its cursor for a later
         // pass.

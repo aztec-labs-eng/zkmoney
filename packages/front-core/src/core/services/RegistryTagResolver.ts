@@ -19,7 +19,7 @@
  */
 
 import type { Address, PublicClient } from "viem"
-import { readUserByNameHash } from "@obsidion/sdk"
+import { readUserByNameHash, readUserL2AddressOnRollup } from "@obsidion/sdk"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { composeWireNameHash } from "./wireDomain"
 
@@ -102,5 +102,26 @@ export class RegistryTagResolver {
       sipaStealthPublicKey: record.sipaStealthPublicKey,
       xmtpAddress: record.bootstrapOwner,
     }
+  }
+
+  /**
+   * The L2 address the tag's account held on a rollup it has since left, for a transfer read on
+   * that rollup. Null for an invalid tag or one whose account never held an address there.
+   */
+  async resolveTagOnRollup(
+    tag: string,
+    rollupVersion: bigint,
+    range: { fromBlock: bigint; toBlock: bigint },
+  ): Promise<string | null> {
+    const normalized = normalizeTag(tag)
+    if (normalized === null) return null
+    return readUserL2AddressOnRollup(
+      this.config.client,
+      this.config.registry,
+      this.config.accountMetadataRegistry,
+      composeWireNameHash(normalized, this.config.ensDomain),
+      rollupVersion,
+      range,
+    )
   }
 }
