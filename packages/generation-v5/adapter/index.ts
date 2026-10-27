@@ -355,7 +355,7 @@ function session(o: {
       }
       freezeTips.set(key, tip)
     }
-    if (!held || tip.block.number > held.block.number) o.hold((held = tip))
+    if (!live && (!held || tip.block.number > held.block.number)) o.hold((held = tip))
   }
   // Sponsored calls run with the deployment's ClaimFPC as msg_sender, so the notes they mint for
   // the account are tagged with it. A new PXE finds those notes only with the FPC as a sender.
