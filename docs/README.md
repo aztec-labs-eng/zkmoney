@@ -43,6 +43,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `proposal` | [`bridge/sipa-pipeline.md`](bridge/sipa-pipeline.md) | One L1 observation per tick for every tracked SIPA and flavor: portal deposits by commitment, token flows by topic, holdings by Multicall3, one cursor per deployment, the RPC budget, the stranded-funds gaps and the phased plan. |
 | `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn into the plain withdrawal executor, finalization-request broadcast and owner recovery events, proven-message lifecycle, Oxide-hosted relaying and self-finalization from recovery data, the L1 `TeeRegistry`, client tracking, delays, and freeze/refund paths. |
 | `current` | [`bridge/savings-moves.md`](bridge/savings-moves.md) | Savings moves between the DAI and sUSDS bridges: how the deployment's Sky feature names them, the protocol fee, release tip and escrow tip a move pays, their DAI unit, the executor that takes each fee and where it goes. |
+| `current` | [`bridge/gold.md`](bridge/gold.md) | Gold: the XAUt bridge and oxide's gold feature, the `GoldUsdPrice` and its feed age, deposits on the ordinary SIPA flow, withdrawals with a gold-priced relayer tip, why the subsidies are unfunded, and the relayer's price option. |
 
 ## Fees and sponsorship
 
