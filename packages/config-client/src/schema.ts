@@ -114,7 +114,11 @@ const inOnlyBridgeChain = z.strictObject(bridgeChainBase)
 
 /** The one bridge a version offers, and the chains and tokens it serves. */
 const bridgeSchema = z.discriminatedUnion("provider", [
-  z.strictObject({ provider: z.literal("across"), apiUrl: httpUrl, chains: z.array(escrowBridgeChain) }),
+  z.strictObject({
+    provider: z.literal("across"),
+    apiUrl: httpUrl,
+    chains: z.array(escrowBridgeChain),
+  }),
   z.strictObject({
     provider: z.literal("lifi"),
     apiUrl: httpUrl,
@@ -278,14 +282,24 @@ function checkBridge(
   bridge: ConfigBridge,
 ) {
   const issue = (message: string, input: unknown, path: (string | number)[]) =>
-    issues.push({ code: "custom", message: `version "${id}" ${message}`, input, path: ["versions", id, "bridge", ...path] })
+    issues.push({
+      code: "custom",
+      message: `version "${id}" ${message}`,
+      input,
+      path: ["versions", id, "bridge", ...path],
+    })
   if (bridge.provider === "fake" && p.network === "mainnet")
     issue("uses the fake bridge on a mainnet document", bridge.provider, ["provider"])
   const chainIds = new Set<number>()
-  const outs: { symbol: string }[][] = bridge.provider === "lifi" ? [] : bridge.chains.map((chain) => chain.out)
+  const outs: { symbol: string }[][] =
+    bridge.provider === "lifi" ? [] : bridge.chains.map((chain) => chain.out)
   bridge.chains.forEach((chain, index) => {
     if (chain.chainId === p.shared.l1ChainId)
-      issue(`lists the L1 chain ${chain.chainId} as a bridge chain`, chain.chainId, ["chains", index, "chainId"])
+      issue(`lists the L1 chain ${chain.chainId} as a bridge chain`, chain.chainId, [
+        "chains",
+        index,
+        "chainId",
+      ])
     if (chainIds.has(chain.chainId))
       issue(`lists chain ${chain.chainId} twice`, chain.chainId, ["chains", index, "chainId"])
     chainIds.add(chain.chainId)
