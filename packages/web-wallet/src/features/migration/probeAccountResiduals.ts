@@ -171,9 +171,10 @@ export async function probeAccountResiduals(
   const accountId = account.getAddress().toString()
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
   // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
-  const reading = listed.filter(
-    (tuple) => !offRollup(tuple) || !retiredSourceSettled(accountId, tuple.portal),
+  const settled = listed.filter(
+    (tuple) => offRollup(tuple) && retiredSourceSettled(accountId, tuple.portal),
   )
+  const reading = listed.filter((tuple) => !settled.includes(tuple))
   const readable = await Promise.all(reading.map((tuple) => isReadableSource(current, tuple)))
   const historic = reading.filter((_, i) => readable[i])
   const awaiting = reading.filter((_, i) => !readable[i])
@@ -312,7 +313,10 @@ export async function probeAccountResiduals(
                 })),
                 accountTag: loadWalletIdentity()?.handle ?? session.address,
                 linkBase: `${location.origin}/link#`,
-                deployments: historic.filter((t) => t.rollupVersion === tuple.rollupVersion),
+                // A settled source still names the portal of a Savings move made through it.
+                deployments: [...historic, ...settled].filter(
+                  (t) => t.rollupVersion === tuple.rollupVersion,
+                ),
               }),
             ),
         }).catch((error) =>
@@ -322,7 +326,12 @@ export async function probeAccountResiduals(
         // Its boot stage reports a failed import of this browser's databases.
         await Promise.allSettled([replay, importHistoricActivityOnce()])
         await markRefundedSourceLinks({ session, tuple, current, storageId })
-        return getActiveStorageId() === storageId && (await webStorage.getItem(key)) !== null
+        if (getActiveStorageId() !== storageId) return false
+        // A link row either import brings in later would miss its refund check.
+        const imported = await Promise.all(
+          [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => webStorage.getItem(k)),
+        )
+        return imported.every((marker) => marker !== null)
       })
       .catch((error) => {
         console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error)

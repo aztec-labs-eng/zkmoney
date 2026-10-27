@@ -54,6 +54,7 @@ vi.mock("@obsidion/front-core", () => ({
   deriveRefundableSipaSources: h.derive,
   deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
+  retiredDatabaseOf: (_version: string, db: unknown) => db,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
@@ -550,9 +551,44 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
     it("settles once a complete read finds it frozen and empty, with its history in", async () => {
       h.probe.mockResolvedValue([empty])
-      h.getItem.mockImplementation(async (key) => (key === replayKey ? "{}" : null))
+      h.getItem.mockImplementation(async (key) =>
+        key === replayKey || key === "imported" ? "{}" : null,
+      )
       await probeAccountResiduals(wallet, account)
       await vi.waitFor(() => expect(h.markSettled).toHaveBeenCalledWith("0xacct", v5.portal))
+    })
+
+    it("does not settle while this browser's databases are not imported", async () => {
+      h.probe.mockResolvedValue([empty])
+      h.getItem.mockImplementation(async (key) => (key === replayKey ? "{}" : null))
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(h.getItem).toHaveBeenCalledWith("imported"))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(h.markSettled).not.toHaveBeenCalled()
+    })
+
+    it("rebuilds its history with every source of its rollup, a settled one too", async () => {
+      const savings = { ...current, portal: "0xsavings" }
+      const v5Savings = { ...v5, portal: "0xv5susds", l2Token: `0x${"0d".repeat(32)}` }
+      h.savingsTuple.mockResolvedValue(savings)
+      h.detect.mockResolvedValue({
+        current,
+        historic: [v5, v5Savings],
+        destinations: new Map([["0xv5susds", savings]]),
+      })
+      h.settled.mockImplementation((_account, source) => source === v5Savings.portal)
+      const history = vi.fn(async () => ({}))
+      h.sourceChain.mockResolvedValue({
+        kind: "generation",
+        session: { ...session, rollupAddress: "0xv5rollup", history },
+      })
+      h.importOnce.mockImplementation(async (from?: { read(): Promise<unknown> }) => {
+        await from?.read()
+        return null
+      })
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(history).toHaveBeenCalled())
+      expect(history.mock.calls[0]![0]).toMatchObject({ deployments: [v5, v5Savings] })
     })
 
     it("does not settle while its history replay is missing", async () => {
