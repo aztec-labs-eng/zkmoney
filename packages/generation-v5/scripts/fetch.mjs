@@ -1,18 +1,20 @@
 // Puts the bundle of this checkout in dist/: the pinned wallet commit, this checkout's protocol and
 // the hash of this checkout's bundle inputs (`assetName` in check.mjs). It keeps dist/ when dist/
-// already holds that bundle, else it downloads it from the source-generations release through the
+// already holds that bundle, else it downloads it from a release, draft or published, through the
 // GitHub REST API. Exits 2 only when the release or its asset is absent. Any other failure (no
 // token, auth, network) exits 1.
 //
 // Env: GH_TOKEN or GITHUB_TOKEN. GH_REPO or GITHUB_REPOSITORY names the repository, else the
-// origin remote of the checkout does.
+// origin remote of the checkout does. SOURCE_GENERATIONS_RELEASE names the release's tag, else
+// source-generations. A published release is immutable, so a repository whose source-generations
+// release lacks a bundle names a draft release that holds it.
 import { execFileSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { assetName, dist, inputsHash, protocol, readBundle } from "./check.mjs"
 
-const RELEASE = "source-generations"
+const RELEASE = process.env.SOURCE_GENERATIONS_RELEASE || "source-generations"
 const API = "https://api.github.com"
 const pin = JSON.parse(
   readFileSync(new URL("../source.json", import.meta.url), "utf8"),
@@ -40,7 +42,7 @@ const absent = (message) => {
 }
 
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
-if (!token) throw new Error("Set GH_TOKEN or GITHUB_TOKEN to read the source-generations release")
+if (!token) throw new Error(`Set GH_TOKEN or GITHUB_TOKEN to read the ${RELEASE} release`)
 
 const repo = (() => {
   const named = process.env.GH_REPO || process.env.GITHUB_REPOSITORY
@@ -64,14 +66,16 @@ const request = async (url, accept = "application/vnd.github+json") => {
   return response
 }
 
-const release = await request(`${API}/repos/${repo}/releases/tags/${RELEASE}`)
-if (release.status === 404) {
-  // A token without access to the repository also gets 404, which is not an absent release.
-  if ((await request(`${API}/repos/${repo}`)).status === 404)
-    throw new Error(`${repo} is not readable with the given token`)
-  absent(`${repo} has no ${RELEASE} release`)
+// The release list, unlike the lookup by tag, also holds drafts.
+let id
+for (let page = 1; id === undefined; page++) {
+  const response = await request(`${API}/repos/${repo}/releases?per_page=100&page=${page}`)
+  // A token without access to the repository gets 404, which is not an absent release.
+  if (response.status === 404) throw new Error(`${repo} is not readable with the given token`)
+  const releases = await response.json()
+  if (releases.length === 0) absent(`${repo} has no ${RELEASE} release`)
+  id = releases.find((entry) => entry.tag_name === RELEASE)?.id
 }
-const { id } = await release.json()
 
 const asset = assetName
 let found
