@@ -5,8 +5,6 @@ import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
-import { asOperation, endSigningAndHandOff } from "./support/handOff"
 import { startTabBoundOperation } from "./support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
@@ -23,8 +21,6 @@ const h = vi.hoisted(() => ({
   account: { obsidionAccount: {} as unknown },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
   contracts: { contractService: {} },
-  migrate: vi.fn(),
-  fee: vi.fn(),
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { walletBalance: "0.00", balanceKnown: true },
@@ -165,9 +161,6 @@ vi.mock("../src/dev/demoFlag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/dev/demoFlag")>()),
   isDemoMode: () => h.demo,
 }))
-vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
-  runIntraRollupMigration: h.migrate,
-}))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../src/features/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/migration/freezeWatch")>()),
@@ -175,10 +168,6 @@ vi.mock("../src/features/migration/freezeWatch", async (importOriginal) => ({
     freeze.onFrozen = onFrozen
     return () => {}
   },
-}))
-vi.mock("../src/features/migration/migrationFee", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/migration/migrationFee")>()),
-  loadMigrationFee: h.fee,
 }))
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
@@ -188,7 +177,7 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../src/errors/errorModal")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../src/platform/storage/walletStorage")
-const { getOperationStore, runOperation } = await import("../src/features/operations/operations")
+const { getOperationStore } = await import("../src/features/operations/operations")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -254,11 +243,6 @@ beforeEach(() => {
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
   sessionStorage.setItem("zkm:upgrade-reopen-shown", "1")
-  // 0.1 tip, 0.3 arrival fee.
-  h.fee.mockResolvedValue({
-    relayerTip: (10n ** 17n).toString(),
-    arrivalFee: (3n * 10n ** 17n).toString(),
-  })
   h.reconcile.mockResolvedValue(undefined)
   h.live.mockResolvedValue(BOOTED_PORTAL.toLowerCase())
   h.asset.current = { tokenService: undefined, loadAssets: async () => {} }
@@ -2382,7 +2366,11 @@ describe("MigrationDetectionMount — metadata resume", () => {
       expect(continueButton()).toBeDefined()
       expect(h.runMetadata).not.toHaveBeenCalled()
       await continueStopped()
-      expect(h.runMetadata).toHaveBeenCalledTimes(1)
+      // An old version's run prepares in the user's pass, then sends in the background.
+      expect(h.runMetadata.mock.calls.map(([, options]) => options.prepareOnly)).toEqual([
+        true,
+        undefined,
+      ])
     } finally {
       saved.mockRestore()
     }
@@ -3136,25 +3124,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const text = detectedModal()?.textContent
     expect(text).toContain("What happenedA step could not finish")
     expect(text).not.toMatch(/migration|metadata/i)
-  })
-
-  // A live source is offered no more, but a run saved over one still resumes, inside the dialog. No
-  // operation holds its tab, so the note asks to keep it until every batch is sent.
-  it("resumes a run saved over a live source", async () => {
-    boot({ phase: "needsAttention", plan: "p", error: "x" })
-    h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
-      historic: [source],
-      residuals: [{ ...incomplete, tuple: source, incomplete: false, balance: 20n * 10n ** 18n }],
-      pendingWithdrawals: 0,
-    })
-    runTo(null, false)
-    await render()
-    await continueStopped()
-    expect(h.runMetadata).toHaveBeenCalledTimes(1)
-    expect(detectedModal()).not.toBeNull()
-    expect(operation()).toBeUndefined()
-    expect(detectedModal()?.textContent).toContain("Keep zk.money open")
   })
 })
 
@@ -4286,7 +4255,7 @@ const withBalance: HistoricResidualSummary = {
   incomplete: false,
 }
 
-describe("MigrationDetectionMount — moving funds", () => {
+describe("MigrationDetectionMount — residuals without the metadata flow", () => {
   beforeEach(() => {
     withTokenService()
     h.probe.mockResolvedValue({
@@ -4294,123 +4263,6 @@ describe("MigrationDetectionMount — moving funds", () => {
       residuals: [withBalance],
       pendingWithdrawals: 0,
     })
-  })
-
-  it("asks to move the balance, names the rest, and lets the user decide later", async () => {
-    await render()
-    expect(detectedModal()?.textContent).toContain("Your balance stays safe.")
-    expect(detectedModal()?.textContent).toContain("About an hour, hands-off")
-    expect(detectedModal()?.textContent).toContain("$85.00")
-    expect(detectedModal()?.textContent).toContain("1 deposit(s) in transit")
-    await act(async () => button("Maybe later")!.click())
-    expect(detectedModal()).toBeNull()
-  })
-
-  const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(10)))
-
-  it("prices the move per deployment and names what the new balance receives", async () => {
-    await render()
-    await settle()
-    const text = detectedModal()?.textContent
-    expect(text).toContain("Old version fee ~$0.10")
-    expect(text).toContain("New version fee ~$0.30")
-    expect(text).toContain("You'll receive ~$84.60")
-  })
-
-  it("shows the fee loading, and no fee at all when it could not be read", async () => {
-    h.fee.mockReturnValueOnce(new Promise(() => {}))
-    await render()
-    await settle()
-    expect(detectedModal()?.textContent).toContain("You'll receive …")
-    act(() => root.unmount())
-    root = createRoot(container)
-    client = new QueryClient()
-
-    h.fee.mockRejectedValueOnce(new Error("rpc down"))
-    await render()
-    await settle()
-    expect(detectedModal()?.textContent).not.toContain("fee")
-    expect(detectedModal()?.textContent).not.toContain("You'll receive")
-    expect(upgradeButton()?.disabled).toBe(false)
-  })
-
-  it("shows the working beat until the passkey signs, then closes as the burn runs", async () => {
-    let finish!: (record: unknown) => void
-    h.migrate.mockImplementation(
-      asOperation(() => new Promise((resolve) => (finish = resolve)), "migration"),
-    )
-    await render()
-    await startUpgrade()
-    // Before the passkey the modal says what it is doing, not a disabled button.
-    expect(detectedModal()?.textContent).toContain("Preparing transaction…")
-    await act(async () => provingProgress.emitSigningStart())
-    expect(detectedModal()?.textContent).toContain("Confirm with passkey…")
-    expect(h.migrate).toHaveBeenCalledWith(
-      expect.objectContaining({ summary: "$85.00 to the new version" }),
-    )
-
-    await endSigningAndHandOff()
-    expect(detectedModal()).toBeNull()
-
-    h.probe.mockResolvedValue({ current: withBalance.tuple, residuals: [], pendingWithdrawals: 1 })
-    await act(async () => finish({ localId: "w1" }))
-  })
-
-  it("labels the wait with the arrival's publish while it runs before the burn", async () => {
-    let published!: () => void
-    let finish!: (record: unknown) => void
-    h.migrate.mockImplementation(
-      asOperation(async () => {
-        const root = getOperationStore()
-          .list()
-          .find((r) => r.flow === "migration" && r.state === "local")!
-        await runOperation(
-          {
-            operationId: "op-arrival",
-            flow: "migration-arrival",
-            summary: "$25",
-            parent: root.operationId,
-          },
-          () => new Promise<void>((resolve) => (published = resolve)),
-        )
-        return new Promise((resolve) => (finish = resolve))
-      }, "migration"),
-    )
-    await render()
-    await startUpgrade()
-    expect(detectedModal()?.textContent).toContain("Publishing your new address")
-    await act(async () => published())
-    expect(detectedModal()?.textContent).toContain("Preparing transaction…")
-    await act(async () => finish({ localId: "w1" }))
-  })
-
-  it("reports a failure on the prompt, but not a closed passkey prompt", async () => {
-    h.migrate.mockRejectedValueOnce(new Error("fee floor moved"))
-    await render()
-    await startUpgrade()
-    expect(showReportableError).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "fee floor moved" }),
-      "migration:intra-rollup",
-    )
-    expect(upgradeButton()).toBeDefined()
-
-    vi.mocked(showReportableError).mockClear()
-    h.migrate.mockRejectedValueOnce(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
-    await startUpgrade()
-    expect(showReportableError).not.toHaveBeenCalled()
-  })
-
-  it("leaves a failure after the hand-off to the record's rows", async () => {
-    let fail!: (err: Error) => void
-    h.migrate.mockImplementation(
-      asOperation(() => new Promise((_, reject) => (fail = reject)), "migration"),
-    )
-    await render()
-    await startUpgrade()
-    await endSigningAndHandOff()
-    expect(detectedModal()).toBeNull()
-    await act(async () => fail(new Error("burn reverted")))
-    expect(showReportableError).not.toHaveBeenCalled()
   })
 
   it("turns residuals with nothing to do into a notification, not a modal", async () => {
@@ -4445,8 +4297,11 @@ describe("MigrationDetectionMount — moving funds", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(detectedModal()?.textContent).toContain("$85.00")
-    expect(detectedModal()?.textContent).not.toContain("unclaimed")
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "$85.00 on another old version · 1 deposit(s) in transit",
+      }),
+    )
   })
 
   it("lists a live source's swept deposits when it has no balance that could hold them", async () => {
@@ -4462,11 +4317,14 @@ describe("MigrationDetectionMount — moving funds", () => {
     expect(remove).not.toHaveBeenCalledWith("migration:residuals")
   })
 
-  it("lists only what can't move beside a movable balance", async () => {
+  it("lists a live balance with the rest and offers nothing to move", async () => {
     await notes.store.remove("migration:residuals")
     await render()
+    expect(detectedModal()).toBeNull()
     expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "1 deposit(s) in transit" }),
+      expect.objectContaining({
+        description: "$85.00 on another old version · 1 deposit(s) in transit",
+      }),
     )
   })
 

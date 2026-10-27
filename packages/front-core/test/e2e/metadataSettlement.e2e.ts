@@ -93,8 +93,8 @@ import {
   createPasskeyUsers,
   FROZEN_NOTES,
   prepareFrozenMetadataSource,
+  type SourceChain,
 } from "./metadataMigration/frozenSource"
-import type { SourceChain } from "./metadataMigration/liveSource"
 import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/v5Source"
 
 /**
@@ -105,20 +105,20 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  *
  * `compatible` keeps the destination record; `absent` starts from an empty destination registry. `subscribed-first` is
  * `compatible` with the wallet's deposit-address ledger subscribing the account on the registered rail first, while the
- * run waits its turn on the prover to send its own subscription. `frozen-source`
- * freezes a second portal on the same rollup once its two notes and an unspent deposit are proven, and before a
- * checkpoint absorbs one more deposit; it spends the first deposit on L2 after the freeze. A frozen source moves only
- * funds: the destination deploys a migration executor for it, and after the record update a funds-only run refunds
- * the notes, each deposit, and the unprocessed one through the L1 Inbox, each straight into the destination portal as
- * a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
- * `frozen-deposits` freezes a portal holding only deposits.
+ * run waits its turn on the prover to send its own subscription.
+ *
+ * `two-rollup-frozen` freezes a portal on another rollup once its two notes and an unspent deposit are proven, and
+ * before a checkpoint absorbs one more deposit; it spends the first deposit on L2 after the freeze. A frozen source
+ * moves only funds: the destination deploys a migration executor for it, and after the record update a funds-only run
+ * refunds the notes, each deposit, and the unprocessed one through the L1 Inbox, each straight into the destination
+ * portal as a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
+ * `two-rollup-deposits` freezes a portal holding only deposits.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
- * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`, or with
- * `METADATA_FROZEN_SOURCE=1` for the frozen-source case after `pnpm --filter @obsidion/oxide-build
- * build:refund-circuits`. `two-rollup-frozen` puts that frozen portal on another rollup: set `METADATA_SOURCE_NODE_URL`
- * to the source rollup's node, and `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's, two local
- * networks on one anvil (`destinationRollup.sh` in sandbox-env).
+ * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`. The two-rollup modes need
+ * `pnpm --filter @obsidion/oxide-build build:refund-circuits` and two local networks on one anvil
+ * (`destinationRollup.sh` in sandbox-env): set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and
+ * `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's.
  *
  * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
  * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@obsidion/generation-v5`, built or fetched) reads
@@ -129,11 +129,9 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
 
 const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
 const MODES = SOURCE_NODE_URL
-  ? (["two-rollup-frozen"] as const)
+  ? (["two-rollup-frozen", "two-rollup-deposits"] as const)
   : process.env.METADATA_V5_SOURCE === "1"
   ? (["v5-frozen"] as const)
-  : process.env.METADATA_FROZEN_SOURCE === "1"
-  ? (["frozen-source", "frozen-deposits"] as const)
   : (["compatible", "absent", "subscribed-first"] as const)
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
@@ -186,8 +184,7 @@ describe("metadata migration through the real relayer", () => {
       const { wallet, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
       const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
       const admin = accounts[0]!
-      const sourceChain =
-        mode === "two-rollup-frozen" ? await sourceRollupChain(SOURCE_NODE_URL!) : undefined
+      const sourceChain = SOURCE_NODE_URL ? await sourceRollupChain(SOURCE_NODE_URL) : undefined
       sourceWallet = sourceChain?.wallet
       // One secret and passkey set: the account on the destination and on a fresh device, and its own address on
       // Aztec v5.
@@ -198,7 +195,7 @@ describe("metadata migration through the real relayer", () => {
       }
       const v5Keys = mode === "v5-frozen" ? keys : undefined
       const [user, sourceUser] =
-        mode === "frozen-source" || mode === "frozen-deposits" || sourceChain || v5Keys
+        sourceChain || v5Keys
           ? await createPasskeyUsers(sourceChain ? [sandbox, sourceChain] : [sandbox], keys)
           : [
               await wallet.createObsidionAccount(
@@ -317,14 +314,13 @@ describe("metadata migration through the real relayer", () => {
         setItem: async (key: string, value: string) => writeFile(file(key), value),
       }
       const frozenSource =
-        mode === "frozen-source" || mode === "frozen-deposits" || sourceChain
-          ? await prepareFrozenMetadataSource(
-              sandbox,
-              sourceUser ?? user,
-              sourceChain,
-              mode === "frozen-deposits" ? "deposits" : "notes",
-            )
-          : undefined
+        sourceChain &&
+        (await prepareFrozenMetadataSource(
+          sandbox,
+          sourceUser!,
+          sourceChain,
+          mode === "two-rollup-deposits" ? "deposits" : "notes",
+        ))
       if (v5Keys) v5Source = await prepareV5FrozenSource(sandbox, v5Keys)
       const frozenFunds = frozenSource ?? v5Source
       // A frozen source moves only through its destination's migration executor: the destination
@@ -369,7 +365,7 @@ describe("metadata migration through the real relayer", () => {
       if (frozenSource) {
         expect(await frozenSource.portal.isFrozen()).toBe(true)
         expect(frozenSource.notes.map(({ note }) => note.amount.toBigInt()).sort()).toEqual(
-          mode === "frozen-deposits" ? [] : [...FROZEN_NOTES].sort(),
+          mode === "two-rollup-deposits" ? [] : [...FROZEN_NOTES].sort(),
         )
         sourceOptions = {
           ...context,
@@ -397,7 +393,7 @@ describe("metadata migration through the real relayer", () => {
           : createLocalMetadataMigrationSource({
               ...sourceOptions!,
               teeSigner: frozenSource!.signer,
-              sourceChain: sourceChain && { wallet: sourceChain.wallet, account: sourceUser! },
+              sourceChain: { wallet: sourceChain!.wallet, account: sourceUser! },
               depositDescriptors: async () => frozenSource!.descriptors,
               destinationDeployment: feature!.deployment,
             })
@@ -701,8 +697,8 @@ describe("metadata migration through the real relayer", () => {
           expect(
             await frozenSourceSummary({
               client: publicClient,
-              wallet: sourceChain?.wallet ?? wallet,
-              account: sourceUser ?? user,
+              wallet: sourceChain!.wallet,
+              account: sourceUser!,
               tuple: frozenSource.tuple,
               depositDescriptors: async () => frozenSource.descriptors,
             }),

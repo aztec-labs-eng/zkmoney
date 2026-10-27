@@ -15,7 +15,6 @@
     "test:e2e:reorg": "vitest run -c vitest.e2e.config.ts test/e2e/reorgSandbox.e2e.ts",
     "test:e2e:requests": "vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts",
     "test:e2e:transfer-scan": "vitest run -c vitest.e2e.config.ts test/e2e/webWalletTransferScan.e2e.ts",
-    "test:e2e:metadata-bootstrap": "vitest run -c vitest.e2e.config.ts test/e2e/metadataBootstrap.e2e.ts",
     "test:e2e:metadata-settlement": "vitest run -c vitest.e2e.config.ts test/e2e/metadataSettlement.e2e.ts",
     "test:e2e:v5-reads": "vitest run -c vitest.e2e.config.ts test/e2e/v5FrozenReads.e2e.ts",
     "test:e2e:sipa-rows": "vitest run -c vitest.e2e.config.ts test/e2e/sipaRowSweeps.e2e.ts",
