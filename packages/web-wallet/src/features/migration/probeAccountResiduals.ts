@@ -8,7 +8,6 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
-  AppNotificationStore,
   bootPriority,
   type CheckSpent,
   deploymentScanRange,
@@ -16,7 +15,6 @@ import {
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   retiredDatabaseOf,
-  TransactionStorage,
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
@@ -38,6 +36,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { session } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -54,13 +53,13 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const transactions = TransactionStorage.get(webStorage)
+  const { activity, notifications } = session()
   return {
-    transactions,
+    activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
-      notificationStore: AppNotificationStore.get(webStorage),
-      accountTransactions: () => transactions.getTransactions(),
+      notifications,
+      accountTransactions: async () => activity.rows.get(),
       checkSpent,
       ownsStorage: () => getActiveStorageId() === storageId,
     }),
@@ -138,13 +137,23 @@ export async function probeAccountResiduals(
   chainTimeUnknown: boolean
 } | null> {
   const config = getConfig()
+  // A previous generation whose profile boot could not read is missing from the config, so its
+  // sources would read as no history too. Only a reload reads its profile again.
+  const unread = config.sourceRollupIssues ?? []
+  if (unread.length)
+    throw new ManifestUnavailableError(
+      new Error(
+        `previous-generation profile unread: ${unread
+          .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
+          .join(", ")}`,
+      ),
+    )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
   const storageId = getActiveStorageId()
+  // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
-    // Under-report; next boot retries.
-    console.warn("[migration] another generation's manifest failed to load:", error)
-    return []
+    throw new ManifestUnavailableError(error)
   })
   const savings = await getSavingsTuple(config).catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
@@ -183,7 +192,7 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { transactions, pendingPaylinks } = pendingPaylinkService(storageId)
+  const { activity, pendingPaylinks } = pendingPaylinkService(storageId)
   const chainSec = await chainSeconds(wallet)
   const msk = await getAuthService().getSecretKey()
   if (!msk || !storageId) {
@@ -208,7 +217,7 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: await transactions.getTransactions(),
+    rows: activity.rows.get(),
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)

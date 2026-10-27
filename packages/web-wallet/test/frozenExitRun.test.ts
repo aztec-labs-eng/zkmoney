@@ -99,7 +99,7 @@ describe("the frozen-portal exit", () => {
 
   it("counts a note above the portal's cap as not yet withdrawable", async () => {
     const { runtime } = frozenPortal({ a: 1n, big: 5_000n })
-    expect(await frozenExitSummary(runtime as never)).toEqual({
+    expect(frozenExitSummary(await runtime.candidates({ fresh: true }))).toEqual({
       refundable: 1n,
       links: 0n,
       waiting: 5_009n,
@@ -117,7 +117,7 @@ describe("the frozen-portal exit", () => {
         { id: "l", amount: "4", kind: "escrow-note" as never },
       ],
     })
-    expect(await frozenExitSummary(runtime as never)).toEqual({
+    expect(frozenExitSummary(await runtime.candidates({ fresh: true }))).toEqual({
       refundable: 5n,
       links: 4n,
       waiting: 0n,

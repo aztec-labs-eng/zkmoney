@@ -14,6 +14,8 @@ export interface OldVersionRefund {
   /** What it sends, net of the relayer's tip, in 18-decimal USD. */
   usd: string
   l2TxHash: string
+  /** When its broadcast was sent. */
+  sentAt?: number
   /** Set once the portal ran it. */
   l1TxHash?: string
   /** Its broadcast was dropped or reverted on L2, so it never runs and its funds stay to retry. */

@@ -283,15 +283,16 @@ describe("resolveProfileConfig — refusals", () => {
     expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
   })
 
-  it("refuses a mainnet manifest off the profile's pinned sha", async () => {
+  it("boots with a mainnet manifest off the profile's recorded SHA", async () => {
     const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
     const manifest = oxideManifest({ entry: { chainId: "1", gitSha: "f".repeat(40) } })
 
-    await expect(
-      resolveProfileConfig(env({ NETWORK: "mainnet" }), {
-        fetchImpl: bothDocuments(profile, manifest),
-      }),
-    ).rejects.toThrow(/same-sha/)
+    const config = await resolveProfileConfig(env({ NETWORK: "mainnet" }), {
+      fetchImpl: bothDocuments(profile, manifest),
+    })
+
+    expect(config.chainId).toBe(1n)
+    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
   })
 
   it("refuses a profile whose network disagrees with NETWORK", async () => {

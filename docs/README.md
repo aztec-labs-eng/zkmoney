@@ -92,6 +92,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
+| `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
 
 ## Historical retired bridge stack
 

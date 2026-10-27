@@ -6,13 +6,14 @@
  * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
  */
 
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   fetchSipaResolverOperators,
   fetchHistoricalSipaResolverOperators,
   readAccountResolution,
+  resetResolverOperatorHistoryForTests,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
@@ -338,8 +339,14 @@ describe("readAccountResolution", () => {
 })
 
 describe("historical resolver senders", () => {
-  const record = (owner: string, sender: string, table = TABLE_LIVE) => ({
+  beforeEach(() => {
+    readHistory.mockReset()
+    resetResolverOperatorHistoryForTests()
+  })
+
+  const record = (owner: string, sender: string, table = TABLE_LIVE, blockNumber = 0n) => ({
     owner,
+    blockNumber,
     entry: {
       l2Address: sender,
       oxidePortal: table,
@@ -379,6 +386,7 @@ describe("historical resolver senders", () => {
     await expect(
       fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, policy),
     ).rejects.toThrow(/anti-squatter/)
+    resetResolverOperatorHistoryForTests()
     readHistory.mockResolvedValue([record(OWNER_LIVE, L2_LIVE), record(OWNER_LIVE, L2_STALE)])
     const records = await fetchHistoricalSipaResolverOperators(
       {} as PublicClient,
@@ -387,5 +395,49 @@ describe("historical resolver senders", () => {
       policy,
     )
     expect(records.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
+  })
+
+  it("reads a registry's history once, then only the blocks past it", async () => {
+    readHistory.mockResolvedValueOnce([record(OWNER_LIVE, L2_LIVE, TABLE_LIVE, RANGE.fromBlock)])
+    const read = (toBlock: bigint) =>
+      fetchHistoricalSipaResolverOperators(
+        {} as PublicClient,
+        METADATA_REGISTRY,
+        { ...RANGE, toBlock },
+        manifest,
+      )
+    await Promise.all([read(RANGE.toBlock), read(RANGE.toBlock)])
+    expect(readHistory).toHaveBeenCalledTimes(1)
+
+    readHistory.mockResolvedValueOnce([
+      record(OWNER_LIVE, L2_STALE, TABLE_LIVE, RANGE.toBlock + 5n),
+    ])
+    const later = await read(RANGE.toBlock + 10n)
+    expect(readHistory).toHaveBeenCalledTimes(2)
+    expect(readHistory.mock.calls[1][2]).toEqual({
+      fromBlock: RANGE.toBlock + 1n - 128n,
+      toBlock: RANGE.toBlock + 10n,
+    })
+    expect(later.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
+    // An earlier head reads nothing and sees only what it covers.
+    expect((await read(RANGE.toBlock)).map(({ l2Address }) => l2Address)).toEqual([L2_LIVE])
+    expect(readHistory).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps the history read so far when a later read fails", async () => {
+    readHistory.mockResolvedValueOnce([record(OWNER_LIVE, L2_LIVE, TABLE_LIVE, RANGE.fromBlock)])
+    const read = (toBlock: bigint) =>
+      fetchHistoricalSipaResolverOperators(
+        {} as PublicClient,
+        METADATA_REGISTRY,
+        { ...RANGE, toBlock },
+        manifest,
+      )
+    await read(RANGE.toBlock)
+    readHistory.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(read(RANGE.toBlock + 10n)).rejects.toThrow("rpc down")
+    readHistory.mockResolvedValueOnce([])
+    await read(RANGE.toBlock + 10n)
+    expect(readHistory.mock.calls[2][2].fromBlock).toBe(RANGE.toBlock + 1n - 128n)
   })
 })

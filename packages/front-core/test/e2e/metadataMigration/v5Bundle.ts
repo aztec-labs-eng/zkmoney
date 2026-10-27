@@ -44,7 +44,10 @@ function assertBundleProtocol() {
  * The source's node, the L1 and the enclave are proxied under the same origin, so the page needs no
  * CORS from servers that a test starts.
  */
-async function serveBundle(upstreams: Record<string, string>): Promise<Server> {
+async function serveBundle(
+  upstreams: Record<string, string>,
+  failing?: () => string | undefined,
+): Promise<Server> {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname
     const route = Object.keys(upstreams).find(
@@ -53,6 +56,7 @@ async function serveBundle(upstreams: Record<string, string>): Promise<Server> {
     try {
       if (route) {
         const body = req.method === "POST" ? await readBody(req) : undefined
+        if (failing?.() === route) return res.writeHead(503).end("injected outage")
         const upstream = await fetch(upstreams[route]! + path.slice(route.length), {
           method: req.method,
           headers: { "content-type": req.headers["content-type"] ?? "application/json" },
@@ -114,11 +118,17 @@ export async function startV5Bundle(o: {
 }) {
   assertBundleProtocol()
   const enclave = new URL(o.enclaveUrl)
-  const server = await serveBundle({
-    "/node": o.nodeUrl,
-    "/l1": o.l1RpcUrl,
-    "/enclave": enclave.origin,
-  })
+  const reads = new BundleReads()
+  // A proxied route that answers 503 while set.
+  let outage: string | undefined
+  const server = await serveBundle(
+    {
+      "/node": o.nodeUrl,
+      "/l1": o.l1RpcUrl,
+      "/enclave": enclave.origin,
+    },
+    () => outage,
+  )
   const { port } = server.address() as { port: number }
   const origin = `http://127.0.0.1:${port}`
   let browser: Browser | undefined
@@ -128,6 +138,7 @@ export async function startV5Bundle(o: {
     page.setDefaultTimeout(30 * 60_000)
     page.on("pageerror", (error) => console.error(`[v5 page] ${error.message}`))
     page.on("console", (message) => {
+      reads.log(message.text())
       if (message.type() === "error") console.error(`[v5 page] ${message.text()}`)
     })
     await page.exposeFunction("v5Sign", async (challenge: string) => {
@@ -149,6 +160,12 @@ export async function startV5Bundle(o: {
     })
 
     return {
+      /** The PXE simulations since the last `reads.reset()`, by function selector. */
+      reads,
+      /** Fails every call through `route` (`/node`, `/l1`) until called with `undefined`. */
+      outage: (route: string | undefined) => {
+        outage = route
+      },
       aztecVersion: () =>
         page.evaluate(() => (globalThis as PageWindow).v5.module.aztecVersion as string),
       accountAddress: (params: { secretKey: string; network: string; contracts: unknown }) =>
@@ -266,3 +283,21 @@ export async function startV5Bundle(o: {
 }
 
 export type V5Bundle = Awaited<ReturnType<typeof startV5Bundle>>
+
+/** Counts the v5 PXE's simulations by function selector, from its console log. */
+export class BundleReads {
+  bySelector = new Map<string, number>()
+
+  reset() {
+    this.bySelector.clear()
+  }
+
+  log(text: string) {
+    const selector = /Simulating transaction execution request to (0x[0-9a-f]{8})/.exec(text)?.[1]
+    if (selector) this.bySelector.set(selector, (this.bySelector.get(selector) ?? 0) + 1)
+  }
+
+  count(selectors: string[]) {
+    return selectors.reduce((sum, selector) => sum + (this.bySelector.get(selector) ?? 0), 0)
+  }
+}

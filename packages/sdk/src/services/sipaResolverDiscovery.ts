@@ -212,6 +212,51 @@ export function selectManifestResolverOperator(
   return candidates[0]!
 }
 
+type OperatorHistory = Awaited<ReturnType<typeof readResolverOperatorHistory>>
+
+/** Blocks re-read below the cursor, so a reorged log is replaced. */
+const HISTORY_REORG_OVERLAP_BLOCKS = 128n
+
+/** The operator history read so far, by chain, registry and start block: its logs and the block they run to. */
+const operatorHistories = new Map<string, Promise<{ logs: OperatorHistory; through: bigint }>>()
+
+export function resetResolverOperatorHistoryForTests(): void {
+  operatorHistories.clear()
+}
+
+/**
+ * The registry's operator history over `range`. Each session reads a registry's history once and then only the blocks
+ * past what it read, so every scan of one deployment shares one read.
+ */
+function operatorHistory(
+  publicClient: PublicClient,
+  registry: Address,
+  range: { fromBlock: bigint; toBlock: bigint },
+): Promise<OperatorHistory> {
+  const key = `${publicClient.chain?.id ?? "?"}:${registry.toLowerCase()}:${range.fromBlock}`
+  const known = operatorHistories.get(key)
+  const read = (async () => {
+    const cached = await known?.catch(() => undefined)
+    if (cached && cached.through >= range.toBlock) return cached
+    const overlap = cached ? cached.through + 1n - HISTORY_REORG_OVERLAP_BLOCKS : range.fromBlock
+    const fromBlock = overlap > range.fromBlock ? overlap : range.fromBlock
+    const fresh = await readResolverOperatorHistory(publicClient, registry, {
+      fromBlock,
+      toBlock: range.toBlock,
+    })
+    const kept = cached?.logs.filter((log) => log.blockNumber < fromBlock) ?? []
+    return { logs: [...kept, ...fresh], through: range.toBlock }
+  })()
+  operatorHistories.set(key, read)
+  // A failed read keeps what was read before it.
+  read.catch(() => {
+    if (operatorHistories.get(key) !== read) return
+    if (known) operatorHistories.set(key, known)
+    else operatorHistories.delete(key)
+  })
+  return read.then(({ logs }) => logs.filter((log) => log.blockNumber <= range.toBlock))
+}
+
 /** Historical senders for one deployment, including rotations by its selected operator. */
 export async function fetchHistoricalSipaResolverOperators(
   publicClient: PublicClient,
@@ -219,7 +264,7 @@ export async function fetchHistoricalSipaResolverOperators(
   range: { fromBlock: bigint; toBlock: bigint },
   manifest: Parameters<typeof selectManifestResolverOperator>[1],
 ): Promise<SipaResolverOperatorRecord[]> {
-  const history = await readResolverOperatorHistory(publicClient, accountMetadataRegistry, range)
+  const history = await operatorHistory(publicClient, accountMetadataRegistry, range)
   const records = history
     .map(({ owner, entry }) => ({
       owner,

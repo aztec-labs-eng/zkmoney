@@ -1,24 +1,19 @@
 /**
  * The record of each "Withdraw to Ethereum" run from old versions. Activity and the bell show it,
  * pending until the old portals ran every refund or L2 dropped its broadcast. A closed tab resumes
- * the check wherever Activity renders.
+ * the check in the wallet runtime.
  */
-import { useEffect, useMemo } from "react"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import {
-  AppNotificationStore,
   OldVersionWithdrawalStorage,
-  useAztecContext,
-  useCachedRecords,
+  SWAP_STUCK_THRESHOLD_MS,
   type BroadcastTxState,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core"
-import { broadcastState } from "../broadcasts/broadcastState"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 let store: OldVersionWithdrawalStorage | undefined
@@ -39,33 +34,24 @@ export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
     ),
   )
 
-const BELL = {
-  sending: { title: "Withdrawing to Ethereum", icon: "arrow.up.right", severity: "info" },
-  done: { title: "Withdrawn to Ethereum", icon: "checkmark.circle.fill", severity: "success" },
-  failed: { title: "Withdrawal didn't go through", icon: "xmark.circle.fill", severity: "error" },
-} as const
+// The record a zk.money run in this tab is still sending.
+let producing: string | undefined
 
-/** The bell's entry for `record`: pending while it sends, then done or failed. */
-export async function notifyOldVersionWithdrawal(record: OldVersionWithdrawal) {
-  const notifications = AppNotificationStore.get(webStorage)
-  await notifications.load()
-  const bell = BELL[record.phase]
-  await notifications.upsert({
-    id: `old-version-withdrawal:${record.id}`,
-    sourceId: record.id,
-    producer: "withdraw",
-    domain: "transaction",
-    title: bell.title,
-    description:
-      record.phase === "failed"
-        ? "Nothing moved. You can withdraw again."
-        : `${usdAtomicFloor(withdrawalSent(record))} to ${shortL1Addr(record.to)}`,
-    timestampMs: record.phase === "sending" ? record.startTime : Date.now(),
-    systemIcon: bell.icon,
-    severity: bell.severity,
-    pending: record.phase === "sending",
-    target: { type: "withdraw.oldVersion", id: record.id },
-  })
+export function setProducingOldVersionWithdrawal(id: string | undefined) {
+  producing = id
+}
+
+/**
+ * The refund the user may send themselves: the first one no relayer ran within the wait a swap gets
+ * before Run swap manually. A refund needs no L2 network proof, so its relayer runs it once its
+ * broadcast lands.
+ */
+export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.now()) {
+  if (record.phase !== "sending" || record.id === producing) return undefined
+  return record.refunds.find(
+    (r) =>
+      !r.l1TxHash && !r.dropped && now - (r.sentAt ?? record.startTime) >= SWAP_STUCK_THRESHOLD_MS,
+  )
 }
 
 const LOG_RANGE = 10_000n
@@ -121,43 +107,48 @@ export async function settleOldVersionWithdrawal(
         checked.set(refund.l2TxHash, { dropped: true })
     }),
   )
-  const next = await records.update(id, (latest) => {
-    const refunds = latest.refunds.map((refund) => ({ ...refund, ...checked.get(refund.l2TxHash) }))
-    const open = !latest.allSent || refunds.some((refund) => !refund.l1TxHash && !refund.dropped)
-    return {
+  const next = await records.update(id, (latest) =>
+    withPhase({
       ...latest,
-      refunds,
-      phase: open ? "sending" : refunds.some((refund) => refund.l1TxHash) ? "done" : "failed",
-    }
-  })
-  if (next && next.phase !== "sending") await notifyOldVersionWithdrawal(next)
+      // A refund saved as run since the read stays run.
+      refunds: latest.refunds.map((refund) =>
+        refund.l1TxHash ? refund : { ...refund, ...checked.get(refund.l2TxHash) },
+      ),
+    }),
+  )
   return next
 }
 
-const POLL_MS = 15_000
+function withPhase(record: OldVersionWithdrawal): OldVersionWithdrawal {
+  const { refunds } = record
+  const open = !record.allSent || refunds.some((refund) => !refund.l1TxHash && !refund.dropped)
+  return {
+    ...record,
+    phase: open ? "sending" : refunds.some((refund) => refund.l1TxHash) ? "done" : "failed",
+  }
+}
 
-/** The records, newest first. While one is sending, it checks L1 for its refunds. */
-export function useOldVersionWithdrawals() {
-  const { records, hydrated } = useCachedRecords(useMemo(getOldVersionWithdrawalStore, []))
-  const { obsidionWallet } = useAztecContext()
-  const sending = records
-    .filter((r) => r.phase === "sending")
-    .map((r) => r.id)
-    .join(",")
-  useEffect(() => {
-    if (!sending) return
-    const check = () =>
-      sending
-        .split(",")
-        .forEach((id) =>
-          settleOldVersionWithdrawal(
-            id,
-            obsidionWallet ? (hash) => broadcastState(obsidionWallet, hash) : undefined,
-          ).catch((e) => console.warn("[withdraw] old-version refund check failed", e)),
-        )
-    check()
-    const timer = setInterval(check, POLL_MS)
-    return () => clearInterval(timer)
-  }, [sending, obsidionWallet])
-  return { records, hydrated }
+/**
+ * Saves the refund the user sent themselves as run, whatever L2 made of its broadcast. No run sends
+ * the record anymore, since the offer skips one that does, so no refund joins it after this.
+ */
+export async function noteSelfRefunded(
+  id: string,
+  refund: OldVersionWithdrawal["refunds"][number],
+  l1TxHash: Hex,
+) {
+  const records = getOldVersionWithdrawalStore()
+  await records.load()
+  const to = records.get(id)?.to as Address | undefined
+  if (to) await noteRefundedSavingsMoves(refund.deposits ?? [], to, l1TxHash)
+  const next = await records.update(id, (latest) =>
+    withPhase({
+      ...latest,
+      allSent: true,
+      refunds: latest.refunds.map((r) =>
+        r.l2TxHash === refund.l2TxHash ? { ...r, l1TxHash, dropped: undefined } : r,
+      ),
+    }),
+  )
+  return next
 }

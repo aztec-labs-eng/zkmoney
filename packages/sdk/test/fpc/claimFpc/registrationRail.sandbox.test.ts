@@ -28,6 +28,8 @@ import {
 import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { claimFpcRegistrationSubscribed } from "../../../src/services/migrationBootstrap.js"
+import { bootstrapKeyProof } from "../../../src/feePaymentMethod/bootstrapKeyWitness.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
   fixtureVkeyHash,
@@ -64,6 +66,11 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
 } from "../../../src/services/paylink/paylinkKeys.js"
+import {
+  linkAnnounceInteraction,
+  LinkKind,
+  randomLinkKey,
+} from "../../../src/services/linkLocator/linkLocator.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
@@ -271,6 +278,49 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
+      "onboards a user whose first batch is a request link's announce",
+      async () => {
+        // The wallet's first short request link from an account with no subscription yet.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const innerCalls = (
+          await (
+            await linkAnnounceInteraction(
+              wallet,
+              contractService,
+              LinkKind.Request,
+              randomLinkKey(),
+              new TextEncoder().encode("a synthetic request packet"),
+            )
+          ).request()
+        ).calls
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = "subscribe[registration,link_locator.announce]"
+        await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
       "admits one key on both registration-gated rails from one message, then refuses a repeat on either",
       async () => {
         // The gate never consumes the message, so the same leaf admits this key on each
@@ -291,8 +341,20 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             }),
             sendOptsFor(account, rail),
           )
+        // The wallet reads each rail's subscription from chain by the key alone.
+        const subscribed = (rail: ClaimFpcRailPolicy) =>
+          claimFpcRegistrationSubscribed(
+            wallet.node,
+            fpc.fpcAddress,
+            bootstrapKeyProof(BigInt(registrant.bootstrapPk)).keyWitness,
+            rail.railId,
+          )
+        expect(await subscribed(messageRail)).toBe(false)
         await subscribe(messageRail, (await freshFundedUser()).account)
+        expect(await subscribed(messageRail)).toBe(true)
+        expect(await subscribed(messageRailAlt)).toBe(false)
         await subscribe(messageRailAlt, (await freshFundedUser()).account)
+        expect(await subscribed(messageRailAlt)).toBe(true)
         await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow()
         await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow()
       },

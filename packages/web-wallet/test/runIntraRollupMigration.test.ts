@@ -3,12 +3,12 @@
  * The migration spends on a retired deployment, so its sponsor leg must name that deployment. A
  * leg built against the live deployment selects the live ClaimFPC, whose gate reads a registry
  * that holds nothing for the historic account. The tab runs the exit half only: it publishes the
- * arrival, then burns through the shared `runBurn`, and the burn lands on a withdrawal record,
- * stamped at submit, with nothing after it waiting here.
+ * arrival, then burns through the shared `runBurn`, and the burn lands on a withdrawal record that
+ * holds its hash before the node takes it, with nothing after it waiting here.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { WithdrawalStorage } from "@obsidion/front-core"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { sendLikeTheWallet, type WalletSendOptions } from "./support/submitBoundary"
 
 const h = vi.hoisted(() => ({
   broadcastResolvedSipa: vi.fn(async () => {}),
@@ -83,9 +83,14 @@ vi.mock("../src/features/operations/operations", async (importOriginal) => ({
 }))
 
 const memory = new Map<string, string>()
+/** A value the storage refuses to save. */
+let refused: string | undefined
 const store = WithdrawalStorage.get({
   getItem: async (k: string) => memory.get(k) ?? null,
-  setItem: async (k: string, v: string) => void memory.set(k, v),
+  setItem: async (k: string, v: string) => {
+    if (refused && v.includes(refused)) throw new Error("quota exceeded")
+    memory.set(k, v)
+  },
   removeItem: async (k: string) => void memory.delete(k),
   clear: async () => memory.clear(),
 } as never)
@@ -134,6 +139,7 @@ const MINED = { burnTxHash: BURN, burnBlockNumber: 7, grossAmount: 85n * 10n ** 
 describe("runIntraRollupMigration", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    refused = undefined
     await store.clearAll()
     h.historicTokenContext.mockResolvedValue({
       tokenService: {
@@ -234,19 +240,19 @@ describe("runIntraRollupMigration", () => {
     })
   })
 
-  it("puts the burn on a withdrawal record, stamped at submit, and waits for nothing after it", async () => {
-    let atSubmit: unknown
-    h.burn.mockImplementation(async (_prepared: unknown, args: { operationId: string }) => {
+  it("puts the burn on a withdrawal record that holds its hash when the node takes it", async () => {
+    let heldAtNode: boolean | undefined
+    h.burn.mockImplementation(async (_prepared: unknown, args: WalletSendOptions) => {
       expect(store.list()[0]).toMatchObject({ phase: "submitting", recipient: SIPA })
-      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId, BURN)
-      await new Promise((r) => setTimeout(r, 0))
-      atSubmit = store.list()[0]?.l2TxHash
+      await sendLikeTheWallet(args, BURN, () => {
+        heldAtNode = [...memory.values()].some((v) => v.includes(BURN))
+      })
       return MINED
     })
 
     const record = await run()
 
-    expect(atSubmit).toBe(BURN)
+    expect(heldAtNode).toBe(true)
     expect(record).toMatchObject({
       phase: "l2_mined",
       l2TxHash: BURN,
@@ -257,9 +263,22 @@ describe("runIntraRollupMigration", () => {
     expect(h.migrate).not.toHaveBeenCalled()
   })
 
+  it("sends nothing when the burn's hash cannot be saved, and fails the record", async () => {
+    refused = BURN
+    const node = vi.fn()
+    h.burn.mockImplementation(async (_prepared: unknown, args: WalletSendOptions) => {
+      await sendLikeTheWallet(args, BURN, node)
+      return MINED
+    })
+    await expect(run()).rejects.toThrow("quota exceeded")
+    expect(node).not.toHaveBeenCalled()
+    expect(h.leaveToChain).not.toHaveBeenCalled()
+    expect(store.list()[0]?.phase).toBe("failed")
+  })
+
   it("leaves a burn that reached the node to the chain", async () => {
-    h.burn.mockImplementation(async (_prepared: unknown, args: { operationId: string }) => {
-      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId, BURN)
+    h.burn.mockImplementation(async (_prepared: unknown, args: WalletSendOptions) => {
+      await sendLikeTheWallet(args, BURN, () => {})
       throw new Error("fetch failed")
     })
     const record = await run()

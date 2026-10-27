@@ -110,7 +110,7 @@ export interface HistoricResidualDeps {
   publicClient: PublicClient
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
-  rows: Transaction[]
+  rows: readonly Transaction[]
   /** What a frozen portal can still refund, or `undefined` while it is live. */
   frozenSource?(
     tuple: OxideEnvTuple,

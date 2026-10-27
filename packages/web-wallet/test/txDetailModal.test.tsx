@@ -26,7 +26,9 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/lib/explorer", () => ({
   l1TxUrl: () => null,
   l1AddressUrl: () => null,
-  l2TxUrl: (_n: string, _u: string, hash: string) => `https://l2.example/tx/${hash}`,
+}))
+vi.mock("../src/ui/useL2TxUrl", () => ({
+  useL2TxUrl: () => (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
@@ -176,6 +178,14 @@ describe("TxDetailModal", () => {
     await act(async () => seeAll()!.click())
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.navigate).toHaveBeenCalledWith("/contacts/pleaswork")
+  })
+
+  it("an unknown sender opens the conversation for its address", async () => {
+    const address = "0x" + "2d".repeat(32)
+    await show(<TxDetailModal row={{ ...plain, counterpartyAddress: address }} onClose={vi.fn()} />)
+
+    await act(async () => seeAll()!.click())
+    expect(h.navigate).toHaveBeenCalledWith(`/contacts/${address}`)
   })
 
   it("inside that contact's chat: the row's own note, no See all", async () => {

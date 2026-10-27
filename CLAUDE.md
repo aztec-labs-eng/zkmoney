@@ -47,6 +47,12 @@ When adding or moving tests:
 
 Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
 
+## Workflow rule: the web wallet refactor
+
+The wallet is being refactored in place, one vertical slice at a time ([plan](./docs/proposals/web-wallet-rewrite.md#10-in-place-refactor-path-recommended-2026-10-22)). Every prompt or change that builds a slice starts from [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md): its architecture rules, the invariants that must survive, the test policy and the stop-and-report cases.
+
+Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules.
+
 ## Workflow rule: public wallet export
 
 The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
@@ -108,6 +114,7 @@ pnpm build:tooling         # Build the L2 deployer and sandbox tooling with thei
 pnpm build:packages        # Build every workspace package
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
+ENABLE_NIX=1 pnpm build-contracts  # The same, compiling the contracts with Nix in Docker; setting NIMBUS_CACHE adds that Nimbus cache; development machines only (docs/conventions/noir-nix-build.md)
 pnpm codegen               # Re-run codegen alone
 ```
 
@@ -192,6 +199,7 @@ packages/
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
+  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor. Dev dependency of each package with migrated code.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
@@ -236,16 +244,29 @@ interaction, or deploys contracts. **Calling an Aztec NODE (`createAztecNodeClie
 The distinction is: do you call a contract method, or do you query the node RPC? Only the former
 earns you sdk. Depends on contracts (and therefore core).
 
-**4. `@obsidion/front-core`** — Persistence (storage classes, `IStorageAdapter`), non-contract
-business logic, HTTP services (relayer, gateway), in-memory aggregators, pure data transforms,
-domain services that don't call contracts, and React contexts/hooks built on those. Anything you'd
-want to share between wallet fronts belongs here. Depends on sdk for on-chain types and a few
-utility entry points; never originates a contract method call of its own.
+**4. `@obsidion/front-core`** — The wallet engine: persistence, non-contract business logic, HTTP
+services (relayer, gateway), pure data transforms and domain services that don't call contracts.
+Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
+call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
+`derived`, `batch`, the catch-up flag, the ticking `clock`, persistent stores over a sync `KvStore`,
+error codes, and the task runtime `startRuntime`), the domain stores built on them (`balances`,
+read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
+only through `requestTransition`), and the pure
+selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
+`selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
+inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
+a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+hooks and mounts still here predate that; new view code reads engine state through
+`useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
 **5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
 browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
 React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here.
+imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
+`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
+them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
+and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
@@ -332,8 +353,9 @@ never the reverse.
 - `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
   (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
   not contract interaction — it stays in front-core.
-- `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
-  unified subscribe-able list. Pure orchestration over storage.
+- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
+  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
+  over records, node-tested.
 
 **Belongs in `sdk`:**
 
@@ -364,8 +386,9 @@ never the reverse.
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date
    this rule and haven't migrated yet.)
 
-4. **A React hook is colocated with its source of truth.** A hook over `front-core` storage lives in
-   front-core. A hook over a browser-only adapter lives in `web-wallet/src/`.
+4. **State has one owner.** Each domain value lives in one store, written only by its owner; views
+   read it with `useStore` and derive the rest with selectors. A hook over a browser-only adapter
+   lives in `web-wallet/src/`.
 
 5. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
    layers, its tests move with it.
@@ -426,5 +449,4 @@ REMEMBER: BE TERSE!
 
 Style
 
-Line width: 120 characters (printWidth: 120 in .prettierrc.json). Wrap comments and code at 120,
-not 80.
+Line width: 100 characters (`printWidth` in `.prettierrc`). Wrap comments and code at 100.

@@ -19,6 +19,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
+  readActivityRows,
   readWalletKey,
   writeWalletKey,
 } from "../support/browser"
@@ -123,11 +124,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .poll(
         async () => {
           await mineCreate()
-          const rows = await readAccountStorage<Array<{ kind?: string; status: string }>>(
-            page,
-            "obsidion_transactions",
-          )
-          return rows?.find((row) => row.kind === "paylink-create")?.status
+          const rows = await readActivityRows<{ kind?: string; status: string }>(page)
+          return rows.find((row) => row.kind === "paylink-create")?.status
         },
         { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
       )

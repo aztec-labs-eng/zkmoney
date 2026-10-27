@@ -38,13 +38,14 @@ import { PayModalChrome } from "../PayModalChrome"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
 import { usdFigure } from "../format"
-import { getConfig } from "../../config/env"
-import { l2TxUrl } from "../../lib/explorer"
+import { useL2TxUrl } from "../useL2TxUrl"
 import {
   creatorLinkAction,
+  getActiveNetworkId,
   isOtherRollupLink,
   type CreatorLinkAction,
-} from "../../features/paylink/creatorLinkActions"
+} from "@obsidion/front-core"
+import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
@@ -133,12 +134,10 @@ export function TxDetailModal({
     }
   }, [row.txHash, row.paylinkStatus])
 
-  const config = getConfig()
-  const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
+  const l2TxUrl = useL2TxUrl(row.networkId)
+  const explorerUrl = row.txHash && l2TxUrl ? l2TxUrl(row.txHash) : null
   // A refund has no row of its own, so the link's own row is where its transaction is readable.
-  const refundUrl = row.refundTxHash
-    ? l2TxUrl(config.network, config.nodeUrl, row.refundTxHash)
-    : null
+  const refundUrl = row.refundTxHash && l2TxUrl ? l2TxUrl(row.refundTxHash) : null
   // The feed row's view, re-derived off the refreshed link status and the polled chain tip, so the
   // two can never read differently.
   const linkView = row.paylinkRow
@@ -154,7 +153,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
-        retired: isOtherRollupLink(row.paylinkRow),
+        retired: isOtherRollupLink(row.paylinkRow, getActiveNetworkId()),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined
@@ -191,9 +190,9 @@ export function TxDetailModal({
       : "Received"
     : type
   const avatarName = row.contact?.name ?? row.counterparty
-  // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
-  // unsaved.
-  const contactId = row.contact?.id ?? row.counterpartyTag
+  // The counterparty's chat is where all of that user's transactions live; an unsaved tag or an
+  // unknown sender's address opens it unsaved.
+  const contactId = row.contact?.id ?? row.counterpartyTag ?? row.counterpartyAddress
   const contactPath =
     contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
   const openContact =
@@ -333,7 +332,10 @@ export function TxDetailModal({
                   leadingIcon="share"
                   onClick={() => {
                     void navigator
-                      .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
+                      .share({
+                        text: `I sent you ${amountFace} on zk.money`,
+                        url: paylinkRowShareUrl(row.paylink!),
+                      })
                       .catch(() => {})
                   }}
                 />
@@ -342,7 +344,9 @@ export function TxDetailModal({
                 title={copied ? "Copied!" : "Copy paylink"}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copy(row.paylink!).then((copiedLink) => copiedLink && onClose())
+                  void copy(paylinkRowShareUrl(row.paylink!)).then(
+                    (copiedLink) => copiedLink && onClose(),
+                  )
                 }
               />
             </div>

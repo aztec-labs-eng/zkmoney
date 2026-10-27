@@ -25,15 +25,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  AppNotificationStore,
   BalanceStorage,
+  bestEffort,
   checkSpentViaPaylinkService,
-  useBalance,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
   useSavingsPosition,
+  useStore,
   retryableStop,
   readSavingsPrice,
   readSavingsVault,
@@ -42,6 +42,7 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
+  type ResidualItem,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -59,11 +60,13 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { usd } from "../../ui/format"
+import { BootSplash } from "../../ui/PxeBoot"
+import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import {
@@ -78,9 +81,12 @@ import {
   watchForFeature,
   watchForFreeze,
 } from "./freezeWatch"
+import { itemNote, lockedUntil, money } from "./residualNotes"
+import { useSession } from "../../platform/session"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
-import { loadMigrationFee, migrationAmounts } from "./migrationFee"
+import { dataKey, migrationAmounts } from "@obsidion/front-core"
+import { loadMigrationFee } from "./migrationFee"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -110,7 +116,7 @@ import { notifyIfArmed } from "../cutover/notify"
 import { queueProgress, upgradeProgress, upgradeSteps } from "../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
-import { upgradeFirst } from "./upgradeFirst"
+import { RECORD_CHECK_WAIT_MS, upgradeFirst } from "./upgradeFirst"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -195,16 +201,12 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
   return eligible || reason === "within-window"
 }
 
-function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
-  const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
-  return new Date(latest * 1000).toLocaleDateString()
-}
-
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, loadAssets } = useAssetContext()
+  const { tokenService, loadAssets, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { notifications } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -251,7 +253,8 @@ export function MigrationDetectionMount() {
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
     ask: object
-    needed: boolean
+    needed?: boolean
+    failed?: boolean
     approvals?: number
   }>()
   const railPending = useSponsoredRailPending()
@@ -306,30 +309,47 @@ export function MigrationDetectionMount() {
       clearTimeout(timer)
     }
   }, [obsidionAccount])
-  // The account's L1 record still waits for its upgrade, so 1 Choose need not wait for the probe.
-  const [recordStale, setRecordStale] = useState(false)
+  // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
+  // runs: from this browser's last answer, else whether the account's L1 record still waits for the
+  // upgrade, read within the v6 sync's wait for it.
+  const account = obsidionAccount?.getAddress().toString()
+  const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
   useEffect(() => {
     if (!obsidionAccount) return
+    const account = obsidionAccount.getAddress().toString()
     let live = true
-    setRecordStale(false)
-    // As 1 Choose does, the boot order takes this browser's last answer over the record.
-    const answered = upgradeMovedFunds(obsidionAccount.getAddress().toString())
-    if (answered !== undefined) upgradeFirst.recordChecked(answered)
+    const decide = (choose: boolean) => {
+      if (live) setBootChoice((now) => (now?.account === account ? now : { account, choose }))
+    }
+    const answered = upgradeMovedFunds(account)
+    if (answered !== undefined) {
+      upgradeFirst.recordChecked(answered)
+      decide(answered)
+    }
+    const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
     webAccountRecordStale(obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
         upgradeFirst.recordChecked(stale)
-        if (live) setRecordStale(stale)
+        decide(stale)
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
         upgradeFirst.recordChecked(false)
+        decide(false)
       })
     return () => {
       live = false
+      clearTimeout(wait)
     }
   }, [obsidionAccount])
-  const { walletBalance, balanceKnown } = useBalance()
+  const chooseFirst =
+    account === undefined
+      ? undefined
+      : bootChoice?.account === account
+      ? bootChoice.choose
+      : upgradeMovedFunds(account)
+  const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   const savings = useSavingsPosition()
 
@@ -458,7 +478,9 @@ export function MigrationDetectionMount() {
     () => {},
   )
   useEffect(() => {
+    // A follower needs both services, so the saved runs are read only once it can start.
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
+    if (!contractService || !tokenService) return
     let cancelled = false
     const observing = new AbortController()
     const followed = new Set<string>()
@@ -469,7 +491,6 @@ export function MigrationDetectionMount() {
     // unless it is not `shown`, is the run the dialog shows. Either asks for the dialog only if it
     // stops for the user.
     const follow = async (source: OxideEnvTuple, promptless: boolean, shown = promptless) => {
-      if (!contractService || !tokenService) return
       const portal = source.portal.toLowerCase()
       if (followed.has(portal)) return
       followed.add(portal)
@@ -594,6 +615,8 @@ export function MigrationDetectionMount() {
       observing.abort()
       followRun.current = () => {}
     }
+    // A finished run's refreshes need not restart the follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     obsidionWallet,
     obsidionAccount,
@@ -888,25 +911,34 @@ export function MigrationDetectionMount() {
   const fundsOnly = metadataFlow ? residuals.filter((r) => movableState(r) === true) : []
   // A source still being checked is neither offered nor written off yet.
   const checkingMovable = residuals.some((r) => movableState(r) === undefined)
-  const scanFailed = residuals.some((r) => r.incomplete) || !!quoted?.failed
+  const probeIncomplete = residuals.some((r) => r.incomplete)
+  const scanFailed = probeIncomplete || !!quoted?.failed
   // Only a complete inventory with nothing to move or resume falls through to the registration
   // update, so an unreadable source never reads as an empty one.
   const nothingToMove =
     scanned && recordChecked && !scanFailed && !checkingMovable && !migratable && !resumeSource
-  // The registration check this inventory asks for; none when there is nothing to move.
+  // The registration check for this scan. Its answer does not depend on the quotes, so it runs
+  // alongside them; it counts only once they find nothing to move.
   const registrationAsk = useMemo(
     () =>
-      nothingToMove &&
+      scanned &&
+      recordChecked &&
+      !probeIncomplete &&
+      !resumeSource &&
       metadataFlow &&
       obsidionWallet &&
       obsidionAccount &&
       current &&
       tokenService &&
       contractService
-        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService }
+        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService, scanRevision }
         : undefined,
     [
-      nothingToMove,
+      scanned,
+      recordChecked,
+      probeIncomplete,
+      resumeSource,
+      scanRevision,
       metadataFlow,
       obsidionWallet,
       obsidionAccount,
@@ -916,13 +948,19 @@ export function MigrationDetectionMount() {
     ],
   )
   // The account still has to update its registration on this version. Undefined until this
-  // inventory's own check answers, so an earlier answer never stands in.
+  // scan's own check answers, so an earlier answer never stands in.
   const registrationNeeded =
     nothingToMove && metadataFlow
       ? registrationAnswer?.ask === registrationAsk
         ? registrationAnswer?.needed
         : undefined
       : false
+  // Like its answer, a failed check counts only once the quotes find nothing to move.
+  const registrationFailed =
+    nothingToMove &&
+    metadataFlow &&
+    registrationAnswer?.ask === registrationAsk &&
+    !!registrationAnswer?.failed
   useEffect(() => {
     if (!registrationAsk) return
     const ask = registrationAsk
@@ -955,7 +993,7 @@ export function MigrationDetectionMount() {
         })().catch((error) => console.warn("[migration] approvals read failed:", error))
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
-      if (!cancelled) setCheckFailed(true)
+      if (!cancelled) setRegistrationAnswer({ ask, failed: true })
     })
     return () => {
       cancelled = true
@@ -1113,8 +1151,8 @@ export function MigrationDetectionMount() {
     }
   }
   const landing =
-    balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedMain - lost.main
+    mainBalance.known && !oldHoldings.pending
+      ? (mainBalance.main?.atomic ?? 0n) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   const savingsLanding =
@@ -1176,31 +1214,26 @@ export function MigrationDetectionMount() {
     }),
   )
   const notes = stuck.map(itemNote)
-  const description = notes.join(" · ")
+  const stuckKey = dataKey(stuck)
   // Only a complete scan judges the row; an incomplete one leaves it as it is.
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
     if (!scanComplete) return
-    void (async () => {
-      const store = AppNotificationStore.get(webStorage)
-      await store.load()
-      if (!description) return store.remove(RESIDUALS_NOTIFICATION_ID)
-      const known = store.get(RESIDUALS_NOTIFICATION_ID)
-      // Unchanged notes keep their timestamp, so a row the user dismissed stays dismissed.
-      await store.upsert({
+    if (stuck.length === 0)
+      return void bestEffort("unknown", notifications.retract(RESIDUALS_NOTIFICATION_ID))
+    // Unchanged items keep their time, so a row the user dismissed stays dismissed.
+    void bestEffort(
+      "unknown",
+      notifications.report({
         id: RESIDUALS_NOTIFICATION_ID,
-        sourceId: RESIDUALS_NOTIFICATION_ID,
-        producer: "migration",
-        domain: "migration",
-        title: "Funds on an old version",
-        description,
-        timestampMs: known?.description === description ? known.timestampMs : Date.now(),
-        systemIcon: "clock.arrow.circlepath",
-        severity: "info",
-        target: { type: "migration.residuals" },
-      })
-    })().catch(console.warn)
-  }, [scanComplete, description])
+        at: Date.now(),
+        kind: "migrationResiduals",
+        data: { items: stuck },
+      }),
+    )
+    // `stuck` is read whenever its data changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanComplete, stuckKey, notifications])
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
@@ -1238,7 +1271,7 @@ export function MigrationDetectionMount() {
     : followingRun
     ? "running"
     : // An unread run, registration or holdings is never offered over; an unread residual can wait.
-    checkFailed || holdingsMissing
+    checkFailed || registrationFailed || holdingsMissing
     ? "failed"
     : // A movable source waits until the saved runs are read, so no run is started over one.
     source && (recordChecked || resumeSource)
@@ -1348,6 +1381,28 @@ export function MigrationDetectionMount() {
     setActionAsked(undefined)
     run()
   }, [requested, cleared, actionAsked])
+  // While the check runs, 1 Choose stands in, its figures loading, if boot chose it. Once it is off
+  // screen, Home keeps the screen until the check answers.
+  const expected =
+    !!chooseFirst &&
+    state === "checking" &&
+    !manifestUnread &&
+    lock.state !== "held" &&
+    (!probed || (metadataFlow && residuals.some((r) => movableState(r) !== false)))
+  const repointAsked = repointed && !repointDismissed && !losesTransaction
+  const onScreen = expected && !withdrawing && !repointAsked
+  useEffect(() => {
+    if (account && chooseFirst && !(onScreen && !actionAsked))
+      setBootChoice({ account, choose: false })
+  }, [account, chooseFirst, onScreen, actionAsked])
+  // It shows before Home, which holds every way to ask for the dialog, so no request can reach it.
+  // One that does is reported, and still answered.
+  const askedOverChoose = onScreen && requested
+  useEffect(() => {
+    if (!askedOverChoose) return
+    console.warn("[migration] a dialog request reached boot's 1 Choose")
+    fireEvent("action_failed", { action: "upgrade:open", code: "unknown" })
+  }, [askedOverChoose])
 
   const movedOn =
     runActive ||
@@ -1356,36 +1411,25 @@ export function MigrationDetectionMount() {
     SENT.has(metadataRecord?.phase ?? "preparing")
   const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
   useEffect(() => {
-    void (async () => {
-      const store = AppNotificationStore.get(webStorage)
-      await store.load()
-      if (!needsYou) {
-        if (movedOn && store.get(RUN_NOTIFICATION_ID)) await store.remove(RUN_NOTIFICATION_ID)
-        return
-      }
-      const description =
-        needsYou === "failed"
-          ? "We couldn't check your old funds. Open it to try again."
-          : needsYou === "needsApproval"
-          ? "Your upgrade needs another approval. Open it to continue."
-          : needsYou === "needsAttention"
-          ? "Your upgrade stopped. Open it to see why and continue."
-          : "Your upgrade is paused. Open it to continue."
-      const known = store.get(RUN_NOTIFICATION_ID)
-      await store.upsert({
+    if (!needsYou) {
+      if (movedOn && notifications.has(RUN_NOTIFICATION_ID))
+        void bestEffort("unknown", notifications.retract(RUN_NOTIFICATION_ID))
+      return
+    }
+    const stop =
+      needsYou === "failed" || needsYou === "needsApproval" || needsYou === "needsAttention"
+        ? needsYou
+        : "paused"
+    void bestEffort(
+      "unknown",
+      notifications.report({
         id: RUN_NOTIFICATION_ID,
-        sourceId: RUN_NOTIFICATION_ID,
-        producer: "migration",
-        domain: "migration",
-        title: "Your upgrade needs you",
-        description,
-        timestampMs: known?.description === description ? known.timestampMs : Date.now(),
-        systemIcon: "exclamationmark.circle",
-        severity: needsYou === "needsAttention" || needsYou === "failed" ? "error" : "info",
-        target: { type: "migration.run" },
-      })
-    })().catch(console.warn)
-  }, [needsYou, movedOn])
+        at: Date.now(),
+        kind: "migrationRun",
+        data: { stop },
+      }),
+    )
+  }, [needsYou, movedOn, notifications])
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.
   const left = useRef(false)
@@ -1713,7 +1757,9 @@ export function MigrationDetectionMount() {
     }
   }
 
-  if (repointed && !repointDismissed && !losesTransaction) {
+  // The boot screen covers the wallet until boot decides.
+  if (account !== undefined && chooseFirst === undefined) return <BootSplash covers />
+  if (repointAsked) {
     return (
       <Modal
         variant="bare"
@@ -1743,34 +1789,37 @@ export function MigrationDetectionMount() {
     )
   }
 
-  // Savings the upgrade already moved count too: the old holdings no longer show them.
-  const balance = { main: heldMain, savings: heldSavings ?? savings.position?.value }
+  // Savings the upgrade already moved count too: the old holdings no longer show them. While the
+  // lock is held, its figure stands: arrivals land before the old holdings are read again.
+  const held = lock.state === "held" ? lock : undefined
+  const balance = {
+    main: held?.main ?? heldMain,
+    savings: held?.savings ?? heldSavings ?? savings.position?.value,
+  }
   // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
   // leaves them out. A deposit or Savings source it cannot value leaves it loading.
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
   const probeBalance =
     probed &&
-    balanceKnown &&
+    mainBalance.known &&
     counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
       ? {
-          main: counted.reduce(
-            (total, r) => total + r.balance,
-            parseUnits(walletBalance, DEFAULT_DECIMALS),
-          ),
+          main: counted.reduce((total, r) => total + r.balance, mainBalance.main?.atomic ?? 0n),
           savings: savings.position?.value,
         }
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
+  // A queue's records stand until its dialog closes: the check after the run reads no phase.
+  const queued = flowRun ? queueRecords : undefined
   const steps = upgradeSteps(
-    runActive && queueRecords ? queueRecords.map((record) => record?.phase) : [runPhase],
+    queued ? queued.map((record) => record?.phase) : [runPhase],
     !(flowRun ? updatesAccount : updateFollowed),
   )
   const updateOnly = flowRun || celebrate ? startedUpdateOnly : movesNoFunds
   const updating = updateOnly || steps[0] === "active"
-  const drawn =
-    runActive && queueRecords
-      ? queueProgress(queueRecords, flowApprovals, updating)
-      : upgradeProgress(runPhase, flowApprovals, updating)
+  const drawn = queued
+    ? queueProgress(queued, flowApprovals, updating)
+    : upgradeProgress(runPhase, flowApprovals, updating)
   if (flowRun) ringShown.current = Math.max(ringShown.current, drawn.percent)
   const ring = flowRun ? { ...drawn, percent: ringShown.current } : drawn
   if (celebrate) {
@@ -1920,17 +1969,6 @@ export function MigrationDetectionMount() {
   }
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
-  // While the check runs, 1 Choose stands in, its figures loading, once funds to move are likely:
-  // before the probe answers, from what the last answered check here offered, else a stale L1
-  // record; after, from what the probe found.
-  const expected =
-    state === "checking" &&
-    !manifestUnread &&
-    !!obsidionAccount &&
-    lock.state === "pending" &&
-    (probed
-      ? metadataFlow && residuals.some((r) => movableState(r) !== false)
-      : upgradeMovedFunds(obsidionAccount.getAddress().toString()) ?? recordStale)
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
@@ -1957,6 +1995,8 @@ export function MigrationDetectionMount() {
     !offer &&
     !holding &&
     (state === "none" || state === "checking" || (residualsAsked && state !== "failed"))
+  // A saved run may still hold funds the scan no longer sees.
+  const runsUnread = !recordChecked && !resumeSource
   const retryChecks = () => {
     setCheckFailed(false)
     setChecks((n) => n + 1)
@@ -1991,7 +2031,7 @@ export function MigrationDetectionMount() {
               ))}
             </ul>
           )}
-          {!scanComplete ? (
+          {!scanComplete || runsUnread ? (
             <p className="ww-migration__lead">Still checking your funds on an old version.</p>
           ) : (
             !stuck.length && (
@@ -2138,7 +2178,9 @@ export function MigrationDetectionMount() {
                 <PrimaryGradientButton
                   title="Try again"
                   isDisabled={refreshing}
-                  onClick={() => (checkFailed ? retryChecks() : void refresh())}
+                  onClick={() =>
+                    checkFailed || registrationFailed ? retryChecks() : void refresh()
+                  }
                 />
               )
             )}
@@ -2195,27 +2237,15 @@ function holdsBalance(r: HistoricResidualSummary): boolean {
   return holdsFunds(r) || (r.frozen && r.waitingDeposits > 0)
 }
 
-/** One kind of fund left on a retired version; `amount` in dollars when known. */
-type ResidualItem =
-  | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
-  | { kind: "other"; amount: number }
-  /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
-  | { kind: "awaiting" | "awaitingFeature"; amount?: number; deposits: number }
-  | {
-      kind: "unclaimed" | "transit" | "waiting" | "link" | "unverified"
-      count: number
-      amount?: number
-    }
-  | { kind: "locked"; count: number; amount?: number; until: string }
-
 const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
-// Dust under a cent still counts: never show it as nothing.
-const money = (amount: number) => (amount > 0 && amount < 0.005 ? "<$0.01" : usd(amount))
 
 /** A payment link's amount is its row's; one without a known amount leaves the total unknown. */
-function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number | undefined {
+function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): bigint | undefined {
   if (rows.some((row) => !row.token || row.token.hasUnknownAmount)) return undefined
-  return rows.reduce((sum, row) => sum + row.token!.amount, 0)
+  return rows.reduce(
+    (sum, row) => sum + row.amountAtomic * 10n ** BigInt(DEFAULT_DECIMALS - row.token!.decimals),
+    0n,
+  )
 }
 
 /**
@@ -2240,30 +2270,30 @@ function residualItems(
     if (r.balance > 0n || r.sweptDeposits > 0)
       items.push({
         kind: awaiting,
-        amount: r.balance > 0n ? dollars(v.value(r.balance)) : undefined,
+        amount: r.balance > 0n ? v.value(r.balance) : undefined,
         deposits: r.sweptDeposits,
       })
   } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
-      items.push({ kind: "other", amount: dollars(v.value(v.quote.movable)) })
+      items.push({ kind: "other", amount: v.value(v.quote.movable) })
     if (v.quote.stranded > 0n)
-      items.push({ kind: "balance", amount: dollars(v.value(v.quote.stranded)), stranded: "small" })
+      items.push({ kind: "balance", amount: v.value(v.quote.stranded), stranded: "small" })
   } else if (r.balance > 0n && r.frozen) {
     const stranded = v.metadataFlow ? "small" : "frozen"
-    items.push({ kind: "balance", amount: dollars(v.value(r.balance)), stranded })
+    items.push({ kind: "balance", amount: v.value(r.balance), stranded })
   } else if (r.balance > 0n && !v.executing) {
-    items.push({ kind: "other", amount: dollars(v.value(r.balance)) })
+    items.push({ kind: "other", amount: v.value(r.balance) })
   }
   if (r.sweptDeposits > 0 && !awaiting && (r.frozen ? !v.quote : r.balance === 0n))
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
   if (r.inTransitDeposits > 0) {
-    const amount = r.inTransitAmount > 0n ? dollars(v.value(r.inTransitAmount)) : undefined
+    const amount = r.inTransitAmount > 0n ? v.value(r.inTransitAmount) : undefined
     items.push({ kind: "transit", count: r.inTransitDeposits, amount })
   }
   // A quote reads the Inbox later than the scan did, so a quoted source's waiting is its quote's.
   const waiting = v.quote ? v.quote.waiting : r.waitingAmount
   if (r.waitingDeposits > 0 && (!v.quote || waiting > 0n)) {
-    const amount = waiting > 0n ? dollars(v.value(waiting)) : undefined
+    const amount = waiting > 0n ? v.value(waiting) : undefined
     items.push({ kind: "waiting", count: r.waitingDeposits, amount })
   }
   if (r.unverifiedMoves) items.push({ kind: "unverified", count: r.unverifiedMoves })
@@ -2275,44 +2305,10 @@ function residualItems(
       kind: "locked",
       count: r.lockedPaylinks.length,
       amount: linkTotal(r.lockedPaylinks),
-      until: lockedUntilLabel(r.lockedPaylinks),
+      until: Math.max(...r.lockedPaylinks.map((row) => row.untilClaimable ?? 0)),
     })
   }
   return items
-}
-
-/** A few words each, for the bell and "Also there". */
-function itemNote(item: ResidualItem): string {
-  const sum = item.amount === undefined ? undefined : money(item.amount)
-  switch (item.kind) {
-    case "balance":
-      return item.stranded === "small" ? `${sum} too small to move` : `${sum} on a frozen version`
-    case "other":
-      return `${sum} on another old version`
-    case "awaiting":
-    case "awaitingFeature": {
-      const held = [sum, item.deposits ? `${item.deposits} unclaimed deposit(s)` : undefined]
-      const once =
-        item.kind === "awaiting" ? "once that version freezes" : "once the new version is ready"
-      return `${held.filter(Boolean).join(" and ")} on the old version. You can upgrade ${
-        item.deposits ? "them" : "it"
-      } ${once}.`
-    }
-    case "unclaimed":
-      return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
-    case "transit":
-      return sum ? `${sum} in transit` : `${item.count} deposit(s) in transit`
-    case "waiting":
-      return sum
-        ? `${sum} waiting on the old network`
-        : `${item.count} deposit(s) waiting on the old network`
-    case "link":
-      return sum ? `${sum} in open paylink(s)` : `${item.count} open paylink(s)`
-    case "unverified":
-      return `${item.count} Savings move(s) this device can't verify`
-    case "locked":
-      return `${sum ? `${sum} in` : item.count} paylink(s) locked until ${item.until}`
-  }
 }
 
 const deposits = (n: number) => (n === 1 ? "A deposit" : `${n} deposits`)
@@ -2361,10 +2357,10 @@ function itemLine(item: ResidualItem): string {
       } can't be verified from this device`
     case "locked":
       return sum
-        ? `${sum} in ${links(item.count)} locked until ${item.until}`
-        : `${one ? "A payment link is" : `${item.count} payment links are`} locked until ${
-            item.until
-          }`
+        ? `${sum} in ${links(item.count)} locked until ${lockedUntil(item.until)}`
+        : `${
+            one ? "A payment link is" : `${item.count} payment links are`
+          } locked until ${lockedUntil(item.until)}`
   }
 }
 
