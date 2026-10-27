@@ -1506,8 +1506,12 @@ async function finishEvent(
 /** The rest of a due SIPA's sync, once the batched reads land. */
 async function scanOne(due: DueScan): Promise<void> {
   const { deps, result, run, sharedSecretSalt, sipaAddress, fallback, record, phase } = due
-  const { intent, implementation, discovered, observed } = due
+  const { intent, implementation, observed } = due
   const { tuple } = deps
+  // History is dated by chain. A direct deposit's announcement writes its record before its deposit
+  // is seen, so that record is history until its first deposit is ledgered.
+  const discovered =
+    due.discovered || !!(record?.replayed && record.direct && !record.sweeps?.length)
 
   // Funding attribution: the token-level sender of the first Transfer into the SIPA. Read only
   // until it is stamped. Isolated: attribution is auxiliary and must not fail the claim path.
