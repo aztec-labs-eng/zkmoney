@@ -315,7 +315,7 @@ export async function probeAccountResiduals(
                 accountTag: loadWalletIdentity()?.handle ?? session.address,
                 linkBase: `${location.origin}/link#`,
                 deployments: historic.filter((t) => t.rollupVersion === tuple.rollupVersion),
-                resolveTag: sourceTagResolver(publicClient, tuple, historic, scanHead),
+                resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
               }),
             ),
         }).catch((error) =>

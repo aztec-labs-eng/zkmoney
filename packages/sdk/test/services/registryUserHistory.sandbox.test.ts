@@ -1,6 +1,6 @@
 /**
- * `readUserL2AddressOnRollup` against freshly deployed registries on the sandbox's anvil: an account
- * that moves rollup keeps the old rollup's address only in its `UserRecordUpdated` history.
+ * `readUserL2AddressAt` against freshly deployed registries on the sandbox's anvil: an account that
+ * moves rollup keeps the old rollup's address only in the state before the move.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import {
@@ -21,7 +21,7 @@ import {
   NameRegistryAbi,
   NameRegistryBytecode,
 } from "@oxide/l1-contracts"
-import { readUserL2AddressOnRollup } from "../../src/services/registryUserResolver.js"
+import { readUserL2AddressAt } from "../../src/services/registryUserResolver.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 // Anvil's accounts 7 and 8: the sandbox publishes from account 0.
@@ -52,15 +52,16 @@ async function send(hash: Promise<Hex>) {
   return receipt
 }
 
-describe("readUserL2AddressOnRollup", () => {
+describe("readUserL2AddressAt", () => {
   let nameRegistry: Address
   let metadataRegistry: Address
-  let range: { fromBlock: bigint; toBlock: bigint }
+  let beforeClaim: bigint
+  let beforeMove: bigint
+  let afterMove: bigint
 
   beforeAll(async () => {
     const admin = wallet(ADMIN)
     const user = wallet(USER)
-    const fromBlock = await publicClient.getBlockNumber({ cacheTime: 0 })
     // No domain owner, so a claim needs no domain signature.
     nameRegistry = (
       await send(
@@ -93,6 +94,7 @@ describe("readUserL2AddressOnRollup", () => {
     await call(admin, nameRegistry, NameRegistryAbi, "updateRegistrationController", [
       ADMIN.address,
     ])
+    beforeClaim = await publicClient.getBlockNumber({ cacheTime: 0 })
     await call(admin, nameRegistry, NameRegistryAbi, "claimName", [
       NAME_HASH,
       USER.address,
@@ -107,37 +109,42 @@ describe("readUserL2AddressOnRollup", () => {
       USER.address,
       { l2Address: OLD_L2, rollupVersion: OLD_ROLLUP, publicKey, resolverOperator: ADMIN.address },
     ])
+    beforeMove = await publicClient.getBlockNumber({ cacheTime: 0 })
     await call(user, metadataRegistry, AccountMetadataRegistryAbi, "updateL2Address", [
       USER.address,
       NEW_L2,
       NEW_ROLLUP,
     ])
-    range = { fromBlock, toBlock: await publicClient.getBlockNumber({ cacheTime: 0 }) }
+    afterMove = await publicClient.getBlockNumber({ cacheTime: 0 })
   })
 
-  const read = (nameHash: Hex, rollupVersion: bigint) =>
-    readUserL2AddressOnRollup(
+  const read = (nameHash: Hex, rollupVersion: bigint, block: bigint) =>
+    readUserL2AddressAt(
       publicClient,
       nameRegistry,
       metadataRegistry,
       nameHash,
       rollupVersion,
-      range,
+      block,
     )
 
-  it("finds the address the account held on the rollup it left", async () => {
-    expect(await read(NAME_HASH, OLD_ROLLUP)).toBe(OLD_L2)
+  it("finds the address the account held before it moved rollup", async () => {
+    expect(await read(NAME_HASH, OLD_ROLLUP, beforeMove)).toBe(OLD_L2)
+  })
+
+  it("is null for the old rollup after the move", async () => {
+    expect(await read(NAME_HASH, OLD_ROLLUP, afterMove)).toBeNull()
   })
 
   it("finds the address it holds now", async () => {
-    expect(await read(NAME_HASH, NEW_ROLLUP)).toBe(NEW_L2)
+    expect(await read(NAME_HASH, NEW_ROLLUP, afterMove)).toBe(NEW_L2)
   })
 
-  it("is null for a rollup the account never recorded", async () => {
-    expect(await read(NAME_HASH, 1n)).toBeNull()
+  it("is null before the name was claimed", async () => {
+    expect(await read(NAME_HASH, OLD_ROLLUP, beforeClaim)).toBeNull()
   })
 
   it("is null for a name nobody owns", async () => {
-    expect(await read(keccak256(stringToHex("unclaimed")), OLD_ROLLUP)).toBeNull()
+    expect(await read(keccak256(stringToHex("unclaimed")), OLD_ROLLUP, afterMove)).toBeNull()
   })
 })

@@ -17,10 +17,10 @@ import {
   getBootstrapOwner,
   getUserRecord,
   hasUserRecord,
+  NameRegistryAbi,
   readUserAddress,
   type K1PointArg,
 } from "@oxide/l1-contracts"
-import { chunkedContractEvents } from "./l1Logs.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -96,37 +96,45 @@ export async function recordNamesOtherAccount(
 }
 
 /**
- * The L2 address `nameHash`'s account last recorded on `rollupVersion`, from the account's
- * `UserRecordUpdated` history: once the account moves rollup, its record names only the new one.
- * `range` must start at or before the registry's first record on that rollup. Null when the name
- * owns no account or the account never recorded that rollup; a transport failure throws.
+ * The L2 address `nameHash`'s account recorded on `rollupVersion` as of L1 block `blockNumber`. The
+ * record names only the rollup the account last moved to, so an older rollup's address needs an
+ * older block, and the RPC must serve archive state. Null when the name owned no account then, or
+ * the account's record named another rollup; a transport failure throws.
  */
-export async function readUserL2AddressOnRollup(
+export async function readUserL2AddressAt(
   publicClient: PublicClient,
   nameRegistry: Address,
   accountMetadataRegistry: Address,
   nameHash: Hex,
   rollupVersion: bigint,
-  range: { fromBlock: bigint; toBlock: bigint },
+  blockNumber: bigint,
 ): Promise<Hex | null> {
-  const account = await readUserAddress(publicClient, nameRegistry, nameHash)
+  const account = await publicClient.readContract({
+    address: nameRegistry,
+    abi: NameRegistryAbi,
+    functionName: "ownerOf",
+    args: [nameHash],
+    blockNumber,
+  })
   if (account.toLowerCase() === ZERO_ADDRESS) return null
-  const logs = await chunkedContractEvents(
-    publicClient,
-    {
-      address: accountMetadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      eventName: "UserRecordUpdated",
-      args: { user: account },
-    },
-    range.fromBlock,
-    range.toBlock,
-  )
-  let l2Address: Hex | null = null
-  for (const log of logs) {
-    const record = (log as { args?: { record?: { l2Address: Hex; rollupVersion: bigint } } }).args
-      ?.record
-    if (record?.rollupVersion === rollupVersion) l2Address = record.l2Address
+  const registry = {
+    address: accountMetadataRegistry,
+    abi: AccountMetadataRegistryAbi,
+    blockNumber,
   }
-  return l2Address
+  if (
+    !(await publicClient.readContract({
+      ...registry,
+      functionName: "hasUserRecord",
+      args: [account],
+    }))
+  ) {
+    return null
+  }
+  const record = await publicClient.readContract({
+    ...registry,
+    functionName: "getUserRecord",
+    args: [account],
+  })
+  return record.rollupVersion === rollupVersion ? record.l2Address : null
 }
