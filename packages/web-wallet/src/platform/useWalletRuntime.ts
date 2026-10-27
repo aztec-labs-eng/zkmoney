@@ -56,7 +56,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, reads, kv, db } = useSession()
+  const { activity, reads, db } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -149,7 +149,7 @@ export function useWalletRuntime(enabled: boolean): void {
         }),
       ],
       {
-        kv,
+        db,
         whenReady: (stage) => bootPriority.whenReady(stage),
         visible: documentVisible,
       },
@@ -167,7 +167,6 @@ export function useWalletRuntime(enabled: boolean): void {
     contractService,
     activity,
     reads,
-    kv,
     db,
   ])
 }

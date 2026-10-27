@@ -1,8 +1,9 @@
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { memoryStore } from "../../../src/engine/store"
-import { createMemoryKv } from "../../../src/engine/kv"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
@@ -103,7 +104,7 @@ function harness(
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   const runtime = startRuntime([transferScanTask((pass) => coordinator.pass(ctx, pass))], {
-    kv: createMemoryKv(),
+    db: openDatabase(memoryBackend()),
     whenReady: async () => {},
   })
   const wake = () => runtime.wake("transferScan")

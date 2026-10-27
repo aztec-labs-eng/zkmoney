@@ -117,7 +117,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   }
   const runtime = startRuntime(
     [transferScanTask((pass) => pipeline.scanner.pass(scanContext, pass))],
-    { kv: storage.kv, whenReady: async () => {} },
+    { db: storage.db, whenReady: async () => {} },
   )
   await runtime.wake("transferScan")
   await status("ready")

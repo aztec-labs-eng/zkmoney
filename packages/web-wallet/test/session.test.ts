@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createActivity,
-  createMemoryKv,
   encodeRecord,
   memoryBackend,
   openDatabase,
   scannedRow,
   type Database,
-  type KvStore,
   type MemoryBackend,
 } from "@obsidion/front-core"
 import { closeSession, openSession, openedSession, session } from "../src/platform/session"
@@ -43,7 +41,7 @@ const commitRow = (db: Database, prefix: string, id: string) =>
 /** A fresh page's storage. */
 const page = () => {
   const backend = memoryBackend()
-  return { kv: createMemoryKv(), backend, db: openDatabase(backend) }
+  return { backend, db: openDatabase(backend) }
 }
 
 afterEach(() => {
@@ -53,38 +51,38 @@ afterEach(() => {
 
 describe("openSession", () => {
   it("keeps the account's rows under its namespace", async () => {
-    const { kv, backend, db } = page()
-    await openSession(a, kv, db).activity.insertPending(pending("op-a"))
+    const { backend, db } = page()
+    await openSession(a, db).activity.insertPending(pending("op-a"))
     expect(backend.entries.get("a.acct/activity/op-a")).toBeDefined()
     closeSession()
-    expect(await openSession(anonymous, kv, db).activity.all()).toEqual([])
+    expect(await openSession(anonymous, db).activity.all()).toEqual([])
   })
 
   it("returns the open session for the same account", () => {
-    const { kv, db } = page()
-    const first = openSession(a, kv, db)
-    expect(openSession(a, kv, db)).toBe(first)
+    const { db } = page()
+    const first = openSession(a, db)
+    expect(openSession(a, db)).toBe(first)
     expect(session()).toBe(first)
   })
 
   it("never opens another account's session on this page, and says so", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const { kv, db } = page()
-    const first = openSession(a, kv, db)
-    expect(openSession({ id: "b", prefix: "b." }, kv, db)).toBe(first)
+    const { db } = page()
+    const first = openSession(a, db)
+    expect(openSession({ id: "b", prefix: "b." }, db)).toBe(first)
     // Signed out in between: the page still served "a".
     closeSession()
-    const open = openSession(anonymous, kv, db)
-    expect(openSession({ id: "b", prefix: "b." }, kv, db)).toBe(open)
+    const open = openSession(anonymous, db)
+    expect(openSession({ id: "b", prefix: "b." }, db)).toBe(open)
     expect(openedSession.get()?.account.id).toBeNull()
     expect(error).toHaveBeenCalledTimes(2)
   })
 
   it("replaces the anonymous session with the first account's, and the old one stops hearing", async () => {
-    const { kv, db } = page()
-    const before = openSession(anonymous, kv, db)
+    const { db } = page()
+    const before = openSession(anonymous, db)
     await vi.waitFor(() => expect(before.activity.view.get().loaded).toBe(true))
-    const after = openSession(a, kv, db)
+    const after = openSession(a, db)
     expect(after).not.toBe(before)
     expect(session()).toBe(after)
     await commitRow(db, "", "op-late")
@@ -92,8 +90,8 @@ describe("openSession", () => {
   })
 
   it("starts an anonymous session's bell writer only once its bell is read", async () => {
-    const { kv, db } = page()
-    const open = openSession(anonymous, kv, db)
+    const { db } = page()
+    const open = openSession(anonymous, db)
     await open.activity.record(
       scannedRow({
         action: "receive",
@@ -115,8 +113,8 @@ describe("openSession", () => {
   })
 
   it("hears its namespace until it closes", async () => {
-    const { kv, db } = page()
-    const open = openSession(a, kv, db)
+    const { db } = page()
+    const open = openSession(a, db)
     await vi.waitFor(() => expect(open.activity.view.get().loaded).toBe(true))
     await commitRow(db, "a.", "op-1")
     expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
@@ -147,8 +145,8 @@ describe("openSession", () => {
       )
     }
     /** The rows the bell reads, once they include one received now. */
-    const bellRows = async (kv: KvStore, db: Database) => {
-      const open = openSession(a, kv, db)
+    const bellRows = async (db: Database) => {
+      const open = openSession(a, db)
       await open.activity.record(receive("0xnew", Date.now()))
       const stop = open.bell.subscribe(() => {})
       const ids = () => open.bell.get().sources.rows.map((row) => row.id)
@@ -158,27 +156,27 @@ describe("openSession", () => {
     }
 
     it("reach back to an unread receive, never to an older entry of another kind", async () => {
-      const { kv, db, backend } = page()
+      const { db, backend } = page()
       const now = Date.now()
       const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
       await activity.record(receive("0xold", now - 3 * DAY))
       await activity.record(receive("0xancient", now - 30 * DAY))
       entry(backend, "transfer:receive:0xold", now - 3 * DAY)
       entry(backend, "bridge:deposit:0xsipa", now - 90 * DAY)
-      expect(await bellRows(kv, db)).toEqual(["0xold"])
+      expect(await bellRows(db)).toEqual(["0xold"])
     })
 
     it("leave a read receive outside the window", async () => {
-      const { kv, db, backend } = page()
+      const { db, backend } = page()
       const now = Date.now()
       const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
       await activity.record(receive("0xread", now - 3 * DAY))
       entry(backend, "transfer:receive:0xread", now - 3 * DAY, now - 3 * DAY)
-      expect(await bellRows(kv, db)).toEqual([])
+      expect(await bellRows(db)).toEqual([])
     })
   })
   it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
-    const { kv, db } = page()
+    const { db } = page()
     const now = Date.now()
     const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
     const link = (txHash: string, over: object) =>
@@ -209,7 +207,7 @@ describe("openSession", () => {
         }),
       )
     }
-    const open = openSession(a, kv, db)
+    const open = openSession(a, db)
     const stop = open.feed.subscribe(() => {})
     await vi.waitFor(() => expect(open.feed.get().rows.loaded).toBe(true))
     const ids = open.feed.get().rows.records.map((row) => row.id)

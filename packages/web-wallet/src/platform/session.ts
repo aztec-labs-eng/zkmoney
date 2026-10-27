@@ -15,13 +15,11 @@ import {
   getActiveNetworkId,
   memoryStore,
   openDatabase,
-  prefixedKv,
   useStore,
   watchNotifications,
   watchPayerApprovals,
   type Activity,
   type Database,
-  type KvStore,
   type Notifications,
   type ReadonlyStore,
   type SipaProcessingObserver,
@@ -42,7 +40,7 @@ import { getActiveStorageId } from "./storage/activeStorage"
 import { contactsWriteLock } from "./storage/contactsLock"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { opfsBackend, walletStorage } from "./storage/walletStorage"
+import { opfsBackend } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
 
 /** The page's one `Database` over the wallet database: its writes run one at a time. */
@@ -94,9 +92,8 @@ function views(
   }
 }
 
-function build(account: Account, storage: KvStore, database: Database) {
+function build(account: Account, database: Database) {
   const ended = new AbortController()
-  const kv = prefixedKv(storage, account.prefix, ended.signal)
   const db = database.scoped(account.prefix, ended.signal)
   const activity = createActivity({ db, networkId: getActiveNetworkId })
   const notifications = createNotifications(db)
@@ -122,8 +119,6 @@ function build(account: Account, storage: KvStore, database: Database) {
   if (account.id) open()
   return {
     account,
-    /** The account's namespace, for the stores still on `KvStore`. */
-    kv,
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
     activity,
@@ -188,19 +183,15 @@ export function servesAnotherAccount(): boolean {
  * the open session; an open account's session stays until it closes. Another account's never opens
  * on this page: its sign-in reloads first, and reaching here instead is a bug.
  */
-export function openSession(
-  account: Account,
-  storage: KvStore = walletStorage,
-  database: Database = walletDatabase,
-): Session {
+export function openSession(account: Account, database: Database = walletDatabase): Session {
   const open = current.get()
   if (account.id !== null && (pageAccount ??= account.id) !== account.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? openSession(accountOf(null), storage, database)
+    return open ?? openSession(accountOf(null), database)
   }
   if (open && (open.account.id === account.id || open.account.id !== null)) return open
   open?.close()
-  const session = build(account, storage, database)
+  const session = build(account, database)
   current.set(session)
   return session
 }

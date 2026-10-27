@@ -8,7 +8,6 @@ import { createActivity, type Activity } from "../../../src/engine/activity"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
-import { createMemoryKv } from "../../../src/engine/kv"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import {
   WithdrawalTrackingService,

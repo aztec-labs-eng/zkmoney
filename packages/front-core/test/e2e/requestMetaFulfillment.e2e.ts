@@ -18,7 +18,6 @@ import { createActivity, type Activity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import { createMemoryKv } from "../../src/engine/kv"
 import { derived } from "../../src/engine/store"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -76,7 +75,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     transactions = createActivity({ db: openDatabase(memoryBackend()), networkId: () => undefined })
     const paying = transactions.query("request", {})
     requests = createRequests({
-      kv: createMemoryKv(),
+      db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
     })
     // Watched, so the view follows the payments.

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createMemoryKv } from "../../src/engine/kv"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import {
   startRuntime,
   within,
@@ -28,7 +29,11 @@ describe("task runtime", () => {
     vi.useRealTimers()
   })
   const start = (tasks: TaskDef[], deps: Partial<RuntimeDeps> = {}) =>
-    (runtime = startRuntime(tasks, { kv: createMemoryKv(), whenReady: async () => {}, ...deps }))
+    (runtime = startRuntime(tasks, {
+      db: openDatabase(memoryBackend()),
+      whenReady: async () => {},
+      ...deps,
+    }))
 
   it("waits for its boot stage", async () => {
     const stage = gate()
@@ -67,7 +72,8 @@ describe("task runtime", () => {
   })
 
   it("backs off a failing task, and keeps the backoff across a restart", async () => {
-    const kv = createMemoryKv()
+    const backend = memoryBackend()
+    const db = openDatabase(backend)
     let failing = true
     const run = vi.fn(async () => {
       if (failing) throw new Error("down")
@@ -78,20 +84,50 @@ describe("task runtime", () => {
       backoff: { baseMs: 1_000, maxMs: 3_000 },
       run,
     }
-    const rt = start([task], { kv })
+    const rt = start([task], { db })
     await flush()
     await vi.advanceTimersByTimeAsync(1_000)
     expect(run).toHaveBeenCalledTimes(2)
     rt.stop()
     // The second failure waits 2 s; a restart 500 ms in waits out the rest.
     await vi.advanceTimersByTimeAsync(500)
-    start([task], { kv })
+    start([task], { db })
     await vi.advanceTimersByTimeAsync(1_499)
     expect(run).toHaveBeenCalledTimes(2)
     failing = false
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(3)
-    expect(kv.keys()).toEqual([])
+    expect([...backend.entries.keys()]).toEqual([])
+  })
+
+  it("reads a restart's backoff once the failed run's save has landed", async () => {
+    const inner = memoryBackend()
+    const saving = gate()
+    const db = openDatabase({
+      ...inner,
+      apply: async (ops) => saving.opened.then(() => inner.apply(ops)),
+    })
+    const run = vi.fn(async () => {
+      throw new Error("down")
+    })
+    const task: TaskDef = {
+      id: "t",
+      cadence: "once",
+      backoff: { baseMs: 1_000, maxMs: 3_000 },
+      run,
+    }
+    const rt = start([task], { db })
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    // A replacement runtime starts while the failure's backoff is still being saved.
+    rt.stop()
+    start([task], { db })
+    await flush()
+    saving.open()
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it("pauses while hidden, aborting the run in flight, and runs at once on show", async () => {

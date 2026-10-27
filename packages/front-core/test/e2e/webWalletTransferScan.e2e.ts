@@ -17,7 +17,6 @@ import {
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createMemoryKv } from "../../src/engine/kv"
 import { derived } from "../../src/engine/store"
 import type { TokenTransaction } from "../../src/types/transactions"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
@@ -82,7 +81,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     transactions = createActivity({ db, networkId: () => undefined })
     const paying = transactions.query("request", {})
     requests = createRequests({
-      kv: createMemoryKv(),
+      db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
     })
     // Watched, so the view follows the payments.

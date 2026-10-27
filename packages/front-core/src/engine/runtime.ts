@@ -1,6 +1,7 @@
 import type { BootReader } from "../core/services/transactions/bootPriority"
 import { logger } from "../utils/logger"
-import type { KvStore } from "./kv"
+import type { Database } from "./database"
+import { bestEffort } from "./errors"
 import type { ReadonlyStore } from "./store"
 
 /**
@@ -30,7 +31,7 @@ export interface TaskCtx {
 
 export interface RuntimeDeps {
   /** Where backoff is kept. */
-  kv: KvStore
+  db: Database
   whenReady(stage: BootReader): Promise<void>
   /** Absent: always visible. */
   visible?: ReadonlyStore<boolean>
@@ -114,10 +115,18 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
     if (failed && def.backoff) {
       slot.failures++
       const delay = Math.min(def.backoff.baseMs * 2 ** (slot.failures - 1), def.backoff.maxMs)
-      deps.kv.setItem(backoffKey(def.id), `${slot.failures} ${Date.now() + delay}`)
+      const saved = `${slot.failures} ${Date.now() + delay}`
+      void bestEffort(
+        "unknown",
+        deps.db.write(async (w) => w.put(backoffKey(def.id), saved)),
+      )
       return delay
     }
-    if (slot.failures > 0) deps.kv.removeItem(backoffKey(def.id))
+    if (slot.failures > 0)
+      void bestEffort(
+        "unknown",
+        deps.db.write(async (w) => w.remove(backoffKey(def.id))),
+      )
     slot.failures = 0
     return def.cadence === "once" ? undefined : def.cadence
   }
@@ -163,11 +172,19 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
     const { def } = slot
     // Always yields, so a wake issued beside the start joins the first run.
     await (def.stage && deps.whenReady(def.stage))
+    // Read through the writer, so a save an earlier runtime queued lands first. A backoff that cannot
+    // be read is none: the run goes ahead.
+    const saved =
+      !stopped &&
+      (await bestEffort(
+        "unknown",
+        deps.db.write((w) => w.get(backoffKey(def.id))),
+      ))
     if (stopped) return
     slot.gated = true
     slot.held = holds(slot)
     if (!slot.held) settleWaiters(slot)
-    const [failures, nextAttemptAt] = (deps.kv.getItem(backoffKey(def.id)) ?? "").split(" ")
+    const [failures, nextAttemptAt] = (saved || "").split(" ")
     if (Number(failures) > 0) slot.failures = Number(failures)
     const wait = Number(nextAttemptAt) - Date.now()
     if (wait > 0) schedule(slot, wait)
