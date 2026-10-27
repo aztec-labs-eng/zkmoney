@@ -836,8 +836,6 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
         binding: this.identity,
         recipient: recipientCommitment,
         amount: String(selected.amount),
-        exitFee: "0",
-        depositFee: "0",
         sourceSelection: selected.ids,
         sourceKind: selected.kind,
         fromBlock: String(await o.client.getBlockNumber()),

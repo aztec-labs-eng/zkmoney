@@ -18,7 +18,6 @@ const batch = (patch: Partial<MigrationFundingBatch> = {}): MigrationFundingBatc
   binding: "b",
   recipient: "0xsipa",
   amount: "100",
-  exitFee: "1",
   fromBlock: "1",
   createdAt: 10,
   sourceSelection: ["n"],

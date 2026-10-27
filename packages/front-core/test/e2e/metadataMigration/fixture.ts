@@ -37,7 +37,6 @@ import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import {
   directDepositClaimed,
   SIPADepositStore,
-  sipaSweepsReceived,
 } from "../../../src/core/services/deposits/SIPADepositStore"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
@@ -389,8 +388,8 @@ function deviceStore(): SIPADepositStore {
 }
 
 /**
- * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
- * pass, which observes and claims, then reads the SIPA's record; `swept` reads the record the last pass wrote.
+ * The deposit rail over `recipient`'s deposits on the sandbox, as the wallet routes run it: one full pass, which
+ * observes and claims, then reads what it claimed under a direct deposit's commitment.
  */
 export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
@@ -404,9 +403,7 @@ export function sandboxDepositRail(
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
-): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
-  directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
-} {
+): { directDepositClaimed(recipientCommitment: Hex): Promise<bigint> } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const store = deviceStore()
   const tuple = {
@@ -449,13 +446,7 @@ export function sandboxDepositRail(
       ],
       l1ChainId: foundry.id,
     })
-  const received = async (sipa: Address) => {
-    await pass()
-    return sipaSweepsReceived(store.get(sipa))
-  }
   return {
-    received,
-    swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash,
     // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
     directDepositClaimed: async (recipientCommitment: Hex) => {
       await pass()

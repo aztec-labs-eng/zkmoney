@@ -289,7 +289,6 @@ describe("bridge entries", () => {
       run: "r1",
       recipient: addr("d1"),
       amount: "20",
-      exitFee: "0",
       state: "sent",
       approved: true,
       first: true,

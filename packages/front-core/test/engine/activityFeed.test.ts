@@ -280,7 +280,6 @@ describe("selectFeed", () => {
           first: true,
           recipient: addr("02"),
           amount: "1",
-          exitFee: "0",
           state: "planned",
           approved: true,
           startTime: NOW,

@@ -198,18 +198,6 @@ describe("proving every later batch up front", () => {
     expect([...f.saved.values()].every((b) => b.approved && b.direct?.day !== undefined)).toBe(true)
   })
 
-  it("records that no batch pays a deposit fee or a tip", async () => {
-    const f = fixture()
-
-    await f.make().prepareRemaining()
-
-    expect([...f.saved.values()].map((b) => [b.depositFee, b.exitFee])).toEqual([
-      ["0", "0"],
-      ["0", "0"],
-      ["0", "0"],
-    ])
-  })
-
   it("resumes a refused approval with the same batches, unapproved ones first", async () => {
     const f = fixture()
     f.build.mockImplementationOnce(async ({ ids }: { ids: string[] }) => {

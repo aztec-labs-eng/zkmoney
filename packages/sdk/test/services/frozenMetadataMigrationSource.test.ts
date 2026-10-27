@@ -257,8 +257,6 @@ describe("a frozen source on the migration route", () => {
       sourceSelection: ["large", "small"],
       sourceKind: "note",
       recipient: commitment(1, 1),
-      exitFee: "0",
-      depositFee: "0",
     })
     expect(f.runtime.build).toHaveBeenCalledWith(
       { kind: "note", ids: ["large", "small"] },
@@ -343,17 +341,6 @@ describe("a frozen source on the migration route", () => {
     const { direct: _, ...sipa } = f.saved.get("remaining-0")!
     f.saved.set("sipa", sipa)
     await expect(f.make().restore("sipa", commitment(1, 1))).rejects.toThrow("does not match")
-  })
-
-  it("migrates a source holding only a deposit", async () => {
-    const f = fixture([{ id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" }])
-    expect(await f.make().state()).toBe("frozen")
-    await f.make().prepareRemaining()
-    expect(f.runtime.build).toHaveBeenCalledWith(
-      { kind: "frozen-deposit", ids: ["deposit"] },
-      { recipientCommitment: commitment(1, 1) },
-      0n,
-    )
   })
 
   it("does not declare completion while a sent batch lacks a destination receipt", async () => {

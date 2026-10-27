@@ -165,20 +165,6 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | Historic probe (`probeAccountResiduals` → `historicResiduals` → `scanRefundableDeposits`) | Every SIPA derived on each retired deployment | Per SIPA, one after another: `balanceOf`, `Sweep` logs over the deployment's life, a receipt per sweep, and an L2 nullifier read per sweep | Once per boot, and on "Try again"; nothing is kept, so every boot repeats it |
 | Frozen source (`sourceSweptDeposits` → `scanSweptDeposits`) | The same retired SIPAs | The same `Sweep` logs and receipts | While a frozen-source migration plans and reconciles its batches |
 
-The migration's destination SIPAs are already rail subjects: the rail discovers them from their `SIPA` events on the live token, observes them and claims them. The migration reads and claims the same sweeps again. Its two checks also disagree: `observe` decides on the last sweep alone, while `receiveMigrationSweeps` waits for every sweep.
-
-### Live destinations: the migration reads the rail
-
-As registration did in phase 2:
-
-- **Discovery.** The rail already finds the migration's destination SIPAs from the `SIPA` events their broadcasts send this wallet, observes them and claims them.
-- **What the migration reads.** The session hands the migration `received(sipa)` over the rail's store (`sipaSweepsReceived`): true once the record is `claimed`, with at least one claimed inbox index and nothing pending.
-- **One rule for phase transitions.** Phase transitions follow that one rule, which replaces today's two diverging checks.
-- **What it stops doing.** `observe()`, `subscribe()`, recovery and the batch arrival stop reading SIPAs from L1 and stop claiming. `receiveMigrationSweeps` goes.
-- **What stays.** The reads that are not about SIPAs: metadata state, the Inbox registration message, the FPC subscription, and the receipts of the migration's own transactions.
-
-The migration advances only while the rail runs, which it does on every wallet route, beside the migration's own mount. The sandbox settlement e2e runs a real rail pass in its `received`.
-
 ### Retired deployments: one observation per portal
 
 A retired deployment has its own portal, token and L2, so it does not become a rail subject; the live rail never plans it. What carries over is the observation itself, since `observeSipas` already takes `{ portals, tokens, subjects, head }`:
@@ -198,12 +184,11 @@ A refund, a recovery or a new address must not act on a record that is up to one
 
 ### Phase 4 deletions
 
-- First PR, the migration on the rail: `receiveMigrationSweeps`, and the migration's `Sweep` scans, receipts, readiness reads and claims in `observe()`, `subscribe()`, recovery and batch arrival.
-- Second PR, one observation per retired portal:
+- First PR, one observation per retired portal:
   - `readSweepEvents`, `readDepositMessageKey` and `isSipaDepositClaimed` (sdk `sipaClaim.ts`), whose last callers are the refund scans;
   - `createRefundDepositL1Reads`, and the already-uncalled `enumerateRefundableDeposits`;
   - `scanRefundableDeposits` and `scanSweptDeposits`, reduced to reading an observation.
-- Third PR, action-time reads: the balance reads in `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund`.
+- Second PR, action-time reads: the balance reads in `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund`.
 
 The registration funding detail (`useFundingTransfer`, the total funded shown after the sweep) keeps its one-off `readFundingTransfers` read. Moving it would make the rail read incoming transfers for good and add a record field. It would also bring its own edge cases:
 
@@ -211,7 +196,7 @@ The registration funding detail (`useFundingTransfer`, the total funded shown af
 - funds that left by recovery;
 - more than one token unswept at once.
 
-Phase 4 lands as three PRs: the migration on the rail, one observation per retired portal, and the action-time reads.
+Phase 4 lands as two PRs: one observation per retired portal, and the action-time reads.
 
 ## Phases
 
@@ -219,4 +204,4 @@ Phase 4 lands as three PRs: the migration on the rail, one observation per retir
 1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
 2. **Registration on the rail.** Implemented. The registration tick reads its address's record (`heldBalance`, the sweep ledger, `fundingTxHash`) instead of reading L1; only the schedule floor's immutables stay L1 reads. Signup (`/claim`) runs the rail as an observe-only pass while its registration holds custody: L1 reads and record writes, no events, readiness reads or claims, and no asset layer, so the sponsored account setup beside it keeps the PXE. The full rail claims once the wallet routes mount.
 3. **One balance source for the UI.** Implemented. `useDepositWatch`, the deposit sheet, the receive code and the registration detail read the address's record (`heldBalance`, a funded record, `sweepTxHash`) instead of reading L1. `depositPasses` is the one scheduler of observe-only passes: the wallet routes observe the wallet's account only while a screen watches (every 4 s), and signup observes its registration's account every 12 s while it holds custody, 4 s while watched. A pass whose head has not passed the cursor, with every SIPA already read through it, reads only the head, so watching costs one `eth_blockNumber` per tick and a full observation once per block. The gateway runs one pass at a time, so observe-only and full passes never write the same records together. Signup keys off the pending registration record, so a signup reloaded before it saved the wallet identity still observes. Still reading L1 on their own: the registration funding detail (`useFundingTransfer`, the total funded across tokens, which the record does not keep), the refund and recovery actions' just-in-time balance reads, the resolver payment watcher, and the migration readers of phase 4.
-4. **Migration and retired deployments.** Designed in [Phase 4](#phase-4-migration-and-retired-deployments): the migration reads the rail's records for its live destinations, and the historic probe and the frozen source read one observation per retired portal.
+4. **Migration and retired deployments.** Designed in [Phase 4](#phase-4-migration-and-retired-deployments): the migration reads the rail's records of its batches' direct deposits, and the historic probe and the frozen source read one observation per retired portal.

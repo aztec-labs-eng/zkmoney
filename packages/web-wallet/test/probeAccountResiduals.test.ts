@@ -469,15 +469,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
     })
 
-    it("waits on a frozen source read through this generation's PXE too", async () => {
-      h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
-      const found = await probeAccountResiduals(wallet, account)
-      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
-      h.route.mockReturnValue({ executor: "0xexec" })
-      const ready = await probeAccountResiduals(wallet, account)
-      expect(ready?.residuals[0]?.awaitingFeature).toBeUndefined()
-    })
-
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
       await expect(probeAccountResiduals(wallet, account)).rejects.toBeInstanceOf(

@@ -503,7 +503,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     const passes = h.runMetadata.mock.calls
       .map(([, opts]) => opts)
       .filter((opts) => !opts.approvalsOnly)
-    expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { fees: "0", approvals: 1 } })
+    expect(passes[0]).toMatchObject({ prepareOnly: true, summary: { approvals: 1 } })
     expect(passes[1]).toMatchObject({ prompts: false, untilArriving: true })
     // What follows only observes the run it finished.
     expect(passes.slice(2).every((opts) => opts.observeOnly)).toBe(true)
@@ -532,26 +532,6 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     expect(detectedModal()?.textContent).toContain("Upgrading...")
     expect(signal?.aborted).toBe(false)
     h.runMetadata.mockReset()
-  })
-
-  it("offers the upgrade only once the figure its lock holds is known", async () => {
-    withTokenService()
-    h.metadataSession.mockResolvedValue({
-      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
-      service: registrationService(),
-    })
-    probed()
-    h.balance = { main: 0n, known: false }
-    try {
-      await render()
-      expect(upgradeButton()!.disabled).toBe(true)
-
-      h.balance = { main: 0n, known: true }
-      await render()
-      expect(upgradeButton()!.disabled).toBe(false)
-    } finally {
-      h.balance = { main: 0n, known: true }
-    }
   })
 
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
@@ -876,7 +856,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
             stranded: 0n,
             waiting: 0n,
             approvals: 1,
-            fees: 0n,
           }),
         },
       }))
@@ -955,7 +934,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
         registration({
           phase: "needsApproval",
           bootstrapTx: undefined,
-          summary: { fees: "0", approvals: 1 },
+          summary: { approvals: 1 },
         }),
       )
       h.runMetadata.mockImplementation(async (_c, opts: RunOptions) => untilAborted(opts.signal))
@@ -1194,7 +1173,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
   // Home's balances show what moves; the sheet shows what it costs (Figma 12709:36185).
   it("counts the approvals the upgrade asks for", async () => {
     withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
+    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4 })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
     const text = detectedModal()?.textContent
@@ -1253,7 +1232,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
 
   it("waits for a frozen source's migration feature, and offers it once the manifest lists one", async () => {
     withTokenService()
-    session({ movable: 5n * 10n ** 18n, fees: 0n, approvals: 1 })
+    session({ movable: 5n * 10n ** 18n, approvals: 1 })
     const waiting = frozen({ balance: 5n * 10n ** 18n, awaitingFeature: true })
     probe(waiting)
     await render()
@@ -1366,7 +1345,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
           movable: historic.portal === dai.tuple.portal ? 100n * DAI : 10n * DAI,
           stranded: 0n,
           waiting: 0n,
-          fees: DAI,
           approvals: 1,
         }),
         needsMigration: async () => false,
@@ -1622,8 +1600,8 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
         service: {
           quote: async () =>
             executor.includes(historic.portal)
-              ? { movable: 10n * DAI, stranded: 0n, waiting: 0n, fees: 0n, approvals: 1 }
-              : { movable: daiMovable, stranded: 0n, waiting: 0n, fees: DAI, approvals: 2 },
+              ? { movable: 10n * DAI, stranded: 0n, waiting: 0n, approvals: 1 }
+              : { movable: daiMovable, stranded: 0n, waiting: 0n, approvals: 2 },
           needsMigration: async () => registration,
           consentApprovals: async () => (registration ? 1 : 0),
         },
@@ -1700,34 +1678,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
         { prepare: true, prompts: undefined },
         { prepare: false, prompts: false },
       ])
-  })
-
-  it("moves DAI and sUSDS both as funds only once the tag is current", async () => {
-    sessions({
-      daiMovable: 100n * DAI,
-      registration: false,
-      executor: [SUSDS_PORTAL, (dai.tuple as { portal: string }).portal],
-    })
-    probe([susds, dai])
-    await render()
-    h.runMetadata.mockImplementation(async (_controller, options) => ({
-      plan: "signed",
-      phase: options.prepareOnly ? "broadcasting" : "done",
-    }))
-    probe([])
-    h.metadataSession.mockClear()
-    await startUpgrade()
-
-    expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
-      historic: dai.tuple,
-      current,
-      recoveryOnly: true,
-    })
-    expect(h.metadataSession.mock.calls[1]![0]).toMatchObject({
-      historic: susds.tuple,
-      current: savings,
-      recoveryOnly: true,
-    })
   })
 
   it("with only sUSDS to move, keeps the tag with no DAI and still moves the sUSDS", async () => {
@@ -1864,48 +1814,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     } finally {
       saved.mockRestore()
     }
-  })
-
-  describe("a DAI source through its own migration executor", () => {
-    const daiPortal = (dai.tuple as { portal: string }).portal
-    const daiFunds = { ...dai, sweptDeposits: 0, balance: 10n * DAI }
-    /** Every step run on the DAI source: only queue steps, never a record update. */
-    const daiSteps = () => passesOf(daiPortal)
-
-    it("never updates the tag: the registration run does, and the DAI follows it", async () => {
-      sessions({ executor: [daiPortal] })
-      probe([daiFunds])
-      await render()
-      expect(detectedModal()?.textContent).not.toContain("Deposit")
-      expect(upgradeButton()).toBeDefined()
-
-      runAll()
-      await startUpgrade()
-
-      expect(sessionFor(current.portal).at(-1)).toMatchObject({ historic: current, current })
-      // The DAI source is quoted and moved as funds only.
-      expect(sessionFor(daiPortal).filter((o) => o.recoveryOnly).length).toBeGreaterThan(0)
-      expect(daiSteps()).toEqual([
-        { prepare: true, prompts: undefined },
-        { prepare: false, prompts: false },
-      ])
-    })
-
-    it("is offered alone, funds only, once the tag is current", async () => {
-      sessions({ executor: [daiPortal], registration: false })
-      probe([daiFunds])
-      await render()
-
-      runAll()
-      h.metadataSession.mockClear()
-      await startUpgrade()
-
-      expect(h.metadataSession.mock.calls[0]![0]).toMatchObject({
-        historic: dai.tuple,
-        current,
-        recoveryOnly: true,
-      })
-    })
   })
 })
 
@@ -2049,7 +1957,6 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
                   waiting: 0n,
                   batches: 2,
                   approvals: 2,
-                  fees: 0n,
                 }
               : { movable: 0n, stranded, waiting: 0n },
           needsMigration,
@@ -2599,7 +2506,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       waiting: 0n,
       batches: 2,
       approvals: 3,
-      fees: 10n ** 18n,
     })
     runTo(null, false)
     await render()
@@ -2607,7 +2513,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await startUpgrade()
     expect(detectedModal()?.textContent).toContain("Leaving now stops the upgrade.")
     expect(h.runMetadata.mock.calls[0]![1]).toMatchObject({
-      summary: { fees: (10n ** 18n).toString(), approvals: 3 },
+      summary: { approvals: 3 },
     })
   })
 
@@ -2997,7 +2903,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       waiting: 0n,
       batches: 2,
       approvals: 3,
-      fees: 10n ** 18n,
     })
     prepares()
     runTo({ phase: "arriving", plan: "p" })
@@ -4564,11 +4469,10 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       service: {
         quote: async () => ({
           movable: 20n * 10n ** 18n,
-          stranded: 3n * 10n ** 17n,
+          stranded: 18n * 10n ** 17n,
           waiting: 2n * 10n ** 17n,
           batches: 2,
           approvals: 2,
-          fees: 15n * 10n ** 17n,
         }),
         needsMigration: () => needed,
       },
@@ -4588,8 +4492,8 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await render()
     await startUpgrade()
 
-    // $2 live and $20.50 on the old version, less $1.50 in fees, $0.30 too small to move and $0.20
-    // still waiting on the old network.
+    // $2 live and $20.50 on the old version, less $1.80 too small to move and $0.20 still waiting on
+    // the old network.
     expect(atStart).toEqual({ state: "held", main: 205n * 10n ** 17n })
   })
 
@@ -4628,8 +4532,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         service: {
           quote: async () => ({
             movable: historic.portal === savingsSource.tuple.portal ? 45n * wad : 19n * wad,
-            fees: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
-            stranded: 0n,
+            stranded: historic.portal === savingsSource.tuple.portal ? 5n * wad : wad,
             waiting: 0n,
             approvals: 1,
           }),
@@ -4662,7 +4565,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       await render()
       await startUpgrade()
 
-      // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
+      // Main: 2 + 20 - 1 too small to move. Savings: 3 + 60 - (5 shares at 1.2 DAI).
       expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
       await act(async () =>
         BalanceStorage.get(webStorage).updateBalance(

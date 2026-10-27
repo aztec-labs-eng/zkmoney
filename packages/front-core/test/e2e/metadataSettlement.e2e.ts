@@ -612,7 +612,6 @@ describe("metadata migration through the real relayer", () => {
         for (const batch of sent) {
           // Every frozen batch is a direct deposit: no SIPA, no tip.
           expect(batch.direct).toBeDefined()
-          expect(BigInt(batch.exitFee)).toBe(0n)
           const { recipientCommitment } = batch.direct!
           const events = (await publicClient.getContractEvents({
             address: feature!.executor,

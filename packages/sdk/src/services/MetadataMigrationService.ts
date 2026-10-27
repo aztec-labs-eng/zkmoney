@@ -68,8 +68,8 @@ export interface MetadataMigrationSource {
   /** Send every planned batch once recurring sponsorship exists. It sends each transaction inside `gate`. */
   recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   /**
-   * Plan and prove every batch inside the user's action, so recovery only sends. A source without it
-   * plans each batch during recovery. It chooses its batches by its own minimum.
+   * Plan and prove every batch inside the user's action, so recovery only sends. It chooses its
+   * batches by its own minimum.
    */
   prepareRemaining?(opts: {
     /** Coordinates that the run's plan already uses. */
@@ -107,8 +107,6 @@ export interface MigrationSourceQuote {
    * A source's own quote counts only its batches.
    */
   approvals?: number
-  /** What the batches pay. A frozen batch pays no fee and no relayer tip. */
-  fees?: bigint
 }
 
 type FpcOptions = MigrationBootstrapOptions["fpc"]
@@ -374,12 +372,12 @@ export class MetadataMigrationService {
     )
   }
 
-  /** What a run moves from the source now, by the rules its batches apply. A frozen batch pays no fee. */
+  /** What a run moves from the source now, by the rules its batches apply. */
   async quote(): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
     const quote = await o.source.quote()
-    return { ...quote, approvals: quote.approvals ?? quote.batches, fees: 0n }
+    return { ...quote, approvals: quote.approvals ?? quote.batches }
   }
 
   async movable(): Promise<boolean> {
