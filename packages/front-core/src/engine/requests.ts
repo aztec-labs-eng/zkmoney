@@ -84,7 +84,7 @@ export interface Requests {
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   remove(id: string): Promise<void>
-  /** Saved rows the account's other installations do not hold as they are now. */
+  /** Saved rows the account's other installations do not hold as they are now, as they are sent. */
   unsynced(): StoredRequest[]
   /** Records that the account's other installations hold these rows as they are now. */
   markSynced(rows: readonly StoredRequest[]): Promise<void>
@@ -151,10 +151,17 @@ export type RequestEvent =
 
 const STATUS_RANK: Record<StoredStatus, number> = { pending: 0, cancelled: 1, declined: 2, paid: 3 }
 
+/** A row as installations share it: `payerApproved` records this device's own contact promotion. */
+function shared(row: StoredRequest): StoredRequest {
+  const copy = { ...row }
+  delete copy.payerApproved
+  return copy
+}
+
 /**
- * The higher status, the later reminder and the set-once fields win; the rest stays. The result
- * does not depend on the order copies arrive in, so every installation ends with the same row. A
- * cancel on one device and a decline on another settle on declined.
+ * The higher status, the earliest creation, the later reminder and the set-once fields win; the
+ * rest stays. The result does not depend on the order copies arrive in, so every installation ends
+ * with the same row. A cancel on one device and a decline on another settle on declined.
  */
 function syncedRow(row: StoredRequest, other: StoredRequest): StoredRequest {
   let next = row
@@ -171,10 +178,11 @@ function syncedRow(row: StoredRequest, other: StoredRequest): StoredRequest {
       next.fulfillmentTxHash = other.fulfillmentTxHash
     }
   }
+  // Each installation stamps an incoming request when its own copy of the message arrives.
+  if (other.createdAt < next.createdAt) next = { ...next, createdAt: other.createdAt }
   if ((other.remindedAt ?? -1) > (next.remindedAt ?? -1)) {
     next = { ...next, remindedAt: other.remindedAt }
   }
-  if (other.payerApproved && !next.payerApproved) next = { ...next, payerApproved: true }
   if (other.unlisted && !next.unlisted) next = { ...next, unlisted: true }
   if (other.shortLink && (!next.shortLink || other.shortLink < next.shortLink)) {
     next = { ...next, shortLink: other.shortLink }
@@ -192,7 +200,7 @@ function syncMark(row: StoredRequest): string {
             .sort(([a], [b]) => (a < b ? -1 : 1))
             .map(([k, v]) => [k, sorted(v)]),
         )
-  return encodeRecord(sorted(row))
+  return encodeRecord(sorted(shared(row)))
 }
 
 /**
@@ -321,12 +329,14 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     remove: (id) => kv.batch(() => saved.remove(id)),
     unsynced: () =>
-      [...saved.get().values()].filter((row) => synced.get().get(row.id) !== syncMark(row)),
+      [...saved.get().values()]
+        .filter((row) => synced.get().get(row.id) !== syncMark(row))
+        .map(shared),
     markSynced: (rows) => kv.batch(() => rows.forEach((row) => synced.put(row.id, syncMark(row)))),
     async merge(rows) {
       await Promise.all([saved.ready, synced.ready])
       await kv.batch(() => {
-        for (const row of rows) {
+        for (const row of rows.map(shared)) {
           const current = latest(row.id)
           const next = current ? requestTransition(current, { type: "sync", row }, "pending") : row
           if (next) saved.put(row.id, next)

@@ -37,8 +37,8 @@ describe("requests sync", () => {
     for (const a of statuses) {
       for (const b of statuses) {
         const hash = a === "paid" ? { fulfillmentTxHash: "0xbb" } : {}
-        const left = request({ status: a, remindedAt: 1, ...hash })
-        const right = request({ status: b, payerApproved: true, shortLink: "s", remindedAt: 2 })
+        const left = request({ status: a, remindedAt: 1, createdAt: 5, ...hash })
+        const right = request({ status: b, shortLink: "s", remindedAt: 2, createdAt: 3 })
         expect(synced(left, right)).toEqual(synced(right, left))
       }
     }
@@ -86,6 +86,22 @@ describe("requests sync", () => {
     expect(phone.latest(REQ)?.status).toBe("declined")
     expect(laptop.latest(REQ)).toEqual(phone.latest(REQ))
     expect(phone.unsynced()).toEqual([])
+    expect(laptop.unsynced()).toEqual([])
+  })
+
+  it("keeps payerApproved on the device that made the payer a contact", async () => {
+    const phone = open()
+    const laptop = open()
+    await phone.add(request({ status: "paid", payerApproved: true }))
+
+    const sent = phone.unsynced()
+    expect(sent[0].payerApproved).toBeUndefined()
+    await phone.markSynced(sent)
+    await laptop.merge([request({ status: "paid", payerApproved: true })])
+
+    expect(laptop.latest(REQ)?.payerApproved).toBeUndefined()
+    expect(laptop.unsynced()).toEqual([])
+    await laptop.markPayerApproved(REQ)
     expect(laptop.unsynced()).toEqual([])
   })
 
