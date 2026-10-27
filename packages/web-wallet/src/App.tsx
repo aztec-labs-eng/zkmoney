@@ -38,6 +38,7 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
+import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
 import {
   buildWebDetectionDeps,
@@ -83,6 +84,7 @@ import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
+import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -329,6 +331,8 @@ function WalletGate() {
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
+      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
+      {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}
@@ -349,8 +353,9 @@ function ClaimPendingGate() {
  * A route that starts `action`, gated by {@link actionVerdict} on the attempt, with the reason:
  * a nameless account is asked for a name, one whose registration has yet to reach the rollup waits
  * for it, and one that must upgrade goes to Home with the upgrade sheet titled for the action.
- * A new link waits while a backup passkey add has yet to switch the account. A registered account
- * spends a few seconds checking on every cold load, so that reads as loading.
+ * A sponsored action waits while a backup passkey rotation moves the balance, and a new link while
+ * a backup passkey add has yet to switch the account. A registered account spends a few seconds
+ * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
   const verdict = useActionVerdict(action)
@@ -366,6 +371,8 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <OldVersionWithdrawScreen />
     case "home":
       return <Navigate to="/" replace />
+    case "moving":
+      return <BalanceMovingScreen />
     case "backup":
       return <LinkWaitsScreen />
     default:
@@ -394,6 +401,7 @@ export function ContactRoute() {
   if (pay && (verdict === "registering" || verdict === "name")) {
     return <NameRequiredScreen pending={verdict === "registering"} />
   }
+  if (pay && verdict === "moving") return <BalanceMovingScreen />
   return (
     <>
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}

@@ -536,14 +536,21 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * A signing provider for a known passkey inside its account's key set; no ceremony, so its first
-   * signature costs a prompt. A key outside the set throws.
+   * signature costs a prompt. A key outside the set throws. `signal` is read at each signature and
+   * ends its ceremony: once it has aborted, the passkey is not asked.
    */
   providerFor(passkey: {
     credentialId: string
     pubkeyHex: string
     passkeys: readonly string[]
+    signal?: () => AbortSignal | undefined
   }): AlphaAuthProvider {
-    return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId, passkey.passkeys)
+    return this.buildProvider(
+      hexBytes(passkey.pubkeyHex),
+      passkey.credentialId,
+      passkey.passkeys,
+      passkey.signal,
+    )
   }
 
   /**
@@ -744,18 +751,27 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
+    signalOf?: () => AbortSignal | undefined,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
       throw new Error("the signing key is not in its account's passkey set")
     }
-    const sign = makeWebauthnSignFn(
+    const signFn = makeWebauthnSignFn(
       this.ceremony,
       this.rpId,
       credentialId,
       pubkey,
       this.steeringFor(credentialId),
     )
+    const sign: typeof signFn = signalOf
+      ? async (challenge, opts) => {
+          const signal = opts?.signal ?? signalOf()
+          // Before the signing UI starts, so an aborted request shows nothing.
+          signal?.throwIfAborted()
+          return signFn(challenge, signal ? { ...opts, signal } : opts)
+        }
+      : signFn
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),

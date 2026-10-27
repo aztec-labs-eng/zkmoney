@@ -46,7 +46,7 @@ import {
 import {
   predictAccountAddress,
   encodeAccountInitCode,
-  IntraRollupMigrationService,
+  detectHistoricDeployments,
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -66,6 +66,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
+import { EmptyDepositError } from "./depositReadErrors"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
 import { recoveryProbeTokens } from "./loadDepositFacts"
@@ -418,7 +419,7 @@ async function recoveryDeployment(
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
     const config = getConfig()
-    const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
       publicClient,
@@ -493,10 +494,13 @@ async function registrationCandidate(
 }
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
-export async function readStrandedToken(
-  sipa: Address,
-  token: Address,
-): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
+export interface StrandedToken {
+  record: SIPADepositRecord
+  token: SipaFundingToken
+  balance: string
+}
+
+export async function readStrandedToken(sipa: Address, token: Address): Promise<StrandedToken> {
   const config = getConfig()
   const store = SIPADepositStore.get(new WebStorageAdapter())
   const stored = async () => {
@@ -533,7 +537,7 @@ export async function readStrandedToken(
     .catch(() => {
       throw new Error("That address is not an ERC-20 token on this network.")
     })
-  if (balance === 0n) throw new Error("This deposit address holds none of that token.")
+  if (balance === 0n) throw new EmptyDepositError()
   const [symbol, decimals] = await Promise.all([
     client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
     client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),

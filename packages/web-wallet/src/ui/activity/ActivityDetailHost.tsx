@@ -49,6 +49,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../features/actionGate"
+import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { declineRequestById } from "../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../features/contacts/useRemind"
@@ -204,6 +205,7 @@ function shareLink(url: string, text: string): void {
 export function ActivityDetailHost({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const guard = useActionGuard()
+  const pauseForMove = useBalanceMovingPause()
   const { tokenService } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
   const { contacts } = useContactsDirectory()
@@ -381,18 +383,21 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
     linkRecovery(item) {
       const row = txRowView(item)
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
-      if (!row.creatorAction || !fragment || !row.paylinkRow) return
-      setSheet({
-        exit: {
-          kind: "linkRecovery",
-          action: row.creatorAction,
-          fragment,
-          amount: usdFigure(formatUnits(item.amount.atomic, item.amount.decimals)),
-          createdMs: row.timestampMs,
-          untilClaimableSec: row.paylinkRow.untilClaimable,
-          refundableUntilSec: row.paylinkRow.refundableUntil,
-        },
-      })
+      const { creatorAction: action, paylinkRow } = row
+      if (!action || !fragment || !paylinkRow) return
+      pauseForMove(() =>
+        setSheet({
+          exit: {
+            kind: "linkRecovery",
+            action,
+            fragment,
+            amount: usdFigure(formatUnits(item.amount.atomic, item.amount.decimals)),
+            createdMs: row.timestampMs,
+            untilClaimableSec: paylinkRow.untilClaimable,
+            refundableUntilSec: paylinkRow.refundableUntil,
+          },
+        }),
+      )
     },
     checkAgain: (hash) => void checkAgain(hash),
     decline,

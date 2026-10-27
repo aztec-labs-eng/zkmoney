@@ -1,6 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react"
-import { BackupRotationStore, rerootAhead, type BackupRotationRecord } from "@obsidion/front-core"
-import { backupPasskeySettingsEnabled } from "../../config/features"
+import {
+  BackupRotationStore,
+  movesBalance,
+  rerootAhead,
+  type BackupRotationRecord,
+} from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
@@ -59,21 +63,53 @@ export function useRerootPending(address: string | undefined): boolean {
 }
 
 /**
- * The pending rotation, if any: null once a read found none (or the feature is off), `loading`
- * before the first read lands and `unreadable` while the saved records cannot be read; no add may
- * start in either. With `owner` only that L1 account's record counts; without it any account's
- * does, for a surface that has not read the account yet.
+ * The pending rotation, if any: null once a read found none, `loading` before the first read lands
+ * and `unreadable` while the saved records cannot be read; no add may start in either. With `owner`
+ * only that L1 account's record counts; without it any account's does, for a surface that has not
+ * read the account yet.
  */
 export function useBackupRotation(owner?: string): BackupRotationState {
   useEffect(() => {
-    if (backupPasskeySettingsEnabled) getBackupRotationStore()
+    getBackupRotationStore()
   }, [])
   const current = useSyncExternalStore(records.subscribe, records.get, records.get)
-  if (!backupPasskeySettingsEnabled) return null
   if (typeof current === "string") return current
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
   return current.find((record) => record.owner.toLowerCase() === key) ?? null
+}
+
+/**
+ * Whether a rotation on this device moves the balance of the account at `address`, the one-key
+ * account it leaves or the two-key one it lands on. Records not read yet, or unreadable, pause
+ * nothing: sends are never blocked on storage the wallet cannot read.
+ */
+export function balanceMoving(records: Records, address: string | undefined): boolean {
+  if (!address || typeof records === "string") return false
+  const key = address.toLowerCase()
+  return records.some(
+    (record) =>
+      movesBalance(record) &&
+      (record.plan?.address.toLowerCase() === key ||
+        record.rotation?.builtOver.l2Address.toLowerCase() === key),
+  )
+}
+
+/** {@link balanceMoving} over the saved records, kept current. */
+export function useBalanceMoving(address: string | undefined): boolean {
+  useEffect(() => {
+    getBackupRotationStore()
+  }, [])
+  return balanceMoving(useSyncExternalStore(records.subscribe, records.get, records.get), address)
+}
+
+/** {@link balanceMoving} once the store has loaded, for callers outside React; an unreadable store pauses nothing. */
+export async function balanceMovingNow(address: string): Promise<boolean> {
+  try {
+    return balanceMoving(await getBackupRotationStore().list(), address)
+  } catch {
+    return false
+  }
 }
 
 /** Test seam: drops the page's store so the next read builds one over the current storage. */

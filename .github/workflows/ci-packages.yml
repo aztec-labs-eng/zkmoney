@@ -34,7 +34,7 @@ jobs:
     name: Declared package tasks
     if: inputs.run_package_tasks
     # On-Demand, not Spot: this required job runs up to 45 min, and a reclaim fails the gate.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: 45
 
     steps:

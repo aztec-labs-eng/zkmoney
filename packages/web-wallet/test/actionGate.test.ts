@@ -35,6 +35,7 @@ const ready: State = {
   lockChecked: true,
   demo: false,
   oldWithdrawable: false,
+  moving: false,
 }
 const ACTIONS: Action[] = [
   "send",
@@ -140,6 +141,25 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, adding)).toBe("open")
     expect(actionVerdict("link", { ...adding, upgrade: "offered" })).toBe("upgrade")
     expect(actionVerdict("link", { ...adding, demo: true })).toBe("open")
+  })
+
+  it("pauses only the actions that spend through the sponsor while a balance moves", () => {
+    const moving = { ...ready, moving: true }
+    for (const action of ["send", "withdraw", "link", "savings", "claim"] as const) {
+      expect(actionVerdict(action, moving)).toBe("moving")
+      expect(actionVerdict(action, { ...moving, demo: true })).toBe("open")
+    }
+    for (const action of ["deposit", "receive", "requests"] as const)
+      expect(actionVerdict(action, moving)).toBe("open")
+  })
+
+  it("names what the account lacks ahead of a balance move", () => {
+    const moving = { ...ready, moving: true }
+    expect(actionVerdict("send", { ...moving, named: false })).toBe("name")
+    expect(actionVerdict("send", { ...moving, claimPending: true })).toBe("home")
+    expect(actionVerdict("send", { ...moving, upgrade: "offered" })).toBe("upgrade")
+    expect(actionVerdict("withdraw", { ...moving, oldWithdrawable: true })).toBe("refund")
+    expect(actionVerdict("send", { ...moving, railPending: true })).toBe("moving")
   })
 
   it("asks for the upgrade ahead of the rail an upgrade registers", () => {

@@ -83,6 +83,7 @@ import {
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
+import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -199,7 +200,7 @@ export function useClaimLinkFlow(
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
-  const upgradeFirst = claimVerdict !== "open"
+  const claimHeld = claimVerdict !== "open"
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -521,8 +522,8 @@ export function useClaimLinkFlow(
   const autoHeld =
     fragment === null
       ? "no link"
-      : upgradeFirst
-      ? "upgrade first"
+      : claimHeld
+      ? `claim ${claimVerdict}`
       : continuation?.activation.state !== "ready"
       ? `ticket ${continuation?.activation.state ?? (claimDeps ? "not this account's" : "unread")}`
       : !link
@@ -926,6 +927,7 @@ export function useClaimLinkFlow(
         countdown={countdown}
         loading={loading}
         mustUpgrade={claimVerdict === "upgrade"}
+        waiting={claimVerdict === "moving" ? balanceMovingCopy.message : undefined}
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => guard("claim", () => void claim())}

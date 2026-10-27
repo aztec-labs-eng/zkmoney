@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { WaitScreen } from "./WaitScreen"
+import { ActionWaitScreen } from "./ActionWaitScreen"
 
 /**
  * Shown in place of a sponsored action the ClaimFPC cannot bill yet. Its open rail admits an
@@ -11,7 +11,7 @@ import { WaitScreen } from "./WaitScreen"
 export function NameRequiredScreen({ pending }: { pending?: boolean }) {
   const navigate = useNavigate()
   return (
-    <WaitScreen
+    <ActionWaitScreen
       testId={pending ? "registration-pending" : "name-required"}
       title={pending ? "Finishing your registration" : "Register a name first"}
       message={
@@ -20,7 +20,7 @@ export function NameRequiredScreen({ pending }: { pending?: boolean }) {
           : "Sending, depositing and withdrawing are paid for by your registration. Register a name to unlock them."
       }
       action={
-        pending ? undefined : (
+        !pending && (
           <PrimaryGradientButton title="Register a name" onClick={() => navigate("/claim")} />
         )
       }

@@ -477,6 +477,37 @@ describe("DepositExitModal — network capacity", () => {
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
   })
+
+  it("hands a confirmed recovery's hash to the caller, and never a sweep's", async () => {
+    const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
+    const recovery = `0x${"ab".repeat(32)}` as Hex
+    vi.mocked(recoverDeposit).mockResolvedValueOnce(recovery)
+    const onRecovered = vi.fn()
+    const open = async (reason: "stuck" | "unsweepable", canSweep: boolean) => {
+      await act(async () => {
+        root.render(
+          <ScreeningProvider screener={passThroughScreener}>
+            <DepositExitModal
+              key={reason}
+              record={stuck}
+              reason={reason}
+              canSweep={canSweep}
+              onRecovered={onRecovered}
+              onClose={vi.fn()}
+            />
+          </ScreeningProvider>,
+        )
+      })
+      await act(() => new Promise((r) => setTimeout(r, 1)))
+    }
+    await open("stuck", true)
+    await act(async () => button("Sweep now")!.click())
+    expect(onRecovered).not.toHaveBeenCalled()
+    await open("unsweepable", false)
+    await act(async () => button("Recover to 0x00000…000AA")!.click())
+    expect(onRecovered).toHaveBeenCalledTimes(1)
+    expect(onRecovered).toHaveBeenCalledWith(recovery)
+  })
 })
 
 describe("DepositExitModal — registration-backed deposit", () => {

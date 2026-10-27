@@ -214,7 +214,7 @@ Wait until Home shows the notes, then run this.`)
   // The live ClaimFPC's immutable policy pins generation A's token/broadcaster. Re-walking the
   // declarative deploy rebinds assertedToken + ClaimFPC to the rolled current (config drift moves
   // the address; everything else no-ops). Non-fatal: sponsored rails on B stay down until it
-  // succeeds. Nothing refuels the retired FPC on sandbox — it runs migration burns on its float.
+  // succeeds. Nothing refuels the retired FPC on sandbox — it sponsors on its float.
   try {
     const redeploy = () =>
       deploySandboxContracts(["--version", CONTRACT_SERVICE_VERSION], {
