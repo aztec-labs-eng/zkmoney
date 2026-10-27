@@ -59,8 +59,6 @@ export interface ActivityRowView {
   contact?: ContactRow
   /** The counterparty's @tag when the row knows it, saved or not: its conversation opens by it. */
   counterpartyTag?: string
-  /** An unknown sender's address: with no tag, its conversation opens by it. */
-  counterpartyAddress?: string
   /** Chain-link glyph for paylink rows. */
   avatarIcon?: string
   timestamp: string
@@ -351,7 +349,6 @@ export function buildActivityRows(
       let contact: ContactRow | undefined
       let counterparty: string
       let counterpartyTag: string | undefined
-      let counterpartyAddress: string | undefined
       if (linkView) {
         counterparty = linkView.title
       } else if (isFaucet) {
@@ -367,13 +364,6 @@ export function buildActivityRows(
         counterparty = receiveLabel(from, contact)
         counterpartyTag =
           from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
-        if (
-          !contact &&
-          !counterpartyTag &&
-          validateAddress(senderL2 ?? "") &&
-          !isZeroAddress(senderL2)
-        )
-          counterpartyAddress = senderL2
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
@@ -382,7 +372,6 @@ export function buildActivityRows(
         counterparty,
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
-        counterpartyAddress,
         avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
         timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,

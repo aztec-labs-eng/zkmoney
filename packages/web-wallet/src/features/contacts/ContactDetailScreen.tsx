@@ -79,8 +79,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
- *  that is not saved opens here too, with Add contact in place of delete, and so does an unknown
- *  sender's address, with its history only. */
+ *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const guard = useActionGuard()
@@ -401,15 +400,11 @@ export function ContactDetailScreen() {
       return setDepositDetail({ record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
       return setWithdrawalDetail({ record: source.record, amount: m.amount })
-    if (!entry) return
+    if (!entry || !isPaymentContactEntry(entry)) return
     const row = buildActivityRows([source.transaction], directory)[0]
     if (!row) return
     setTxDetail({
-      row: {
-        ...row,
-        contact:
-          row.contact ?? (isPaymentContactEntry(entry) ? contactRowFromEntry(entry) : undefined),
-      },
+      row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, sources.requests ?? []),
     })
   }
@@ -532,7 +527,7 @@ export function ContactDetailScreen() {
       {!saved && (
         <div className="ww-chat__unsaved">
           <span>Not in your contacts</span>
-          {!notUpgraded && entry.tag && (
+          {!notUpgraded && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"

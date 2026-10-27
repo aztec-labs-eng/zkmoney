@@ -166,25 +166,6 @@ describe("buildActivityRows — unsaved fallbacks", () => {
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
     expect(unknown.counterparty).toBe("Unknown sender")
   })
-
-  it("carries an unknown sender's address so its conversation opens by it", () => {
-    const [unknown] = buildActivityRows(
-      [receive(OTHER_L2, { senderL2Address: OTHER_L2 })],
-      directory([]),
-    )
-    expect(unknown.counterpartyAddress).toBe(OTHER_L2)
-
-    const [tagged] = buildActivityRows(
-      [receive("bob", { senderL2Address: OTHER_L2 })],
-      directory([]),
-    )
-    expect(tagged.counterpartyAddress).toBeUndefined()
-    const [faucet] = buildActivityRows(
-      [receive(ZERO_L2, { senderL2Address: ZERO_L2 })],
-      directory([]),
-    )
-    expect(faucet.counterpartyAddress).toBeUndefined()
-  })
 })
 
 describe("txNoteFor", () => {

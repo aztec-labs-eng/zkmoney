@@ -118,11 +118,6 @@ describe("selectedContactOf", () => {
     expect(selected.address).toBe(ETH_ADDR)
   })
 
-  it("maps an entry with no tag by its address", () => {
-    const selected = selectedContactOf({ name: "Unknown sender", address: L2_ADDR })
-    expect(selected).toMatchObject({ id: L2_ADDR, tag: L2_ADDR, address: L2_ADDR })
-  })
-
   it("maps a pending-handshake entry tag-only, with no payable address", () => {
     const selected = selectedContactOf(pendingEntry)
     expect(selected.tag).toBe("theo")
@@ -150,20 +145,6 @@ describe("l2TxUrl", () => {
 
 describe("buildContactChat", () => {
   const txUrl = (hash: string) => `https://l2.example/tx/${hash}`
-
-  it("collects every transfer from an unknown sender's address", () => {
-    const messages = buildContactChat(
-      { name: "Unknown sender", address: L2_ADDR, addressKind: "aztec-l2" },
-      {
-        transactions: [
-          tokenTx({ action: "receive", from: L2_ADDR, txHash: "0xa", timestamp: 1 }),
-          tokenTx({ action: "receive", from: L2_ADDR, txHash: "0xb", timestamp: 2 }),
-          tokenTx({ action: "receive", from: "0x" + "9".repeat(64), txHash: "0xc" }),
-        ],
-      },
-    )
-    expect(messages.map((m) => m.id)).toEqual(["0xa", "0xb"])
-  })
 
   it("merges transactions and requests for an L2 contact in timestamp order", () => {
     const t0 = 1_700_000_000_000

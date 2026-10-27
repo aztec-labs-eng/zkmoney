@@ -3,7 +3,6 @@ import {
   normalizeTag,
   TagValidationError,
   TransactionStorage,
-  validateAddress,
   type Contact,
   type Transaction,
 } from "@obsidion/front-core"
@@ -18,11 +17,6 @@ import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution
  */
 export function unsavedContact(tag: string, l2Address: string): Contact {
   return { name: tag, tag, address: l2Address, addressKind: "aztec-l2" }
-}
-
-/** A sender known only by its L2 address. Its page shows every transfer from that address. */
-export function unknownSender(l2Address: string): Contact {
-  return { name: "Unknown sender", address: l2Address, addressKind: "aztec-l2" }
 }
 
 /** The L2 address the user's own transfers with this tag recorded, if any. */
@@ -41,12 +35,10 @@ export function pastAddressOf(
 }
 
 /**
- * The unsaved contact a route names, or null when it is neither an L2 address nor someone else's
- * registered tag. A tag still on an older zk.money opens at the address its past transfers used,
- * so its history shows.
+ * The unsaved contact a route names, or null when it is not someone else's registered tag. A tag
+ * still on an older zk.money opens at the address its past transfers used, so its history shows.
  */
 export async function lookUpUnsavedContact(idOrTag: string): Promise<Contact | null> {
-  if (validateAddress(idOrTag)) return unknownSender(idOrTag)
   const tag = normalizeTag(idOrTag)
   const own = loadWalletIdentity()?.handle
   if (!tag || (own && normalizeTag(own) === tag)) return null
