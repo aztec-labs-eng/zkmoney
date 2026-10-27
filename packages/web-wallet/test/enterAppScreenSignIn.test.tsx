@@ -1011,12 +1011,16 @@ describe("Show passkeys and the cancels", () => {
     h.enterWithPasskey.mockRejectedValueOnce(
       Object.assign(new Error("disk full"), { committed: true }),
     )
+    const before = loginEvents().length
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
     expect(byTestId("enter-retry")).not.toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(byTestId("enter-back")).toBeNull()
     expect(h.showReportableError).toHaveBeenCalledTimes(1)
+    expect(loginEvents().slice(before)).toEqual([
+      ["login_failed", { method: "chooser", code: expect.any(String) }],
+    ])
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("enter-retry")
     expect(lastOptions().cacheOnly).toBe(true)
@@ -1194,6 +1198,7 @@ describe("the pinned sign-in", () => {
       namehash("alice.zk.money"),
       namehash("bob.zk.money"),
     ])
+    const before = loginEvents().length
     await click("sign-in-login")
     // The claim server replays the claim; the record, its terms and the pending identity are
     // written here, and the wallet opens on the deposit screen.
@@ -1204,6 +1209,7 @@ describe("the pinned sign-in", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+    expect(loginEvents().slice(before)).toEqual([["login_succeeded", { method: "pinned" }]])
   })
 
   it("a reservation the passkey's own name matches is picked back up with nothing typed", async () => {

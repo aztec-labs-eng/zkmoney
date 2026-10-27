@@ -8,7 +8,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { landingAttribution } from "../src/lib/trafficSource"
+import { captureLandingSource, landingAttribution } from "../src/lib/trafficSource"
 
 /** Per-test voucher answer: undefined = the chain read is still in flight. */
 const voucher: { uses: number | undefined; deps: unknown; error?: string; retry: () => void } = {
@@ -666,6 +666,8 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(fireOnboardingEvent).not.toHaveBeenCalled()
+      // The reload landed on /link again; the resumed signup is still the ticket's.
+      expect(landingAttribution().channel).toBe("ticket")
     })
 
     it("a link sent here that pays the name's own price reports its start once, as its signup opens", () => {
@@ -681,6 +683,10 @@ describe("PaylinkVisitorScreen", () => {
     })
 
     it("a reload that resumes a paid signup reports no second start", () => {
+      localStorage.clear()
+      window.history.replaceState(null, "", "/link#frag")
+      captureLandingSource()
+      expect(landingAttribution().channel).toBe("paylink")
       voucher.uses = 1
       offer.value = null
       resumable.value = true
@@ -688,6 +694,8 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(fireOnboardingEvent).not.toHaveBeenCalled()
+      // The reload landed on /link again; the resumed signup is still the ticket's.
+      expect(landingAttribution().channel).toBe("ticket")
     })
   })
 

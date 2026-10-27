@@ -241,6 +241,7 @@ export function PaylinkVisitorScreen({
       })
     } else clearTicketSignup()
     if (ticket && paid) reportTicketStart()
+    if (ticket) markTicketChannel()
     setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
@@ -259,6 +260,7 @@ export function PaylinkVisitorScreen({
     if (offer === undefined || voucherUnread) return
     if (resumable && peekTicketSignup()?.fragment === link.fragment) {
       resumed.current = true
+      markTicketChannel()
       setTicketSignup(true)
       setSignup(true)
     } else if (resumable || (sentHere && eligibility === "eligible")) {

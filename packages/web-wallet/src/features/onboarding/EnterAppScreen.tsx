@@ -356,7 +356,25 @@ export function EnterAppScreen() {
   const [notice, setNotice] = useState<ByTagNotice>()
   const [resolving, setResolving] = useState(false)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
-  const { busy, run } = useAsyncAction()
+  const { busy, run: runAction } = useAsyncAction()
+  /** `useAsyncAction`, also counting a rethrown login failure, which `action_failed` reports only
+   *  with consent. */
+  const run = (fn: () => Promise<void>, action: Entry["action"], context?: string) =>
+    runAction(
+      async () => {
+        try {
+          await fn()
+        } catch (e) {
+          fireOnboardingEvent("login_failed", {
+            method: LOGIN_METHODS[action],
+            code: failureCode(e),
+          })
+          throw e
+        }
+      },
+      action,
+      context,
+    )
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
   const {
     gate,
@@ -584,6 +602,7 @@ export function EnterAppScreen() {
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
+    fireOnboardingEvent("login_succeeded", { method: LOGIN_METHODS[entry.action] })
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 
