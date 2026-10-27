@@ -1,0 +1,60 @@
+name: CI — next red
+
+# Re-runs the failed jobs of a red `CI` push run on `next` once. A second failure opens or updates
+# the `ci-next-red` issue, and a later green push run closes it. Logic: .github/scripts/ci-next-red.mjs.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run failed jobs
+    if: >-
+      github.event.workflow_run.head_branch == 'next' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-next-red.mjs`;
+            await (await import(pathToFileURL(mod).href)).handle({ github, context, core });
+
+  track:
+    name: Track red next
+    if: >-
+      github.event.workflow_run.head_branch == 'next' &&
+      github.event.workflow_run.event == 'push' &&
+      ((github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 2) ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt <= 2))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-next-red.mjs`;
+            await (await import(pathToFileURL(mod).href)).handle({ github, context, core });
