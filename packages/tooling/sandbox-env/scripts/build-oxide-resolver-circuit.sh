@@ -7,9 +7,8 @@
 # owns regenerating the pin, so this gate only re-derives the verifier with the same bb flags repin.sh
 # uses and diffs it against the committed one.
 #
-# Usage:
-#   ./packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh          # verify if vendor/oxide changed, else skip
-#   ./packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh --force  # always verify
+# Usage: verifies only when vendor/oxide changed since the last verify; --force always verifies.
+#   ./packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh [--force]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

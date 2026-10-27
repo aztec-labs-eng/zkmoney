@@ -19,11 +19,11 @@ VERSION="${VERSION:-$PINNED_VERSION}"
 echo "Using version: $VERSION"
 
 # -----------------------------------------------
-# Example usage:
+# Example usage (a name filter matches any contract containing it):
 #   ./packages/contracts/scripts/build_contracts.sh                         # Build all contracts
-#   ./packages/contracts/scripts/build_contracts.sh -contract_name identity # Build only contract containing "identity"
-#   ./packages/contracts/scripts/build_contracts.sh -exclude identity       # Build all contracts except those containing "identity"
-#   ./packages/contracts/scripts/build_contracts.sh -exclude identity token # Build all except contracts containing "identity" or "token"
+#   ./packages/contracts/scripts/build_contracts.sh -contract_name identity # Only identity
+#   ./packages/contracts/scripts/build_contracts.sh -exclude identity       # All but identity
+#   ./packages/contracts/scripts/build_contracts.sh -exclude identity token # All but both
 #   or from pnpm:
 #   pnpm build-contracts                                 # Build all contracts
 #   pnpm build-contracts -c identity                     # Short form with single parameter

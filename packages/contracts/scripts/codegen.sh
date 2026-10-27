@@ -5,11 +5,11 @@ set -e
 # chmod +x packages/contracts/scripts/codegen.sh
 
 # -----------------------------------------------
-# Example usage:
-#   ./packages/contracts/scripts/codegen.sh                      # Generate artifacts for all contracts
-#   ./packages/contracts/scripts/codegen.sh -contract identity   # Generate artifacts only for contracts containing "identity"
-#   ./packages/contracts/scripts/codegen.sh -debug               # Enable debug output
-#   ./packages/contracts/scripts/codegen.sh -no-transform        # Skip artifact transformation (keep aztec codegen output as-is)
+# Example usage (a name filter matches any contract containing it):
+#   ./packages/contracts/scripts/codegen.sh                    # Generate all artifacts
+#   ./packages/contracts/scripts/codegen.sh -contract identity # Only identity
+#   ./packages/contracts/scripts/codegen.sh -debug             # Enable debug output
+#   ./packages/contracts/scripts/codegen.sh -no-transform      # Keep aztec codegen output as-is
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under sdk/contracts.

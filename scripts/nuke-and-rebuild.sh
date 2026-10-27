@@ -162,9 +162,9 @@ else
   warn "could not restore packages/contracts/src/artifacts/ from git — TS build will fail if index.ts is missing"
 fi
 
-# NOTE: packages/contracts/circuits/zkJWT/target/ is a sub-project
-# with its own Nargo.toml, not built by packages/contracts/scripts/build_contracts.sh. We deliberately
-# leave it alone — wiping would strand it with no rebuild path.
+# NOTE: packages/contracts/circuits/zkJWT/target/ is a sub-project with its own Nargo.toml, not
+# built by packages/contracts/scripts/build_contracts.sh. We deliberately leave it alone — wiping
+# would strand it with no rebuild path.
 
 # pxe-* runtime dirs (SDK + backend create these)
 find "$REPO_ROOT/packages" -type d -name 'pxe-*' -prune -exec rm -rf {} + 2>/dev/null || true
