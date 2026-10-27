@@ -272,6 +272,10 @@ export const STRANGER_ADDRESS = `0x${"1e".repeat(32)}`
  *  but bound to no contact on this device, so the row draws the bare tag. */
 export const STRANGER_TAG = "kai"
 
+/** A sender with no tag the registry proves, so its receives store the raw address and draw as
+ *  "Unknown sender". */
+export const UNKNOWN_SENDER_ADDRESS = `0x${"2d".repeat(32)}`
+
 /** Stands in for a stored claim URL. It carries no decodable fragment, so submitting a recovery
  *  from the demo fails at the decode rather than reaching a chain that isn't there. */
 const DEMO_PAYLINK = "https://zk.money/link#demo"
@@ -370,8 +374,8 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
  * can actually write: sends and receives against saved contacts (which is what the contact chat
  * assembles from) and against strangers, the three paylink legs, and the pending/failed statuses.
  *
- * A receive's `from` is the sender's TAG — the receiver resolves a display name and persists that,
- * never an address — while `senderL2Address` carries the proven sender. A send's `to` is the
+ * A receive's `from` is the sender's TAG when the registry proves it, else the sender's address;
+ * `senderL2Address` carries the proven sender either way. A send's `to` is the
  * resolved L2 address, which is what the send path passes to storage.
  */
 /** A row this page is still proving: dated after it loaded, so the boot sweep leaves it. */
@@ -424,6 +428,16 @@ export function demoTransactions(now: number): Transaction[] {
       txHash: hash("22"),
     },
     {
+      action: "receive",
+      token: daiToken(30),
+      from: UNKNOWN_SENDER_ADDRESS,
+      senderL2Address: UNKNOWN_SENDER_ADDRESS,
+      to: DEMO_HANDLE,
+      timestamp: now - 1 * DAY,
+      status: "success",
+      txHash: hash("d1"),
+    },
+    {
       action: "send",
       token: daiToken(15.5),
       to: cleo,
@@ -451,6 +465,16 @@ export function demoTransactions(now: number): Transaction[] {
       timestamp: now - 4 * DAY,
       status: "success",
       txHash: hash("55"),
+    },
+    {
+      action: "receive",
+      token: daiToken(12),
+      from: UNKNOWN_SENDER_ADDRESS,
+      senderL2Address: UNKNOWN_SENDER_ADDRESS,
+      to: DEMO_HANDLE,
+      timestamp: now - 6 * DAY,
+      status: "success",
+      txHash: hash("d2"),
     },
     ...creatorLinkRows(now),
     {
