@@ -7,6 +7,7 @@ import {
   useSavingsPosition,
   useStore,
   type Feed,
+  type FeedSources,
   type ReadonlyStore,
   type RecordSet,
   type Registrations,
@@ -15,8 +16,19 @@ import {
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession } from "../../platform/session"
+import { useSession, type Session } from "../../platform/session"
 import { feedSources, mergedRows } from "./feedSources"
+
+/** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
+export function feedRows(
+  session: Session,
+  rows?: ReadonlyStore<RecordSet<Transaction>>,
+  txHash?: string,
+): ReadonlyStore<FeedSources> {
+  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
+  const opened = session.activity.query("hash", txHash.toLowerCase())
+  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+}
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
@@ -88,11 +100,6 @@ export function useFeed({
     account,
     previousAccount,
   ])
-  const { activity, feedBase } = session
-  const sources = useMemo(() => {
-    const listed = rows ?? activity.view
-    if (!txHash) return rows ? feedSources(feedBase, listed) : session.feed
-    return feedSources(feedBase, mergedRows([listed, activity.query("hash", txHash.toLowerCase())]))
-  }, [session, activity, feedBase, rows, txHash])
+  const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])
   return { feed: useStore(sources, select), registrations: records, handle }
 }

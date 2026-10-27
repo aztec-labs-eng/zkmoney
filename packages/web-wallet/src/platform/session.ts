@@ -87,13 +87,15 @@ function views(
     reads.open,
   ])
   const sources = notificationSources(base, bellRows, identity)
+  // Home: the window, with every pending row, escrowed link and request payment.
+  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
     requests,
     identity,
     reads,
     base,
-    // Home: the window, with every pending row, escrowed link and request payment.
-    feed: feedSources(base, mergedRows([activity.view, reads.pending, reads.open, reads.paying])),
+    homeRows,
+    feed: feedSources(base, homeRows),
     contactActivity: contactActivity(activity, requests),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
@@ -165,6 +167,10 @@ function build(account: Account, storage: KvStore, database: Database) {
     /** Home's reads beside its window. */
     get reads() {
       return open().reads
+    },
+    /** Home's rows. */
+    get homeRows() {
+      return open().homeRows
     },
     /** Home's feed: the newest rows. */
     get feed() {

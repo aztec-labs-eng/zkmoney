@@ -78,5 +78,6 @@ export default migrated({
     "test/requestRowBadges.test.ts",
     "test/session.test.ts",
     "test/support/balances.ts",
+    "test/useFeed.test.tsx",
   ],
 })
