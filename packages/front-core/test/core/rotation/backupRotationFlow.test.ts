@@ -13,6 +13,7 @@ import {
   fundRotation,
   FundingCheckpointError,
   moveRotation,
+  noteRecovery,
   PUBLISH_BOUND,
   PUBLISH_INTERVAL_MS,
   publishDue,
@@ -33,6 +34,7 @@ import {
 } from "../../../src/core/rotation/backupRotationFlow"
 import {
   BackupRotationStore,
+  fundingLocalId,
   moveDeclined,
   moveProgress,
   persistedRotation,
@@ -74,6 +76,7 @@ interface World {
   rows: Map<string, FundingRow>
   balance: bigint
   sweep?: SweepSeen
+  recovery?: `0x${string}`
   final: boolean
   releaseFinal: boolean
   shape: SpendShape
@@ -111,6 +114,7 @@ function harness(over: Partial<World> = {}) {
       isFinal: vi.fn(async () => world.final),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
+      recovery: vi.fn(async () => world.recovery),
       releaseFinal: vi.fn(async () => world.releaseFinal),
     },
     node: {
@@ -1577,6 +1581,184 @@ describe("the watch", () => {
     )
     await expect(watchRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("nothing to watch")
     expect((await store.get(OWNER))?.phase).toBe("rerooted")
+  })
+})
+
+describe("recovery", () => {
+  const RECOVERY = word(0xaa)
+  /** A stranded attempt over a funding the portal released to its deposit address. */
+  const stranded = async (over: Partial<World> = {}, record = {}) => {
+    const made = harness({ balance: 1400n, ...over })
+    made.world.rows.set(fundingLocalId("attempt-1"), {
+      phase: "done",
+      l2TxHash: word(30),
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    await made.store.put(
+      signedRecord("attention", {
+        attention: "stranded",
+        suspended: "funded",
+        fundings: [funding({ outcome: "mined" })],
+        publish: { count: PUBLISH_BOUND, history: [] },
+        ...record,
+      }),
+    )
+    return made
+  }
+
+  it("ends a stranded attempt at recovered once its recovery is final, and a reload reads it", async () => {
+    const { deps, store, storage } = await stranded()
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", attention: "stranded" })
+    const noted = await noteRecovery(deps, parked, RECOVERY)
+    expect(noted).toMatchObject({ phase: "attention", recovery: { txHash: RECOVERY } })
+    balances(deps, 0n, 1400n)
+    const waiting = (await resumeRotation(deps, noted)).record
+    expect(waiting).toMatchObject({ phase: "attention", attention: "stranded" })
+    balances(deps, 0n, 0n)
+    const ended = (await resumeRotation(deps, waiting)).record
+    expect(ended).toMatchObject({
+      phase: "recovered",
+      attention: undefined,
+      suspended: undefined,
+      recovery: { txHash: RECOVERY },
+      fundings: [{ outcome: "swept" }],
+    })
+    expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
+    expect(ended.rotation?.signature).toBeUndefined()
+    expect(ended.backup.envelopeHex).toBeUndefined()
+    const reloaded = await new BackupRotationStore(storage).get(OWNER)
+    expect(reloaded).toEqual(ended)
+    expect((await resumeRotation(deps, reloaded!)).record).toEqual(ended)
+    expect(deps.fund).not.toHaveBeenCalled()
+  })
+
+  it("reads a recovery it did not see confirm from the chain", async () => {
+    const { deps, store, world } = await stranded({ balance: 0n, recovery: RECOVERY })
+    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(deps.l1.recovery).toHaveBeenCalledWith(SIPA, 50)
+    world.recovery = undefined
+    await store.put(
+      signedRecord("attention", {
+        attention: "stranded",
+        suspended: "funded",
+        fundings: [funding({ outcome: "swept" })],
+      }),
+    )
+    const released = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(released.phase).toBe("published")
+  })
+
+  it("lets a sweep that lands first win over the recovery", async () => {
+    const { deps, store, world } = await stranded({}, { recovery: { txHash: RECOVERY } })
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    balances(deps, 0n, 0n)
+    const swept = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(swept).toMatchObject({ phase: "swept", attention: undefined, recovery: undefined })
+    expect(deps.verify).toHaveBeenCalled()
+  })
+
+  it("installs a change that ran anyway once its money is gone, instead of ending it at recovered", async () => {
+    const { deps, store } = await stranded({ balance: 0n }, { recovery: { txHash: RECOVERY } })
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    const record = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(record).toMatchObject({ phase: "rerooted", recovery: undefined })
+  })
+
+  it("ends a damaged record whose money was recovered, without judging it again", async () => {
+    const { deps, store } = await stranded({}, { attention: "corrupt" })
+    ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
+    const parked = (await store.get(OWNER))!
+    expect(cancellable(parked)).toBe(false)
+    const noted = await noteRecovery(deps, parked, RECOVERY)
+    balances(deps, 0n, 1400n)
+    expect(await resumeRotation(deps, noted)).toMatchObject({
+      record: { phase: "attention", attention: "corrupt" },
+      wait: "recovery",
+    })
+    balances(deps, 0n, 0n)
+    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(deps.verify).toHaveBeenCalledTimes(0)
+  })
+
+  it("ends a damaged record whose recovery confirmed after the tab closed, re-checking until it is final", async () => {
+    const { deps, store, world } = await stranded({}, { attention: "corrupt" })
+    const parked = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "corrupt" })
+    expect(parked.wait).toBeUndefined()
+    world.recovery = RECOVERY
+    balances(deps, 0n, 1400n)
+    expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({
+      record: { phase: "attention", attention: "corrupt" },
+      wait: "recovery",
+    })
+    balances(deps, 0n, 0n)
+    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(deps.verify).not.toHaveBeenCalled()
+  })
+
+  it("notes a recovery only on an attempt parked over its money", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("funded", { fundings: [funding()] }))
+    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
+      "moved on",
+    )
+    await store.put(signedRecord("attention", { attention: "corrupt", suspended: "signed" }))
+    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
+      "moved on",
+    )
+  })
+
+  it("returns a finished attempt to done once a funding that landed after its sweep is recovered", async () => {
+    const { deps, store } = harness({ balance: 1400n })
+    const sweep = { index: "3", blockHash: word(0x60), credited: "1400" }
+    await store.put(
+      finish(
+        signedRecord("attention", {
+          attention: "stranded",
+          suspended: "done",
+          sweep,
+          fundings: [funding({ outcome: "swept" })],
+        }),
+      ),
+    )
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
+    expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
+    const noted = await noteRecovery(deps, parked, RECOVERY)
+    balances(deps, 0n, 0n)
+    const done = (await resumeRotation(deps, noted)).record
+    expect(done).toMatchObject({ phase: "done", sweep, recovery: { txHash: RECOVERY } })
+    expect(done.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("parks a recovered attempt again over money that lands later, until that is recovered too", async () => {
+    const { deps, store } = harness({ balance: 5n })
+    // As `endRecovered` leaves it: nothing could land, so the salt left too.
+    const stripped = finish(
+      signedRecord("recovered", { recovery: { txHash: RECOVERY }, fundings: [] }),
+    )
+    await store.put({
+      ...stripped,
+      rotation: { ...stripped.rotation!, sharedSecretSalt: undefined },
+    })
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({
+      phase: "attention",
+      attention: "stranded",
+      suspended: "recovered",
+      recovery: undefined,
+    })
+    const again = word(0xab)
+    const noted = await noteRecovery(deps, parked, again)
+    balances(deps, 0n, 0n)
+    const ended = (await resumeRotation(deps, noted)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: again } })
   })
 })
 

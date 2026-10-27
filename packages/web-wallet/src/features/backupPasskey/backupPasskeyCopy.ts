@@ -2,6 +2,7 @@ import {
   cancellable,
   fundingLanding,
   moveProgress,
+  recoverable,
   type BackupRotationAttention,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -140,7 +141,6 @@ export const panelCopy = {
   done: "Done",
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
-  recoveredLine: "This attempt ended and its funding was recovered.",
   cancelled: "Cancelled.",
   /** The passkey already saved on the device stays there; the account never lists it. */
   leftoverPasskey:
@@ -160,20 +160,55 @@ export const panelCopy = {
 }
 
 /**
+ * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
+ * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt, which
+ * keeps the step list.
+ */
+export type RecoveryState = "held" | "sent" | "recovered"
+
+export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
+  if (record.phase === "recovered") return "recovered"
+  if (!recoverable(record)) return undefined
+  return record.recovery ? "sent" : "held"
+}
+
+/** The recovery card's copy. */
+export const recoveryCopy = {
+  title: "Backup not added",
+  started: (when: string) => `Started ${when}`,
+  extraTitle: "Extra funding held",
+  extraSubtitle: "Backup passkey added",
+  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" },
+  line: {
+    held: "Adding this backup stopped. Your funding is safe at its deposit address.",
+    damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
+    extra: "Funding arrived after your backup was added. It is safe at the deposit address.",
+    sent: "Recovery sent. Ethereum finalizes it within about 20 minutes. You can close this window.",
+    recovered: "Your funds were sent back. This backup was not added, so you can start a new one.",
+  },
+  funding: "Funding",
+  depositAddress: "Deposit address",
+  recovery: "Recovery",
+  gas: "You'll need an Ethereum wallet with ETH for gas.",
+  recover: "Recover funds",
+  later: "Funding that reaches the address later can be recovered too.",
+  checkAddress: "Check the address",
+  nothingNew: "Nothing new at the deposit address.",
+  nothingYet: "Nothing at the deposit address right now. This updates shortly.",
+  done: "Done",
+}
+
+/**
  * What each attention state says and what the user can do about it from here. Once funded, only
  * the settlement can move the attempt on, so a funded state offers no action beyond running a
- * paused move again; dropping the attempt is offered only where the flow allows it.
+ * paused move again; dropping the attempt is offered only where the flow allows it. Funding held
+ * at the deposit address (stranded, or damaged and not cancellable) shows on the recovery card.
  */
 export function attentionCopy(
-  reason: BackupRotationAttention,
+  reason: Exclude<BackupRotationAttention, "stranded">,
   record: BackupRotationRecord,
 ): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver")[] } {
   switch (reason) {
-    case "stranded":
-      return {
-        line: "Your funding is held at the deposit address. Nothing to do yet.",
-        actions: [],
-      }
     case "route":
       return {
         line: "The network is not paying for this right now.",
@@ -184,12 +219,7 @@ export function attentionCopy(
           : ["checkAgain"],
       }
     case "corrupt":
-      return cancellable(record)
-        ? { line: "This attempt's record is damaged.", actions: ["startOver"] }
-        : {
-            line: "Your funding is held at the deposit address. Keep this browser; support can recover it.",
-            actions: [],
-          }
+      return { line: "This attempt's record is damaged.", actions: ["startOver"] }
     case "move":
       return {
         line: "Part of your balance could not be moved yet. It stays yours on your previous account.",

@@ -153,6 +153,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
+| A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
 ## Phase 4: migration and retired deployments
 

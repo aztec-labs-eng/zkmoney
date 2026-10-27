@@ -1,7 +1,11 @@
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { BackupRotationStore, type BackupRotationRecord } from "@obsidion/front-core"
+import {
+  BackupRotationStore,
+  fundingLocalId,
+  type BackupRotationRecord,
+} from "@obsidion/front-core"
 import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -24,10 +28,42 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Icon: () => null,
+  IconCircle: () => null,
   Spinner: () => null,
+  StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
+}))
+
+/** The explorer links read the booted app's config, which a unit test has none of. */
+vi.mock("../src/ui/detailRows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/ui/detailRows")>()),
+  l1TxUrl: () => undefined,
+  l1AddressUrl: () => undefined,
+  whenLabel: () => "19 August, 12:00",
+}))
+
+/** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
+vi.mock("../src/features/deposit/DepositExitModal", () => ({
+  DepositExitModal: ({
+    stranded,
+    onRecovered,
+    onClose,
+  }: {
+    stranded: { balance: string; token: { symbol: string } }
+    onRecovered?: (hash: `0x${string}`) => void
+    onClose: () => void
+  }) => (
+    <div>
+      <button onClick={() => onRecovered?.(`0x${"ab".repeat(32)}`)}>
+        {`Recover ${stranded.balance} ${stranded.token.symbol}`}
+      </button>
+      <button onClick={onClose}>Close</button>
+    </div>
+  ),
 }))
 
 import { BackupPasskeyPanel, errorLine } from "../src/features/backupPasskey/BackupPasskeyPanel"
+import { startBackupAdd } from "../src/features/backupPasskey/backupPasskeyAdd"
+import { DepositReadError, EmptyDepositError } from "../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../src/features/backupPasskey/rotationDrive"
 import {
@@ -35,6 +71,7 @@ import {
   PLAN,
   SIPA,
   createdRecord,
+  makeBackupAddDeps,
   makeFlowDeps,
   phaseLine,
   receipt,
@@ -180,6 +217,7 @@ const row = (label: string) =>
     ?.querySelector("b")?.textContent
 const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
+const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
 const DONE_LINE = "Your backup passkey is ready."
@@ -654,14 +692,26 @@ describe("BackupPasskeyPanel", () => {
       [
         signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
         pending,
-        "Your funding is held at the deposit address. Nothing to do yet.",
-        [],
+        "Adding this backup stopped. Your funding is safe at its deposit address.",
+        ["Recover funds"],
+      ],
+      [
+        signedRecord({
+          phase: "attention",
+          attention: "stranded",
+          suspended: "funded",
+          recovery: { txHash: word(0xab) },
+          ...sent(),
+        }),
+        pending,
+        "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+        ["Check the address"],
       ],
       [
         signedRecord({ phase: "attention", attention: "corrupt", suspended: "funded", ...sent() }),
         { ...pending, ...corrupt },
-        "Keep this browser; support can recover it.",
-        [],
+        "This attempt's record is damaged. Its funding is safe at the deposit address.",
+        ["Recover funds"],
       ],
       [
         signedRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
@@ -773,6 +823,157 @@ describe("BackupPasskeyPanel", () => {
     expect(errorText()).toBe(
       "Use the passkey you signed in with. The new backup can't approve itself.",
     )
+  })
+
+  it("recovers a stranded funding, ends the attempt at recovered once final, and lets a new add start", async () => {
+    const made = await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        ...sent(5, { outcome: "mined" }),
+      }),
+      { world: { balance: 1400n } },
+    )
+    await untilText("Adding this backup stopped.")
+    expect(container.querySelector(".ww-backup__step")).toBeNull()
+    expect(badge()).toBe("Needs recovery")
+    // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
+    expect(row("Funding")).toBe("1.80 DAI")
+    await click("Recover funds")
+    expect(made.deps.strandedDeposit).toHaveBeenCalledTimes(1)
+    await click("Recover 1.4 DAI")
+    await untilText("Recovery sent.")
+    expect(badge()).toBe("Recovering")
+    expect(button("Recover funds")).toBeUndefined()
+    expect(await made.store.get(OWNER)).toMatchObject({
+      phase: "attention",
+      recovery: { txHash: `0x${"ab".repeat(32)}` },
+    })
+    await click("Close")
+    // Final on L1: the funding reached the address and the recovery emptied it.
+    made.world.balance = 0n
+    made.world.rows.set(fundingLocalId("attempt-1"), {
+      phase: "done",
+      l2TxHash: FIRST_HASH,
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    await untilPhase(made.store, "recovered")
+    await untilText("Your funds were sent back.")
+    expect(badge()).toBe("Recovered")
+    expect(container.querySelector(".ww-backup__step")).toBeNull()
+    await click("Done")
+    expect(await made.store.get(OWNER)).toBeNull()
+    const add = makeBackupAddDeps({ store: made.store })
+    await expect(startBackupAdd(add.deps)).resolves.toMatchObject({ phase: "created" })
+  })
+
+  it("ends a damaged record once its recovered funding is final, without a reload", async () => {
+    const made = await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "corrupt",
+        suspended: "funded",
+        ...sent(5, { outcome: "mined" }),
+      }),
+      {
+        world: {
+          balance: 1400n,
+          verdict: { verdict: "corrupt", reason: "the signature" } as PersistedRotationVerdict,
+        },
+      },
+    )
+    await untilText("This attempt's record is damaged. Its funding is safe")
+    await click("Recover funds")
+    await click("Recover 1.4 DAI")
+    await untilText("Recovery sent.")
+    made.world.balance = 0n
+    made.world.rows.set(fundingLocalId("attempt-1"), {
+      phase: "done",
+      l2TxHash: FIRST_HASH,
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    await untilPhase(made.store, "recovered")
+    expect((await made.store.get(OWNER))?.phase).toBe("recovered")
+  })
+
+  it("shows no funding amount for a plan that does not say what reached the address", async () => {
+    await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        plan: { ...PLAN, deposited: undefined },
+        ...sent(5, { outcome: "mined" }),
+      }),
+      { world: { balance: 1400n } },
+    )
+    await untilText("Adding this backup stopped.")
+    expect(row("Funding")).toBeUndefined()
+  })
+
+  it("says why the recovery cannot open, in the recovery's own words", async () => {
+    const made = await mount(
+      signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
+      { world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
+      NO_POLL,
+    )
+    await flush(2)
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
+      new DepositReadError("That address is not an ERC-20 token on this network."),
+    )
+    await click("Recover funds")
+    expect(errorText()).toBe("That address is not an ERC-20 token on this network.")
+    expect(button("Recover 1.4 DAI")).toBeUndefined()
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
+      new Error("no account factory predicts the account from this wallet's keys"),
+    )
+    await click("Recover funds")
+    expect(errorText()).toBe("Could not check, try again")
+  })
+
+  it("says plainly when the deposit address holds nothing, without an error, and checks again", async () => {
+    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
+    const held = await mount(
+      signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
+      { world: pending },
+      NO_POLL,
+    )
+    await flush(2)
+    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Recover funds")
+    expect(errorText()).toBe("")
+    expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
+    expect(button("Recover funds")).toBeDefined()
+    await act(async () => root.unmount())
+    container.remove()
+
+    const sentBack = await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        recovery: { txHash: word(0xab) },
+        ...sent(),
+      }),
+      { world: pending },
+      NO_POLL,
+    )
+    await flush(2)
+    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Check the address")
+    expect(errorText()).toBe("")
+    expect(text()).toContain("Nothing new at the deposit address.")
+    // Funding that lands after the empty check leaves the recovery as it was, so the link must stay.
+    expect(container.querySelector('[data-testid="backup-recover-later"]')).not.toBeNull()
+    await click("Check the address")
+    await click("Recover 1.4 DAI")
+    await untilText("Recovery sent.")
+    expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
   })
 
   it("drops a finished record on Done", async () => {

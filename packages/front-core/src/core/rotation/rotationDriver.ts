@@ -65,6 +65,7 @@ const resumeKey = (record: BackupRotationRecord) =>
     record.attention,
     record.suspended,
     record.publish?.count,
+    record.recovery?.txHash,
     ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
   ].join("|")
 
