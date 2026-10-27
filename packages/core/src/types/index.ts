@@ -260,6 +260,9 @@ export interface OxideEnvTuple {
    * that lists one names its factory in {@link OxideEnvTuple.features}.
    */
   skyEscrowFactory?: string
+  /** L1 bridge-on-withdraw escrow factories. Without one the wallet offers no withdrawals through that bridge. */
+  acrossBridgeEscrowFactory?: string
+  cctpBridgeEscrowFactory?: string
   /** The deployment's features, in manifest order. */
   features?: readonly OxideFeature[]
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw

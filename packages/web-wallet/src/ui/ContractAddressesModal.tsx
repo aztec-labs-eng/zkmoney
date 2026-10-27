@@ -63,6 +63,8 @@ const OXIDE_CHAIN = {
   plainWithdrawalExecutor: "L1",
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
+  acrossBridgeEscrowFactory: "L1",
+  cctpBridgeEscrowFactory: "L1",
   operationExecutor: "L1",
   certManager: "L1",
   nitroValidator: "L1",
