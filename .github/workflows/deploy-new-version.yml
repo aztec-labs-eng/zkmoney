@@ -358,8 +358,8 @@ jobs:
     if: (inputs.contracts || inputs.backend || inputs.web_wallet)
     runs-on: >-
       ${{ inputs.target == 'prod' &&
-      fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
-          || 'gantry-aztec-8cpu' }}
+      fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
+          || fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu"]') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -443,7 +443,7 @@ jobs:
     # The On-Demand Aztec class also has Docker and the 100 GB disk needed for image builds.
     runs-on: >-
       ${{ inputs.target == 'prod' &&
-      fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+      fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
           || 'gantry-x64-8cpu' }}
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
