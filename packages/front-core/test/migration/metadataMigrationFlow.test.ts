@@ -719,6 +719,17 @@ describe("shared metadata migration", () => {
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
   })
 
+  it("awaits a saved bootstrap whose receipt reads dropped once the allowance is spent", async () => {
+    const { drive, observed, steps, stored } = fixture()
+    await drive()
+    observed.bootstrapStatus = "dropped"
+    observed.bootstrapSpent = true
+    await drive()
+    await drive({ start: true })
+    expect(stored()).toMatchObject({ phase: "awaitingMessages", bootstrapTx: "bootstrap-hash" })
+    expect(steps.broadcast).toHaveBeenCalledTimes(1)
+  })
+
   it("sends a dropped bootstrap again from the same plan", async () => {
     const { drive, observed, steps, stored } = fixture()
     await drive()
@@ -738,7 +749,7 @@ describe("shared metadata migration", () => {
     observed.bootstrapSpent = true
     await drive()
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
-    expect(stored()).toMatchObject({ phase: "broadcasting", plan: "signed-plan" })
+    expect(stored()).toMatchObject({ phase: "awaitingMessages", plan: "signed-plan" })
     observed.metadataSettled = true
     observed.messagesReady = true
     await drive()
