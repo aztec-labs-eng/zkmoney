@@ -102,7 +102,7 @@ function feedOf(
   ctx: Partial<FeedContext> = {},
 ) {
   const sources: FeedSources = {
-    rows: over.rows ?? [],
+    rows: { records: over.rows ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], hydrated: true },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },

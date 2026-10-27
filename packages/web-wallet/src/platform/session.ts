@@ -7,6 +7,7 @@
  */
 import {
   ContactStorage,
+  NOTIFICATION_WINDOW_MS,
   WalletError,
   createActivity,
   createNotifications,
@@ -14,11 +15,15 @@ import {
   derived,
   getActiveNetworkId,
   memoryStore,
+  mergeRecords,
+  openDatabase,
   prefixedKv,
+  timeKey,
   useStore,
   watchNotifications,
   watchPayerApprovals,
   type Activity,
+  type Database,
   type KvStore,
   type Notifications,
   type ReadonlyStore,
@@ -28,13 +33,22 @@ import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { bell, notificationSources } from "../features/notifications/notifications"
 import { wallClock } from "../lib/clock"
-import { contactActivity, feedSources, registrationRecords } from "../ui/activity/feedSources"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+  registrationRecords,
+} from "../ui/activity/feedSources"
 import { getActiveStorageId } from "./storage/activeStorage"
 import { contactsWriteLock } from "./storage/contactsLock"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { walletStorage } from "./storage/walletStorage"
+import { opfsBackend, walletStorage } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
+
+/** The page's one `Database` over the wallet database: its writes run one at a time. */
+const walletDatabase = openDatabase(opfsBackend)
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Account = { readonly id: string | null; readonly prefix: string }
@@ -54,21 +68,27 @@ function views(
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
 ) {
+  const reads = activityReads(activity)
   const requests = createRequests({
     kv,
-    payments: derived([activity.rows, depositRecords()] as const, (rows, sipa) => ({
-      rows,
+    payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
+      rows: rows.records,
       deposits: sipa.records,
     })),
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const feed = feedSources(activity, requests, observer)
-  const sources = notificationSources(feed, identity)
+  const base = feedBase(reads, requests, observer)
+  const bellRows = derived(
+    [activity.query("time", { after: timeKey(bellSince(notifications)) }), reads.links] as const,
+    (recent, links) => mergeRecords([recent, links], (row) => row.id),
+  )
+  const sources = notificationSources(base, bellRows, identity)
   return {
     requests,
     identity,
-    feed,
+    base,
+    feed: feedSources(base, activity.view),
     contactActivity: contactActivity(activity, requests),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
@@ -76,10 +96,28 @@ function views(
   }
 }
 
-function build(account: Account, storage: KvStore) {
+/** The bell's entries read off an activity row by its time; a link's come from the `link` index. */
+const ROW_ENTRY = "transfer:receive:"
+
+/**
+ * How far back the bell reads rows: its window, or that of the oldest unread receive, whose row
+ * settled within the window of when it first showed.
+ */
+function bellSince(notifications: Notifications, now = Date.now()): number {
+  let since = now
+  for (const row of notifications.state.get().values()) {
+    if (!row.id.startsWith(ROW_ENTRY) || row.readAt !== undefined || row.dismissedAt !== undefined)
+      continue
+    since = Math.min(since, row.firstSeenAt)
+  }
+  return since - NOTIFICATION_WINDOW_MS
+}
+
+function build(account: Account, storage: KvStore, database: Database) {
   const ended = new AbortController()
   const kv = prefixedKv(storage, account.prefix, ended.signal)
-  const activity = createActivity({ kv, networkId: getActiveNetworkId })
+  const db = database.scoped(account.prefix, ended.signal)
+  const activity = createActivity({ db, networkId: getActiveNetworkId })
   const notifications = createNotifications(kv)
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
@@ -93,7 +131,7 @@ function build(account: Account, storage: KvStore) {
       stops.push(
         watchPayerApprovals({
           requests: built.requests,
-          rows: activity.rows,
+          rows: derived([activity.query("request", {})], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
       )
@@ -103,8 +141,10 @@ function build(account: Account, storage: KvStore) {
   if (account.id) open()
   return {
     account,
-    /** The account's namespace: a scan cursor kept here saves with the rows. */
+    /** The account's namespace, for the stores still on `KvStore`. */
     kv,
+    /** The account's database: a scan cursor kept here saves with the rows. */
+    db,
     activity,
     notifications,
     get requests() {
@@ -113,7 +153,11 @@ function build(account: Account, storage: KvStore) {
     get identity() {
       return open().identity
     },
-    /** The records the activity feed reads. */
+    /** What every activity feed reads beside its rows. */
+    get feedBase() {
+      return open().base
+    },
+    /** Home's feed: the newest rows. */
     get feed() {
       return open().feed
     },
@@ -155,15 +199,19 @@ export function servesAnotherAccount(): boolean {
  * the open session; an open account's session stays until it closes. Another account's never opens
  * on this page: its sign-in reloads first, and reaching here instead is a bug.
  */
-export function openSession(account: Account, storage: KvStore = walletStorage): Session {
+export function openSession(
+  account: Account,
+  storage: KvStore = walletStorage,
+  database: Database = walletDatabase,
+): Session {
   const open = current.get()
   if (account.id !== null && (pageAccount ??= account.id) !== account.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? openSession(accountOf(null), storage)
+    return open ?? openSession(accountOf(null), storage, database)
   }
   if (open && (open.account.id === account.id || open.account.id !== null)) return open
   open?.close()
-  const session = build(account, storage)
+  const session = build(account, storage, database)
   current.set(session)
   return session
 }

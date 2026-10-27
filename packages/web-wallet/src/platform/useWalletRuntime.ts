@@ -56,7 +56,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, kv } = useSession()
+  const { activity, kv, db } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -94,7 +94,7 @@ export function useWalletRuntime(enabled: boolean): void {
             accountAddress: identity.address,
             contractService: contractService ?? undefined,
           }),
-          kv,
+          db,
           transactionStore: activity,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
@@ -108,7 +108,7 @@ export function useWalletRuntime(enabled: boolean): void {
             ),
             tokenAddress: token.address,
           },
-          transactions: activity.rows,
+          transactions: activity.view,
           withdrawals: WithdrawalStorage.get(webStorage),
         }),
     })
@@ -166,5 +166,6 @@ export function useWalletRuntime(enabled: boolean): void {
     contractService,
     activity,
     kv,
+    db,
   ])
 }

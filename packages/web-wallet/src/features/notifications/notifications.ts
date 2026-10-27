@@ -7,16 +7,17 @@ import {
   reorgEvent,
   type BootReader,
   type ConfirmationOutcome,
-  type FeedSources,
   type NotificationEvent,
   type Notifications,
   type NotificationSources,
   type NotificationState,
   type ReadonlyStore,
+  type RecordSet,
   type Sourced,
+  type Transaction,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
-import { pendingRegistrations } from "../../ui/activity/feedSources"
+import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
 import type { WalletIdentity } from "../identity/walletIdentity"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -37,22 +38,24 @@ function bootStage(reader: BootReader): ReadonlyStore<boolean> {
   return reached.readonly
 }
 
-/** The records the bell's entries are read from. */
+/** The records the bell's entries are read from: `rows` are the activity rows it reads. */
 export function notificationSources(
-  feed: ReadonlyStore<FeedSources>,
+  feed: ReadonlyStore<FeedBase>,
+  rows: ReadonlyStore<RecordSet<Transaction>>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
       feed,
+      rows,
       pendingRegistrations(),
       identity,
       endedOperations,
       runningOperations,
       bootStage("notifications"),
     ] as const,
-    (feed, registrations, identity, ended, running, started) => ({
-      rows: feed.rows,
+    (feed, rows, registrations, identity, ended, running, started) => ({
+      rows: rows.records,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
@@ -68,6 +71,8 @@ export function notificationSources(
         ),
       },
       loaded:
+        rows.loaded &&
+        !rows.failed &&
         feed.deposits.hydrated &&
         feed.withdrawals.hydrated &&
         feed.upgrades.loaded &&

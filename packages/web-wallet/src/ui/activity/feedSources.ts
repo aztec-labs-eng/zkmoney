@@ -5,7 +5,9 @@
 import {
   UpgradeActivity,
   derived,
+  mergeRecords,
   onRefundInFlightChanged,
+  PENDING,
   processingStates,
   legacyRecords,
   refundsInFlight,
@@ -18,10 +20,12 @@ import {
   type OldVersionWithdrawal,
   type PendingRegistrationRecord,
   type ReadonlyStore,
+  type RecordSet,
   type Registrations,
   type Requests,
   type SipaProcessingObserver,
   type Sourced,
+  type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
@@ -65,11 +69,29 @@ export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingS
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
-export function feedSources(
-  activity: Activity,
+/** The activity reads every feed shares: pending rows, paylink rows and request payments. */
+export interface ActivityReads {
+  pending: ReadonlyStore<RecordSet<Transaction>>
+  links: ReadonlyStore<RecordSet<Transaction>>
+  paying: ReadonlyStore<RecordSet<Transaction>>
+}
+
+export function activityReads(activity: Activity): ActivityReads {
+  return {
+    pending: activity.query("pending", PENDING),
+    links: activity.query("link", {}),
+    paying: activity.query("request", {}),
+  }
+}
+
+export type FeedBase = Omit<FeedSources, "rows"> & { related: RecordSet<Transaction> }
+
+/** What every feed reads beside the rows it lists. */
+export function feedBase(
+  reads: ActivityReads,
   requests: Requests,
   observer: SipaProcessingObserver | undefined,
-): ReadonlyStore<FeedSources> {
+): ReadonlyStore<FeedBase> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
   bridgeActivityFeed(observer)
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
@@ -78,7 +100,9 @@ export function feedSources(
   }
   return derived(
     [
-      activity.rows,
+      reads.pending,
+      reads.links,
+      reads.paying,
       requests.view,
       depositRecords(),
       withdrawalRecords(),
@@ -91,7 +115,9 @@ export function feedSources(
       wallClock,
     ] as const,
     (
-      rows,
+      pending,
+      links,
+      paying,
       requests,
       deposits,
       withdrawals,
@@ -103,7 +129,7 @@ export function feedSources(
       catching,
       now,
     ) => ({
-      rows,
+      related: mergeRecords([pending, links, paying], rowId),
       requests,
       deposits,
       withdrawals,
@@ -118,6 +144,28 @@ export function feedSources(
   )
 }
 
+const rowId = (row: Transaction) => row.id
+
+/** A feed listing `rows`, with the rows every feed looks up. */
+export function feedSources(
+  base: ReadonlyStore<FeedBase>,
+  rows: ReadonlyStore<RecordSet<Transaction>>,
+): ReadonlyStore<FeedSources> {
+  return derived([base, rows] as const, ({ related, ...base }, rows) => ({
+    ...base,
+    rows: mergeRecords([rows, related], rowId),
+  }))
+}
+
+/** The rows exchanged with these L2 addresses. */
+export function peerRows(
+  activity: Pick<Activity, "query">,
+  addresses: readonly string[],
+): ReadonlyStore<RecordSet<Transaction>> {
+  const queries = addresses.map((address) => activity.query("peer", address.toLowerCase()))
+  return derived(queries, (...sets) => mergeRecords(sets, rowId))
+}
+
 /** This wallet's registrations, live and replaced. */
 export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
   return derived(
@@ -126,15 +174,19 @@ export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
   )
 }
 
-/** What `recentContacts` reads: every interaction with a contact, whatever the feed shows. */
+/** The newest rows the recent people are read from. */
+const RECENT_PEOPLE_ROWS = 100
+
+/** What `recentContacts` reads: the newest interactions with contacts, whatever the feed shows. */
 export function contactActivity(
   activity: Activity,
   requests: Requests,
 ): ReadonlyStore<ContactActivitySources> {
+  const recent = activity.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
-    [activity.rows, requests.view, depositRecords(), withdrawalRecords()] as const,
+    [recent, requests.view, depositRecords(), withdrawalRecords()] as const,
     (transactions, requests, deposits, burns) => ({
-      transactions,
+      transactions: transactions.records,
       requests,
       sipaDeposits: deposits.records,
       withdrawals: burns.records,

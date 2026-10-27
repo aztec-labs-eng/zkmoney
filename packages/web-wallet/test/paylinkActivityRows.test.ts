@@ -46,7 +46,7 @@ const deps = {
 /** The rows once every background write has landed. */
 async function savedRows() {
   await walletStorage.flush()
-  return store.rows.get()
+  return (await store.all())
 }
 
 let store: Activity
@@ -297,7 +297,7 @@ describe("paylink activity rows", () => {
     it("is saved on its row by the time the save resolves", async () => {
       const { operationId } = await create()
       await savePreparedLink(operationId, fields)
-      expect(store.rows.get().find((row) => row.id === operationId)).toMatchObject(fields)
+      expect((await store.all()).find((row) => row.id === operationId)).toMatchObject(fields)
     })
 
     it("rejects when its save fails, so the flow stops before it signs", async () => {
@@ -306,7 +306,7 @@ describe("paylink activity rows", () => {
         if (ops.some(([, value]) => value?.includes(SECRET))) throw new Error("disk full")
       }
       await expect(savePreparedLink(operationId, fields)).rejects.toThrow("disk full")
-      expect(store.latest(operationId)).not.toMatchObject({ paylink: fields.paylink })
+      expect(await store.get(operationId)).not.toMatchObject({ paylink: fields.paylink })
     })
   })
 
@@ -339,7 +339,7 @@ describe("paylink activity rows", () => {
       const { createId, refundId } = await linkAndRefund()
       await saveRefundSubmitted(refundId, SECRET, "direct", ACCOUNT, REFUND_HASH, "cancel")
 
-      const saved = new Map(store.rows.get().map((row) => [row.id, row]))
+      const saved = new Map((await store.all()).map((row) => [row.id, row]))
       expect(saved.get(refundId)?.txHash).toBe(REFUND_HASH)
       expect((saved.get(createId) as PaylinkTransaction).refundTxHash).toBe(REFUND_HASH)
     })
@@ -354,8 +354,8 @@ describe("paylink activity rows", () => {
       ).rejects.toThrow("disk full")
       await walletStorage.flush().catch(() => {})
 
-      expect(store.latest(refundId)?.txHash).toBe("")
-      expect((store.latest(createId) as PaylinkTransaction).refundTxHash).toBeUndefined()
+      expect((await store.get(refundId))?.txHash).toBe("")
+      expect(((await store.get(createId)) as PaylinkTransaction).refundTxHash).toBeUndefined()
     })
   })
 })

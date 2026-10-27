@@ -249,7 +249,7 @@ describe("seeded session", () => {
     const { getConfig } = await import("../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect((await import("../src/platform/session")).session().activity.rows.get()).toEqual([])
+    expect((await (await import("../src/platform/session")).session().activity.all())).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
@@ -261,7 +261,7 @@ describe("seeded session", () => {
     await WithdrawalStorage.get(adapter).load()
     expect(SIPADepositStore.get().list()).toEqual([])
     expect(WithdrawalStorage.get().list()).toEqual([])
-    expect((await import("../src/platform/session")).session().activity.rows.get()).toEqual([])
+    expect(await (await import("../src/platform/session")).session().activity.all()).toEqual([])
   })
 })
 
@@ -460,16 +460,16 @@ describe("activity scenario", () => {
     await SIPADepositStore.get(adapter).load()
     await WithdrawalStorage.get(adapter).load()
 
-    const transactions = session().activity.rows.get()
+    const transactions = (await session().activity.all())
     expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
+    const failed = await session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
     expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
     const { walletStorage } = await import("../src/platform/storage/walletStorage")
     await walletStorage.flush()
     expect(
-      session().activity.rows.get().filter(
+      (await session().activity.all()).filter(
         (tx) => tx.status === "pending" && !tx.txHash,
       ),
     ).toHaveLength(1)
@@ -497,7 +497,7 @@ describe("activity scenario", () => {
   it("writes a sender tag, never an address, on every receive", async () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
-    const rows = (await import("../src/platform/session")).session().activity.rows.get().filter(
+    const rows = (await (await import("../src/platform/session")).session().activity.all()).filter(
       (tx) => tx.action === "receive",
     ) as { from?: string; senderL2Address?: string }[]
 
@@ -522,7 +522,7 @@ describe("activity scenario", () => {
     const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../src/dev/demoFixtures")
 
-    const rows = (await import("../src/platform/session")).session().activity.rows.get().filter(
+    const rows = (await (await import("../src/platform/session")).session().activity.all()).filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)

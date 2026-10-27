@@ -1,5 +1,5 @@
 import type { Database, Op, Write } from "./database"
-import { bestEffort } from "./errors"
+import { bestEffort, WalletError } from "./errors"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 const BIGINT = "$bigint"
@@ -29,6 +29,42 @@ export interface RecordSet<R> {
   readonly loaded: boolean
   /** The last read failed; `records` are the ones read before it. */
   readonly failed: boolean
+}
+
+/**
+ * A query's records once its read lands, for work that reads once rather than watches. Rejects when
+ * the read fails.
+ */
+export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<readonly R[]> {
+  return new Promise((resolve, reject) => {
+    let done = false
+    const settled = () => {
+      const { records, loaded, failed } = query.get()
+      if (done || (!loaded && !failed)) return false
+      done = true
+      if (failed) reject(new WalletError("unknown", "a store read failed"))
+      else resolve(records)
+      return true
+    }
+    const off = query.subscribe(() => {
+      if (settled()) off()
+    })
+    if (settled()) off()
+  })
+}
+
+/** Several sets as one, each record once by `id`: loaded once all are, failed if any is. */
+export function mergeRecords<R>(
+  sets: readonly RecordSet<R>[],
+  id: (record: R) => string,
+): RecordSet<R> {
+  const records = new Map<string, R>()
+  for (const set of sets) for (const record of set.records) records.set(id(record), record)
+  return {
+    records: [...records.values()],
+    loaded: sets.every((set) => set.loaded),
+    failed: sets.some((set) => set.failed),
+  }
 }
 
 /** Part of one index, in key order. Keys are `<value>/<id>`; `after` and `before` are exclusive. */

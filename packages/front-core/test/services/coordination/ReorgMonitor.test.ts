@@ -5,6 +5,9 @@ import { AccountStorage } from "../../../src/core/storages/AccountStorage"
 import { NetworkStorage } from "../../../src/core/storages/NetworkStorage"
 import { getActiveNetworkId } from "../../../src/core/activeNetworkId"
 import { createActivity, type Activity } from "../../../src/engine/activity"
+import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createMemoryKv } from "../../../src/engine/kv"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import {
@@ -13,6 +16,7 @@ import {
 } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
 import {
+  REORG_MARGIN_MS,
   ReorgMonitor,
   type ConfirmationOutcome,
   type ReorgMonitorDeps,
@@ -106,17 +110,17 @@ async function seedRow(
 }
 
 async function rowByHash(txHash: string) {
-  return activity.byHash(txHash)!
+  return (await activity.byHash(txHash))!
 }
 
-const setTier = (txHash: string, tier: TxStatus) =>
-  activity.apply((row) => row.txHash === txHash, { type: "anchored", tier })
+const setTier = async (txHash: string, tier: TxStatus) =>
+  activity.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
   AccountStorage.get(adapter)
-  activity = createActivity({ kv: createMemoryKv(), networkId: getActiveNetworkId })
+  activity = createActivity({ db: openDatabase(memoryBackend()), networkId: getActiveNetworkId })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: ReorgMonitorDeps = {
@@ -151,16 +155,18 @@ describe("ReorgMonitor.runPass", () => {
 
   it("a received payment that fails is flagged incoming", async () => {
     const { chain, outcomes, deps } = setup()
-    activity.upsertScanned({
-      amountAtomic: 0n,
-      txHash: TX,
-      from: "@alice",
-      senderL2Address: "0xa11ce",
-      to: "0xme",
-      token: sampleToken(),
-      timestamp: 1111,
-      blockNumber: 42,
-    })
+    await activity.record(
+      scannedRow({
+        amountAtomic: 0n,
+        txHash: TX,
+        from: "@alice",
+        senderL2Address: "0xa11ce",
+        to: "0xme",
+        token: sampleToken(),
+        timestamp: Date.now(),
+        blockNumber: 42,
+      }),
+    )
     chain.script(TX, { status: "dropped" })
 
     await runPass(deps)
@@ -205,7 +211,7 @@ describe("ReorgMonitor.runPass", () => {
   it("healthy confirmed rows are left unchanged", async () => {
     const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
-    setTier(TX, TxStatus.PROPOSED)
+    await setTier(TX, TxStatus.PROPOSED)
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
     const before = await rowByHash(TX)
     expect(before.tier).toBe(TxStatus.PROPOSED)
@@ -252,14 +258,14 @@ describe("ReorgMonitor.runPass", () => {
       action: "faucet",
       token: sampleToken(),
       amountAtomic: 0n,
-      timestamp: 1,
+      timestamp: Date.now(),
       status: "success",
       txHash: TX,
     })
     await activity.insertPending({
       id: TX2,
       amountAtomic: 0n,
-      timestamp: 1,
+      timestamp: Date.now(),
       status: "success",
       txHash: TX2,
       action: "Pay To Email",
@@ -275,6 +281,32 @@ describe("ReorgMonitor.runPass", () => {
     expect(summary.failed).toBe(2)
     expect((await rowByHash(TX)).status).toBe("failed")
     expect((await rowByHash(TX2)).status).toBe("failed")
+  })
+
+  it("reads settled rows within its margin, and pending rows at any age", async () => {
+    const { chain, deps } = setup()
+    const old = Date.now() - REORG_MARGIN_MS - 1
+    for (const [id, txHash, status] of [
+      ["old-settled", TX, "success"],
+      ["old-pending", TX2, "pending"],
+    ] as const) {
+      await activity.insertPending({
+        id,
+        action: "send",
+        token: sampleToken(),
+        amountAtomic: 0n,
+        timestamp: old,
+        status,
+        txHash,
+        to: "0xr",
+      })
+    }
+    chain.script(TX, { status: "dropped" })
+    chain.script(TX2, { status: "dropped" })
+
+    await runPass(deps)
+
+    expect(chain.calls).toEqual([TX2])
   })
 
   it("a throwing receipt lookup skips the row, leaving it unchanged", async () => {
@@ -529,7 +561,7 @@ describe("ReorgMonitor.runPass", () => {
     monitor.requestPass()
     monitor.requestPass()
     monitor.requestPass()
-    expect(passes).toBe(1)
+    await vi.waitFor(() => expect(passes).toBe(1))
 
     release()
     await new Promise((r) => setTimeout(r, 0))

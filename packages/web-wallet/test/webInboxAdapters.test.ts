@@ -14,7 +14,9 @@ import {
   TransferEventScanner,
   createActivity,
   createMemoryKv,
-  type KvStore,
+  memoryBackend,
+  openDatabase,
+  type Database,
   type Activity,
   type TokenTransaction,
   XmtpInboxReceiverDriver,
@@ -67,13 +69,13 @@ function memStorage(): IStorageAdapter {
 }
 
 /** Each test store's database, which its scan cursor shares. */
-const kvOf = new WeakMap<Activity, KvStore>()
+const dbOf = new WeakMap<Activity, Database>()
 
 /** A fresh activity store over memory. */
 async function freshTxStorage(_storage: IStorageAdapter): Promise<Activity> {
-  const kv = createMemoryKv()
-  const activity = createActivity({ kv, networkId: () => undefined })
-  kvOf.set(activity, kv)
+  const db = openDatabase(memoryBackend())
+  const activity = createActivity({ db, networkId: () => undefined })
+  dbOf.set(activity, db)
   return activity
 }
 
@@ -102,7 +104,7 @@ function scannerOver(
       listIncoming: async () => events,
       blockTimestampMs: async (b) => b * 1000,
     },
-    kv: kvOf.get(txStorage)!,
+    db: dbOf.get(txStorage)!,
     transactionStore: txStorage,
     tags,
     contacts,
@@ -165,7 +167,7 @@ describe("web chain-native transfer ingest", () => {
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()])
     await scanner.pass(scanContext, { full: true })
 
-    const row = txStorage.byHash(TX_HASH) as TokenTransaction | undefined
+    const row = (await txStorage.byHash(TX_HASH)) as TokenTransaction | undefined
     expect(row).toBeDefined()
     expect(row!.to).toBe("bob")
     // Unknown sender attributes by the registry-verified meta tag and auto-adds to the contact book.
@@ -191,7 +193,7 @@ describe("web chain-native transfer ingest", () => {
     ])
     await scanner.pass(scanContext, { full: true })
     await scanner.pass(scanContext, { full: true })
-    expect(txStorage.rows.get()).toHaveLength(1)
+    expect(await txStorage.all()).toHaveLength(1)
   })
 })
 
@@ -232,7 +234,7 @@ describe("createContactsByL2", () => {
       scannedEvent(),
     ])
     await scanner.pass(scanContext, { full: true })
-    expect((txStorage.byHash(TX_HASH) as TokenTransaction).from).toBe("ally")
+    expect(((await txStorage.byHash(TX_HASH)) as TokenTransaction).from).toBe("ally")
   })
 })
 

@@ -102,7 +102,7 @@ describe("importHistoricActivityOnce", () => {
 
     expect(result).toMatchObject({ databases: 1, transactions: 1 })
     await session().activity.ready
-    const rows = session().activity.rows.get()
+    const rows = await session().activity.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([["0xA1", OLD_NETWORK]])
     expect(await webStorage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
     await expect(importHistoricActivityOnce()).resolves.toBe(result)

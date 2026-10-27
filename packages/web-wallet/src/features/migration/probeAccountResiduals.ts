@@ -65,7 +65,7 @@ function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
       notifications,
-      accountTransactions: async () => activity.rows.get(),
+      accountTransactions: () => activity.all(),
       checkSpent,
       ownsStorage: () => getActiveStorageId() === storageId,
     }),
@@ -230,7 +230,7 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: activity.rows.get(),
+    rows: await activity.all(),
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)

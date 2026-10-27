@@ -1,25 +1,37 @@
 import { useMemo, useSyncExternalStore } from "react"
 import {
+  derived,
   getActiveNetworkId,
+  mergeRecords,
   selectFeed,
   useAssetContext,
   useContactsDirectory,
   useSavingsPosition,
   useStore,
   type Feed,
+  type ReadonlyStore,
+  type RecordSet,
   type Registrations,
+  type Transaction,
 } from "@obsidion/front-core"
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession } from "../../platform/session"
+import { feedSources } from "./feedSources"
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
   registration,
   chainNode,
   account,
+  rows,
+  txHash,
 }: {
+  /** The activity rows it lists; Home's newest rows by default. */
+  rows?: ReadonlyStore<RecordSet<Transaction>>
+  /** A row a deep link opens, read by its hash wherever it sits. */
+  txHash?: string
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
   /** The node to read chain time from, which gates a creator paylink's recovery offer. */
@@ -78,5 +90,13 @@ export function useFeed({
     account,
     previousAccount,
   ])
-  return { feed: useStore(session.feed, select), registrations: records, handle }
+  const { activity, feedBase } = session
+  const sources = useMemo(() => {
+    const listed = rows ?? activity.view
+    if (!txHash) return rows ? feedSources(feedBase, listed) : session.feed
+    const routed = activity.query("hash", txHash.toLowerCase())
+    const merged = derived([listed, routed] as const, (a, b) => mergeRecords([a, b], (r) => r.id))
+    return feedSources(feedBase, merged)
+  }, [session, activity, feedBase, rows, txHash])
+  return { feed: useStore(sources, select), registrations: records, handle }
 }

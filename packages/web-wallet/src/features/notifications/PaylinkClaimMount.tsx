@@ -38,7 +38,7 @@ export function PaylinkClaimMount(): null {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { activity, kv } = useSession()
+  const { activity, db } = useSession()
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
@@ -85,7 +85,7 @@ export function PaylinkClaimMount(): null {
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
         store: activity,
-        kv,
+        db,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
       return complete
@@ -114,7 +114,7 @@ export function PaylinkClaimMount(): null {
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined
     }
-  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, kv])
+  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, db])
 
   return null
 }

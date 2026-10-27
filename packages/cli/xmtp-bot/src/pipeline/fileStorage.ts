@@ -1,7 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
-import type { DatabaseBackend, Op } from "@obsidion/front-core/dist/engine/database.js"
+import {
+  openDatabase,
+  type Database,
+  type DatabaseBackend,
+  type Op,
+} from "@obsidion/front-core/dist/engine/database.js"
 import { selectRange } from "@obsidion/front-core/dist/engine/memoryBackend.js"
 import type { KvOp, KvStore } from "@obsidion/front-core/dist/engine/kv.js"
 import { batch } from "@obsidion/front-core/dist/engine/store.js"
@@ -39,11 +44,14 @@ export class FileStorageAdapter implements IStorageAdapter {
   private map: Record<string, string>
   readonly kv: KvStore
   readonly backend: DatabaseBackend
+  /** The one writer over `backend`. */
+  readonly db: Database
 
   constructor(private readonly path: string) {
     this.map = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {}
     this.kv = this.createKv()
     this.backend = fileBackend({ entries: () => this.map, apply: (ops) => this.apply(ops) })
+    this.db = openDatabase(this.backend)
   }
 
   async getItem(key: string): Promise<string | null> {

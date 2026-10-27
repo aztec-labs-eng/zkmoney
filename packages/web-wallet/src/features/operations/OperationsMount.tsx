@@ -29,12 +29,16 @@ export async function recoverInterrupted(
   activeSince: number,
   now: number = Date.now(),
 ): Promise<void> {
-  // A first open's migration has to land before the rows hold their hashes.
-  await activity.ready.catch(warn)
-  await reconcileHashes(activity, activeSince).catch(warn)
+  // Hashes are reconciled before anything is failed; a store that did not open is not empty, so
+  // nothing is failed until a later boot reads it.
+  const reconciled = await bestEffort(
+    "unknown",
+    activity.ready.then(() => reconcileHashes(activity, activeSince)).then(() => true),
+  )
+  if (!reconciled) return
   const age = now - activeSince
-  activity.failInterrupted(now, age)
   await Promise.all([
+    activity.failInterrupted(now, age).catch(warn),
     getOperationStore().failInterrupted(activeSince, now).catch(warn),
     getWithdrawalStore().failInterruptedSubmissions(now, age).catch(warn),
   ])
@@ -45,7 +49,7 @@ async function reconcileHashes(activity: Activity, activeSince: number): Promise
   const withdrawals = getWithdrawalStore()
   await Promise.all([ops.load(), withdrawals.load()])
   for (const op of ops.list()) {
-    const row = activity.latest(op.operationId)
+    const row = await activity.get(op.operationId)
     const burn = withdrawals.list().find((w) => w.operationId === op.operationId)
     if (op.state === "sent" && op.txHash) {
       const txHash = op.txHash

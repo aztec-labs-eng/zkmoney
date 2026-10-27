@@ -72,14 +72,14 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: async () => [...session().activity.rows.get()],
+        rows: async () => [...(await session().activity.all())],
       }),
   })
   if (!refunded.length) return
   await withSessionLock(async () => {
     if (getActiveStorageId() !== o.storageId) throw new SessionChangedError()
     const { activity } = session()
-    for (const txHash of refunded) markPaylinkMigrated(txHash, activity)
+    for (const txHash of refunded) await markPaylinkMigrated(txHash, activity)
   })
 }
 
@@ -125,5 +125,5 @@ export async function sourceLinkRows(o: {
  */
 async function browserRows(): Promise<Transaction[]> {
   const others = await webStorage.readOtherDatabases(storedActivity)
-  return [...session().activity.rows.get(), ...(others.flat() as Transaction[])]
+  return [...(await session().activity.all()), ...(others.flat() as Transaction[])]
 }

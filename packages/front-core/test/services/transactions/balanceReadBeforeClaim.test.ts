@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
-import { createMemoryKv } from "../../../src/engine/kv"
+import { seededActivity } from "../../utils/activityFixture"
 
 const E18 = 10n ** 18n
 const SHARES = "0xshares"
@@ -38,6 +38,7 @@ describe("a balance read in flight across a claim", () => {
     // The snapshot's closing header read queues in PXE behind the claim's store_deposit job.
     const release = deferred()
     const storage = BalanceStorage.get(memStorage())
+    const activity = seededActivity()
     const coordinator = new WalletSyncCoordinator({
       source: {
         headBlock: async () => 100,
@@ -56,13 +57,8 @@ describe("a balance read in flight across a claim", () => {
           anchorBlock: 100,
         }),
       },
-      kv: createMemoryKv(),
-      transactionStore: {
-        hasTxHash: () => false,
-        upsertScanned: () => {
-          throw new Error("no events")
-        },
-      },
+      db: activity.db,
+      transactionStore: activity,
       tags: { resolveL2: async () => null },
       contacts: { findByL2Address: async () => null },
       token: { address: "0xtok", symbol: "DAI", decimals: 18 },

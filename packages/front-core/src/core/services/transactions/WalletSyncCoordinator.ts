@@ -20,6 +20,7 @@ import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { ReadonlyStore } from "../../../engine/store"
+import type { RecordSet } from "../../../engine/persistentStore"
 import { bootPriority, type BootPriority } from "./bootPriority"
 import {
   TransferEventScanner,
@@ -53,8 +54,8 @@ export interface WalletSyncCoordinatorOptions
     /** Main's token: the balance every snapshot must carry, and the one boot waits for. */
     tokenAddress: string
   }
-  /** Terminal send rows trigger a refresh. */
-  transactions?: ReadonlyStore<readonly Transaction[]>
+  /** The newest activity rows: a new terminal send among them triggers a refresh. */
+  transactions?: ReadonlyStore<RecordSet<Transaction>>
   /** Withdrawals live in their own store; a record leaving `submitting` triggers a refresh. */
   withdrawals?: {
     list(): readonly WithdrawalRecord[]
@@ -197,8 +198,12 @@ export class WalletSyncCoordinator {
     const { transactions, withdrawals } = this.opts
     if (transactions) {
       const seen = watch(wake)
-      off.push(transactions.subscribe(() => seen(terminalKeys(transactions.get()))))
-      seen(terminalKeys(transactions.get()))
+      const check = () => {
+        const rows = transactions.get()
+        if (rows.loaded) seen(terminalKeys(rows.records))
+      }
+      off.push(transactions.subscribe(check))
+      check()
     }
     if (withdrawals) {
       const seen = watch(wake)

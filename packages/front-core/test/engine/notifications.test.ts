@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { demotePaylinkClaim } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createActivity } from "../../src/engine/activity"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
 import {
   selectNotifications,
@@ -19,7 +23,7 @@ import {
 } from "../../src/engine/notifications"
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
 import { memoryStore, derived } from "../../src/engine/store"
-import type { Transaction } from "../../src/types/transactions"
+import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { diskKv } from "./diskKv"
 
 const NOW = 1_800_000_000_000
@@ -481,15 +485,15 @@ describe("watchNotifications", () => {
   }
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
-    const disk = diskKv()
-    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
+    const backend = memoryBackend()
+    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
     await activity.ready
     const n = createNotifications(createMemoryKv())
-    const sources = derived([activity.rows], quiet)
+    const sources = derived([activity.view], (rows) => quiet(rows.records))
     const stop = watchNotifications(sources, memoryStore(Date.now()).readonly, n)
     const scan = () =>
-      disk.kv.batch(() =>
-        activity.upsertScanned({
+      activity.record(
+        scannedRow({
           txHash: "0xa",
           from: "alice",
           senderL2Address: "0xalice",
@@ -499,11 +503,12 @@ describe("watchNotifications", () => {
           timestamp: Date.now(),
         }),
       )
-    disk.fail(true)
-    await expect(scan()).rejects.toThrow("disk")
+    backend.failing.commits = true
+    await expect(scan()).rejects.toThrow("commit failed")
     expect(n.state.get().size).toBe(0)
-    disk.fail(false)
+    backend.failing.commits = false
     await scan()
+    await vi.waitFor(() => expect(n.state.get().size).toBe(1))
     const listed = selectNotifications(sources.get(), n.state.get(), n.events.get(), Date.now())
     expect(listed.map(({ id, read }) => ({ id, read }))).toEqual([
       { id: "transfer:receive:0xa", read: false },
@@ -512,44 +517,41 @@ describe("watchNotifications", () => {
   })
 
   it("reports a claim reversal only once the demote is saved, and only once", async () => {
-    const disk = diskKv()
-    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
-    activity.addRecoveredPaylink({
+    const backend = memoryBackend()
+    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    await activity.record({
+      id: "0xp",
+      action: PaylinkActionEnum.PAY,
+      emailPaymentAction: PaylinkActionEnum.PAY,
+      status: "success",
       txHash: "0xp",
       flavor: "direct",
       token,
       amountAtomic: 1n,
       timestamp: Date.now(),
-      blockNumber: 1,
-      payToEmailSecret: "s",
-      obsidionAccountAddress: "0xme",
-      tokenAddress: "0xt",
+      payToEmailSecret: "0xs",
       paylink: "url",
-      fallbackSecret: "f",
-      networkId: "net",
       isClaimed: true,
-    })
-    await disk.land()
+    } as PaylinkTransaction)
     const n = createNotifications(createMemoryKv())
     const stop = watchNotifications(
-      derived([activity.rows], quiet),
+      derived([activity.view], (rows) => quiet(rows.records)),
       memoryStore(Date.now()).readonly,
       n,
     )
-    expect(n.state.get().has("paylink:claimed:0xp")).toBe(true)
+    await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
-    disk.hold(true)
-    disk.fail(true)
-    expect(demotePaylinkClaim("0xp", activity)).toBe(true)
-    await disk.land()
+    backend.failing.commits = true
+    await expect(demotePaylinkClaim("0xp", activity)).rejects.toThrow("commit failed")
     expect(n.events.get().has(reversal)).toBe(false)
-    disk.fail(false)
-    expect(demotePaylinkClaim("0xp", activity)).toBe(true)
-    await disk.land()
-    expect(n.events.get().get(reversal)).toMatchObject({
-      kind: "claimReversed",
-      data: { txHash: "0xp" },
-    })
+    backend.failing.commits = false
+    expect(await demotePaylinkClaim("0xp", activity)).toBe(true)
+    await vi.waitFor(() =>
+      expect(n.events.get().get(reversal)).toMatchObject({
+        kind: "claimReversed",
+        data: { txHash: "0xp" },
+      }),
+    )
     await n.dismiss([reversal])
     expect(n.events.get().has(reversal)).toBe(true)
     expect(n.state.get().get(reversal)?.dismissedAt).toBeDefined()

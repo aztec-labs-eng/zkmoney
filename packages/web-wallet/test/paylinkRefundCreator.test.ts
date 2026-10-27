@@ -86,7 +86,7 @@ describe("recoverSponsoredLink", () => {
       "Only the account that made this link can take it back",
     )
     expect(refund).not.toHaveBeenCalled()
-    expect(session().activity.rows.get()).toHaveLength(1)
+    expect(await session().activity.all()).toHaveLength(1)
   })
 
   it("proves the refund for the account that made the link", async () => {

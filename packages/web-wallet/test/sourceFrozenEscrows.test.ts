@@ -30,11 +30,9 @@ vi.mock("@obsidion/sdk", () => ({
 vi.mock("../src/platform/session", () => ({
   session: () => ({
     activity: {
-      rows: {
-        get: () => {
-          h.reads++
-          return h.rows
-        },
+      all: async () => {
+        h.reads++
+        return h.rows
       },
     },
   }),

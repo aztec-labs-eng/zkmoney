@@ -77,7 +77,16 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => 
 vi.mock("../src/platform/session", () => ({
   openedSession: {
     get: () =>
-      h.noSession ? null : { activity: { ready: Promise.resolve(), rows: { get: () => h.rows } } },
+      h.noSession
+        ? null
+        : {
+            activity: {
+              query: () => ({
+                get: () => ({ records: h.rows, loaded: true, failed: false }),
+                subscribe: () => () => {},
+              }),
+            },
+          },
     subscribe: () => () => {},
   },
 }))

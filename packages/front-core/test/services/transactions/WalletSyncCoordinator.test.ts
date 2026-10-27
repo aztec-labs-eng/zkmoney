@@ -7,7 +7,9 @@ import { WalletSyncCoordinator } from "../../../src/core/services/transactions/W
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
-import { fakeIncomingTokenTx } from "../../utils/xmtpReceiveFixtures"
+import { seededActivity } from "../../utils/activityFixture"
+import type { RecordSet } from "../../../src/engine/persistentStore"
+import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime"
 import { transferScanTask } from "../../../src/engine/transferScan"
 
@@ -52,8 +54,13 @@ function harness(
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
   }
-  const transactions = memoryStore<readonly never[]>([])
-  const publish = () => transactions.set([...txs] as never[])
+  const transactions = memoryStore<RecordSet<Transaction>>({
+    records: [],
+    loaded: true,
+    failed: false,
+  })
+  const publish = () =>
+    transactions.set({ records: [...txs] as Transaction[], loaded: true, failed: false })
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
   const balanceStore = {
     updateBalance: vi.fn<
@@ -71,17 +78,11 @@ function harness(
     ),
   }
   const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
-  const kv = createMemoryKv()
+  const activity = seededActivity()
   const coordinator = new WalletSyncCoordinator({
     source,
-    kv,
-    transactionStore: {
-      hasTxHash: () => false,
-      upsertScanned: (input) => ({
-        tx: fakeIncomingTokenTx(input),
-        inserted: true,
-      }),
-    },
+    db: activity.db,
+    transactionStore: activity,
     tags,
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },

@@ -1,5 +1,6 @@
 import {
   SIPADepositStore,
+  loadRecords,
   receivesForRequest,
   isUnfundedSipaDeposit,
   payerAddedToContacts,
@@ -226,7 +227,8 @@ export function useReceiveCode(enabled: boolean) {
       if (done || row?.status !== "fulfilled") return
       done = true
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const receives = receivesForRequest(activity.rows.get(), code.requestId)
+      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
+      const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
       const payer = payerForPaidLink(row, receives, directory.current.contacts)

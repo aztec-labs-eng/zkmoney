@@ -39,7 +39,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/session", () => ({
-  session: () => ({ activity: { rows: { get: () => [] } }, notifications: {} }),
+  session: () => ({ activity: { all: async () => [] }, notifications: {} }),
 }))
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
