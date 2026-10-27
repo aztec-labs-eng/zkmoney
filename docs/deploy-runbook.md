@@ -29,7 +29,7 @@ contracts shells out to `yarn install` + `forge build`.
 ```sh
 git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main, promoted from next by release-prod.yml
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
-node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
+node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```
 
 `build-oxide-tee.mjs` builds `@oxide/l1-contracts`, which the deployer's factory validation
@@ -41,7 +41,7 @@ different bytecode and class-ids.
 
 ```sh
 aztec-up install 6.0.0 && aztec-up use 6.0.0   # aztec-nargo + bb — MUST match the pinned @aztec-labs/* SDK
-pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
+ENABLE_NIX= pnpm build-contracts  # compiles the Noir contracts on the host, never with Nix; generates the TS artifacts
 pnpm build:tooling    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts) and typechecks the deployer
 ```
 

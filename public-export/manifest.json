@@ -3,6 +3,7 @@
   "publicRootScripts": [
     "codegen",
     "build-contracts",
+    "update-versions",
     "build:core",
     "build:contracts",
     "build:config-client",

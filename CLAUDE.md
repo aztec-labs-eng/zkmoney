@@ -108,6 +108,7 @@ pnpm build:tooling         # Build the L2 deployer and sandbox tooling with thei
 pnpm build:packages        # Build every workspace package
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
+ENABLE_NIX=1 pnpm build-contracts  # The same, compiling the contracts with Nix in Docker; setting NIMBUS_CACHE adds that Nimbus cache; development machines only (docs/conventions/noir-nix-build.md)
 pnpm codegen               # Re-run codegen alone
 ```
 
