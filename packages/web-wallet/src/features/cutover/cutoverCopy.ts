@@ -22,7 +22,7 @@ export const chooseCopy = {
   upgrade: "Upgrade now",
   withdraw: "Withdraw funds instead",
   /** Above the disabled Upgrade while the check runs. */
-  syncing: "Syncing your old history",
+  preparing: "Preparing your upgrade",
 }
 
 /** Figma 388:30582 / 409:33997. */

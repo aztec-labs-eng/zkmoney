@@ -3810,14 +3810,14 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(loading()).toBe(true)
       expect(button("Upgrade now")!.disabled).toBe(true)
       expect(button("Withdraw funds instead")!.disabled).toBe(true)
-      expect(choose()!.textContent).toContain("Syncing your old history")
+      expect(choose()!.textContent).toContain("Preparing your upgrade")
 
       await act(async () => answer(found))
 
       expect(upgradeStatus().state).toBe("offered")
       expect(loading()).toBe(false)
       expect(card().textContent).toContain("$1.00")
-      expect(choose()!.textContent).not.toContain("Syncing your old history")
+      expect(choose()!.textContent).not.toContain("Preparing your upgrade")
       expect(button("Upgrade now")!.disabled).toBe(false)
       expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })

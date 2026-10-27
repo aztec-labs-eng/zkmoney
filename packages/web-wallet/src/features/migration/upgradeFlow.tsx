@@ -130,7 +130,7 @@ export function UpgradeChoose(props: {
           <div className="ww-cutover__actions">
             {props.checking && (
               <span className="ww-cutover__caption" role="status">
-                {chooseCopy.syncing}
+                {chooseCopy.preparing}
               </span>
             )}
             <PrimaryGradientButton
