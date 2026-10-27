@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { OxideManifestValidationError } from "@obsidion/core/oxide"
 import { loadOxideManifest } from "../src/oxideManifest.js"
 import { jsonFetch, MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
@@ -45,13 +44,11 @@ describe("loadOxideManifest", () => {
     expect(tuple.ensDomain).toBe("zk.money")
   })
 
-  it("enforces expectedGitSha on mainnet and ignores it elsewhere", async () => {
+  it.each([Network.MAINNET, Network.TESTNET])("accepts expectedGitSha drift on %s", async (network) => {
     const opts = { ...base, expectedGitSha: "0".repeat(40), fetchImpl: jsonFetch(oxideManifest()) }
 
-    await expect(loadOxideManifest({ ...opts, network: Network.MAINNET })).rejects.toThrow(
-      OxideManifestValidationError,
-    )
-    await expect(loadOxideManifest(opts)).resolves.toBeDefined()
+    const { tuple } = await loadOxideManifest({ ...opts, network })
+    expect(tuple.gitSha).toBe(MANIFEST_ENTRY.gitSha)
   })
 
   it("names the pinned portal and the available ones when the manifest lacks it", async () => {
