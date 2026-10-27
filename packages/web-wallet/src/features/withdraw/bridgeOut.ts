@@ -11,8 +11,10 @@ import {
   registerBroadcaster,
   type BridgeOutQuote,
   type BridgeOutToken,
+  type WithdrawalOptions,
 } from "@obsidion/sdk"
 import { parseUnits, type Address, type Hex } from "viem"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
@@ -24,6 +26,7 @@ import {
   burnContext,
   ownSwapRecoverer,
   runSponsoredBurn,
+  type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
@@ -94,6 +97,80 @@ export async function quoteBridgeOut(args: {
   return { ...quote, withdrawalFee }
 }
 
+/** What a bridge-out pays and lands, chosen and priced before the burn. */
+export interface BridgeOutChoice {
+  chain: ConfigBridgeChain
+  token: BridgeOutToken
+  quote: BridgeOutQuote
+}
+
+/**
+ * The bridge leg of a burn from `tuple`: the escrow the burn pays, what its record keeps, and the
+ * sdk options that broadcast the escrow's run. `recoverer` takes back what Across refunds.
+ */
+export async function planBridgeLeg(
+  deps: Pick<WithdrawDeps, "wallet" | "contractService">,
+  tuple: OxideEnvTuple,
+  args: BridgeOutChoice & {
+    from: AztecAddress
+    amount: bigint
+    recipient: Address
+    proverTip?: bigint
+    recoverer: SwapRecoverer
+  },
+): Promise<{
+  record: Partial<WithdrawalRecord>
+  escrow: NonNullable<WithdrawalOptions["escrow"]>
+}> {
+  const route = acrossBridgeRoute(args.token, args.chain.chainId)
+  if (!route) throw new Error("Across has no route there")
+  const factory = requireTupleField(tuple, "acrossBridgeEscrowFactory") as Address
+  const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
+  const [executor, broadcaster] = await Promise.all([
+    withdrawalExecutor(tuple),
+    registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
+  ])
+  const nonce = Fr.random().toString() as Hex
+  const built = buildAcrossBridgeOut({
+    broadcaster,
+    l2Broadcaster,
+    factory,
+    dai: requireTupleField(tuple, "token") as Address,
+    portal: requireTupleField(tuple, "portal") as Address,
+    executor: { address: executor.address, fee: executor.fee },
+    from: args.from,
+    amount: args.amount,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    proverTip: args.proverTip ?? 0n,
+    route,
+    recipient: args.recipient,
+    acrossFee: args.quote.acrossFee,
+    relayerTip: args.quote.tip.relayerTip,
+    recovery: {
+      account: args.recoverer.account,
+      salt: deriveSwapEscrowRecoverySalt(args.recoverer.secret, nonce),
+    },
+    nonce,
+  })
+  return {
+    escrow: built.escrowOptions,
+    record: {
+      swapOutput: args.token,
+      swapEscrow: built.escrow,
+      swapEscrowFactory: factory,
+      bridgeOut: {
+        chainId: args.chain.chainId,
+        chainName: args.chain.name,
+        minReceived: args.quote.minReceived.toString(),
+        acrossFee: args.quote.acrossFee.toString(),
+        nonce,
+        recoveryCommitment: built.escrowArgs.recoveryCommitment as Hex,
+        relayerTip: args.quote.tip.relayerTip.toString(),
+      },
+    },
+  }
+}
+
 /**
  * A withdrawal that lands on another chain: the burn pays a counterfactual Across escrow, which
  * swaps the DAI on Curve and deposits it to Across for `recipient`. The escrow's recovery salt
@@ -101,14 +178,7 @@ export async function quoteBridgeOut(args: {
  */
 export function submitBridgeOut(
   deps: WithdrawDeps,
-  args: {
-    recipient: Address
-    recipientAlias?: string
-    amountDisplay: string
-    chain: ConfigBridgeChain
-    token: BridgeOutToken
-    quote: BridgeOutQuote
-  },
+  args: BridgeOutChoice & { recipient: Address; recipientAlias?: string; amountDisplay: string },
   onStage: (stage: WithdrawStage) => void,
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(args.amountDisplay)} to ${args.chain.name}`
@@ -120,36 +190,11 @@ export function submitBridgeOut(
       const amount = parseUnits(args.amountDisplay, decimals)
       assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
       const ctx = await burnContext(deps, args.recipient)
-      const route = acrossBridgeRoute(args.token, args.chain.chainId)
-      if (!route) throw new Error("Across has no route there")
-      const factory = requireTupleField(ctx.tuple, "acrossBridgeEscrowFactory") as Address
-      const l2Broadcaster = requireTupleField(ctx.tuple, "l2Broadcaster")
-      const [recoverer, executor, broadcaster] = await Promise.all([
-        ownSwapRecoverer(ctx.tuple),
-        withdrawalExecutor(ctx.tuple),
-        registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
-      ])
-      const nonce = Fr.random().toString() as Hex
-      const built = buildAcrossBridgeOut({
-        broadcaster,
-        l2Broadcaster,
-        factory,
-        dai: requireTupleField(ctx.tuple, "token") as Address,
-        portal: requireTupleField(ctx.tuple, "portal") as Address,
-        executor: { address: executor.address, fee: executor.fee },
+      const leg = await planBridgeLeg(deps, ctx.tuple, {
+        ...args,
         from: deps.account.getAddress(),
         amount,
-        withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-        proverTip: 0n,
-        route,
-        recipient: args.recipient,
-        acrossFee: args.quote.acrossFee,
-        relayerTip: args.quote.tip.relayerTip,
-        recovery: {
-          account: recoverer.account,
-          salt: deriveSwapEscrowRecoverySalt(recoverer.secret, nonce),
-        },
-        nonce,
+        recoverer: await ownSwapRecoverer(ctx.tuple),
       })
       const { record } = await runSponsoredBurn(
         op,
@@ -159,21 +204,8 @@ export function submitBridgeOut(
           recipient: args.recipient,
           recipientAlias: args.recipientAlias,
           amount,
-          record: {
-            swapOutput: args.token,
-            swapEscrow: built.escrow,
-            swapEscrowFactory: factory,
-            bridgeOut: {
-              chainId: args.chain.chainId,
-              chainName: args.chain.name,
-              minReceived: args.quote.minReceived.toString(),
-              acrossFee: args.quote.acrossFee.toString(),
-              nonce,
-              recoveryCommitment: built.escrowArgs.recoveryCommitment as Hex,
-              relayerTip: args.quote.tip.relayerTip.toString(),
-            },
-          },
-          options: { escrow: built.escrowOptions },
+          record: leg.record,
+          options: { escrow: leg.escrow },
         },
         onStage,
       )

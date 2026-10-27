@@ -607,6 +607,7 @@ export function useClaimLinkFlow(
       zkProof,
       swap,
       proverTip,
+      bridge,
     }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
@@ -631,6 +632,7 @@ export function useClaimLinkFlow(
       zkProof,
       swap,
       proverTip,
+      bridge,
     )
       .then(() => clearClaimStash(owned))
       .finally(() => endClaim(owned))

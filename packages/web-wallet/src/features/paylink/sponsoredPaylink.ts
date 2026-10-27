@@ -120,6 +120,7 @@ import {
   currentDeployment,
   ensureWithdrawalTracker,
   getWithdrawalStore,
+  ownSwapRecoverer,
   planSwapLeg,
   runBurn,
   swapRecordFields,
@@ -128,6 +129,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
+import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import { txAmountCap } from "../token/oxideToken"
@@ -1319,6 +1321,8 @@ export function claimLinkToL1(
   swap?: SwapLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
+  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
@@ -1339,6 +1343,7 @@ export function claimLinkToL1(
         zkProof,
         swap,
         proverTip,
+        bridge,
       ),
   ).finally(() => inFlightL1Claims.delete(fragment))
   inFlightL1Claims.set(fragment, run)
@@ -1382,6 +1387,7 @@ async function claimLinkToL1Flow(
   zkProof?: PaylinkL1Proof,
   planned?: SwapLeg,
   proverTip = 0n,
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
@@ -1416,11 +1422,24 @@ async function claimLinkToL1Flow(
   }
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const swap =
-    planned ??
-    (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote, proverTip))
+  const bridgeLeg =
+    bridge &&
+    (await planBridgeLeg(deps, tuple, {
+      ...bridge,
+      from: deps.account.getAddress(),
+      amount,
+      recipient,
+      proverTip,
+      recoverer: await ownSwapRecoverer(tuple),
+    }))
+  const swap = bridgeLeg
+    ? undefined
+    : planned ??
+      (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote, proverTip))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = bridgeLeg
+    ? { ...withdrawalOptions(tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1450,7 +1469,7 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),
-      ...swapRecordFields(swap, quote),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
