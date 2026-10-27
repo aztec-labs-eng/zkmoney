@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/wallet"
+import { navigateTo, openDepositCoinStep, waitForDepositAddress } from "../support/wallet"
 
 /**
  * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
@@ -157,15 +157,17 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
-  await expect(page.locator(".ww-deposit__coin").first()).toBeVisible({ timeout: 60_000 })
+  const coinStep = await openDepositCoinStep(page)
+  await coinStep.getByTestId("deposit-coin-select").click()
   const coins = await page
-    .locator('[data-testid^="deposit-coin-"]')
+    .locator('[data-testid^="picker-"]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
   expect(coins).toHaveLength(1)
-  expect(coins).not.toContain(`deposit-coin-${savings}`)
-  const main = coins[0]!.replace("deposit-coin-", "")
-
-  await openDepositSheet(page, 180_000)
+  expect(coins).not.toContain(`picker-${savings}`)
+  const main = coins[0]!.replace("picker-", "")
+  await page.getByTestId(`picker-${main}`).click()
+  await coinStep.getByTestId("deposit-coin-continue").click({ timeout: 180_000 })
+  await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 180_000 })
   const sheet = page.getByRole("dialog", { name: "Deposit address" })
   await expect(sheet).not.toContainText(savings)
   await sheet.getByRole("button", { name: "Close" }).click()

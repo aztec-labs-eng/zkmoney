@@ -88,8 +88,7 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
 
   // Method step: each card opens its branch.
   await navigateTo(page, "Withdraw")
-  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: /Withdraw to a fresh address/ }).click()
+  await page.getByTestId("withdraw-fresh").click({ timeout: 60_000 })
 
   // Paste screen: the verdict reads the address on L1 and the screener clears it.
   const addressInput = page.getByPlaceholder("0x")
