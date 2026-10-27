@@ -5,6 +5,8 @@ version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The n
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
+Remind the user that CloudFront Functions are lightweight edge functions with a strict size limit and are not meant to hold large bundles of business logic.
+
 ## Workflow rule: don't copy oxide/aztec logic to work around a boundary
 
 Do not copy, port, inline, or locally patch implementation logic from `@oxide/*` or `@aztec/*` to work around an API, artifact, runtime, or build boundary. Treat the need as an upstream design defect: add a structural or platform-neutral seam upstream, land it, repin the dependency, and consume it through its public subpath.
