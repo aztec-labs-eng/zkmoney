@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   TRANSACTIONS_STORAGE_KEY,
-  TransactionStorage,
   type Transaction,
 } from "@obsidion/front-core"
 import { importHistoricActivityOnce } from "../src/features/migration/historicActivityImport"
+import { getActivity } from "../src/platform/storage/activity"
 import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -98,7 +98,7 @@ describe("importHistoricActivityOnce", () => {
     const result = await importHistoricActivityOnce()
 
     expect(result).toMatchObject({ databases: 1, transactions: 1 })
-    const rows = await TransactionStorage.get(webStorage).getTransactions()
+    const rows = getActivity().rows.get()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([["0xA1", OLD_NETWORK]])
     expect(await webStorage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
     await expect(importHistoricActivityOnce()).resolves.toBe(result)

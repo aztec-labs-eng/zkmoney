@@ -5,8 +5,8 @@
  */
 import { useEffect } from "react"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { TransactionStorage, useAztecContext, type OperationRecord } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useAztecContext } from "@obsidion/front-core"
+import { getActivity } from "../../platform/storage/activity"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -28,34 +28,28 @@ export async function recoverInterrupted(
   activeSince: number,
   now: number = Date.now(),
 ): Promise<void> {
+  // A first open's migration has to land before the rows hold their hashes.
+  await getActivity().ready.catch(warn)
   await reconcileHashes(activeSince).catch(warn)
   const age = now - activeSince
+  getActivity().failInterrupted(now, age)
   await Promise.all([
     getOperationStore().failInterrupted(activeSince, now).catch(warn),
-    TransactionStorage.get(webStorage).failInterruptedSends(now, age).catch(warn),
     getWithdrawalStore().failInterruptedSubmissions(now, age).catch(warn),
   ])
 }
 
 async function reconcileHashes(activeSince: number): Promise<void> {
   const ops = getOperationStore()
-  const rows = TransactionStorage.get(webStorage)
+  const activity = getActivity()
   const withdrawals = getWithdrawalStore()
   await Promise.all([ops.load(), withdrawals.load()])
-  const transactions = await rows.getTransactions()
-  const owns = (op: OperationRecord) => (tx: { queueId?: string; operationId?: string }) =>
-    tx.queueId === op.operationId || tx.operationId === op.operationId
   for (const op of ops.list()) {
-    const row = transactions.find(owns(op))
+    const row = activity.latest(op.operationId)
     const burn = withdrawals.list().find((w) => w.operationId === op.operationId)
     if (op.state === "sent" && op.txHash) {
       const txHash = op.txHash
-      if (row && !row.txHash) {
-        await rows.updateTransaction(
-          (tx) => owns(op)(tx) && !tx.txHash,
-          (tx) => void (tx.txHash = txHash),
-        )
-      }
+      if (row && !row.txHash) await activity.setHash(op.operationId, txHash)
       if (burn?.phase === "submitting" && !burn.l2TxHash) {
         await withdrawals.patch(burn.localId, {
           phase: "submitting",

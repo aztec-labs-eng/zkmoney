@@ -4,10 +4,8 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
-  TransactionStorage,
   RequestStorage,
   getActiveNetworkId,
-  globalEventEmitter,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
@@ -40,7 +38,7 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useActivityRows } from "../../platform/storage/activity"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -104,8 +102,16 @@ export function ContactDetailScreen() {
   const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [sources, setSources] = useState<ContactChatSources>({})
+  const transactions = useActivityRows()
+  const [others, setOthers] = useState<Omit<ContactChatSources, "transactions">>()
+  const sources = useMemo<ContactChatSources>(
+    () => (others ? { ...others, transactions } : {}),
+    [others, transactions],
+  )
+  const messages = useMemo<ChatMessage[]>(
+    () => (entry && others ? buildContactChat(entry, sources) : []),
+    [entry, others, sources],
+  )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SIPADepositRecord
@@ -202,38 +208,28 @@ export function ContactDetailScreen() {
     }
   }, [idOrTag])
 
-  // Assemble the chat from the live web sources; rebuild on any source change. No paylink store
-  // exists on web — paylink rows persisted in TransactionStorage flow through `transactions`.
+  // Assemble the chat from the live web sources; rebuild on any source change. Paylink rows are
+  // activity rows, so they flow through `transactions`.
   useEffect(() => {
     if (!entry) return
     let cancelled = false
-    const storage = webStorage
     const rebuild = async () => {
-      const [transactions, requests] = await Promise.all([
-        TransactionStorage.get(storage)
-          .getTransactions()
-          .catch(() => []),
-        RequestStorage.get()
-          .list()
-          .catch(() => []),
-      ])
+      const requests = await RequestStorage.get()
+        .list()
+        .catch(() => [])
       const sipaDeposits = getSipaDepositGateway().records()
       const withdrawalStore = getWithdrawalStore()
       await withdrawalStore.load().catch(() => {})
       if (cancelled) return
-      const next = { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() }
-      setSources(next)
-      setMessages(buildContactChat(entry, next))
+      setOthers({ requests, sipaDeposits, withdrawals: withdrawalStore.list() })
     }
     void rebuild()
     const onUpdate = () => void rebuild()
-    globalEventEmitter.onTransactionsUpdated(onUpdate)
     const unsubRequests = RequestStorage.get().subscribe(onUpdate)
     const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
     const unsubWithdrawals = getWithdrawalStore().onListChanged(onUpdate)
     return () => {
       cancelled = true
-      globalEventEmitter.offTransactionsUpdated(onUpdate)
       unsubRequests()
       unsubSipa()
       unsubWithdrawals()

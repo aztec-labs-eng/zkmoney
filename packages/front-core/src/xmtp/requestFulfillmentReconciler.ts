@@ -15,7 +15,8 @@
 
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter.js"
 import type { RequestStorage } from "../core/storages/RequestStorage.js"
-import type { TokenTransaction } from "../types/transactions.js"
+import type { ReadonlyStore } from "../engine/store.js"
+import type { TokenTransaction, Transaction } from "../types/transactions.js"
 
 import { fulfillmentSatisfiesRequest } from "./RequestReceiver.js"
 
@@ -27,11 +28,16 @@ export type RequestPayerContacts = {
   approveAutoAdded(l2Address: string): Promise<unknown>
 }
 
-/** Receives lookup for the reverse join. */
-export type ReceivesByRequestId = {
-  findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]>
-  /** Batched form; the sweep prefers it so one pass over the history serves every pending row. */
-  findReceivesByRequestIds?(requestIds: readonly string[]): Promise<Map<string, TokenTransaction[]>>
+/** The receives whose `Transfer.meta` named this request. */
+export function receivesForRequest(
+  rows: readonly Transaction[],
+  requestId: string,
+): TokenTransaction[] {
+  const id = requestId.toLowerCase()
+  return rows.filter(
+    (tx): tx is TokenTransaction =>
+      tx.action === "receive" && (tx as TokenTransaction).requestId?.toLowerCase() === id,
+  )
 }
 
 /** Approve first, so the row turns paid with its payer already a contact. */
@@ -72,7 +78,7 @@ export async function reconcileRequestFulfillments(
  */
 async function sweepRequests(
   store: RequestStore,
-  receives: ReceivesByRequestId,
+  receives: ReadonlyStore<readonly Transaction[]>,
   payers: RequestPayerContacts | undefined,
 ): Promise<void> {
   const outgoing = (await store.list()).filter((row) => row.direction === "outgoing")
@@ -82,21 +88,17 @@ async function sweepRequests(
     : []
   if (pending.length === 0 && paid.length === 0) return
 
-  const batched = await receives.findReceivesByRequestIds?.(
-    [...pending, ...paid].map((row) => row.id),
-  )
-  const receivesFor = async (id: string) =>
-    batched?.get(id.toLowerCase()) ?? (batched ? [] : await receives.findReceivesByRequestId(id))
+  const receivesFor = (id: string) => receivesForRequest(receives.get(), id)
 
   for (const row of paid) {
     const hash = row.fulfillmentTxHash!.toLowerCase()
-    const payment = (await receivesFor(row.id)).find((tx) => tx.txHash?.toLowerCase() === hash)
+    const payment = receivesFor(row.id).find((tx) => tx.txHash?.toLowerCase() === hash)
     // The store change it writes runs the sweep again, which may pay the row from another receive.
     if (payment?.status === "failed") await store.reopen!(row.id, hash)
   }
 
   for (const row of pending) {
-    const candidates = await receivesFor(row.id)
+    const candidates = receivesFor(row.id)
     for (const tx of candidates) {
       if (!tx.txHash || tx.status === "failed") continue
       if (row.contactTag && row.contactTag.toLowerCase() !== (tx.from ?? "").toLowerCase()) continue
@@ -113,7 +115,7 @@ async function sweepRequests(
  */
 export function startRequestFulfillmentReconciler(
   store: RequestStore,
-  receives?: ReceivesByRequestId,
+  receives?: ReadonlyStore<readonly Transaction[]>,
   payers?: RequestPayerContacts,
 ): () => void {
   const onTransfer = (tx: TokenTransaction): void => {
@@ -147,11 +149,11 @@ export function startRequestFulfillmentReconciler(
     unsubscribeStore = store.subscribe?.(sweep)
     sweep()
     // A receive the network re-confirms fires no incoming transfer; its row write does.
-    globalEventEmitter.onTransactionsUpdated(sweep)
+    const offRows = receives.subscribe(sweep)
     const offStore = unsubscribeStore
     unsubscribeStore = () => {
       offStore?.()
-      globalEventEmitter.offTransactionsUpdated(sweep)
+      offRows()
     }
   }
 

@@ -37,7 +37,7 @@ export interface PendingPaylinkMigrationServiceDeps {
   store: PendingPaylinkMigrationStore
   notificationStore: AppNotificationStore
   /** Active account's `transactions[]` — the rows the records re-derive from. */
-  accountTransactions: () => Promise<Transaction[] | null>
+  accountTransactions: () => Promise<readonly Transaction[] | null>
   /**
    * On-chain nullifier read, consulted once before a reclaim notice: a claim that landed in the
    * window but has not reached the row yet must not be announced as reclaimable. Until it is
@@ -170,7 +170,7 @@ export class PendingPaylinkMigrationService {
   private async rederive(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
     const { store, notificationStore } = this.deps
     await store.load()
-    let transactions: Transaction[] | null
+    let transactions: readonly Transaction[] | null
     try {
       transactions = await this.deps.accountTransactions()
     } catch (err) {

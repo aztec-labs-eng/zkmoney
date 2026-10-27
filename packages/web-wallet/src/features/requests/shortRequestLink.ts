@@ -77,7 +77,7 @@ async function announceCode(
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
   // The operation is this tx's only record, and holds its hash once sent.
-  const submission = trackSubmission(operationId, () => {})
+  const submission = trackSubmission(operationId)
   try {
     // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {
@@ -92,7 +92,7 @@ async function announceCode(
     if (inFlight) throw new TxInFlightError(inFlight, e)
     throw e
   } finally {
-    await submission.stop()
+    submission.stop()
   }
   if (subscribe) noteSubscribed(account, fpcAddress, railId)
 }

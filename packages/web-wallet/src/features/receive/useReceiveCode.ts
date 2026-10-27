@@ -1,7 +1,7 @@
 import {
   RequestStorage,
   SIPADepositStore,
-  TransactionStorage,
+  receivesForRequest,
   isUnfundedSipaDeposit,
   payerAddedToContacts,
   randomCodeRequestId,
@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getActivity } from "../../platform/storage/activity"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -214,9 +215,7 @@ export function useReceiveCode(enabled: boolean) {
       if (done || row?.status !== "fulfilled") return
       done = true
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const receives = await TransactionStorage.get(webStorage).findReceivesByRequestId(
-        code.requestId,
-      )
+      const receives = receivesForRequest(getActivity().rows.get(), code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) return paid(code, { via: "ethereum", amount: await sweptAmount(code, row.amount) })
       const payer = payerForPaidLink(row, receives, directory.current)
