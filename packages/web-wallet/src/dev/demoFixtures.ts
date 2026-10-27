@@ -12,6 +12,7 @@ import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
+  RecurringRequest,
   Contact,
   PaylinkTransaction,
   PaymentRequest,
@@ -634,6 +635,46 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
  * every row: the announce (and the receiver's ingest on the incoming one) carries them alongside the
  * display amount.
  */
+/** One series each way: Bo pays a monthly retainer; Cleo asks for weekly rent, not yet answered. */
+export function demoRecurringRequests(now: number, networkId: string): RecurringRequest[] {
+  const base = {
+    asset: WALLET_TOKEN_SYMBOL,
+    tokenAddress: DEMO_L2_TOKEN,
+    tokenDecimals: 18,
+    networkId,
+  }
+  return [
+    {
+      ...base,
+      id: "0x" + "1a".repeat(31),
+      direction: "outgoing",
+      contactTag: "bo",
+      amount: 1500,
+      amountAtomic: parseUnits("1500", 18).toString(),
+      note: "Design retainer",
+      interval: { unit: "month", every: 1 },
+      startAt: now - 70 * DAY,
+      count: 12,
+      status: "active",
+      subscribedAt: now - 69 * DAY,
+      createdAt: now - 70 * DAY,
+    },
+    {
+      ...base,
+      id: "0x" + "2b".repeat(31),
+      direction: "incoming",
+      contactTag: "cleo",
+      amount: 200,
+      amountAtomic: parseUnits("200", 18).toString(),
+      note: "Studio rent",
+      interval: { unit: "week", every: 1 },
+      startAt: now - DAY,
+      status: "pending",
+      createdAt: now - DAY,
+    },
+  ]
+}
+
 export function demoRequests(now: number, networkId: string): PaymentRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [

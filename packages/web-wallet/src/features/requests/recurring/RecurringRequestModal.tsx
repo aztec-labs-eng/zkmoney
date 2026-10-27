@@ -160,7 +160,9 @@ export function RecurringRequestModal({
               {view.amountLabel} · {view.cadence}
             </GradientText>
             <span className="ww-request-contact__handle">
-              {view.direction === "outgoing" ? `From ${handle}` : `To ${handle}`}
+              {view.direction === "outgoing"
+                ? `Requested from ${handle}`
+                : `Requested by ${handle}`}
             </span>
           </div>
         </div>
@@ -196,10 +198,12 @@ export function RecurringRequestModal({
             <ConfirmationSheetDetailRow label="Next payment" value={view.nextDueLabel} />
           )}
           {series.note && <ConfirmationSheetDetailRow label="Note" value={series.note} />}
-          <ConfirmationSheetDetailRow
-            label="Paid"
-            value={`${view.paidCount} of ${view.periods.length} due`}
-          />
+          {view.periods.length > 0 && (
+            <ConfirmationSheetDetailRow
+              label="Paid"
+              value={`${view.paidCount} of ${view.periods.length} due`}
+            />
+          )}
         </div>
 
         {view.periods.length > 0 && (
@@ -230,7 +234,7 @@ export function RecurringRequestModal({
                         disabled={!!busy}
                         onClick={() => void shareLink(period)}
                       >
-                        {busy === `link-${period.id}` ? "Preparing…" : "Link"}
+                        {busy === `link-${period.id}` ? "Preparing…" : "Share link"}
                       </button>
                     )}
                   </span>

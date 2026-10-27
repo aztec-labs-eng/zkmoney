@@ -139,7 +139,7 @@ describe("RecurringRequestModal", () => {
     await show(s, [row])
     await click("Stop requests")
     expect(answerSeriesById).toHaveBeenCalledWith(s.id, "cancelled")
-    await click("Link")
+    await click("Share link")
     expect(periodEthereumLink).toHaveBeenCalledWith(row.id, {}, {})
     expect(container.textContent).toContain("A payment from Ethereum is public on Ethereum")
   })

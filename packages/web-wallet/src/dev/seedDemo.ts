@@ -15,7 +15,9 @@ import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
+  RecurringRequestStorage,
   RequestStorage,
+  materializeDuePeriods,
   SIPADepositStore,
   TokenStorage,
   TRANSACTIONS_STORAGE_KEY,
@@ -44,6 +46,7 @@ import {
   activityDeposits,
   demoClaimFragments,
   demoContacts,
+  demoRecurringRequests,
   demoRequests,
   demoTransactions,
   demoWithdrawals,
@@ -162,7 +165,13 @@ async function seedContactsAndRequests(
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
   const requests = RequestStorage.get(adapter, requestsWriteLock)
   for (const request of demoRequests(now, networkId)) await requests.add(request)
+  const recurring = RecurringRequestStorage.get(adapter, requestsWriteLock)
+  for (const series of demoRecurringRequests(now, networkId)) await recurring.addIfAbsent(series)
+  const [firstPeriod] = await materializeDuePeriods(recurring, requests, now)
+  if (firstPeriod) await requests.applyStatus(firstPeriod.id, "fulfilled", DEMO_RECURRING_PAYMENT)
 }
+
+const DEMO_RECURRING_PAYMENT = "0x" + "3c".repeat(32)
 
 /**
  * What this origin already holds, named for the refusal message — or null when it holds nothing

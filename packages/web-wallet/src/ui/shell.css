@@ -9955,6 +9955,9 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-requests__recurring .ww-requests__code {
   width: 100%;
   text-align: left;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-card);
 }
 .ww-requests__list {
   display: flex;
