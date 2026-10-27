@@ -66,7 +66,6 @@ const matchesInput = (input, path) =>
 const externalPackageInputs = [
   { path: "iac/scripts/cloud-console-reader.sh", package: "@obsidion/zkmoney-api" },
   { path: "vendor/oxide", prefix: "vendor/oxide/", package: "@obsidion/oxide-build" },
-  { path: "scripts/build-oxide-tee.mjs", package: "@obsidion/oxide-build" },
   { path: "scripts/build_contracts.sh", package: "@obsidion/contracts" },
   { path: "scripts/codegen.sh", package: "@obsidion/contracts" },
   { path: "scripts/transform-artifact.js", package: "@obsidion/contracts" },

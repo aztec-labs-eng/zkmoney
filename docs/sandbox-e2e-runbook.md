@@ -65,7 +65,7 @@ Each step names the terminal it runs in:
    ```
 2. [A] Only if the oxide pin moved or an oxide build was interrupted:
    ```shell
-   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node scripts/build-oxide-tee.mjs
+   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node packages/oxide-build/scripts/build-oxide-tee.mjs
    ```
 3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
    ```shell

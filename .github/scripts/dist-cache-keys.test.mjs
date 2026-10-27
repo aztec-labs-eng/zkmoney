@@ -66,7 +66,7 @@ test("the v5 generation is verified before it can be saved to the cache", () => 
 
 // A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
 test("both dist caches restore every vendored oxide package the build compiles", () => {
-  const build = readFileSync(`${repoRoot}scripts/build-oxide-tee.mjs`, "utf8")
+  const build = readFileSync(`${repoRoot}packages/oxide-build/scripts/build-oxide-tee.mjs`, "utf8")
   const packages = [.../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g)].map(
     (match) => match[1],
   )

@@ -298,7 +298,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # of those packages resolve at module load — before anything inside the script could trigger a
   # build — so it must already exist here, not just inside run.sh. Idempotent/sentinel-gated: a
   # no-op once built.
-  node "$REPO_ROOT/scripts/build-oxide-tee.mjs"
+  node "$REPO_ROOT/packages/oxide-build/scripts/build-oxide-tee.mjs"
 
   # Both enclave ports must be up before registration: tee-proxy binds the HTTP port and answers
   # /health immediately WITHOUT probing the enclave behind it, while the enclave binds its TCP

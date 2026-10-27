@@ -137,8 +137,6 @@ COPY --from=deps /repo/vendor ./vendor
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/oxide-build adapter.
-COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages and Foundry sources.
 # The Oxide build adapter runs build-oxide-tee.mjs, which
 # compiles the l1-contracts sources + emits TS ABIs. The .dockerignore

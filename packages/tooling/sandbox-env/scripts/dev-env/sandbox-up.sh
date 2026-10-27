@@ -270,7 +270,7 @@ say "building vendored @oxide/* (idempotent)"
 mkdir -p "$LOG_DIR"
 (cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
-(cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
+(cd "$REPO_ROOT" && node packages/oxide-build/scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
 # The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
 # resolver runtime builds read too, so every deploy and binding uses one class.
