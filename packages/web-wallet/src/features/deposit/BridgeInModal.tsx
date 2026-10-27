@@ -127,6 +127,8 @@ export function BridgeInModal({
   walletName,
   savedWallet = false,
   handle,
+  toLabel,
+  fixedAmount,
   l1ChainId,
   l1ChainName,
   coins,
@@ -144,6 +146,10 @@ export function BridgeInModal({
   /** Opened from a saved wallet rather than a fresh connection. */
   savedWallet?: boolean
   handle?: string
+  /** Who the bridge pays, where it is not this wallet: a request's payee. */
+  toLabel?: string
+  /** What must land, where the amount is not the payer's to choose: a fixed request's gross. */
+  fixedAmount?: string
   l1ChainId: number
   l1ChainName: string
   /** The L1 deposit tokens; an origin token lands as the one with its symbol. */
@@ -155,8 +161,8 @@ export function BridgeInModal({
   ) => { amount: string; symbol: string } | undefined
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
-  /** The address was paid; the next deposit takes a new one. */
-  onSent: () => void
+  /** The address was paid by the bridge call in `originTxHash`. */
+  onSent: (originTxHash: Hex) => void
   onEthereum: () => void
   onAddressInstead: () => void
   onClose: () => void
@@ -177,7 +183,7 @@ export function BridgeInModal({
   const [symbol, setSymbol] = useState(route?.tokens.find((t) => !t.comingSoon)?.symbol)
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const landing = coins.find((c) => c.symbol === symbol)
-  const [amount, setAmount] = useState("")
+  const [amount, setAmount] = useState(fixedAmount ?? "")
   const [balance, setBalance] = useState<bigint>()
   const [quote, setQuote] = useState<BridgeInQuote>()
   const [quoting, setQuoting] = useState(false)
@@ -305,7 +311,7 @@ export function BridgeInModal({
         await reader.waitForTransactionReceipt({ hash })
       }
       if (!hash) return
-      onSent()
+      onSent(hash)
       const saved = await bridgeIns().put({
         originTxHash: hash,
         originChainId: route.chain.chainId,
@@ -354,13 +360,14 @@ export function BridgeInModal({
               aria-label="Amount"
               data-testid="bridge-in-amount"
               value={amount}
+              readOnly={fixedAmount !== undefined}
               onChange={(e) => setAmount(e.target.value.trim())}
             />
           ),
           note: (
             <>
               {balance !== undefined && `Balance: ${usdFigure(formatUnits(balance, decimals))}`}
-              {balance !== undefined && (
+              {balance !== undefined && fixedAmount === undefined && (
                 <button
                   type="button"
                   className="zkm-btn-reset ww-pay__max"
@@ -380,7 +387,7 @@ export function BridgeInModal({
         }}
         to={{
           label: "To",
-          who: handle ? `${handle}.zk.money` : "Your private balance",
+          who: toLabel ?? (handle ? `${handle}.zk.money` : "Your private balance"),
           testId: "bridge-in-to",
           amount: `≈ ${landed?.amount ?? (amount || "0")}`,
           note: quote
