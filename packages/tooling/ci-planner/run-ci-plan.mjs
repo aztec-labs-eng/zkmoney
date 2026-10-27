@@ -58,7 +58,7 @@ function readPlan(options) {
 function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
-    console.log("Usage: node scripts/run-ci-plan.mjs [--plan <path>] [--dry-run]")
+    console.log("Usage: pnpm ci:run-plan [--plan <path>] [--dry-run]")
     return
   }
 
@@ -72,7 +72,7 @@ function main() {
     console.log(`\n> ${formatCommand(invocation)}`)
     if (!options.dryRun) {
       execFileSync(invocation.command, invocation.args, {
-        cwd: resolve(fileURLToPath(new URL("..", import.meta.url))),
+        cwd: resolve(fileURLToPath(new URL("../../..", import.meta.url))),
         env: { ...process.env, CI: "true" },
         stdio: "inherit",
       })

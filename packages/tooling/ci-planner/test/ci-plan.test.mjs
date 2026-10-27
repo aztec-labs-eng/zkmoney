@@ -15,10 +15,10 @@ import {
   githubChangedFiles,
   packageTasks,
   parseArgs,
-} from "./ci-plan.mjs"
-import { commandsForPlan, formatCommand } from "./run-ci-plan.mjs"
+} from "../ci-plan.mjs"
+import { commandsForPlan, formatCommand } from "../run-ci-plan.mjs"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 
 const pkg = (name, path, { scripts = {}, deps = [] } = {}) => ({
   name,

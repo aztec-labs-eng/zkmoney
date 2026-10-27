@@ -128,12 +128,7 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       - name: Package graph
-        run: |
-          pnpm graph:check
-          node --test scripts/check-package-graph.test.mjs
-
-      - name: Planner and runner invariants
-        run: node --test scripts/ci-plan.test.mjs
+        run: pnpm graph:check
 
       # Asserts on core's compiled output, so the leaf is built first.
       - name: Core isolation

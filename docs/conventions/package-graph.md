@@ -39,19 +39,23 @@ Run:
 pnpm graph:check
 ```
 
-The guard parses TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Because an uninitialized Oxide submodule would otherwise remove those targets from pnpm's inventory and blind the import audit, the guard fails when any declared Oxide target is absent; the repository-invariants job initializes the pinned submodule and runs an undeclared-import regression in that same workspace. Generated standalone Oxide runtime copies are excluded, and so are `generation-v5`'s adapter and checkout: they compile inside the pinned v5 wallet commit against that commit's packages. Its `build:bundle` builds another checkout, so it is not a `build` task: the planner never selects it, `ci-generation-v5.yml` runs it when its inputs change, and the web deploys restore or run it. The importable zero-dependency reorg driver is the sole explicit unowned-relative-import exception because its dedicated workflow owns invalidation for both the CLI and front-core's environment-backed test. The guard also pins repository-wide parity fixtures outside any one consumer package.
+Every workspace import, including `@oxide/*`, must be declared in the importing package's manifest.
+
+The guard parses TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Because an uninitialized Oxide submodule would otherwise remove those targets from pnpm's inventory and blind the import audit, the guard fails when any declared Oxide target is absent; the repository-invariants job initializes the pinned submodule. Generated standalone Oxide runtime copies are excluded, and so are `generation-v5`'s adapter and checkout: they compile inside the pinned v5 wallet commit against that commit's packages. Its `build:bundle` builds another checkout, so it is not a `build` task: the planner never selects it, `ci-generation-v5.yml` runs it when its inputs change, and the web deploys restore or run it. The importable zero-dependency reorg driver is the sole explicit unowned-relative-import exception because its dedicated workflow owns invalidation for both the CLI and front-core's environment-backed test. The guard also pins repository-wide parity fixtures outside any one consumer package.
 
 The sandbox bring-up scripts, fixtures and resolver-circuit builder live in `packages/tooling/sandbox-env`. Its canonical `test` collects the sandbox-free shell regressions from `test/dev-env/`; Foundry-backed publisher checks live under `test/native/` and run through `test:native` in the existing sandbox workflow.
 
 ## Environment capability owners
 
-Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`.
+Environment-backed suites are represented by private, code-free workspace packages under `packages/ci/`. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `packages/tooling/ci-planner/ci-plan.mjs`.
 
 The planner contains only the stable translation from capability-owner package names to GitHub workflow outputs. Terraform and the standalone Electron launcher remain explicit external targets because they are not members of the root pnpm workspace.
 
 ## Affected selection
 
-`scripts/ci-plan.mjs` is the CI planning boundary. It owns no package groups. It finds the workspace package that contains each changed file, asks pnpm for that package's dependent closure, then asks pnpm for the dependency closure needed to build those affected packages. Finally, it exposes only the `build`, `test`, and `typecheck` tasks that those packages actually declare.
+`@obsidion/ci-planner` owns the planner, executor, graph checker and planner tests in `packages/tooling/ci-planner`. It has no product dependencies or consumers, so changes to it select only its own canonical test. The root `ci:plan`, `ci:run-plan` and `graph:check` commands remain entry points; the planner uses only Node built-ins and pnpm's manifest inventory, so CI can load it before installing dependencies.
+
+`packages/tooling/ci-planner/ci-plan.mjs` is the CI planning boundary. It owns no package groups. It finds the workspace package that contains each changed file, asks pnpm for that package's dependent closure, then asks pnpm for the dependency closure needed to build those affected packages. Finally, it exposes only the `build`, `test`, and `typecheck` tasks that those packages actually declare.
 
 ```shell
 pnpm ci:plan
@@ -59,7 +63,7 @@ pnpm ci:plan --base origin/next
 pnpm ci:plan --base origin/next --json
 ```
 
-The human-readable output is useful locally. The JSON form is the stable hand-off to `scripts/run-ci-plan.mjs` and contains:
+The human-readable output is useful locally. The JSON form is the stable hand-off to `packages/tooling/ci-planner/run-ci-plan.mjs` and contains:
 
 - `directPackages`: packages that own a changed file;
 - `affectedPackages`: those packages plus their transitive dependents;
@@ -84,7 +88,7 @@ A test that crosses a package boundary belongs in the consuming package's graph 
 
 ## Planner behaviour contract
 
-The plan JSON carries `version: 6`; the executor rejects any other. `node --test scripts/ci-plan.test.mjs` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. The repository-invariants job runs it.
+The plan JSON carries `version: 6`; the executor rejects any other. `pnpm --filter @obsidion/ci-planner test` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. Normal package selection schedules this test; the repository-invariants job runs the graph checker.
 
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.

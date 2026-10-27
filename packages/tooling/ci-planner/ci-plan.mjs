@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { dirname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageRoot = resolve(repoRoot, "packages")
 
 const globalFiles = new Set([
@@ -469,7 +469,7 @@ export function createPlan(
 }
 
 function usage() {
-  return `Usage: node scripts/ci-plan.mjs [options]
+  return `Usage: pnpm ci:plan [options]
 
 Options:
   --base <ref>       Plan committed changes since the merge-base with ref.

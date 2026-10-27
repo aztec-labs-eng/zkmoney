@@ -6,7 +6,7 @@ import { dirname, extname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageRoot = resolve(repoRoot, "packages")
 const sourceExtensions = new Set([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"])
 const ignoredDirectories = new Set([
@@ -27,10 +27,7 @@ const ignoredGeneratedRoots = new Set([
   resolve(packageRoot, "generation-v5/.source"),
 ])
 const allowedUnownedRelativeImports = new Map([
-  [
-    "packages/front-core/test/e2e/reorgSandbox.e2e.ts",
-    new Set(["scripts/reorg-l1.mjs"]),
-  ],
+  ["packages/front-core/test/e2e/reorgSandbox.e2e.ts", new Set(["scripts/reorg-l1.mjs"])],
 ])
 
 const normalizePath = (path) => path.split(sep).join("/")

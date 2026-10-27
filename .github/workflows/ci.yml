@@ -68,7 +68,7 @@ jobs:
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const mod = `${process.env.GITHUB_WORKSPACE}/scripts/ci-plan.mjs`;
+            const mod = `${process.env.GITHUB_WORKSPACE}/packages/tooling/ci-planner/ci-plan.mjs`;
             const { planGithub } = await import(pathToFileURL(mod).href);
             await planGithub({ github, context, core });
 
