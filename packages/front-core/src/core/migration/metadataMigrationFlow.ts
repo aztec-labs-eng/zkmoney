@@ -348,7 +348,11 @@ export async function advanceMetadataMigration(
           "The upgrade transaction was included but its public execution reverted. The initial sponsored allowance may be spent; a free retry is unavailable",
         )
       }
-      if (observed.bootstrapStatus === "included") {
+      // A spent allowance means a broadcast landed, whatever this hash's receipt says.
+      if (
+        observed.bootstrapStatus === "included" ||
+        (observed.bootstrapSpent && !observed.recurringSponsorship)
+      ) {
         await save({ phase: "awaitingMessages", error: undefined })
       } else {
         await save({ phase: "broadcasting", error: undefined })
