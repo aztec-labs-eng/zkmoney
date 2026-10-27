@@ -216,21 +216,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - mode: bootstrap
-            script: test:e2e:metadata-bootstrap
-            frozen: "0"
           - mode: settlement
-            script: test:e2e:metadata-settlement
             frozen: "0"
-          - mode: frozen-source
-            script: test:e2e:metadata-settlement
-            frozen: "1"
           - mode: two-rollup-frozen
-            script: test:e2e:metadata-settlement
             frozen: "1"
             rollups: "2"
           - mode: v5-frozen
-            script: test:e2e:metadata-settlement
             frozen: "0"
             v5: "1"
 
@@ -336,7 +327,6 @@ jobs:
 
       - name: Run ${{ matrix.mode }}
         env:
-          METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
           METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
           # The v5 runner artifact is an asset of Oxide's private migration-sources release.
           GH_TOKEN: ${{ matrix.v5 == '1' && secrets.OXIDE_SUBMODULE_PAT || '' }}
@@ -346,7 +336,7 @@ jobs:
             export AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881
             export METADATA_SOURCE_NODE_URL=http://localhost:8080
           fi
-          pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
+          pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
         timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 

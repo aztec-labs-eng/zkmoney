@@ -61,7 +61,7 @@ vi.mock("@obsidion/front-core", () => ({
   retiredDatabaseOf: (_version: string, db: unknown) => db,
 }))
 vi.mock("@obsidion/sdk", () => ({
-  IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
+  detectHistoricDeployments: h.detect,
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
   fetchHistoricalSipaResolverOperators: async () => [{ l2Address: h.resolverSender }],

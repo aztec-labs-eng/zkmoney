@@ -46,7 +46,7 @@ import {
 import {
   predictAccountAddress,
   encodeAccountInitCode,
-  IntraRollupMigrationService,
+  detectHistoricDeployments,
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -418,7 +418,7 @@ async function recoveryDeployment(
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
     const config = getConfig()
-    const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
       publicClient,
