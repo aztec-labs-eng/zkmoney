@@ -1,12 +1,4 @@
-/**
- * Copies payment-request rows between one account's installations over the account's XMTP
- * self-group. Rows live only in each device's storage, so without this a request link made on the
- * phone, or a request declined there, never reaches the laptop.
- *
- * - `requestSyncTask` sends every row the other installations do not hold as it is now.
- * - `RequestSync.process` merges a copy only when this account's own inbox sent it, so no other
- *   inbox writes the account's requests.
- */
+/** Copies payment-request rows between one account's installations over its XMTP self-group. */
 
 import { z } from "zod"
 import { REQUEST_SYNC_MAX_ROWS, REQUEST_SYNC_VERSION, type RequestSyncContent } from "@obsidion/sdk"
@@ -51,7 +43,6 @@ export interface RequestSyncSender {
 
 export interface RequestSyncReceiveInput {
   content: RequestSyncContent
-  /** The authenticated sender's inbox; absent when the transport cannot say. */
   senderInboxId?: string
 }
 
@@ -65,6 +56,7 @@ export type RequestSyncLogger = {
   warn(message: string, context?: Record<string, unknown>): void
 }
 
+/** Merges a copy only when this account's own inbox sent it, so no other inbox writes its rows. */
 export class RequestSync {
   constructor(
     private readonly requests: Pick<Requests, "merge">,
