@@ -104,10 +104,8 @@ jobs:
   contracts:
     name: Compile contracts
     needs: guard
-    # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
-    # the install steps below fall through to a fresh install on any other
-    # runner, so hosted runners remain a working escape hatch.
-    runs-on: gantry-aztec-8cpu
+    # The versioned image bakes Aztec 6.0.0; setup reuses it and keeps hosted-runner fallbacks.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

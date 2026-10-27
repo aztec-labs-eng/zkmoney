@@ -35,6 +35,7 @@ import {
 import {
   BackupRotationStore,
   fundingLocalId,
+  moveDeclined,
   moveProgress,
   persistedRotation,
   type BackupPublish,
@@ -148,6 +149,9 @@ function harness(over: Partial<World> = {}) {
         world.receipts.set(hash, receipt(TxStatus.PENDING))
         await onTxHash(hash, { expiresAtMs: 5000 })
       }),
+      declined: vi.fn(
+        (err: unknown) => err instanceof DOMException && err.name === "NotAllowedError",
+      ),
     },
   }
   return { deps, world, store, storage }
@@ -292,7 +296,7 @@ describe("the happy path", () => {
 
     const first = await moveRotation(deps, rerooted)
     expect(first.wait).toBe("chunk")
-    expect(deps.move.send).toHaveBeenCalledWith("tok", 2n * DAI, expect.any(Function))
+    expect(deps.move.send).toHaveBeenCalledWith("tok", 2n * DAI, expect.any(Function), undefined)
     expect(first.record.move?.runs[0]).toMatchObject({ m: 2, depositBound: false })
     expect(first.record.move?.runs[0]?.chunks[0]).toMatchObject({
       state: "submitted",
@@ -335,8 +339,87 @@ describe("the happy path", () => {
     const swept = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(swept.record.phase).toBe("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
-    const moving = await resumeRotation(deps, swept.record)
+    const asking = await resumeRotation(deps, swept.record)
+    expect(asking.wait).toBe("approval")
+    expect(deps.move.send).not.toHaveBeenCalled()
+    const moving = await resumeRotation(deps, asking.record, { prompt: true })
     expect(moving.wait).toBe("chunk")
+    expect(deps.move.send).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops before a chunk's send once the screen the tap came from has closed", async () => {
+    const { deps, store } = harness()
+    const send = deps.move.send as ReturnType<typeof vi.fn>
+    const closed = new AbortController()
+    closed.abort()
+    await store.put(signedRecord("rerooted"))
+    const approved = await resumeRotation(deps, (await store.get(OWNER))!, {
+      prompt: true,
+      signal: closed.signal,
+    })
+    expect(approved.wait).toBe("approval")
+    expect(send).not.toHaveBeenCalled()
+
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    const declined = await resumeRotation(deps, approved.record, { prompt: true })
+    expect(declined.wait).toBe("declined")
+    const retried = await retryMove(deps, declined.record, { signal: closed.signal })
+    expect(retried.wait).toBe("approval")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it("puts a chunk back to wait for a tap when its screen closes before the prompt opens", async () => {
+    const { deps, store } = harness()
+    const send = deps.move.send as ReturnType<typeof vi.fn>
+    const planned = ["planned", "planned"]
+    // The screen closes while the send prepares; the key then refuses to ask.
+    const open = new AbortController()
+    send.mockImplementationOnce(async (_t, _a, _h, signal?: AbortSignal) => {
+      open.abort()
+      signal?.throwIfAborted()
+    })
+    await store.put(signedRecord("rerooted"))
+    const closed = await resumeRotation(deps, (await store.get(OWNER))!, {
+      prompt: true,
+      signal: open.signal,
+    })
+    expect(send.mock.calls[0]![3]).toBe(open.signal)
+    expect(closed.wait).toBe("approval")
+    expect(moveDeclined(closed.record)).toBe(false)
+    expect(closed.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(planned)
+
+    // Any other failure still throws, closed screen or not.
+    const later = new AbortController()
+    send.mockImplementationOnce(async () => {
+      later.abort()
+      throw new Error("node down")
+    })
+    await expect(
+      resumeRotation(deps, closed.record, { prompt: true, signal: later.signal }),
+    ).rejects.toThrow("node down")
+
+    const sent = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
+    expect(sent.wait).toBe("chunk")
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
+  it("a resume that lifts a route park stops before the move's send unless it may prompt", async () => {
+    const { deps, store } = harness()
+    await store.put(
+      signedRecord("attention", {
+        attention: "route",
+        suspended: "rerooted",
+        sweep: { index: "3", blockHash: word(0x60), credited: "1400" },
+      }),
+    )
+    const asking = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(asking).toMatchObject({ wait: "approval", record: { phase: "rerooted" } })
+    expect(deps.move.send).not.toHaveBeenCalled()
+    expect(asking.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    const sent = await resumeRotation(deps, asking.record, { prompt: true })
+    expect(sent.wait).toBe("chunk")
     expect(deps.move.send).toHaveBeenCalledTimes(1)
   })
 })
@@ -1954,6 +2037,48 @@ describe("the move", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(2)
   })
 
+  it("waits for the user after a declined prompt, sending nothing until they try again", async () => {
+    const { deps, store } = harness()
+    const send = deps.move.send as ReturnType<typeof vi.fn>
+    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await store.put(signedRecord("rerooted"))
+    const declined = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(declined.wait).toBe("declined")
+    expect(moveDeclined(declined.record)).toBe(true)
+    expect(declined.record.move?.runs[0]?.chunks[0]).toEqual({
+      token: "tok",
+      amount: expect.any(String),
+      state: "planned",
+    })
+    const resumed = await resumeRotation(deps, declined.record)
+    expect(resumed.wait).toBe("declined")
+    expect(moveDeclined(resumed.record)).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    const retried = await retryMove(deps, resumed.record)
+    expect(retried.wait).toBe("chunk")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
+    expect(send).toHaveBeenCalledTimes(2)
+    await expect(retryMove(deps, retried.record)).rejects.toThrow(RotationFlowError)
+  })
+
+  it("drops a decline once a re-cut leaves nothing to send", async () => {
+    const { deps, store, world } = harness()
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new DOMException("closed", "NotAllowedError"),
+    )
+    const declined = await moveRotation(deps, first.record)
+    expect(moveDeclined(declined.record)).toBe(true)
+    world.shape = { notes: [], depositTotal: 0n, balance: 0n }
+    const recut = await moveRotation(deps, declined.record)
+    expect(recut).toMatchObject({ wait: "chunk", record: { phase: "moved" } })
+    expect(recut.record.move?.runs[0]?.declined).toBeUndefined()
+    expect(moveDeclined(recut.record)).toBe(false)
+  })
+
   it("waits on an included chunk that reverted, moving nothing, and re-cuts it once checkpointed", async () => {
     const { deps, store, world } = harness()
     await store.put(signedRecord("rerooted"))
@@ -2014,7 +2139,7 @@ describe("the move", () => {
     expect(first.record.move?.runs[0]?.chunks.map((c) => c.token)).toEqual(["tok", "tok2"])
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     const second = await moveRotation(deps, first.record)
-    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function))
+    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function), undefined)
     world.receipts.delete(word(0x102))
     world.finalizedAt = 5001
     const resent = await moveRotation(deps, second.record)
@@ -2022,7 +2147,7 @@ describe("the move", () => {
       token: "tok2",
       state: "submitted",
     })
-    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function))
+    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function), undefined)
     expect(deps.move.shape).toHaveBeenLastCalledWith("tok2")
   })
 

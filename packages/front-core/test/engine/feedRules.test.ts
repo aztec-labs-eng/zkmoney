@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import {
   depositDetailOffer,
   depositExitOffer,
+  migrationAmounts,
   registrationTagForDeposit,
   type RegistrationRef,
 } from "../../src/engine/feedRules"
@@ -128,5 +130,25 @@ describe("registrationTagForDeposit", () => {
     expect(registrationTagForDeposit(regs, { ...stuck, phase: "recovered" })).toBeUndefined()
     const other = { ...stuck, sipaAddress: "0x1", intent: "registration" as const }
     expect(registrationTagForDeposit(regs, other)).toBe("me")
+  })
+})
+
+describe("migrationAmounts", () => {
+  it("takes the tip, the executor fee and the arrival fee off the amount", () => {
+    // 85 less the 0.1 tip, the 0.05 executor fee and the 0.25 arrival fee.
+    expect(
+      migrationAmounts({
+        amount: "85",
+        rawAmount: (85n * 10n ** 18n).toString(),
+        tokenDecimals: 18,
+        relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+        withdrawalFee: (5n * 10n ** 16n).toString(),
+        arrivalFee: (25n * 10n ** 16n).toString(),
+      })?.netDisplay,
+    ).toBe("84.6")
+  })
+
+  it("prices nothing while a fee is missing", () => {
+    expect(migrationAmounts({ amount: "85", relayerTip: "1", tokenDecimals: 18 })).toBeUndefined()
   })
 })

@@ -58,10 +58,11 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "installed":
       return finalityWait
     case "rerooted":
-      return "Installing the key."
     case "moved": {
       const moved = moveProgress(record)
-      return moved && moved.included < moved.total
+      if (!moved)
+        return record.phase === "rerooted" ? "Installing the key." : "Moving your balance."
+      return moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
     }
@@ -97,6 +98,20 @@ export const approveCopy = {
     name
       ? ["Use ", name, ", the passkey you signed in with. The new backup can't approve itself."]
       : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
+}
+
+/** The move: each chunk's send waits for a tap, then asks the passkey the account was built over. */
+export const moveCopy = {
+  line: (moved?: { included: number; total: number }) =>
+    moved && moved.total > 1
+      ? `Approve moving part ${moved.included + 1} of ${
+          moved.total
+        } of your balance to your new account.`
+      : "Approve moving your balance to your new account.",
+  /** Home's line while the move waits for the user. */
+  home: "Your backup passkey is almost ready",
+  homeDetail: "Approve moving your balance to finish.",
+  resume: "Resume in Settings",
 }
 
 export const entryCopy = {

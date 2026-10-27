@@ -83,7 +83,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import type { BackupAddDeps } from "./backupPasskeyAdd"
+import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import {
@@ -261,11 +261,18 @@ export async function buildBackupFlowDeps(input: {
   const finalizedBlock = () => client.getBlock({ blockTag: "finalized" })
   /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
   let oneKey: Promise<ObsidionAccount> | undefined
+  /** The signal of the send in flight: the account is built once, so its key reads it per request. */
+  let sending: AbortSignal | undefined
   const oneKeyAccount = async (source: string) => {
     oneKey ??= wallet
       .createObsidionAccount(
         keys.secretKey,
-        auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: [rootPubkeyHex] }),
+        auth.providerFor({
+          credentialId,
+          pubkeyHex: rootPubkeyHex,
+          passkeys: [rootPubkeyHex],
+          signal: () => sending,
+        }),
       )
       .catch((err: unknown) => {
         oneKey = undefined
@@ -661,24 +668,30 @@ export async function buildBackupFlowDeps(input: {
       cap,
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
-      send: async (token, amount, onTxHash) => {
-        const { source, destination } = await signedChange()
-        const acting = await oneKeyAccount(source)
-        const [tokenService, sponsor] = await Promise.all([
-          sponsoredTokenService(wallet, acting, token),
-          claimSponsorContext({ wallet, account: acting, contractService }, RAIL_REGISTERED),
-        ])
-        await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
-          userAccount: acting,
-          useRawAmount: true,
-          onTxHash,
-        })
-        maybeRefuelFpc({
-          wallet,
-          contractService,
-          fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-        })
+      send: async (token, amount, onTxHash, signal) => {
+        sending = signal
+        try {
+          const { source, destination } = await signedChange()
+          const acting = await oneKeyAccount(source)
+          const [tokenService, sponsor] = await Promise.all([
+            sponsoredTokenService(wallet, acting, token),
+            claimSponsorContext({ wallet, account: acting, contractService }, RAIL_REGISTERED),
+          ])
+          await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
+            userAccount: acting,
+            useRawAmount: true,
+            onTxHash,
+          })
+          maybeRefuelFpc({
+            wallet,
+            contractService,
+            fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
+          })
+        } finally {
+          sending = undefined
+        }
       },
+      declined: passkeyDeclined,
     },
   }
 }

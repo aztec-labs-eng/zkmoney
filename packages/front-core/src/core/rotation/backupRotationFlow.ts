@@ -22,6 +22,7 @@ import {
   fundingLanding,
   fundingLocalId,
   fundingStarted,
+  moveDeclined,
   persistedRotation,
   storeRotation,
   stripSettled,
@@ -151,8 +152,13 @@ export interface MoveDeps {
   deposits(token: string, shape: SpendShape): Promise<MoveDeposits>
   cap: bigint
   usesLeft(): Promise<boolean>
-  /** One sponsored transfer of `amount` to the two-key account; the root key signs it. */
-  send(token: string, amount: bigint, onTxHash: TxHashCallback): Promise<void>
+  /**
+   * One sponsored transfer of `amount` to the two-key account; the root key signs it. Once `signal`
+   * aborts, the root key is not asked and the send rejects with its reason.
+   */
+  send(token: string, amount: bigint, onTxHash: TxHashCallback, signal?: AbortSignal): Promise<void>
+  /** Whether `send` failed because the user closed the root key's prompt. */
+  declined(err: unknown): boolean
 }
 
 export interface RotationFlowDeps {
@@ -207,6 +213,9 @@ export type FlowWait =
   | "chunk"
   | "uses"
   | "recovery"
+  | "declined"
+  /** A planned chunk waits for the user to approve its send. */
+  | "approval"
 
 export interface FlowResult {
   record: BackupRotationRecord
@@ -215,6 +224,13 @@ export interface FlowResult {
 
 export type FlowRefusal = "gone" | "phase" | "funding-open" | "not-cancellable"
 
+export interface RunOptions {
+  /** Whether a step may ask for the root passkey: set only for a run the user's tap started. */
+  prompt?: boolean
+  /** Aborted once the screen the tap came from closes: a send that has not asked yet waits instead. */
+  signal?: AbortSignal
+}
+
 /** A step the record's state refuses. */
 export class RotationFlowError extends Error {
   constructor(readonly code: FlowRefusal, message: string) {
@@ -222,6 +238,10 @@ export class RotationFlowError extends Error {
     this.name = "RotationFlowError"
   }
 }
+
+/** A refusal because the record changed under the step; the store's change already shows the outcome. */
+export const recordMoved = (error: unknown): boolean =>
+  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
 
 /** A funding's hash could not be written durably; the send is aborted before the node takes it. */
 export class FundingCheckpointError extends Error {
@@ -643,16 +663,17 @@ const chunkOpen = (c: MoveChunkRecord) =>
   c.state === "submitted" ||
   (c.state === "included" && c.effect === "reverted")
 
-/** The latest run with `fields` written on its chunk at `at`. */
+/** The latest run with `fields` written on its chunk at `at`, and `run` on the run. */
 const runsWith = (
   c: BackupRotationRecord,
   at: number,
   fields: Partial<MoveChunkRecord>,
+  run: Partial<MoveRun> = {},
 ): Partial<BackupRotationRecord> => {
   const runs = c.move?.runs ?? []
   const latest = runs.at(-1)!
   const chunks = latest.chunks.map((x, i) => (i === at ? { ...x, ...fields } : x))
-  return { move: { runs: [...runs.slice(0, -1), { ...latest, chunks }] } }
+  return { move: { runs: [...runs.slice(0, -1), { ...latest, ...run, chunks }] } }
 }
 
 /**
@@ -713,12 +734,14 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
 /**
  * `rerooted` → `moved` → `done`: the one-key account's balance forwarded in chunks, one sponsored
  * transfer per chunk, each re-cut from the live shape and sent only while no chunk of the run is
- * in flight. `moved` once every chunk is included; `done` once every chunk is checkpointed and nothing
- * is left to move.
+ * in flight and the user has not closed the run's last prompt. `moved` once every chunk is
+ * included; `done` once every chunk is checkpointed and nothing is left to move. With `prompt` off, or
+ * its `signal` aborted, the next send waits at `approval`.
  */
 export async function moveRotation(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { prompt = true, signal }: RunOptions = {},
 ): Promise<FlowResult> {
   if (record.phase !== "rerooted" && record.phase !== "moved") {
     throw new RotationFlowError("phase", "not rerooted")
@@ -756,7 +779,14 @@ export async function moveRotation(
           })),
         )
       }
-      run = { ...run, m: kept.length + recut.length, depositBound, chunks: [...kept, ...recut] }
+      run = {
+        ...run,
+        m: kept.length + recut.length,
+        depositBound,
+        // A decline holds only over a chunk still to send.
+        declined: recut.length > 0 ? run.declined : undefined,
+        chunks: [...kept, ...recut],
+      }
       runs = [...runs.slice(0, -1), run]
       current = await save(deps, current, write(current, { move: { runs } }))
     }
@@ -790,45 +820,63 @@ export async function moveRotation(
     runs = [...runs, run]
     current = await save(deps, current, write(current, { phase: "rerooted", move: { runs } }))
   }
-  return sendNextChunk(deps, current)
+  return sendNextChunk(deps, current, { prompt, signal })
 }
 
 async function sendNextChunk(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { prompt, signal }: RunOptions,
 ): Promise<FlowResult> {
   const runs = record.move!.runs
   const run = runs.at(-1)!
   const at = run.chunks.findIndex((c) => c.state === "planned")
   if (at < 0) return { record, wait: "chunk" }
+  if (run.declined) return { record, wait: "declined" }
   if (!(await deps.move.usesLeft())) return { record, wait: "uses" }
+  if (!prompt || signal?.aborted) return { record, wait: "approval" }
   const chunk = run.chunks[at]!
   // The claim is the send's ownership: a second send of the same chunk finds it taken and stops here.
   const claim = { id: deps.mintAttemptId(), session: deps.session }
   const claimed = await save(deps, record, (c) =>
     sameRuns(c, record) ? runsWith(c, at, { state: "claimed", claim }) : null,
   )
-  /** Writes `fields` on the chunk while this send still holds it, over the other chunks as they read now. */
-  const patchHeld = (fields: Partial<MoveChunkRecord>) =>
+  /**
+   * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
+   * over the rest as it reads now.
+   */
+  const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
     save(deps, claimed, (c) =>
-      c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id ? runsWith(c, at, fields) : null,
+      c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
+        ? runsWith(c, at, fields, runFields)
+        : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
   }
+  let withdrawn = false
   try {
-    await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash)
+    await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
   } catch (err) {
+    // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
+    withdrawn = !!signal?.aborted && err === signal.reason
+    const declined = !withdrawn && deps.move.declined(err)
     // A chunk that got its hash is past the claim; the write over it declines.
-    await patchHeld({ state: "planned", claim: undefined }).catch(() => undefined)
+    await patchHeld(
+      { state: "planned", claim: undefined },
+      declined ? { declined: true } : undefined,
+    ).catch(() => undefined)
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    throw err
+    if (!declined && !withdrawn) throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
-  return { record: after, wait: "chunk" }
+  return {
+    record: after,
+    wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : "chunk",
+  }
 }
 
 /**
@@ -855,17 +903,30 @@ export async function finishRotation(
   })
 }
 
-/** Runs the move again from `attention: move`, once the user asks. */
+/** Runs the move again once the user asks: from `attention: move`, or after a declined prompt. */
 export async function retryMove(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { signal }: RunOptions = {},
 ): Promise<FlowResult> {
+  if (moveDeclined(record)) {
+    return moveRotation(
+      deps,
+      await save(deps, record, (c) => {
+        if (!moveDeclined(c)) return null
+        const runs = c.move!.runs
+        return { move: { runs: [...runs.slice(0, -1), { ...runs.at(-1)!, declined: undefined }] } }
+      }),
+      { signal },
+    )
+  }
   const suspended = record.suspended
   if (record.attention !== "move" || !suspended)
     throw new RotationFlowError("phase", "not a paused move")
   return moveRotation(
     deps,
     await save(deps, record, (c) => (unmoved(c, record) ? { phase: suspended, ...CLEARED } : null)),
+    { signal },
   )
 }
 
@@ -997,15 +1058,16 @@ async function reconcileFundings(
 /**
  * Runs the next step for a saved record, in a fixed order: the structural check, then what the
  * chain and the other stores already show, then the step the phase calls for. A read that cannot
- * complete leaves the record as it is.
+ * complete leaves the record as it is. Without `prompt` a chunk's send stops at `approval`.
  */
 export async function resumeRotation(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  { prompt = false, signal }: RunOptions = {},
 ): Promise<FlowResult> {
   let current = record
   for (let reads = 1; ; reads++) {
-    const result = await resumeOnce(deps, current)
+    const result = await resumeOnce(deps, current, { prompt, signal })
     if (result !== MOVED) return result
     const fresh = await deps.store.get(record.owner)
     if (fresh?.attemptId !== record.attemptId)
@@ -1026,6 +1088,7 @@ const MOVED = Symbol("moved")
 async function resumeOnce(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  options: RunOptions,
 ): Promise<FlowResult | typeof MOVED> {
   let current = record
   // A damaged record is not checked again: the check reads the same record and keys, so it would fail
@@ -1119,9 +1182,9 @@ async function resumeOnce(
       return { record: await rerootRotation(deps, current) }
     case "rerooted":
     case "moved":
-      return moveRotation(deps, current)
+      return moveRotation(deps, current, options)
     case "attention":
-      return resumeAttention(deps, current)
+      return resumeAttention(deps, current, options)
     case "done":
     case "recovered":
       return lateFunding(deps, current)
@@ -1141,6 +1204,7 @@ async function resumeOnce(
 async function resumeAttention(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  options: RunOptions,
 ): Promise<FlowResult> {
   const suspended = record.suspended
   if (!suspended) return { record }
@@ -1154,6 +1218,7 @@ async function resumeAttention(
         await save(deps, record, (c) =>
           unmoved(c, record) ? { phase: suspended, ...CLEARED } : null,
         ),
+        options,
       )
     }
     case "stranded": {
@@ -1172,6 +1237,7 @@ async function resumeAttention(
           await save(deps, record, (c) =>
             unmoved(c, record) ? { phase: suspended, ...CLEARED, recovery: undefined } : null,
           ),
+          options,
         )
       }
       const watched = await watchRotation(deps, record)

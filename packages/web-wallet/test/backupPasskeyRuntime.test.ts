@@ -250,7 +250,8 @@ describe("signedChangeFor", () => {
 })
 
 describe("the move's send", () => {
-  it("checks the sponsor's fuel once a chunk went out, and not after a send that failed", async () => {
+  /** Flow deps over a rerooted record whose one-key and two-key accounts are the signed change's. */
+  const moveDeps = async () => {
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
     const source = rotation.builtOver.l2Address
@@ -273,8 +274,15 @@ describe("the move's send", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
+    return {
+      deps: await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER }),
+      wallet,
+      contractService,
+    }
+  }
 
-    const deps = await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+  it("checks the sponsor's fuel once a chunk went out, and not after a send that failed", async () => {
+    const { deps, wallet, contractService } = await moveDeps()
     await deps.move.send("tok", 1n, vi.fn())
     const send = fakes.tokenService.sendTokenSponsored
     expect(send).toHaveBeenCalledTimes(1)
@@ -291,6 +299,28 @@ describe("the move's send", () => {
     send.mockRejectedValueOnce(new Error("Balance too low"))
     await expect(deps.move.send("tok", 1n, vi.fn())).rejects.toThrow("Balance too low")
     expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives the root key the send's signal while it sends, and none after", async () => {
+    let signalOf: (() => AbortSignal | undefined) | undefined
+    const providerFor = h.auth.providerFor
+    h.auth.providerFor = (passkey: { signal?: () => AbortSignal | undefined }) => {
+      signalOf = passkey.signal
+      return {}
+    }
+    const asked: (AbortSignal | undefined)[] = []
+    fakes.tokenService.sendTokenSponsored.mockImplementationOnce(async () => {
+      asked.push(signalOf?.())
+    })
+    try {
+      const { deps } = await moveDeps()
+      const screen = new AbortController()
+      await deps.move.send("tok", 1n, vi.fn(), screen.signal)
+      expect(asked).toEqual([screen.signal])
+      expect(signalOf?.()).toBeUndefined()
+    } finally {
+      h.auth.providerFor = providerFor
+    }
   })
 })
 
