@@ -14,6 +14,8 @@ export type Suite = {
   phase: SuitePhase
   canary?: boolean
   order?: number
+  /** Why the suite is off, naming its tracking issue. */
+  disabled?: string
 }
 
 export type RunMode = "shared" | "ordinary" | "expiry" | "canary"
@@ -30,6 +32,7 @@ export const suiteSeconds: Record<string, number> = JSON.parse(
 /** The suites a mode is expected to produce a result for; anything missing fails the run. */
 export function expectedSuites(mode: RunMode): Suite[] {
   return manifest.filter((suite) => {
+    if (suite.disabled) return false
     if (mode === "canary") return suite.phase === "ordinary" && suite.canary
     if (mode === "ordinary" || mode === "expiry") return suite.phase === mode
     return suite.phase === "ordinary" || suite.phase === "expiry"

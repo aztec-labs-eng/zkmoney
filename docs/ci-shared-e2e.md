@@ -52,6 +52,8 @@ Everything the suites themselves load is exported by the `@obsidion/e2e-harness`
 
 [`packages/e2e-harness/suites.json`](../packages/e2e-harness/suites.json) is the single suite inventory. [`src/suites.mjs`](../packages/e2e-harness/src/suites.mjs) rejects missing or duplicate specs, incorrect isolated/preflight placement, and clock-mutating specs outside the expiry phase, and [`src/ci-matrix.mjs`](../packages/e2e-harness/src/ci-matrix.mjs) turns it into the job matrix. Both stay plain `.mjs` because the GitHub matrix step loads them with bare node before anything is installed.
 
+A suite can carry `"disabled": "<issue key>: <reason>"`, for example `"ZKM-1618: ..."`. The validator rejects a reason without an issue key. The runner and the matrix skip a disabled suite, and the matrix drops a shard whose suites are all disabled, so that shard allocates no runner. The E2E Suite Map job summary lists each disabled suite with its reason. To re-enable a suite, delete its `disabled` line. A spec's own `test.fixme` stays in place.
+
 Every suite gets a stable ID, unique handles, a fresh funded L1 sender and withdrawal recipient, and a separate report/PXE directory. The coordinator mints one token pool to its own treasury key at startup, serializes the treasury's sends, debug mining and time advancement, and lets each suite sign its own portal and SIPA transactions. Expiry suites require exclusive access. No Aztec or Oxide implementation logic is copied into the harness.
 
 The shared stack uses `--no-ticker`; suites request only the block progress they need. The coordinator initializes chain time once and rejects unsafe clock drift. Migration owns a different stack and teardown lifecycle.

@@ -32,6 +32,11 @@ export function validateSuites(entries = suites) {
     if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)
     if (
+      "disabled" in suite &&
+      !(typeof suite.disabled === "string" && /\b[A-Z][A-Z0-9]+-\d+\b/.test(suite.disabled))
+    )
+      throw new Error(`Disabled suite ${suite.id} must give a reason naming an issue key`)
+    if (
       suite.runner === "playwright" &&
       /warpChain(By|To)/.test(
         readFileSync(resolve(root, "packages/web-wallet/e2e", suite.path), "utf8"),

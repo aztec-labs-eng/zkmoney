@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
-import { ciMatrix } from "../src/ci-matrix.mjs"
+import { ciMatrix, disabledSummary } from "../src/ci-matrix.mjs"
+
+const enabled = suites.map(({ disabled, ...suite }) => suite)
 
 test("CI gives ordinary, expiry and migration suites independent stacks", () => {
-  const matrix = ciMatrix()
+  const matrix = ciMatrix("shared", enabled)
   assert.deepEqual(
     matrix.map((job) => job.name),
     ["ordinary", "expiry", "migration"],
@@ -16,11 +18,38 @@ test("CI gives ordinary, expiry and migration suites independent stacks", () => 
   assert.equal(matrix[2].mode, "")
   assert.deepEqual(matrix[2].specs.split(" "), ["migration/detection.spec.ts"])
   assert.deepEqual(
-    ciMatrix("canary").map((job) => job.name),
+    ciMatrix("canary", enabled).map((job) => job.name),
     ["canary", "migration"],
   )
-  assert.equal(ciMatrix("canary")[0].mode, "canary")
+  assert.equal(ciMatrix("canary", enabled)[0].mode, "canary")
   assert.throws(() => ciMatrix("isolated"), /Unknown E2E mode/)
+})
+
+test("a shard whose suites are all disabled gets no job", () => {
+  const off = (ids) =>
+    enabled.map((s) => (ids.includes(s.id) ? { ...s, disabled: "ZKM-1: off" } : s))
+  assert.deepEqual(
+    ciMatrix("shared", off(["migration"])).map((job) => job.name),
+    ["ordinary", "expiry"],
+  )
+  assert.deepEqual(ciMatrix("shared", off(["onboarding-claim"])), ciMatrix("shared", enabled))
+  const expiry = enabled.filter((s) => s.phase === "expiry").map((s) => s.id)
+  assert.deepEqual(
+    ciMatrix("shared", off(expiry)).map((job) => job.name),
+    ["ordinary", "migration"],
+  )
+  assert.match(disabledSummary(off(["migration"])), /\| migration \| ZKM-1: off \|/)
+  assert.equal(disabledSummary(enabled), "")
+})
+
+test("a disabled suite names its tracking issue", () => {
+  for (const suite of suites.filter((s) => "disabled" in s))
+    assert.match(suite.disabled, /\b[A-Z][A-Z0-9]+-\d+\b/, suite.id)
+  for (const disabled of ["", "flaky", true, "zkm-1618"])
+    assert.throws(
+      () => validateSuites(enabled.map((s) => (s.id === "migration" ? { ...s, disabled } : s))),
+      /issue key/,
+    )
 })
 
 test("every browser spec and SDK relayer suite is scheduled exactly once", () => {

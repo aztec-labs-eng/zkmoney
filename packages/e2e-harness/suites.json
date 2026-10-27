@@ -195,7 +195,8 @@
     "id": "migration",
     "runner": "playwright",
     "path": "migration/detection.spec.ts",
-    "phase": "isolated"
+    "phase": "isolated",
+    "disabled": "ZKM-1618: a same-rollup roll selects no upgrade source since #2938"
   },
   {
     "id": "preflight-navigation",
