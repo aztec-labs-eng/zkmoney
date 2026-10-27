@@ -297,6 +297,7 @@ export function createNotifications(db: Database): Notifications {
     report: (event) => each([event.id], { type: "reported", event }),
     retract: (id) => each([id], { type: "retracted" }),
     async observe(listed, retired, now, complete) {
+      let trimmed = false
       const seen = await writing(async (w) => {
         const live = new Set(listed.map((entry) => entry.id))
         for (const id of retired) await change(w, id, { type: "retired", listed: live.has(id) })
@@ -309,15 +310,17 @@ export function createNotifications(db: Database): Notifications {
             shown.add(entry.id)
         }
         if (!complete || capped) return shown
-        capped = true
-        // Events are always listed, so the limit drops only rows whose records are gone.
+        trimmed = true
+        // The limit drops only rows whose records are gone: a fact keeps its row, listed or not, so
+        // recording it again never rings.
         const saved = await loadRecords(store.query("seen", {}))
         const ids = new Set([...saved.map((record) => record.id), ...live])
         const current = await Promise.all([...ids].map((id) => store.get(id, w)))
-        const rows = current.flatMap((record) => (record?.state ? [record.state] : []))
+        const rows = current.flatMap((record) => (record?.state ? [record] : []))
         let over = rows.length - NOTIFICATION_LIMIT
         const oldest = rows
-          .filter((row) => !live.has(row.id))
+          .filter((record) => !record.event && !live.has(record.id))
+          .map((record) => record.state!)
           .sort((a, b) => a.firstSeenAt - b.firstSeenAt)
         for (const row of oldest) {
           if (over <= 0) break
@@ -325,6 +328,8 @@ export function createNotifications(db: Database): Notifications {
         }
         return shown
       })
+      // Once per page, counted only once a trim saved.
+      if (trimmed) capped = true
       stamped.set(new Set([...stamped.get(), ...seen]))
     },
   }

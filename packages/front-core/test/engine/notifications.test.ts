@@ -232,6 +232,34 @@ describe("the limit", () => {
     expect(n.state.get().size).toBe(NOTIFICATION_LIMIT + 3)
   })
 
+  it("keeps a read fact nothing lists past the limit, so recording it again does not ring", async () => {
+    const backend = memoryBackend()
+    const before = await open(backend)
+    // Two days old and read: a later page does not load it, so nothing lists it.
+    const at = Date.now() - 2 * NOTIFICATION_WINDOW_MS
+    await before.record(reclaimable(at))
+    await before.observe([{ id: reclaimable().id }], [], at, false)
+    await before.markRead([reclaimable().id])
+    for (const [i, entry] of entries(NOTIFICATION_LIMIT + 3).entries())
+      await before.observe([entry], [], at + i, false)
+    await before.markRead(entries(NOTIFICATION_LIMIT + 3).map((e) => e.id))
+    const n = await open(backend)
+    expect(n.events.get().has(reclaimable().id)).toBe(false)
+    await n.observe([{ id: "fresh" }], [], Date.now(), true)
+    expect(await n.has(reclaimable().id)).toBe(true)
+    await n.record(reclaimable(Date.now()))
+    expect(n.state.get().get(reclaimable().id)).toBeUndefined()
+  })
+
+  it("trims again on a later pass when a trim fails", async () => {
+    const { backend, n } = await filled(NOTIFICATION_LIMIT + 3)
+    backend.failing = { commits: true }
+    await expect(n.observe([{ id: "fresh" }], [], NOW, true)).rejects.toThrow()
+    backend.failing = {}
+    await n.observe([{ id: "fresh" }], [], NOW, true)
+    expect(n.state.get().size).toBe(NOTIFICATION_LIMIT)
+  })
+
   it("keeps a read fact past the limit, so recording it again does not ring", async () => {
     const backend = memoryBackend()
     const before = await open(backend)
