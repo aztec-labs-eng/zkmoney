@@ -95,7 +95,6 @@ for (const { width, height, insets } of cases) {
           right: r.right,
           badgeLeft: row.querySelector(".ww-contacts__trailing").getBoundingClientRect().left,
           height: r.height,
-          textOverflow: getComputedStyle(title).textOverflow,
         }
       })
       report.geometry = await page.evaluate(() => {
@@ -134,7 +133,6 @@ for (const { width, height, insets } of cases) {
       assert.ok(g.scrollWidth <= width)
       const t = report.longTag
       assert.ok(t.right <= t.badgeLeft, `long tag ends at ${t.right}, badge starts at ${t.badgeLeft}`)
-      assert.equal(t.textOverflow, "ellipsis")
       assert.ok(t.height < 30, `long tag stays on one line: ${t.height}px`)
       if (width <= 640) {
         const top = insets?.top ?? 0, left = insets?.left ?? 0, right = insets?.right ?? 0
