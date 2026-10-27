@@ -51,7 +51,7 @@ jobs:
     name: Build Contracts
     # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
     # here fails every sandbox job behind it.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -131,7 +131,7 @@ jobs:
     # This image bakes the Aztec toolchain. A hosted runner reinstalls it on every run (~2.5 min),
     # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
@@ -209,7 +209,7 @@ jobs:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
     strategy:
@@ -359,7 +359,7 @@ jobs:
     # Proving is the most core-sensitive work in the repo — the two zkJWT paylink tests were 104s
     # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
     # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
-    runs-on: gantry-aztec-8cpu
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
@@ -602,7 +602,7 @@ jobs:
     needs: [build-contracts, e2e-suites]
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
