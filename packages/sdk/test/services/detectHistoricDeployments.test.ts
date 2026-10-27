@@ -1,5 +1,5 @@
 /**
- * Unit spec for `IntraRollupMigrationService.detectHistoricDeployments`, with no sandbox. The manifest shapes mirror
+ * Unit spec for `detectHistoricDeployments`, with no sandbox. The manifest shapes mirror
  * the oxide env registry schema v4.
  */
 
@@ -7,7 +7,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
 
-import { IntraRollupMigrationService, Network } from "../../src/index.js"
+import { detectHistoricDeployments, Network } from "../../src/index.js"
 
 const MANIFEST_URL = "https://example.test/staging.v4.json"
 
@@ -75,9 +75,9 @@ const TUPLE_A = { portal: PORTAL_A, l2Token: L2_TOKEN_A, timestamp: "2026-08-01T
 const TUPLE_B = { portal: PORTAL_B, l2Token: L2_TOKEN_B, timestamp: "2026-08-15T00:00:00Z" }
 const TUPLE_C = { portal: PORTAL_C, l2Token: L2_TOKEN_C, timestamp: "2026-08-20T00:00:00Z" }
 
-describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
+describe("detectHistoricDeployments", () => {
   it("returns explicitly selected same-rollup entries, empty when the pin stands alone", async () => {
-    const bare = await IntraRollupMigrationService.detectHistoricDeployments({
+    const bare = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
@@ -88,7 +88,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(bare.current.portal).toBe(PORTAL_B)
     expect(bare.historic).toEqual([])
 
-    const rolled = await IntraRollupMigrationService.detectHistoricDeployments({
+    const rolled = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
@@ -103,7 +103,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   })
 
   it("keeps every selected source after two rolls (A → B → C)", async () => {
-    const twice = await IntraRollupMigrationService.detectHistoricDeployments({
+    const twice = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
@@ -117,7 +117,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   })
 
   it("leaves an unselected deployment on another rollup out", async () => {
-    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+    const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
@@ -130,7 +130,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   })
 
   it("leaves an entry without a plain withdrawal executor out", async () => {
-    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+    const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
       manifestUrl: MANIFEST_URL,
@@ -145,7 +145,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   })
 
   it("leaves out an entry whose portal escrows another underlying", async () => {
-    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+    const found = await detectHistoricDeployments({
       publicClient: underlyings({ [PORTAL_C]: SUSDS }),
       sourcePortals: new Set([PORTAL_A, PORTAL_C]),
       manifestUrl: MANIFEST_URL,
@@ -165,7 +165,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     } as OxideEnvTuple
     const unreachable = { ...v5, portal: "0x" + "d5".repeat(20) }
     const noExecutor = { ...v5, portal: "0x" + "e5".repeat(20), plainWithdrawalExecutor: undefined }
-    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+    const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
@@ -191,7 +191,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     const V5_OTHER = "0x" + "f5".repeat(20)
 
     const detect = async () => {
-      const { current } = await IntraRollupMigrationService.detectHistoricDeployments({
+      const { current } = await detectHistoricDeployments({
         publicClient: sameUnderlying,
         manifestUrl: MANIFEST_URL,
         portal: PORTAL_B,
@@ -199,7 +199,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
         fetchImpl: fetchReturning(manifest(TUPLE_B)),
       })
       const product = { ...current, portal: PORTAL_C }
-      const found = await IntraRollupMigrationService.detectHistoricDeployments({
+      const found = await detectHistoricDeployments({
         publicClient: underlyings({
           [PORTAL_C]: SUSDS,
           [V5_SUSDS]: SUSDS,
@@ -237,7 +237,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
         throw new Error("unexpected L1 read")
       },
     } as unknown as PublicClient
-    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+    const found = await detectHistoricDeployments({
       publicClient: noReads,
       manifestUrl: MANIFEST_URL,
       portal: PORTAL_B,
@@ -254,7 +254,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
       },
     } as unknown as PublicClient
     await expect(
-      IntraRollupMigrationService.detectHistoricDeployments({
+      detectHistoricDeployments({
         publicClient: failing,
         sourcePortals: new Set([PORTAL_A]),
         manifestUrl: MANIFEST_URL,
@@ -268,7 +268,7 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
   it("throws on a failed fetch", async () => {
     const fetchImpl = (async () => ({ ok: false, status: 500 } as Response)) as typeof fetch
     await expect(
-      IntraRollupMigrationService.detectHistoricDeployments({
+      detectHistoricDeployments({
         publicClient: sameUnderlying,
         manifestUrl: MANIFEST_URL,
         portal: PORTAL_A,
@@ -296,7 +296,7 @@ describe("the mainnet gate on the pinned entry", () => {
   }
 
   it("accepts a mainnet entry from another cut", async () => {
-    await expect(IntraRollupMigrationService.detectHistoricDeployments(args)).resolves.toMatchObject({
+    await expect(detectHistoricDeployments(args)).resolves.toMatchObject({
       current: { portal: PORTAL_A, gitSha: prodEntry.gitSha },
     })
   })
@@ -304,11 +304,11 @@ describe("the mainnet gate on the pinned entry", () => {
   it("accepts the expected cut and bare-extracts off mainnet", async () => {
     const pinned = { ...args, expectedGitSha: "b".repeat(40) }
     expect(
-      (await IntraRollupMigrationService.detectHistoricDeployments(pinned)).current.gitSha,
+      (await detectHistoricDeployments(pinned)).current.gitSha,
     ).toBe("b".repeat(40))
     const sandbox = { ...args, network: Network.SANDBOX }
     expect(
-      (await IntraRollupMigrationService.detectHistoricDeployments(sandbox)).current.portal,
+      (await detectHistoricDeployments(sandbox)).current.portal,
     ).toBe(PORTAL_A)
   })
 })

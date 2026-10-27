@@ -18,8 +18,8 @@ import {
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
+  detectHistoricDeployments,
   frozenSourceSummary,
-  IntraRollupMigrationService,
   migrationRouteFor,
   readSipaDepositsConsumed,
   type ObsidionAccount,
@@ -160,7 +160,7 @@ export async function probeAccountResiduals(
     return undefined
   })
   const products = savings ? [{ tuple: savings, symbol: "sUSDS" }] : []
-  const detected = await IntraRollupMigrationService.detectHistoricDeployments({
+  const detected = await detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
     publicClient,
