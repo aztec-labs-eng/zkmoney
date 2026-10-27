@@ -472,7 +472,7 @@ export async function buildBackupFlowDeps(input: {
       stamp: async (localId, txHash) => {
         const rows = openedStores().withdrawals
         await rows.ready
-        if (!rows.get(localId)) throw new Error(`no withdrawal record ${localId} to stamp`)
+        if (!(await rows.get(localId))) throw new Error(`no withdrawal record ${localId} to stamp`)
         await rows.apply(localId, {
           type: "patch",
           fields: { phase: "submitting", l2TxHash: txHash as Hex },

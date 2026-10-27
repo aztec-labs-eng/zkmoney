@@ -17,17 +17,18 @@ export interface OwedRegistration {
 /** The open registration while it owes its deposit, null otherwise. */
 export function useOwedRegistration(): OwedRegistration | null {
   const open = useOpenRegistration()
-  const record = open && depositOwed(open.stage) ? open.record : null
+  const record = open?.stage !== undefined && depositOwed(open.stage) ? open.record : null
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const stalled = useRegistrationPublishStalled(record)
   const admitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const burns = useStore(session().withdrawals.list, (list) => list.records)
-  if (!record) return null
+  const burns = useStore(session().withdrawals.list)
+  // Unknown while the withdrawals load: a ticket's burn may already fund it.
+  if (!record || !burns.hydrated) return null
   const nowMs = Date.now()
   const needsCheck =
     record.l1ChainId !== getConfig().l1ChainId ||
-    ticketActivation(record, terms, burns, nowMs) !== null ||
+    ticketActivation(record, terms, burns.records, nowMs) !== null ||
     quoteExpired(terms, nowMs) ||
     signedWithoutSchedule(terms) ||
     stalled ||

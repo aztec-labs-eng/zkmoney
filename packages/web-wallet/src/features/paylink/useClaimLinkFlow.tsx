@@ -228,9 +228,12 @@ export function useClaimLinkFlow(
   const [tapped, setTapped] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
-  const burns = useStore(session().withdrawals.list, (list) => list.records)
+  // Until the burns load, a signup's own burn is missing and it reads as unfunded or funded elsewhere.
+  const burnList = useStore(session().withdrawals.list)
+  const burnsLoaded = burnList.hydrated
+  const burns = burnList.records
   const readContinuation = () =>
-    fragment && claimDeps
+    fragment && claimDeps && burnsLoaded
       ? ticketSignupContinuation(fragment, claimDeps.account.getAddress().toString(), burns)
       : null
   const continuation = readContinuation()
@@ -239,7 +242,11 @@ export function useClaimLinkFlow(
   // Read off the entered identity too, so the wallet's own boot does not decide the modal.
   const accountAddress = claimDeps?.account.getAddress().toString() ?? loadWalletIdentity()?.address
   const unfunded =
-    fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
+    fragment &&
+    accountAddress &&
+    burnsLoaded &&
+    continuation === null &&
+    !ticketSignupCommitted(fragment)
       ? unfundedRegistration(accountAddress, burns)
       : null
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
@@ -268,21 +275,12 @@ export function useClaimLinkFlow(
   // The link's registration moved past the claim, its funds seen and the name confirmed: the link
   // is done with, and so is its review.
   useEffect(() => {
-    if (!fragment || !claimDeps || continuation !== null) return
+    if (!fragment || !claimDeps || !burnsLoaded || continuation !== null) return
     if (!ticketSignupCommitted(fragment)) return
-    let live = true
-    // Decided once the burns are loaded: until then, after a reload, the link's own burn is missing
-    // and its registration reads as funded by other means.
-    void session().withdrawals.ready.then(() => {
-      if (!live || readContinuation() !== null || !ticketSignupCommitted(fragment)) return
-      clearClaimStash(fragment)
-      onDone()
-    })
-    return () => {
-      live = false
-    }
+    clearClaimStash(fragment)
+    onDone()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fragment, claimDeps, continuation === null])
+  }, [fragment, claimDeps, burnsLoaded, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
   const sweepFee = useDepositSkim(config, continuation !== null || !!unfunded)
@@ -420,7 +418,9 @@ export function useClaimLinkFlow(
       !link ||
       link.status !== "unclaimed" ||
       isClaimRunning(fragment) ||
-      (auto ? claimWait : offeredWait) !== 0
+      (auto ? claimWait : offeredWait) !== 0 ||
+      // An entered account's link may fund its registration: nothing is claimed before the burns load.
+      (!!accountAddress && !burnsLoaded)
     )
       return false
     if (continuation) {
@@ -751,7 +751,7 @@ export function useClaimLinkFlow(
     continuation === null &&
     !!accountAddress &&
     !detectExpired &&
-    (!registrationsLoaded || (!fundRefused && fundQuote === undefined))
+    (!registrationsLoaded || !burnsLoaded || (!fundRefused && fundQuote === undefined))
   useEffect(() => {
     if (!detecting || !fragment) return
     const timer = setTimeout(() => setDetectExpiredFor(fragment), DETECT_BUDGET_MS)

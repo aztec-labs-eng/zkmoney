@@ -1310,6 +1310,28 @@ describe("useClaimLinkFlow", () => {
       }
     })
 
+    it("claims nothing after a reload until the burns load, which may show the burn already out", async () => {
+      entered()
+      closeSession()
+      const { walletStorage } = await import("../src/platform/storage/walletStorage")
+      await walletStorage.batch(() =>
+        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+      )
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async (_version, ops) => {
+        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
+      }
+      openSession(activeAccount())
+      await render()
+      await settle()
+      expect(ticketSignupContinuation).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => land())
+      await settle()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+    })
+
     it("shows the review, not a claim, for a link that closed before Home's first try", async () => {
       for (const status of ["claimed", "expired"] as const) {
         // `decodeLink` knows neither the window nor the close: the escrow read brings both.

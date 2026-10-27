@@ -228,19 +228,24 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearInterval(timer)
   }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
-  const lapsed = !!open && depositOwed(open.stage) && !depositAdmitted && quoteExpired(terms, nowMs)
-  const burns = useStore(session().withdrawals.list, (list) => list.records)
+  const lapsed =
+    open?.stage !== undefined &&
+    depositOwed(open.stage) &&
+    !depositAdmitted &&
+    quoteExpired(terms, nowMs)
+  const burns = useStore(session().withdrawals.list)
   useEffect(() => {
     if (lapsed && record) reportRegistrationLapsed(record.account, record.phase)
   }, [lapsed, record])
 
-  if (!open || !record) return null
+  // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
+  if (!open || !record || open.stage === undefined || !burns.hydrated) return null
   const { stage } = open
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds and
   // publishes the SIPA. What it needs is decided before any price: progress while this page claims
   // or the burn is on its way; the claim while the bound link is on this tab; else the way back to
   // the link or the renewal.
-  const ticket = ticketActivation(record, terms, burns, nowMs)
+  const ticket = ticketActivation(record, terms, burns.records, nowMs)
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor = holdEnds === undefined ? "" : ` until ${formatDateLabel(holdEnds)}`

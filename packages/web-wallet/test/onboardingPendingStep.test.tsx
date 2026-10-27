@@ -6405,6 +6405,51 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("offers no claim after a reload until the burns load, then reads the burn already out", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      await session().withdrawals.create({
+        localId: "wdraw_test",
+        recipient: "0x00000000000000000000000000000000000000c3",
+        recipientProvenance: "saved-recipient",
+        amount: "0.61",
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "submitting",
+        startTime: Date.now(),
+      })
+      // A reload whose withdrawal store has yet to open.
+      closeSession()
+      await walletStorage.batch(() =>
+        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+      )
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async (_version, ops) => {
+        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
+      }
+      openSession(activeAccount())
+      await render("/claim")
+      await settleReads()
+      expect(button("Claim your payment")).toBeUndefined()
+      await act(async () => land())
+      await settleReads()
+      await click("Claim your payment")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("already claimed")
+    })
+
     it("never asks a link-funded registration for a deposit when its link is not on this tab", async () => {
       screenProps = {}
       await seedRecord()

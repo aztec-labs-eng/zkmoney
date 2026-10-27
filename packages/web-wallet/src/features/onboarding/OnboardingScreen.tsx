@@ -1910,12 +1910,10 @@ export function OnboardingScreen({
     const rec = record
     if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
     // Decided at the click, not the render: lapsed terms or a burn already out are sent to their own
-    // step before the batch spends the note.
-    const ticket = ticketActivation(
-      rec,
-      loadRegistrationTerms(rec.account, rec.tag),
-      session().withdrawals.list.get().records,
-    )
+    // step before the batch spends the note. Nothing is decided before the burns load.
+    const burns = session().withdrawals.list.get()
+    if (!burns.hydrated) return
+    const ticket = ticketActivation(rec, loadRegistrationTerms(rec.account, rec.tag), burns.records)
     if (!ticket) return
     if (ticket.state !== "ready") {
       setInlineNotice(ticketHoldNotice(ticket.state, rec.tag))
@@ -2106,15 +2104,16 @@ export function OnboardingScreen({
   const alreadyEntered = loadOnboardedIdentity() !== null
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const stage = useRegistrationStage(record)
+  // Unknown while the withdrawals load: nothing is owed or held until then.
   const openPending =
     record !== null &&
-    stage !== null &&
+    stage != null &&
     (depositOwed(stage) || stage === "funding" || fundsIn(stage))
-  const custodyHeld = openPending && fundsIn(stage)
+  const custodyHeld = openPending && stage != null && fundsIn(stage)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
-  const awaitingDeposit = openPending && !fundsIn(stage)
+  const awaitingDeposit = openPending && stage != null && !fundsIn(stage)
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)

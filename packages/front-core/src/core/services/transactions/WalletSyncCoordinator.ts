@@ -60,7 +60,7 @@ export interface WalletSyncCoordinatorOptions
    */
   transactions?: ReadonlyStore<RecordSet<Transaction>>
   /** Withdrawals live in their own store; a record leaving `submitting` triggers a refresh. */
-  withdrawals?: ReadonlyStore<{ records: readonly WithdrawalRecord[] }>
+  withdrawals?: ReadonlyStore<{ records: readonly WithdrawalRecord[]; hydrated: boolean }>
   boot?: Pick<BootPriority, "notesSynced" | "historyReplayed">
 }
 
@@ -210,8 +210,12 @@ export class WalletSyncCoordinator {
     }
     if (withdrawals) {
       const seen = watch(wake)
-      off.push(withdrawals.subscribe(() => seen(advancedKeys(withdrawals.get().records))))
-      seen(advancedKeys(withdrawals.get().records))
+      const check = () => {
+        const list = withdrawals.get()
+        if (list.hydrated) seen(advancedKeys(list.records))
+      }
+      off.push(withdrawals.subscribe(check))
+      check()
     }
     const session = { coordinator: this, link }
     WalletSyncCoordinator.session = session

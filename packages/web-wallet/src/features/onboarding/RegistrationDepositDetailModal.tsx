@@ -152,12 +152,13 @@ export function RegistrationDepositDetailModal({
   const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
-    : registrationDepositStatus(record.tag, stage)
+    : stage && registrationDepositStatus(record.tag, stage)
   // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
   // recovered instead is not published.
   useOweRegistrationBroadcast(record, !needsRefund)
   // Only once funds wait on it.
   const publishing =
+    stage !== undefined &&
     fundsIn(stage) &&
     !needsRefund &&
     !registrationAddressPublished(record) &&
@@ -172,6 +173,8 @@ export function RegistrationDepositDetailModal({
     sweepAttempt.current?.userCancelled()
     onClose()
   }
+  // Unknown while the withdrawals load; the row that opens this waits for them too.
+  if (!stage || !status) return null
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. Every state that shows
   // the pay block is one of these.

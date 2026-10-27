@@ -6,7 +6,14 @@ import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/wall
 
 // The wallet-request slot is page-wide; forget what a case left open.
 const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+// The session's watchers keep the withdrawals loaded: a stage is known once they land.
+let unwatch = () => {}
+beforeEach(async () => {
+  const { withdrawals } = openSession(activeAccount())
+  unwatch = withdrawals.list.subscribe(() => {})
+  await withdrawals.all()
+})
+afterEach(() => unwatch())
 afterEach(closeSession)
 
 afterEach(clearWalletPrompt)

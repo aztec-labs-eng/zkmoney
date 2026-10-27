@@ -137,11 +137,7 @@ export async function checkFreshAddress(
 function liveDeps(): FreshAddressCheckDeps {
   return {
     client: l1PublicClient(getConfig()),
-    withdrawals: async () => {
-      const store = session().withdrawals
-      await store.ready
-      return store.list.get().records
-    },
+    withdrawals: () => session().withdrawals.all(),
     contacts: () => ContactStorage.get().getEntries(),
   }
 }

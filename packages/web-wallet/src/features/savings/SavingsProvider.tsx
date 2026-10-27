@@ -91,7 +91,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     ],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
-  const { records: burns } = useStore(useSession().withdrawals.list)
+  const { records: burns, hydrated: burnsLoaded } = useStore(useSession().withdrawals.list)
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
   const unadopted = burns.filter(
     (burn) =>
@@ -103,7 +103,9 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const failed = new Set(
     burns.filter((burn) => burn.phase === "failed").map((burn) => burn.localId),
   )
+  // Until the burns load, an unadopted one may be among them: the poll stays alive.
   const pending =
+    !burnsLoaded ||
     unadopted > 0 ||
     records.some(
       (move) =>
