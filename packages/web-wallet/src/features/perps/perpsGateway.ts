@@ -43,6 +43,7 @@ import { formatUnits, type Address, type Hex, type PrivateKeyAccount } from "vie
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
@@ -307,7 +308,7 @@ const accessKey = (account: string) => `zkm:perps:access:${account.toLowerCase()
 
 export function readPerpsAccess(account: string): PerpsAccessDeclaration | null {
   try {
-    const raw = localStorage.getItem(accessKey(account))
+    const raw = walletStorage.getItem(accessKey(account))
     return raw ? (JSON.parse(raw) as PerpsAccessDeclaration) : null
   } catch {
     return null
@@ -315,9 +316,5 @@ export function readPerpsAccess(account: string): PerpsAccessDeclaration | null 
 }
 
 export function writePerpsAccess(account: string, declaration: PerpsAccessDeclaration): void {
-  try {
-    localStorage.setItem(accessKey(account), JSON.stringify(declaration))
-  } catch {
-    // A browser that refuses storage asks again next time.
-  }
+  walletStorage.setItem(accessKey(account), JSON.stringify(declaration))
 }
