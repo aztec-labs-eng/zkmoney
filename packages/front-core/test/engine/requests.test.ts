@@ -74,7 +74,7 @@ const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 
 /** The store over `backend`, once its requests have loaded. */
 async function open(backend: MemoryBackend = memoryBackend(), legacyUnlisted?: () => string[]) {
-  const payments = memoryStore(NO_PAYMENTS)
+  const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
     db: openDatabase(backend),
     payments: payments.readonly,
@@ -207,6 +207,27 @@ describe("requestTransition", () => {
 })
 
 describe("a payment racing a cancel", () => {
+  it("reads no status until the payments load, so a cancel never undoes an unread payment", async () => {
+    const { requests, payments } = await open()
+    await requests.add(request())
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: false })
+    expect(requests.loaded.get()).toBe(false)
+    const cancel = requests.cancel(REQ)
+    const all = requests.all()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    payments.set({ rows: [receive()], deposits: [], loaded: true, failed: false })
+    expect(await cancel).toEqual({ applied: false })
+    expect((await all).map((r) => r.status)).toEqual(["fulfilled"])
+    expect(requests.loaded.get()).toBe(true)
+  })
+
+  it("rejects a read while a payment source failed", async () => {
+    const { requests, payments } = await open()
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: true })
+    await expect(requests.all()).rejects.toThrow()
+    expect(requests.loaded.get()).toBe(false)
+  })
+
   it("keeps a request paid whether the cancel lands before the payment or after it", async () => {
     const { requests, payments } = await open()
     await requests.add(request())
@@ -215,6 +236,8 @@ describe("a payment racing a cancel", () => {
     payments.set({
       rows: [receive(), receive({ id: "b", txHash: "0xb", requestId: "late" })],
       deposits: [],
+      loaded: true,
+      failed: false,
     })
     const view = Object.fromEntries(requests.view.get().map((r) => [r.id, r]))
     expect(view[REQ]).toMatchObject({ status: "fulfilled", fulfillmentTxHash: TX })
@@ -471,7 +494,7 @@ describe("watchPayerApprovals", () => {
     const stop = watchPayerApprovals({ requests, rows: rows.readonly, approve })
     const receiveAll = (txs: Transaction[]) => {
       rows.set(txs)
-      payments.set({ rows: txs, deposits: [] })
+      payments.set({ rows: txs, deposits: [], loaded: true, failed: false })
     }
     return { requests, receiveAll, autoAdded, approve, stop }
   }
@@ -536,7 +559,7 @@ describe("watchPayerApprovals", () => {
     const backend = memoryBackend()
     const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
     const paying = activity.query("request", {})
-    const payments = derived([paying], (rows) => ({ rows: rows.records, deposits: [] }))
+    const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)

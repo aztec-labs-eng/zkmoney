@@ -76,7 +76,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     const paying = transactions.query("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
-      payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
+      payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
     // Watched, so the view follows the payments.
     requests.view.subscribe(() => {})

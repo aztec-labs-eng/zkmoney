@@ -48,7 +48,7 @@ describe("watchRequestPayment", () => {
     const db = openDatabase(backend)
     const activity = createActivity({ db, networkId: () => undefined })
     await activity.record(receive)
-    const payments = memoryStore({ rows: [receive], deposits: [] })
+    const payments = memoryStore({ rows: [receive], deposits: [], loaded: true, failed: false })
     const requests = createRequests({ db, payments: payments.readonly })
     await requests.add(request)
     const off = requests.view.subscribe(() => {})
@@ -66,7 +66,7 @@ describe("watchRequestPayment", () => {
     expect(onPaid).not.toHaveBeenCalled()
 
     backend.failing = {}
-    payments.set({ rows: [receive], deposits: [] })
+    payments.set({ rows: [receive], deposits: [], loaded: true, failed: false })
     await vi.waitFor(() =>
       expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ via: "private", amount: 1 })),
     )

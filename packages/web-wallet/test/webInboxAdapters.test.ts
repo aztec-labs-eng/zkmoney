@@ -40,7 +40,7 @@ import {
 const memRequests = () =>
   createRequests({
     db: openDatabase(memoryBackend()),
-    payments: memoryStore({ rows: [], deposits: [] }).readonly,
+    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
   })
 
 const TX_HASH = `0x${"ab".repeat(32)}`

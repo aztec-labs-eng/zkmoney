@@ -70,6 +70,8 @@ function views(
     payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
       rows: rows.records,
       deposits: sipa.records,
+      loaded: rows.loaded && sipa.hydrated,
+      failed: rows.failed,
     })),
     legacyUnlisted,
   })

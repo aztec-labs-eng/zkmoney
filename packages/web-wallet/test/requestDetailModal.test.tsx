@@ -43,7 +43,7 @@ vi.mock("@obsidion/front-core", () => ({
 
 const cancelRequestById = vi.fn(async (_id: string) => true)
 vi.mock("../src/platform/session", () => ({
-  useSession: () => ({ requests: { view: { get: () => [findById()].filter(Boolean) } } }),
+  useSession: () => ({ requests: { all: async () => [findById()].filter(Boolean) } }),
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),

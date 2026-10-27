@@ -6,7 +6,7 @@ import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import type { Database, Write } from "./database"
 import { bestEffort } from "./errors"
-import { decodeRecord, encodeRecord, persistentStore } from "./persistentStore"
+import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
 
 export type RequestDirection = "outgoing" | "incoming"
@@ -71,9 +71,11 @@ export interface PaymentRequest extends Omit<StoredRequest, "status"> {
 export interface Requests {
   /** Every saved request with its status as the chain has it, oldest first. */
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
-  /** The saved requests loaded. */
+  /** The saved requests and their payments loaded: until then a status may be wrong. */
   readonly loaded: ReadonlyStore<boolean>
   readonly ready: Promise<void>
+  /** `view` once loaded; rejects when a read failed. */
+  all(): Promise<readonly PaymentRequest[]>
   get(id: string, w?: Write): Promise<StoredRequest | undefined>
   /** Every write resolves once saved; with `w`, it joins that transaction. */
   add(request: StoredRequest, w?: Write): Promise<void>
@@ -130,7 +132,8 @@ export interface RequestPayments {
 export interface RequestsDeps {
   /** The account's database. */
   db: Database
-  payments: ReadonlyStore<RequestPayments>
+  /** `loaded` once every payment source loaded; `failed` when one could not be read. */
+  payments: ReadonlyStore<RequestPayments & { loaded: boolean; failed: boolean }>
   /** Lowercase ids of Receive codes minted without an amount, from before the flag was stored. */
   legacyUnlisted?: () => Iterable<string>
 }
@@ -233,32 +236,40 @@ export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): 
     },
     load: "all",
   })
-  const list = derived([store.view], ({ records }) =>
-    [...records].sort((a, b) => a.createdAt - b.createdAt),
-  )
-  const view = derived([list, payments], resolveRequests)
+  const resolved = derived([store.view, payments] as const, (saved, paid) => ({
+    records: resolveRequests(
+      [...saved.records].sort((a, b) => a.createdAt - b.createdAt),
+      paid,
+    ),
+    loaded: saved.loaded && paid.loaded,
+    failed: saved.failed || paid.failed,
+  }))
+  const view = derived([resolved], ({ records }) => records)
+  const all = () => loadRecords(resolved)
   const writing = async <T>(w: Write | undefined, fn: (w: Write) => Promise<T>): Promise<T> => {
     if (w) return fn(w)
     await store.ready
     return db.write(fn)
   }
-  const apply = (id: string, event: RequestEvent) =>
-    writing(undefined, async (w) => {
+  const apply = async (id: string, event: RequestEvent) => {
+    // The chain's word comes from the loaded view; the user's from the saved row.
+    const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
+    return writing(undefined, async (w) => {
       const row = await store.get(id, w)
-      // The chain's word comes from the saved view; the user's from the saved row.
-      const paid =
-        row?.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
+      const paid = row?.status === "paid" || fulfilled
       const next =
         row && requestTransition(row, event, paid ? "fulfilled" : (row.status as RequestAction))
       if (!next) return { applied: false }
       await store.put(next, w)
       return { applied: true }
     })
+  }
 
   return {
     view,
-    loaded: derived([store.view], ({ loaded, failed }) => loaded && !failed),
+    loaded: derived([resolved], ({ loaded, failed }) => loaded && !failed),
     ready: store.ready,
+    all,
     get: store.get,
     add: store.put,
     addIfAbsent: (request, w) =>

@@ -82,7 +82,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     const paying = transactions.query("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
-      payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
+      payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
     // Watched, so the view follows the payments.
     requests.view.subscribe(() => {})

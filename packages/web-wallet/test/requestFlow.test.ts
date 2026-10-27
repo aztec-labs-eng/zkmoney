@@ -15,7 +15,7 @@ import {
 const memRequests = () =>
   createRequests({
     db: openDatabase(memoryBackend()),
-    payments: memoryStore({ rows: [], deposits: [] }).readonly,
+    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
   })
 
 const TOKEN = { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 }

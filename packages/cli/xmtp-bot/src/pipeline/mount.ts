@@ -109,7 +109,7 @@ export function botRequests(
   const paying = activity.query("request", {})
   const requests = createRequests({
     db,
-    payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
+    payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
   })
   return { requests, paying }
 }
