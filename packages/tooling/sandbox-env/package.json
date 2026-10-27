@@ -8,7 +8,8 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && node --test test/dev-env/*.test.mjs",
+    "test:native": "node --test test/native/*.test.mjs",
     "deploy:contracts": "pnpm --workspace-root build:service-runtime && tsx scripts/deployContracts.ts",
     "oxide:sandbox:deploy": "node ../../../scripts/build-oxide-tee.mjs && tsx scripts/deploySandboxOxide.ts",
     "oxide:sandbox:roll-portal": "tsx scripts/rollSandboxPortal.ts",

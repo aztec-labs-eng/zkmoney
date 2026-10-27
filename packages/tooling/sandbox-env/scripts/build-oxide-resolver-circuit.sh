@@ -8,8 +8,8 @@
 # uses and diffs it against the committed one.
 #
 # Usage:
-#   ./scripts/build-oxide-resolver-circuit.sh          # verify if vendor/oxide changed, else skip
-#   ./scripts/build-oxide-resolver-circuit.sh --force  # always verify
+#   ./packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh          # verify if vendor/oxide changed, else skip
+#   ./packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh --force  # always verify
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

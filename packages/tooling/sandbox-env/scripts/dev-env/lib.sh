@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Shared helpers for the sandbox dev-env scripts (sandbox-up/down, start-servers).
-# Sourced, never executed. Callers set REPO_ROOT before sourcing, or rely on the
-# fallback here (this file lives at $REPO_ROOT/scripts/dev-env/lib.sh).
+# Sourced, never executed. Callers may override REPO_ROOT.
 
-: "${REPO_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+: "${REPO_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)}"
 BACKEND_DIR="$REPO_ROOT/packages/backend"
 SANDBOX_ENV_DIR="$REPO_ROOT/packages/tooling/sandbox-env"
 # The deployer's sandbox resume state and the contracts envelope the sandbox profile is built from.

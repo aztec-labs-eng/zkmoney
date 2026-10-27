@@ -11,10 +11,6 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
-BACKEND_DIR="$(cd "$(dirname "$0")/../../packages/backend" && pwd)"
-REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
-SANDBOX_ENV_DIR="$REPO_ROOT/packages/tooling/sandbox-env"
-SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-state/sandbox"
 NETWORK="sandbox"
 
 WITH_ENCLAVE=0
@@ -113,7 +109,7 @@ clear_enclave_ports() {
   done
 }
 if [ "$WITH_ENCLAVE" = "1" ]; then
-  "$REPO_ROOT/scripts/dev-env/seed-bb-crs.sh"
+  "$REPO_ROOT/packages/tooling/sandbox-env/scripts/dev-env/seed-bb-crs.sh"
 fi
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
@@ -126,7 +122,7 @@ fi
 # instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
 # last verify.
 echo "Verifying resolver_circuit pin..."
-"$REPO_ROOT/scripts/build-oxide-resolver-circuit.sh"
+"$REPO_ROOT/packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh"
 
 # 0b. Deploy the sandbox oxide stack if it hasn't been deployed yet, is stale (a manifest with a
 # missing or zero shared.nitroValidator predates resolver-service/oxide-relayer/mock-tee support,

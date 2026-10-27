@@ -1,12 +1,28 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
-const lib = fileURLToPath(new URL("./lib.sh", import.meta.url))
-const teardown = fileURLToPath(new URL("./sandbox-down.sh", import.meta.url))
+const lib = fileURLToPath(new URL("../../scripts/dev-env/lib.sh", import.meta.url))
+const teardown = fileURLToPath(new URL("../../scripts/dev-env/sandbox-down.sh", import.meta.url))
+
+test("sandbox paths resolve from the helper location outside the checkout cwd", () => {
+  const root = fileURLToPath(new URL("../../../../../", import.meta.url)).replace(/\/$/, "")
+  const paths = execFileSync(
+    "bash",
+    ["-c", '. "$1"; printf "%s\\n" "$REPO_ROOT" "$BACKEND_DIR" "$SANDBOX_ENV_DIR"', "test", lib],
+    { cwd: "/tmp", env: { ...process.env, REPO_ROOT: "" }, encoding: "utf8" },
+  )
+    .trim()
+    .split("\n")
+  assert.deepEqual(paths, [
+    root,
+    `${root}/packages/backend`,
+    `${root}/packages/tooling/sandbox-env`,
+  ])
+})
 
 // A real listener on an ephemeral port, so the wait is exercised against lsof rather than a stub.
 const holdPort = async () => {

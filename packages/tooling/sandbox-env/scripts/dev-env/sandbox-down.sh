@@ -15,7 +15,7 @@
 set -uo pipefail # no -e: teardown keeps going when a target is already gone
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+REPO_ROOT="$(cd "$HERE/../../../../.." && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 

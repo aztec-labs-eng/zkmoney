@@ -155,12 +155,12 @@ test("structural inputs outside package directories seed their real owner", () =
   const result = classify([
     "vendor/oxide/yarn-project/oxide-lib/src/x.ts",
     "scripts/build_contracts.sh",
-    "scripts/dev-env/sandbox-up.sh",
+    "packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
   ])
   assert.deepEqual(result.directPackages, [
-    "@obsidion/ci-sandbox-e2e",
     "@obsidion/contracts",
     "@obsidion/oxide-build",
+    "@obsidion/sandbox-env",
   ])
   assert.deepEqual(result.outsideWorkspaceFiles, [])
 })
@@ -279,7 +279,10 @@ test("only declared scripts become tasks and a duplicate typecheck is dropped", 
   assert.ok(names("test").includes("@x/core"))
   assert.ok(!names("test").includes("@obsidion/oxide-build"))
   assert.ok(names("typecheck").includes("@x/core"))
-  assert.ok(!names("typecheck").includes("@obsidion/l2-contracts-deployer"), "byte-identical to build")
+  assert.ok(
+    !names("typecheck").includes("@obsidion/l2-contracts-deployer"),
+    "byte-identical to build",
+  )
   assert.deepEqual(packageTasks([graph[0]], "missing"), [])
 })
 

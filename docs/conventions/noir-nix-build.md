@@ -26,7 +26,7 @@ Each package is one derivation, and Nix names its output after every input that 
 - the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths;
 - for a circuit whose verification key is pinned, `packages/sdk/scripts/generate-vk.mjs`.
 
-bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to each of their keys. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
+bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to each of their keys. `default.nix` pins it itself rather than reading `packages/tooling/sandbox-env/scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
 
 `target/`, codegen leftovers, other files in a package and the rest of the repository stay out, so a frontend change or another contract's change leaves a key alone. These are the per-package closures `.github/scripts/noir-cache.mjs` keys CI's artifact cache on, with the toolchain added by content rather than by version string.
 
