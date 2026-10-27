@@ -56,6 +56,7 @@ import {
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { deployGoldBridge, GOLD_DECIMALS, GOLD_FEE, type GoldBridge } from "./lib/sandboxGold.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -288,6 +289,7 @@ export type { OxideSandboxOutputs }
 /** The forwarding-table row keys. DAI is the fee token's row. */
 const DAI_ROW = "dai"
 const SKY_ROW = "susds"
+const GOLD_ROW = "xaut"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
@@ -1169,6 +1171,8 @@ export async function deployLocalOxideSandbox(params: {
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
+  /** Deploy a mock XAUt as a gold bridge, with the gold feature. */
+  gold?: boolean
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1329,17 +1333,15 @@ export async function deployLocalOxideSandbox(params: {
   try {
     await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
     // Every bridge of the deployment comes from its one factory and shares its TeeRegistry.
-    const deployPortal = (underlying: string) =>
+    const deployPortal = (
+      underlying: string,
+      caps = { txAmountCap: SANDBOX_TX_AMOUNT_CAP, rate: CAPS_RATE, globalLimit: CAPS_GLOBAL_LIMIT },
+    ) =>
       deployPortalWithToken({
         client: extendedClient,
         factory: portalFactory,
         teeRegistry: teeRegistry.address,
-        args: {
-          underlying: EthAddress.fromString(underlying),
-          txAmountCap: SANDBOX_TX_AMOUNT_CAP,
-          rate: CAPS_RATE,
-          globalLimit: CAPS_GLOBAL_LIMIT,
-        },
+        args: { underlying: EthAddress.fromString(underlying), ...caps },
         wallet,
         from: from.getAddress(),
       })
@@ -1357,6 +1359,15 @@ export async function deployLocalOxideSandbox(params: {
           priceFeed,
           deployPortal: async (underlying) => {
             const deployed = await deployPortal(underlying)
+            return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
+          },
+        })
+      : undefined
+    const gold: GoldBridge | undefined = params.gold
+      ? await deployGoldBridge({
+          client: extendedClient,
+          deployPortal: async (underlying, caps) => {
+            const deployed = await deployPortal(underlying, caps)
             return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
           },
         })
@@ -1404,6 +1415,15 @@ export async function deployLocalOxideSandbox(params: {
                     sweepTip: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
                   },
                 ],
+              },
+            ]
+          : []),
+        ...(gold
+          ? [
+              {
+                token: gold.xaut,
+                portal: gold.portal,
+                intents: [{ intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: GOLD_FEE }],
               },
             ]
           : []),
@@ -1508,9 +1528,52 @@ export async function deployLocalOxideSandbox(params: {
           }
         : {}
 
+    // Gold's subsidies price gold at one USD, so the sandbox deploys them unfunded, as a gold seed does.
+    const goldPlain =
+      gold &&
+      (await deployPlainWithdrawalExecutor(
+        extendedClient,
+        EthAddress.fromString(gold.portal),
+        GOLD_FEE,
+        EthAddress.fromString(feeBeneficiary()),
+        owner,
+        priceFeed,
+      ))
+    const goldOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+      gold && goldPlain
+        ? {
+            bridges: [
+              {
+                key: GOLD_ROW,
+                token: gold.xaut,
+                portal: gold.portal,
+                l2Token: gold.l2Token,
+                deployedAtBlock: gold.deployedAtBlock,
+                depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(gold.portal))).toString(),
+                withdrawalSubsidy: goldPlain.withdrawalSubsidy.toString(),
+                proverSubsidy: (
+                  await deployProverSubsidy(extendedClient, owner, EthAddress.fromString(gold.portal))
+                ).toString(),
+                plainWithdrawalExecutor: goldPlain.executor.toString(),
+              },
+            ],
+            features: {
+              gold: {
+                project: "gold",
+                bridges: { gold: GOLD_ROW },
+                contracts: { goldUsdPrice: gold.goldUsdPrice },
+                variables: { goldDecimals: GOLD_DECIMALS, goldUsdPriceFeedAddress: gold.priceFeed },
+              },
+            },
+          }
+        : {}
+
+    const bridges = [...(skyOutputs.bridges ?? []), ...(goldOutputs.bridges ?? [])]
+    const features = { ...skyOutputs.features, ...goldOutputs.features }
     return {
       bridgeKey: DAI_ROW,
-      ...skyOutputs,
+      ...(bridges.length ? { bridges } : {}),
+      ...(Object.keys(features).length ? { features } : {}),
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
@@ -1545,6 +1608,13 @@ export async function deployLocalOxideSandbox(params: {
   } finally {
     await wallet.stop()
   }
+}
+
+/** The relayer values a gold payout with the gold feature's GoldUsdPrice, so its logs show the gold tip's real worth. */
+function goldRelayerPrices(outputs: OxideSandboxOutputs): Record<string, string> {
+  const price = outputs.features?.gold?.contracts.goldUsdPrice
+  const xaut = outputs.bridges?.find((bridge) => bridge.key === GOLD_ROW)?.token
+  return price && xaut ? { OXIDE_RELAYER_L1_OPERATIONS_TOKEN_USD_PRICES: `${xaut}=${price}` } : {}
 }
 
 const SANDBOX_CLAIM_FPC_SALT = "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
@@ -1654,6 +1724,7 @@ for the DAI bridge from those supplied addresses.`)
         newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
         // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
         sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
+        gold: env("OXIDE_SANDBOX_GOLD", adoptShared ? "0" : "1") !== "0",
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
@@ -1729,6 +1800,7 @@ for the DAI bridge from those supplied addresses.`)
         // the default.
         OXIDE_RELAYER_MODES: "l1-operations",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
+        ...goldRelayerPrices(outputs),
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),
     )

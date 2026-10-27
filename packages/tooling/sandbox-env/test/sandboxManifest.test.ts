@@ -406,6 +406,48 @@ describe("a deployment with two bridges", () => {
     ).toEqual([A("51")])
   })
 
+  it("lists the gold feature on the XAUt bridge, which the wallet then finds", () => {
+    const outputs = twoRows()
+    const withGold: OxideSandboxOutputs = {
+      ...outputs,
+      bridges: [
+        ...outputs.bridges!,
+        {
+          key: "xaut",
+          token: A("6d"),
+          portal: A("71"),
+          l2Token: L2("7"),
+          deployedAtBlock: "43",
+          depositSubsidy: A("72"),
+          withdrawalSubsidy: A("73"),
+          proverSubsidy: A("74"),
+          plainWithdrawalExecutor: A("75"),
+        },
+      ],
+      features: {
+        ...outputs.features,
+        gold: {
+          project: "gold",
+          bridges: { gold: "xaut" },
+          contracts: { goldUsdPrice: A("76") },
+          variables: { goldDecimals: 6, goldUsdPriceFeedAddress: A("77") },
+        },
+      },
+    }
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(withGold, META)))
+    expect(doc.deployments[0]!.features).toMatchObject({
+      "fea-gold-sandbox": {
+        project: "gold",
+        bridges: { gold: "brg-xaut-sandbox" },
+        contracts: { goldUsdPrice: A("76") },
+        variables: { goldDecimals: 6, goldUsdPriceFeedAddress: A("77") },
+      },
+    })
+    const gold = extractPinnedOxideEnvTuple(doc, { portal: A("71") }).tuple
+    expect(gold.bridgeId).toBe("brg-xaut-sandbox")
+    expect(gold.features?.find((f) => f.project === "gold")?.contracts.goldUsdPrice).toBe(A("76"))
+  })
+
   it("reads its own edit document as the document it serves", () => {
     const live = sandboxManifest(sandboxBridges(twoRows(), META))
     expect(sandboxTuple(live, A("51")).token).toBe(A("5d"))
