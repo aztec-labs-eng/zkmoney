@@ -6,6 +6,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
+import { usePerpsAvailable } from "../perps/perpsAvailability"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -135,6 +136,7 @@ function FreshAddressHowTo() {
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
+  const perps = usePerpsAvailable()
   const navigate = useNavigate()
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
@@ -195,6 +197,14 @@ export function WithdrawMethodScreen() {
                   </span>
                 </span>
               </MethodOption>
+            )}
+            {perps && (
+              <MethodOption
+                icon={<Icon name="bolt" size={22} color="#fff" />}
+                title="Fund a Hyperliquid account"
+                body="Trade from a separate account. Its balance, positions and trades are public."
+                onOpen={() => navigate("/withdraw/hyperliquid")}
+              />
             )}
           </div>
         </div>

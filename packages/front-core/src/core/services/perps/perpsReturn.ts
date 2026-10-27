@@ -5,7 +5,7 @@
  * any deposit, swapping USDC into DAI on the way in. Nobody needs gas on any chain.
  */
 import { CctpBridgeRoute, CCTP_HYPEREVM_DOMAIN } from "@obsidion/sdk"
-import type { CctpFee } from "@oxide/oxide-client/withdraw_escrows/cctp_api.js"
+import { fetchCctpFees, type CctpFee } from "@oxide/oxide-client/withdraw_escrows/cctp_api.js"
 import type { Address, LocalAccount } from "viem"
 import {
   CCTP_ETHEREUM_DOMAIN,
@@ -48,6 +48,11 @@ export function quotePerpsReturn(amount: bigint, fees: CctpFee[]): PerpsReturnQu
     throw new Error("Circle quotes no forwarding to Ethereum")
   if (amount <= forwardingFee) throw new PerpsReturnTooSmallError(amount, forwardingFee)
   return { amount, forwardingFee, arrivesBeforeHyperliquidFee: amount - forwardingFee }
+}
+
+/** Circle's fees for the burn a return makes, from HyperEVM to Ethereum. */
+export function fetchPerpsReturnFees(): Promise<CctpFee[]> {
+  return fetchCctpFees(PERPS_RETURN_DESTINATION, { sourceDomain: PERPS_RETURN_SOURCE_DOMAIN })
 }
 
 /** Signs and sends the return. `nonce` is Hyperliquid's: milliseconds, unique per account. */

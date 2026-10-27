@@ -14,9 +14,10 @@ import {
   readPlainWithdrawalFee,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
-import type { CctpFee } from "@oxide/oxide-client/withdraw_escrows/cctp_api.js"
+import { fetchCctpFees, type CctpFee } from "@oxide/oxide-client/withdraw_escrows/cctp_api.js"
 import {
   buildCctpBridgeOnWithdraw,
+  hyperCoreDestination,
   quoteCctpBridge,
   type CctpBridgeDestination,
 } from "@oxide/oxide-client/withdraw_escrows/cctp_bridge.js"
@@ -44,6 +45,15 @@ export interface PerpsFundingFarSide {
   destination(account: Address): Promise<CctpBridgeDestination>
   /** Circle's fees for a burn from Ethereum to `destination`. */
   fees(destination: CctpBridgeDestination): Promise<CctpFee[]>
+}
+
+/** Hyperliquid's account check and Circle's fee API, for a network where both exist. */
+export function hyperliquidFarSide(hyperliquidBaseUrl: string): PerpsFundingFarSide {
+  return {
+    destination: (account) =>
+      hyperCoreDestination(EthAddress.fromString(account), { baseUrl: hyperliquidBaseUrl }),
+    fees: (destination) => fetchCctpFees(destination),
+  }
 }
 
 /** A priced funding. DAI amounts have 18 decimals, USDC amounts 6. */

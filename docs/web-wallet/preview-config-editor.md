@@ -40,7 +40,7 @@ Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `toContract
 | `VITE_GOOGLE_CLIENT_ID`, `VITE_WALLETCONNECT_PROJECT_ID` | Google OAuth, wallet connector integrations. | Separate build/integration section if these must become editable. Changes can require matching remote redirect/origin configuration. |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`, `VITE_PROVER_ENABLED`, `VITE_FPC_REFUEL_THRESHOLD`, Predicate variables | Policy and operational behavior. Mainnet rejects some bypasses; screening must match the relayer. | Keep validations. Treat as advanced preview overrides, not profile fields. |
 | `VITE_ZKMONEY_API_URL`, `VITE_METRICS_ENVIRONMENT`, `VITE_APP_VERSION` | Analytics destination, metrics build policy, build identity. Analytics URL is read at module scope. | Requires a distinct runtime seam if editable; profile `zkmoneyApiUrl` does not currently control it. |
-| `VITE_EMAIL_LOCKED_LINKS`, `VITE_FRESH_ADDRESS_SHOWCASE`, registration ask overrides | Build-time feature and presentation switches. | Separate preview controls if needed. Some are read as build literals and would need code changes to become runtime editable. |
+| `VITE_EMAIL_LOCKED_LINKS`, `VITE_FRESH_ADDRESS_SHOWCASE`, `VITE_PERPS`, registration ask overrides | Build-time feature and presentation switches. | Separate preview controls if needed. Some are read as build literals and would need code changes to become runtime editable. |
 | `VITE_DESKTOP_BUILD`, `VITE_PROFILER`, `VITE_E2E_*`, demo flags | Packaging, instrumentation, and test harness behavior. | Exclude from the profile editor. |
 | Local preferences such as analytics consent and hide balances | Stored device or wallet preferences. | Leave in existing Settings controls. |
 

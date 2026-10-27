@@ -159,15 +159,20 @@ export function deriveCctpEscrowRecoverySalt(masterSecret: FieldLike, nonce: Hex
 }
 
 /**
- * The key that owns the wallet's Hyperliquid account `index`. It is not the account's L1 key and is
- * linked to nothing else the wallet holds, so the Hyperliquid account shows no tie to the account.
- * A wallet restored from its secret derives the same key, and so keeps its Hyperliquid funds.
+ * The private key that owns the wallet's Hyperliquid account `index`. It is not the account's L1 key and is
+ * linked to nothing else the wallet holds, so the Hyperliquid account shows no tie to the account. A wallet
+ * restored from its secret derives the same key, and so keeps its Hyperliquid funds.
  */
-export function deriveHyperliquidKey(masterSecret: FieldLike, index: number): PrivateKeyAccount {
+export function deriveHyperliquidPrivateKey(masterSecret: FieldLike, index: number): Hex {
   if (!Number.isSafeInteger(index) || index < 0) {
     throw new Error("deriveHyperliquidKey: index must be a non-negative integer")
   }
-  return privateKeyToAccount(
-    bytes32(deriveScalar(masterSecret, `zkmoney:hyperliquid-account:${index}`, secp256k1.CURVE.n)),
+  return bytes32(
+    deriveScalar(masterSecret, `zkmoney:hyperliquid-account:${index}`, secp256k1.CURVE.n),
   )
+}
+
+/** The signer of {@link deriveHyperliquidPrivateKey}. */
+export function deriveHyperliquidKey(masterSecret: FieldLike, index: number): PrivateKeyAccount {
+  return privateKeyToAccount(deriveHyperliquidPrivateKey(masterSecret, index))
 }
