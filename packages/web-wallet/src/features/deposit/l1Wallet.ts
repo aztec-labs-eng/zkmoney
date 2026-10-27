@@ -22,8 +22,8 @@ import {
   switchChain as wagmiSwitchChain,
 } from "wagmi/actions"
 import { showReportableError } from "../../errors/errorModal"
-import { l1ChainFor } from "../../config/env"
 import { wagmiConfig } from "./wagmi"
+import { walletChainFor } from "./bridgeChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
@@ -137,7 +137,7 @@ interface L1Clients {
 export async function getL1Clients(chainId: number, from?: Hex): Promise<L1Clients> {
   const provider = await connectorProvider()
   await ensureChain(provider, chainId)
-  const chain = l1ChainFor(chainId)
+  const chain = walletChainFor(chainId)
   const walletClient = createWalletClient({
     chain,
     transport: custom(withoutWalletNamespace(provider)),

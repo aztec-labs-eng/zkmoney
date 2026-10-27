@@ -66,6 +66,7 @@ export function CheckAgainPill({
  * pill that reads it again. The caller owns the reads; this only shows them.
  */
 export function WaitingBlock({
+  title = "Waiting for deposit",
   line,
   lastReadAt,
   readError = false,
@@ -73,6 +74,7 @@ export function WaitingBlock({
   onCheck,
   action,
 }: {
+  title?: string
   /** The balance at the address, or how short a partial deposit falls. */
   line: string
   lastReadAt?: number
@@ -100,7 +102,7 @@ export function WaitingBlock({
       <span className="ww-deposit-sheet__status-text">
         <b>
           <span className="ww-deposit-sheet__dot" />
-          Waiting for deposit
+          {title}
         </b>
         <span data-testid="deposit-balance">
           {readError
