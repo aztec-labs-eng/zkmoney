@@ -94,7 +94,8 @@ export function verifyTasks(plan, projects, { quick, mergeBase }) {
     const direct = plan.directPackages.map((name) => byName.get(name)).filter(Boolean)
     builds = [...dependencyClosure(plan.directPackages, deps)]
       .map((name) => byName.get(name))
-      .filter((project) => project.manifest.scripts?.build)
+      // A `--noEmit` build is a check whose dependents consume nothing from it.
+      .filter(({ manifest }) => manifest.scripts?.build && !/--noEmit/.test(manifest.scripts.build))
       .sort((a, b) => a.path.localeCompare(b.path))
       .map((project) => task(project, "build", "build"))
     checks = direct.flatMap((project) => {
@@ -153,8 +154,9 @@ function sourceFiles(root) {
     .split("\0")
     .filter(Boolean)
     .map((path) => join(root, path))
-  // A directory's mtime moves when a file in it is added, removed or renamed.
-  return [...files, ...new Set(files.map(dirname))]
+  // A directory's mtime moves when a file in it is added, removed or renamed. Builds write untracked
+  // files such as `tsconfig.tsbuildinfo` at the package root, so the root itself is not an input.
+  return [...files, ...new Set(files.map(dirname).filter((dir) => dir !== root))]
 }
 
 /**

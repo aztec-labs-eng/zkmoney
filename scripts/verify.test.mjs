@@ -57,6 +57,7 @@ const graph = [
   pkg("@x/wallet", "packages/web-wallet", {
     scripts: { build: "vite build", typecheck: "tsc --noEmit", test: "vitest run" },
     deps: ["@x/front"],
+    devDeps: ["@x/cron"],
   }),
   pkg("@x/cron", "packages/backend/cron", {
     scripts: { build: "tsc --noEmit", test: "node --test" },
@@ -160,6 +161,19 @@ test("quick mode checks only changed packages after their dependency builds", ()
     "test @x/front",
   ])
   assert.deepEqual(tasks.find((t) => t.id === "test @x/front").extraArgs, ["--changed", "abc123"])
+})
+
+test("quick mode skips a dependency build that emits nothing", () => {
+  const p = plan(["packages/web-wallet/src/x.ts"])
+  assert.ok(
+    p.tasks.build.some((t) => t.package === "@x/cron"),
+    "CI still builds it",
+  )
+  const builds = verifyTasks(p, graph, { quick: true, mergeBase: "m" }).filter(
+    (t) => t.kind === "build",
+  )
+  assert.ok(builds.some((t) => t.package === "@x/front"))
+  assert.ok(!builds.some((t) => t.package === "@x/cron"))
 })
 
 test("quick mode passes --changed only to a bare vitest run and falls back to build without typecheck", () => {

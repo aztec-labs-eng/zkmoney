@@ -2,6 +2,14 @@ import { defineConfig } from "vitest/config"
 import path from "path"
 
 export default defineConfig({
+  plugins: [
+    {
+      // `vitest --changed` walks imports without their `?raw` query, so it would parse HTML as JS.
+      name: "html-as-text",
+      transform: (code, id) =>
+        id.endsWith(".html") ? `export default ${JSON.stringify(code)}` : undefined,
+    },
+  ],
   test: {
     globals: true,
     environment: "jsdom",
