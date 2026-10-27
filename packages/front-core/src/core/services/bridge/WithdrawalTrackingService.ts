@@ -58,6 +58,7 @@ import type { Hex } from "viem"
 import { WithdrawalStorage } from "./WithdrawalStorage"
 import { swapEscrowTarget } from "./swapEscrowArgs"
 import { withdrawalRecipients } from "./withdrawalRecipients"
+import type { BridgeInStatus } from "../crossChain/types"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
 import { makeLimiter } from "src/utils/makeLimiter"
@@ -263,6 +264,8 @@ export interface WithdrawalTrackingServiceOptions {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
+  /** The bridge's report on a bridge-out escrow's deposit, by the L1 tx that ran the escrow. */
+  bridgeStatus?: (executeTxHash: Hex) => Promise<BridgeInStatus | undefined>
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -295,6 +298,7 @@ export class WithdrawalTrackingService {
   private deployment: WithdrawalDeployment
   private readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
   private swapEscrowReader?: SwapEscrowReader
+  private bridgeStatus?: (executeTxHash: Hex) => Promise<BridgeInStatus | undefined>
   private l1BlockAt?: (ms: number) => Promise<bigint | undefined>
   /** Per-portal readers built from `readerForDeployment`. */
   private deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
@@ -315,6 +319,7 @@ export class WithdrawalTrackingService {
     this.deployment = options.deployment
     this.readerForDeployment = options.readerForDeployment
     this.swapEscrowReader = options.swapEscrowReader
+    this.bridgeStatus = options.bridgeStatus
     this.l1BlockAt = options.l1BlockAt
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
@@ -637,6 +642,24 @@ export class WithdrawalTrackingService {
 
     if (record.phase === "swapping" || record.phase === "recoverable") {
       await this.stepSwap(record)
+    } else if (record.phase === "bridging") {
+      await this.stepBridge(record)
+    }
+  }
+
+  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  private async stepBridge(record: WithdrawalRecord): Promise<void> {
+    if (!this.bridgeStatus || !record.swapExecuteTxHash || !record.bridgeOut) return
+    const status = await this.bridgeStatus(record.swapExecuteTxHash)
+    if (status?.status === "filled") {
+      await this.store.patch(record.l2TxHash!, {
+        phase: "done",
+        bridgeOut: { ...record.bridgeOut, fillTxHash: status.fillTxHash },
+        endTime: rebuiltSettledAt(record),
+        reorgEpoch: record.reorgEpoch,
+      })
+    } else if (status?.status === "refunded") {
+      await this.advancePhase(record, "recoverable")
     }
   }
 
@@ -670,6 +693,18 @@ export class WithdrawalTrackingService {
           recoveryTarget: recovered.target,
           reorgEpoch: record.reorgEpoch,
         })
+        return
+      }
+      // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
+      if (record.bridgeOut) {
+        if (!executed) return
+        const bridging = await this.store.patch(l2TxHash, {
+          phase: "bridging",
+          phaseEnteredAt: this.now(),
+          swapExecuteTxHash: executed,
+          reorgEpoch: record.reorgEpoch,
+        })
+        await this.stepBridge(bridging)
         return
       }
       await this.store.patch(l2TxHash, {

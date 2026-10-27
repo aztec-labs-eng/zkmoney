@@ -168,6 +168,24 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
+   * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
+   */
+  bridgeOut?: {
+    chainId: number
+    chainName: string
+    /** Output-token units the recipient receives at the swap floor (bigint as string). */
+    minReceived: string
+    /** Input-token units Across keeps (bigint as string). */
+    acrossFee: string
+    nonce: Hex
+    recoveryCommitment: Hex
+    relayerTip: string
+    /** The Across fill on `chainId`, once it lands. */
+    fillTxHash?: Hex
+  }
+
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 

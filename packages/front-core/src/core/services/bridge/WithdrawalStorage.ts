@@ -59,15 +59,17 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   awaiting_proven: 2,
   finalizing_l1: 3,
   swapping: 4,
-  recoverable: 5,
-  failed: 6,
-  recovered: 7,
-  done: 8,
+  bridging: 5,
+  recoverable: 6,
+  failed: 7,
+  recovered: 8,
+  done: 9,
 }
 
 /** Phases reached only by observing the L1 release; nothing local outranks or unwinds them. */
 const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "swapping",
+  "bridging",
   "recoverable",
   "recovered",
   "done",
