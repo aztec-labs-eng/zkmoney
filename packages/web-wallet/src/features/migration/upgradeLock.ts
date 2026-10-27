@@ -114,26 +114,46 @@ async function unfinishedRun(account: string): Promise<boolean> {
 export function markCreatedHere(account: string): void {
   if (upgradeLock(account).state !== "pending") return
   walletStorage.setItem(versionKey(account), pinned())
-  walletStorage.setItem(createdKey(account), pinned())
   changed()
 }
 
+/** A new identity made here, on this version: unlike a passkey rotation's account, it holds nothing on another rollup. */
+export function markNewAccountHere(account: string): void {
+  if (upgradeLock(account).state !== "pending") return
+  walletStorage.setItem(createdKey(account), pinned())
+  markCreatedHere(account)
+}
+
+const SETTLED = "settled"
+
 /**
- * Whether the account has nothing left to read on `source`, a deployment on another rollup: it was
- * made here, or it is current here and a complete read found `source` frozen and empty.
+ * Whether the account has nothing left to read on `source`, a deployment on another rollup: it is a
+ * new account made here, or it is current here and `source` settled.
  */
 export function retiredSourceSettled(account: string, source: string): boolean {
   if (walletStorage.getItem(createdKey(account)) === pinned()) return true
   return (
     upgradeLock(account).state === "released" &&
-    walletStorage.getItem(sourceReadKey(account, source)) === "1"
+    walletStorage.getItem(sourceReadKey(account, source)) === SETTLED
   )
 }
 
-/** A complete read found `source` frozen and empty, with its history in. Kept only once the account is current. */
-export function markRetiredSourceSettled(account: string, source: string): void {
+/**
+ * A complete read of `source`, frozen on another rollup, at L1 block `head`. `empty`: nothing left
+ * there and its history in. Once the account is current here, the source settles when the first of
+ * a row of empty reads is final, so a refund that a reorg drops is read again.
+ */
+export function recordRetiredSourceRead(
+  account: string,
+  source: string,
+  read: { empty: false } | { empty: true; head: bigint; finalized: bigint },
+): void {
+  const key = sourceReadKey(account, source)
+  if (!read.empty) return walletStorage.removeItem(key)
   if (upgradeLock(account).state !== "released") return
-  walletStorage.setItem(sourceReadKey(account, source), "1")
+  const since = walletStorage.getItem(key)
+  if (since === null) walletStorage.setItem(key, read.head.toString())
+  else if (since !== SETTLED && read.finalized >= BigInt(since)) walletStorage.setItem(key, SETTLED)
 }
 
 /**

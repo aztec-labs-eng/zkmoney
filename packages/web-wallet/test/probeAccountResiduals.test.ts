@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async () => null),
   settled: vi.fn((_account: string, _source: string) => false),
-  markSettled: vi.fn(),
+  recordRead: vi.fn(),
   getItem: vi.fn(async (_key: string): Promise<string | null> => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
@@ -70,7 +70,11 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1MulticallClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
+  l1MulticallClient: () => ({
+    getBlockNumber: async () => 1n,
+    getBlock: async () => ({ number: 0n }),
+    readContract: vi.fn(),
+  }),
   getOtherManifestSources: h.otherSources,
   getOxideDeployment: h.deployment,
   invalidateOxideDeployment: h.invalidate,
@@ -91,7 +95,7 @@ vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
 }))
 vi.mock("../src/features/migration/upgradeLock", () => ({
   retiredSourceSettled: h.settled,
-  markRetiredSourceSettled: h.markSettled,
+  recordRetiredSourceRead: h.recordRead,
 }))
 vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
@@ -555,7 +559,13 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         key === replayKey || key === "imported" ? "{}" : null,
       )
       await probeAccountResiduals(wallet, account)
-      await vi.waitFor(() => expect(h.markSettled).toHaveBeenCalledWith("0xacct", v5.portal))
+      await vi.waitFor(() =>
+        expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, {
+          empty: true,
+          head: 1n,
+          finalized: 0n,
+        }),
+      )
     })
 
     it("does not settle while this browser's databases are not imported", async () => {
@@ -564,7 +574,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       await probeAccountResiduals(wallet, account)
       await vi.waitFor(() => expect(h.getItem).toHaveBeenCalledWith("imported"))
       await new Promise((resolve) => setTimeout(resolve))
-      expect(h.markSettled).not.toHaveBeenCalled()
+      expect(h.recordRead).not.toHaveBeenCalled()
     })
 
     it("rebuilds its history with every source of its rollup, a settled one too", async () => {
@@ -577,7 +587,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         destinations: new Map([["0xv5susds", savings]]),
       })
       h.settled.mockImplementation((_account, source) => source === v5Savings.portal)
-      const history = vi.fn(async () => ({}))
+      const history = vi.fn(async (_scan: { deployments: unknown[] }) => ({}))
       h.sourceChain.mockResolvedValue({
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },
@@ -596,21 +606,30 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       await probeAccountResiduals(wallet, account)
       await vi.waitFor(() => expect(h.getItem).toHaveBeenCalledWith(replayKey))
       await new Promise((resolve) => setTimeout(resolve))
-      expect(h.markSettled).not.toHaveBeenCalled()
+      expect(h.recordRead).not.toHaveBeenCalled()
     })
 
     it.each([
       ["an incomplete read", { incomplete: true }],
-      ["funds left", { balance: 1n, hasResiduals: true }],
-      ["an unverified Savings move", { unverifiedMoves: 1 }],
       ["a live portal", { frozen: false }],
-    ])("does not settle after %s", async (_case, over) => {
+    ])("records nothing after %s", async (_case, over) => {
       h.probe.mockResolvedValue([{ ...empty, ...over }])
       h.getItem.mockResolvedValue("{}")
       await probeAccountResiduals(wallet, account)
       await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
       await new Promise((resolve) => setTimeout(resolve))
-      expect(h.markSettled).not.toHaveBeenCalled()
+      expect(h.recordRead).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["funds left", { balance: 1n, hasResiduals: true }],
+      ["an unverified Savings move", { unverifiedMoves: 1 }],
+    ])("starts its settling over after %s", async (_case, over) => {
+      h.probe.mockResolvedValue([{ ...empty, ...over }])
+      h.getItem.mockResolvedValue("{}")
+      await probeAccountResiduals(wallet, account)
+      expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, { empty: false })
+      expect(h.recordRead).toHaveBeenCalledTimes(1)
     })
   })
 

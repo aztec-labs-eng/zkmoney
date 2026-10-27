@@ -46,7 +46,7 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
-import { markRetiredSourceSettled, retiredSourceSettled } from "./upgradeLock"
+import { recordRetiredSourceRead, retiredSourceSettled } from "./upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
@@ -387,14 +387,26 @@ export async function probeAccountResiduals(
       r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
     ),
   )
-  // A frozen source holds nothing new once read empty, so once its pass is in it settles.
+  // A frozen source holds nothing new once read empty, so it settles once that read is final.
+  let finalized: Promise<bigint> | undefined
+  const finalizedBlock = () =>
+    (finalized ??= publicClient.getBlock({ blockTag: "finalized" }).then((block) => block.number))
   for (const r of found) {
-    if (!offRollup(r.tuple) || !r.frozen || r.incomplete || r.hasResiduals || r.unverifiedMoves)
+    if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
+    if (r.hasResiduals || r.unverifiedMoves) {
+      recordRetiredSourceRead(accountId, r.tuple.portal, { empty: false })
       continue
-    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true)).then((done) => {
-      if (done && getActiveStorageId() === storageId)
-        markRetiredSourceSettled(accountId, r.tuple.portal)
-    })
+    }
+    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
+      .then(async (done) => {
+        if (!done || getActiveStorageId() !== storageId) return
+        recordRetiredSourceRead(accountId, r.tuple.portal, {
+          empty: true,
+          head: scanHead,
+          finalized: await finalizedBlock(),
+        })
+      })
+      .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))
   }
   return {
     current,

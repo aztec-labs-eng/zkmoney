@@ -86,7 +86,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
-import { markCreatedHere } from "../migration/upgradeLock"
+import { markNewAccountHere } from "../migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -1454,7 +1454,7 @@ export function OnboardingScreen({
     }
     setIdentityRetry(undefined)
     // An account created here is new on this version: nothing older to upgrade.
-    if (createdRef.current === addressRef.current) markCreatedHere(addressRef.current!)
+    if (createdRef.current === addressRef.current) markNewAccountHere(addressRef.current!)
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // Home shows what the account still owes, the deposit included.
     enterWallet()
