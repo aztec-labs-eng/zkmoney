@@ -24,7 +24,7 @@ import { fundAndFreezeV5Source, startV5Source, type V5Source } from "./metadataM
 
 /**
  * The v5 bundle reads each owner's frozen notes from its PXE once per session, and checks their
- * refund nullifiers on L1 at every read.
+ * refund nullifiers on L1 at every read. A fresh refund read reads the PXE again.
  *
  * Needs `aztec start --local-network`, the v5 runner artifact (`GH_TOKEN` or
  * `MIGRATION_SOURCE_ARTIFACTS`), and the built v5 wallet checkout that `build:bundle` leaves at
@@ -210,7 +210,7 @@ describe("v5 frozen source reads", () => {
       .filter((c) => !refundedIds.includes(c.id))
       .map((c) => `${c.kind}:${c.id}`)
       .sort()
-    for (const fresh of [false, true]) expect(await listed(fresh)).toEqual(left)
+    expect(await listed(false)).toEqual(left)
     for (const [i, picked] of refunds.entries())
       expect(String(await rejection(runtime.build(selectionOf(picked), executorCall(i))))).toMatch(
         /no longer refundable/,
@@ -226,10 +226,13 @@ describe("v5 frozen source reads", () => {
     expect(BigInt(notesLeft.links)).toBe(BigInt(was.links) - amount("escrow-note"))
     expect(noteReads()).toBe(0)
 
-    // A corrected link row finds its escrow on the next read.
+    // A fresh read reads every owner from the PXE again, and a corrected link row finds its escrow.
+    expect(await listed(true)).toEqual(left)
+    expect(noteReads()).toBeGreaterThanOrEqual(ESCROWS + 1)
     rows[rows.length - 1] = corrected
+    bundle.reads.reset()
     const relisted = await listed(true)
     expect(relisted.filter((c) => c.startsWith("escrow-note:"))).toHaveLength(ESCROWS)
-    expect(noteReads()).toBe(1)
+    expect(noteReads()).toBeGreaterThanOrEqual(ESCROWS + 2)
   })
 })
