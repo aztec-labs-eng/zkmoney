@@ -26,9 +26,9 @@
 #       generation; the server re-reads per request).
 #
 # SANDBOX_UP_SERIAL=1 restores the pre-overlap ordering: the aztec node, the relayer and the
-# enclave are each waited on where they start. Bring-up varies by more than a minute run to run,
-# which is wider than any single overlap, so this is how to A/B them on one machine instead of
-# across runs.
+# enclave are each waited on where they start, and the launcher builds the relayer and resolver
+# runtimes. Bring-up varies by more than a minute run to run, which is wider than any single
+# overlap, so this is how to A/B them on one machine instead of across runs.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -328,6 +328,23 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
 fi
 say "@oxide/noir-contracts.js OK"
 
+# PORT_OFFSET moves the launcher's per-generation services; see start-servers-sandbox.sh.
+ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
+RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
+BACKEND_UP=0
+wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2 && BACKEND_UP=1
+# Build the relayer and resolver runtimes (minutes cold) under the deploys. They need step 3's outputs; the launcher
+# waits for them so its own run.sh calls find the runtimes current.
+RUNTIME_BUILDS=""
+if [ "$BACKEND_UP" = 0 ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
+  for svc in oxide-relayer resolver-service; do
+    "$SANDBOX_ENV_DIR/$svc/run.sh" --build-only > "$LOG_DIR/$svc-runtime-build.log" 2>&1 &
+    RUNTIME_BUILDS="$RUNTIME_BUILDS $svc:$!"
+  done
+  # A build left behind would race the next run's rebuild of the same runtime/.
+  trap 'for build in $RUNTIME_BUILDS; do kill_tree "${build#*:}"; done' EXIT
+fi
+
 # The node has been booting under the build above; everything past here needs it.
 if [ "${AZTEC_STARTING:-0}" = "1" ]; then
   say "waiting for the aztec local network"
@@ -423,18 +440,27 @@ fi
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
 # This side owns the bring-up budget: the launcher's own resolver deadline is derived from it, so
-# the inner wait always expires first and reports which service is late. The budget covers a cold
-# resolver runtime build, measured just under 4 minutes on a CI runner. A service that dies is
-# caught by its pid in seconds, so this number only has to be too large to hit by accident.
+# the inner wait always expires first and reports which service is late. Under SANDBOX_UP_SERIAL=1 it also covers the
+# launcher's cold resolver runtime build, just under 4 minutes on a CI runner. A service that dies is caught by its pid
+# in seconds, so this number only has to be too large to hit by accident.
 LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
-# PORT_OFFSET moves the launcher's per-generation services; see start-servers-sandbox.sh.
-ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
-RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
-if wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2; then
+if [ "$BACKEND_UP" = 1 ]; then
   say "backend services already up"
 else
   wait "$DATASTORES_PID" 2>/dev/null || true
+  if [ -n "$RUNTIME_BUILDS" ]; then
+    say "waiting for the relayer and resolver runtime builds"
+    build_failed=0
+    for build in $RUNTIME_BUILDS; do
+      wait "${build#*:}" && continue
+      build_failed=1
+      echo "${build%%:*} runtime build failed — the end of $LOG_DIR/${build%%:*}-runtime-build.log:"
+      tail -20 "$LOG_DIR/${build%%:*}-runtime-build.log"
+    done
+    trap - EXIT
+    [ "$build_failed" = 0 ] || exit 1
+  fi
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
   LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
