@@ -9,7 +9,9 @@
  *               0x01 swap route (1 byte, the escrow's `SwapRoute` id), 0x02 swap recipient (20 bytes),
  *               0x03 escrow factory (20 bytes), 0x04 recovery commitment (32 bytes), 0x05 escrow relayer tip,
  *               0x06 escrow nonce (32 bytes), 0x07 swap daiForGas, 0x08 swap minEthForGas, 0x09 Sky route
- *               (1 byte, the escrow's `SkyRoute`), 0x0a Sky recipient commitment (32 bytes). Amounts are
+ *               (1 byte, the escrow's `SkyRoute`), 0x0a Sky recipient commitment (32 bytes), 0x0b CCTP route
+ *               (1 byte, the escrow's `CctpBridgeRoute`), 0x0c CCTP destination domain, 0x0d CCTP recipient
+ *               (20 bytes), 0x0e CCTP finality threshold, 0x0f CCTP max fee. Amounts are
  *               uint256 in their fewest big-endian bytes; the gas entries are written only when nonzero.
  *
  * Decoding is total: any input yields a (possibly empty) memo, never a throw. A swap or a Sky move is reported only
@@ -19,6 +21,7 @@
 
 import { getAddress, isAddress, type Address, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { CctpBridgeRoute } from "@oxide/l1-contracts/cctp_bridge_on_withdraw.js"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
 import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
 
@@ -33,6 +36,11 @@ const TYPE_DAI_FOR_GAS = 0x07
 const TYPE_MIN_ETH_FOR_GAS = 0x08
 const TYPE_SKY_ROUTE = 0x09
 const TYPE_RECIPIENT_COMMITMENT = 0x0a
+const TYPE_CCTP_ROUTE = 0x0b
+const TYPE_CCTP_DOMAIN = 0x0c
+const TYPE_CCTP_RECIPIENT = 0x0d
+const TYPE_CCTP_FINALITY = 0x0e
+const TYPE_CCTP_MAX_FEE = 0x0f
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -66,13 +74,31 @@ export interface SkyWithdrawalMemo {
   nonce: Hex
 }
 
+/** What a CCTP bridge-on-withdraw's escrow address commits to. */
+export interface CctpWithdrawalMemo {
+  route: CctpBridgeRoute
+  destinationDomain: number
+  /** For the HyperCore route, the HyperCore account. */
+  recipient: Address
+  minFinalityThreshold: number
+  maxFee: bigint
+  /** The `CCTPBridgeEscrowFactory` the escrow address was derived from. */
+  factory: Address
+  recoveryCommitment: Hex
+  relayerTip: bigint
+  nonce: Hex
+}
+
 export interface WithdrawalMemo {
   swap?: SwapWithdrawalMemo
   sky?: SkyWithdrawalMemo
+  cctp?: CctpWithdrawalMemo
 }
 
 export function encodeWithdrawalMemo(memo: WithdrawalMemo): Buffer {
-  if (memo.swap && memo.sky) throw new Error("A withdrawal memo names one escrow")
+  if ([memo.swap, memo.sky, memo.cctp].filter(Boolean).length > 1) {
+    throw new Error("A withdrawal memo names one escrow")
+  }
   const entries: Buffer[] = []
   const put = (type: number, value: Buffer) => {
     entries.push(Buffer.from([type, value.length]), value)
@@ -102,13 +128,27 @@ export function encodeWithdrawalMemo(memo: WithdrawalMemo): Buffer {
     put(TYPE_RELAYER_TIP, uintBytes(sky.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(sky.nonce, WORD_LEN, "nonce"))
   }
+  if (memo.cctp) {
+    const { cctp } = memo
+    if (!isCctpRoute(cctp.route))
+      throw new Error(`withdrawal memo CCTP route is unknown: ${cctp.route}`)
+    put(TYPE_CCTP_ROUTE, Buffer.from([cctp.route]))
+    put(TYPE_CCTP_DOMAIN, uintBytes(BigInt(cctp.destinationDomain)))
+    put(TYPE_CCTP_RECIPIENT, addressBytes(cctp.recipient, "recipient"))
+    put(TYPE_CCTP_FINALITY, uintBytes(BigInt(cctp.minFinalityThreshold)))
+    put(TYPE_CCTP_MAX_FEE, uintBytes(cctp.maxFee))
+    put(TYPE_ESCROW_FACTORY, addressBytes(cctp.factory, "factory"))
+    put(TYPE_RECOVERY_COMMITMENT, hexBytes(cctp.recoveryCommitment, WORD_LEN, "recoveryCommitment"))
+    put(TYPE_RELAYER_TIP, uintBytes(cctp.relayerTip))
+    put(TYPE_ESCROW_NONCE, hexBytes(cctp.nonce, WORD_LEN, "nonce"))
+  }
   return entries.length ? Buffer.concat([Buffer.from([VERSION]), ...entries]) : Buffer.alloc(0)
 }
 
 /**
  * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A swap missing
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
- * swap. A Sky move likewise, and a Sky move beside a swap route decodes as neither.
+ * swap. A Sky move or a CCTP bridge likewise, and a memo that names two escrow kinds decodes as none.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}
@@ -140,6 +180,9 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
     factory && recoveryCommitment && relayerTip !== undefined && nonce
       ? { factory, recoveryCommitment, relayerTip, nonce }
       : undefined
+  const skyRoute = value(TYPE_SKY_ROUTE, 1)?.[0]
+  const cctpRoute = value(TYPE_CCTP_ROUTE, 1)?.[0]
+  if ([route, skyRoute, cctpRoute].filter((entry) => entry !== undefined).length > 1) return {}
   if (route) {
     const output = swapOutputForRoute(route[0]!)
     const recipient = nonZeroAddress(value(TYPE_SWAP_RECIPIENT, ADDRESS_LEN))
@@ -148,7 +191,34 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
     const minEthForGas = uint(TYPE_MIN_ETH_FOR_GAS) ?? 0n
     return { swap: { output, recipient, ...escrow, daiForGas, minEthForGas } }
   }
-  const skyRoute = value(TYPE_SKY_ROUTE, 1)?.[0]
+  if (cctpRoute !== undefined) {
+    const destinationDomain = uint(TYPE_CCTP_DOMAIN)
+    const recipient = nonZeroAddress(value(TYPE_CCTP_RECIPIENT, ADDRESS_LEN))
+    const minFinalityThreshold = uint(TYPE_CCTP_FINALITY)
+    const maxFee = uint(TYPE_CCTP_MAX_FEE)
+    if (
+      !isCctpRoute(cctpRoute) ||
+      destinationDomain === undefined ||
+      destinationDomain > 0xffffffffn ||
+      !recipient ||
+      minFinalityThreshold === undefined ||
+      minFinalityThreshold > 0xffffffffn ||
+      maxFee === undefined ||
+      !escrow
+    ) {
+      return {}
+    }
+    return {
+      cctp: {
+        route: cctpRoute,
+        destinationDomain: Number(destinationDomain),
+        recipient,
+        minFinalityThreshold: Number(minFinalityThreshold),
+        maxFee,
+        ...escrow,
+      },
+    }
+  }
   const recipientCommitment = nonZeroHex(value(TYPE_RECIPIENT_COMMITMENT, WORD_LEN))
   if (skyRoute === undefined || !isSkyRoute(skyRoute) || !recipientCommitment || !escrow) return {}
   return { sky: { route: skyRoute, recipientCommitment, ...escrow } }
@@ -156,6 +226,10 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
 
 function isSkyRoute(route: number): route is SkyRoute {
   return route === SkyRoute.Stake || route === SkyRoute.Unstake
+}
+
+function isCctpRoute(route: number): route is CctpBridgeRoute {
+  return route === CctpBridgeRoute.Direct || route === CctpBridgeRoute.HyperCoreSpot
 }
 
 function nonZeroAddress(bytes: Buffer | undefined): Address | undefined {

@@ -4,6 +4,12 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import {
+  CCTP_HYPEREVM_DOMAIN,
+  CctpBridgeRoute,
+  CctpFinality,
+  predictCctpBridgeEscrowAddressLocally,
+} from "@oxide/l1-contracts/cctp_bridge_on_withdraw.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 
@@ -16,10 +22,12 @@ import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
 import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
+  type CctpWithdrawalMemo,
   type SkyWithdrawalMemo,
   type SwapWithdrawalMemo,
 } from "../src/services/withdrawalMemo.js"
 import {
+  cctpMemoForEscrow,
   createWithdrawEventSource,
   skyMemoForEscrow,
   swapMemoForEscrow,
@@ -195,6 +203,64 @@ describe("withdrawalMemo", () => {
       encodeWithdrawalMemo({ sky: { ...SKY, recipientCommitment: "0x2c" as Hex } }),
     ).toThrow(/recipientCommitment/)
     expect(() => encodeWithdrawalMemo({ swap: SWAP, sky: SKY })).toThrow(/one escrow/)
+  })
+})
+
+describe("CCTP withdrawal memo", () => {
+  const cctp: CctpWithdrawalMemo = {
+    route: CctpBridgeRoute.HyperCoreSpot,
+    destinationDomain: CCTP_HYPEREVM_DOMAIN,
+    recipient: getAddress(`0x${"4c".repeat(20)}`),
+    minFinalityThreshold: CctpFinality.Fast,
+    maxFee: 1_200_000n,
+    factory: getAddress(`0x${"fc".repeat(20)}`),
+    recoveryCommitment: `0x${"3d".repeat(32)}`,
+    relayerTip: 5n * 10n ** 18n,
+    nonce: `0x${"99".repeat(32)}`,
+  }
+
+  it("round-trips a CCTP bridge, either route", () => {
+    expect(decodeWithdrawalMemo(encodeWithdrawalMemo({ cctp }))).toEqual({ cctp })
+    const direct = { ...cctp, route: CctpBridgeRoute.Direct, destinationDomain: 6 }
+    expect(decodeWithdrawalMemo(encodeWithdrawalMemo({ cctp: direct }))).toEqual({ cctp: direct })
+  })
+
+  it("refuses to encode a CCTP bridge beside another escrow", () => {
+    const sky = decodeWithdrawalMemo(
+      encodeWithdrawalMemo({
+        sky: {
+          route: SkyRoute.Stake,
+          factory: cctp.factory,
+          recipientCommitment: `0x${"2c".repeat(32)}`,
+          recoveryCommitment: cctp.recoveryCommitment,
+          relayerTip: 1n,
+          nonce: cctp.nonce,
+        },
+      }),
+    ).sky
+    expect(() => encodeWithdrawalMemo({ cctp, sky })).toThrow("names one escrow")
+  })
+
+  it("decodes no CCTP bridge with an unknown route or a missing entry", () => {
+    const memo = encodeWithdrawalMemo({ cctp })
+    const routeAt = memo.indexOf(Buffer.from([0x0b, 1]))
+    const unknownRoute = Buffer.from(memo)
+    unknownRoute[routeAt + 2] = 9
+    expect(decodeWithdrawalMemo(unknownRoute)).toEqual({})
+    const recipientAt = memo.indexOf(Buffer.from([0x0d, 20]))
+    const noRecipient = Buffer.concat([
+      memo.subarray(0, recipientAt),
+      memo.subarray(recipientAt + 22),
+    ])
+    expect(decodeWithdrawalMemo(noRecipient)).toEqual({})
+  })
+
+  it("keeps the memo whose args derive the escrow the burn paid, and drops any other", () => {
+    const { factory, ...args } = cctp
+    const escrow = predictCctpBridgeEscrowAddressLocally(factory, args)
+    expect(cctpMemoForEscrow(cctp, escrow)).toBe(cctp)
+    expect(cctpMemoForEscrow({ ...cctp, maxFee: 1n }, escrow)).toBeUndefined()
+    expect(cctpMemoForEscrow(undefined, escrow)).toBeUndefined()
   })
 })
 

@@ -8,6 +8,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import { predictCctpBridgeEscrowAddressLocally } from "@oxide/l1-contracts/cctp_bridge_on_withdraw.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
@@ -18,6 +19,7 @@ import type { WithdrawalExecutor } from "../oxide/withdrawalExecutor.js"
 import { predictSwapEscrow, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
 import {
   decodeWithdrawalMemo,
+  type CctpWithdrawalMemo,
   type SkyWithdrawalMemo,
   type SwapWithdrawalMemo,
 } from "./withdrawalMemo.js"
@@ -40,6 +42,8 @@ export interface ScannedWithdrawEvent {
   swap?: SwapWithdrawalMemo
   /** The Sky savings move the burn funds, on the same condition. */
   sky?: SkyWithdrawalMemo
+  /** The CCTP bridge the burn funds, on the same condition. */
+  cctp?: CctpWithdrawalMemo
 }
 
 export interface WithdrawEventSource {
@@ -75,6 +79,23 @@ export function skyMemoForEscrow(
   if (!sky) return undefined
   const predicted = predictSkyEscrowAddressLocally(sky.factory, sky)
   return predicted.toLowerCase() === escrow.toLowerCase() ? sky : undefined
+}
+
+/** `cctp` when its args derive `escrow` from its factory, else undefined, as for a swap. */
+export function cctpMemoForEscrow(
+  cctp: CctpWithdrawalMemo | undefined,
+  escrow: Address,
+): CctpWithdrawalMemo | undefined {
+  if (!cctp) return undefined
+  const { factory, ...args } = cctp
+  let predicted: Address
+  try {
+    predicted = predictCctpBridgeEscrowAddressLocally(factory, args)
+  } catch {
+    // Args the factory would refuse derive no escrow.
+    return undefined
+  }
+  return predicted.toLowerCase() === escrow.toLowerCase() ? cctp : undefined
 }
 
 export function createWithdrawEventSource(deps: {
@@ -117,7 +138,7 @@ export function createWithdrawEventSource(deps: {
         if (blockNumber === undefined) continue
         const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
         const l1Recipient = getAddress(recipient.toString())
-        const { swap, sky } = decodeWithdrawalMemo(memo)
+        const { swap, sky, cctp } = decodeWithdrawalMemo(memo)
         scanned.push({
           txHash: txHash.toString(),
           blockNumber: Number(blockNumber),
@@ -129,6 +150,7 @@ export function createWithdrawEventSource(deps: {
           relayerTip,
           swap: swapMemoForEscrow(swap, l1Recipient),
           sky: skyMemoForEscrow(sky, l1Recipient),
+          cctp: cctpMemoForEscrow(cctp, l1Recipient),
         })
       }
       return scanned

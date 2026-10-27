@@ -6,6 +6,10 @@ import {
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
 } from "@oxide/experiments/sky/sky_savings.js"
+import {
+  predictCctpBridgeEscrowAddressLocally,
+  type CctpBridgeEscrowArgs,
+} from "@oxide/l1-contracts/cctp_bridge_on_withdraw.js"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 import {
@@ -49,8 +53,8 @@ export interface WithdrawalOptions {
   /**
    * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
    * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
-   * deployment whose relayer runs it; absent, the source's. `sky` is what the escrow address
-   * commits to, checked against `escrow`. `executor` is the executor the burn pays; absent, the
+   * deployment whose relayer runs it; absent, the source's. `sky` or `cctp` is what the escrow
+   * address commits to, checked against `escrow`. `executor` is the executor the burn pays; absent, the
    * source's plain one. `withdrawalFee` is what that executor takes, as the escrow was priced with:
    * a Sky withdrawal executor takes none.
    */
@@ -60,6 +64,7 @@ export interface WithdrawalOptions {
     l1Operation: BroadcastL1Operation
     broadcaster?: string
     sky?: SkyEscrowArgs & { factory: Address }
+    cctp?: CctpBridgeEscrowArgs & { factory: Address }
     executor?: Address
     withdrawalFee: bigint
   }
@@ -127,7 +132,7 @@ export async function planPayout(
   const plainWithdrawal = { executor, fee }
 
   if (options.escrow) {
-    const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow
+    const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky, cctp } = options.escrow
     if (!escrow.equals(burn.recipient)) {
       throw new Error("The escrow differs from the withdrawal destination")
     }
@@ -137,6 +142,14 @@ export async function planPayout(
     ) {
       throw new Error("The Sky escrow args do not derive the withdrawal destination")
     }
+    if (
+      cctp &&
+      !EthAddress.fromString(predictCctpBridgeEscrowAddressLocally(cctp.factory, cctp)).equals(
+        escrow,
+      )
+    ) {
+      throw new Error("The CCTP escrow args do not derive the withdrawal destination")
+    }
     const runBroadcaster =
       !runner || runner.toLowerCase() === tuple.l2Broadcaster.toLowerCase()
         ? broadcaster
@@ -145,7 +158,7 @@ export async function planPayout(
       plainWithdrawal,
       userPayload,
       finalizationRequest,
-      memo: encodeWithdrawalMemo({ sky }),
+      memo: encodeWithdrawalMemo({ sky, cctp }),
       broadcasts: [broadcastL1Operation(runBroadcaster, run)],
     }
   }

@@ -11,6 +11,12 @@ import {
 } from "@oxide/l1-contracts"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import {
+  CCTP_HYPEREVM_DOMAIN,
+  CctpBridgeRoute,
+  CctpFinality,
+  predictCctpBridgeEscrowAddressLocally,
+} from "@oxide/l1-contracts/cctp_bridge_on_withdraw.js"
+import {
   L1OperationCondition,
   L1OperationConditionKind,
   decodeL1OperationCalldata,
@@ -287,6 +293,50 @@ describe("planPayout", () => {
         { ...options, escrow: { ...run, sky: { ...sky, relayerTip: 3n } } },
       ),
     ).rejects.toThrow("Sky escrow args do not derive the withdrawal destination")
+  })
+
+  it("accepts CCTP args that derive the escrow, and refuses args for another escrow", async () => {
+    const cctp = {
+      route: CctpBridgeRoute.HyperCoreSpot,
+      destinationDomain: CCTP_HYPEREVM_DOMAIN,
+      recipient: getAddress(`0x${"4c".repeat(20)}`),
+      minFinalityThreshold: CctpFinality.Fast,
+      maxFee: 1_200_000n,
+      factory: getAddress(`0x${"fc".repeat(20)}`),
+      recoveryCommitment: escrowArgs.recoveryCommitment as `0x${string}`,
+      relayerTip: 2n,
+      nonce: `0x${"99".repeat(32)}` as const,
+    }
+    const cctpEscrow = EthAddress.fromString(
+      predictCctpBridgeEscrowAddressLocally(cctp.factory, cctp),
+    )
+    const run = {
+      escrow: cctpEscrow,
+      userPayload: Buffer.alloc(0),
+      l1Operation: escrowRun(EthAddress.fromString(cctp.factory), cctpEscrow),
+      cctp,
+      withdrawalFee: 0n,
+    }
+
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: cctpEscrow },
+      { ...options, escrow: run },
+    )
+    expect(planned.broadcasts).toHaveLength(1)
+    expect(decodeWithdrawalMemo(planned.memo)).toEqual({ cctp })
+
+    await expect(
+      planPayout(
+        wallet,
+        service,
+        token,
+        { ...burn, recipient: cctpEscrow },
+        { ...options, escrow: { ...run, cctp: { ...cctp, maxFee: 1n } } },
+      ),
+    ).rejects.toThrow("CCTP escrow args do not derive the withdrawal destination")
   })
 
   it("broadcasts an escrow's run through the broadcaster it names", async () => {
