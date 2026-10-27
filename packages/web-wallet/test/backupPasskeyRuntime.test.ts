@@ -108,8 +108,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readBridgeDestination: async () => fakes.tuple,
 }))
 
-const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps, signedChangeFor, sweepFunding } =
-  await import("../src/features/backupPasskey/backupPasskeyRuntime")
+const {
+  backupUserName,
+  buildBackupAddDeps,
+  buildBackupFlowDeps,
+  depositedAmount,
+  signedChangeFor,
+  sweepFunding,
+} = await import("../src/features/backupPasskey/backupPasskeyRuntime")
 const { maybeRefuelFpc } = await import("../src/features/fees/fpcRefuel")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
@@ -202,6 +208,11 @@ describe("sweepFunding", () => {
   it("is what the deposit address holds once the funding is withdrawn: the live amount before a plan, the saved one after", () => {
     expect(sweepFunding(live(), undefined)).toBe(7n + 3n + 150n)
     expect(sweepFunding(live(), "175")).toBe(160n)
+  })
+
+  it("keeps for the plan what reaches the deposit address, without the withdrawal's charges", () => {
+    expect(depositedAmount(live(), 175n)).toBe(160n)
+    expect(depositedAmount(live({ proverTip: 4n }), 175n)).toBe(156n)
   })
 
   it("refuses a saved funding the route's current charges no longer leave sweepable", () => {

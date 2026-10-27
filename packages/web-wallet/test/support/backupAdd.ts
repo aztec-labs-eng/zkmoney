@@ -135,6 +135,7 @@ export const storedRotation = (over: Partial<BackupRotationStored> = {}): Backup
 export const PLAN = {
   address: TWO_KEY,
   fundingAmount: (2n * DAI).toString(),
+  deposited: ((18n * DAI) / 10n).toString(),
   credited: ((14n * DAI) / 10n).toString(),
   approvals: 1,
   moves: 2,

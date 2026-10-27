@@ -59,6 +59,11 @@ export interface BackupRotationPlan {
   address: string
   /** Atomic token units, as decimal strings. */
   fundingAmount: string
+  /**
+   * What reaches the deposit address: the funding less the withdrawal's own charges. The recovery
+   * card shows this, not the funding, which never all lands. A record without it shows no amount.
+   */
+  deposited?: string
   credited: string
   /** Prompts now, then prompts to move the balance. */
   approvals: number
@@ -383,6 +388,7 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     isObj(v) &&
     isStr(v.address) &&
     isDecimal(v.fundingAmount) &&
+    optional(v.deposited, isDecimal) &&
     isDecimal(v.credited) &&
     isNum(v.approvals) &&
     isNum(v.moves)

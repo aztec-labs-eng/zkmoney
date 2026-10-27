@@ -730,6 +730,8 @@ describe("BackupPasskeyPanel", () => {
     await untilText("Adding this backup stopped.")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
     expect(badge()).toBe("Needs recovery")
+    // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
+    expect(row("Funding")).toBe("1.80 DAI")
     await click("Recover funds")
     expect(made.deps.strandedDeposit).toHaveBeenCalledTimes(1)
     await click("Recover 1.4 DAI")
@@ -789,6 +791,21 @@ describe("BackupPasskeyPanel", () => {
     })
     await untilPhase(made.store, "recovered")
     expect((await made.store.get(OWNER))?.phase).toBe("recovered")
+  })
+
+  it("shows no funding amount for a plan that does not say what reached the address", async () => {
+    await mount(
+      signedRecord({
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        plan: { ...PLAN, deposited: undefined },
+        ...sent(5, { outcome: "mined" }),
+      }),
+      { world: { balance: 1400n } },
+    )
+    await untilText("Adding this backup stopped.")
+    expect(row("Funding")).toBeUndefined()
   })
 
   it("says why the recovery cannot open, in the recovery's own words", async () => {

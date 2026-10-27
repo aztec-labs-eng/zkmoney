@@ -103,6 +103,12 @@ export function backupUserName(handle: string | undefined, owner: Address): stri
   return handle || `${owner.slice(0, 6)}…${owner.slice(-4)}`
 }
 
+/** What the deposit address holds once a withdrawal of `withdrawn` is released, after its charges. */
+export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint {
+  const b = live.breakdown
+  return withdrawn - b.withdrawalFee - b.proverTip - b.relayerTip
+}
+
 /**
  * What the deposit address holds once the funding is released: the withdrawal of `saved` (the live
  * amount before a plan is saved) less the withdrawal's current charges. Undefined once that no longer
@@ -110,8 +116,7 @@ export function backupUserName(handle: string | undefined, owner: Address): stri
  */
 export function sweepFunding(live: FundingAmount, saved: string | undefined): bigint | undefined {
   const b = live.breakdown
-  const withdrawn = saved === undefined ? live.amount : BigInt(saved)
-  const held = withdrawn - b.withdrawalFee - b.proverTip - b.relayerTip
+  const held = depositedAmount(live, saved === undefined ? live.amount : BigInt(saved))
   return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
 }
 
@@ -508,6 +513,7 @@ export async function buildBackupFlowDeps(input: {
         plan: {
           address: recipient.toString(),
           fundingAmount: funding.amount.toString(),
+          deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
           approvals: 1,
           moves: planMove(shape, cap, unreadDeposits(shape)).m,

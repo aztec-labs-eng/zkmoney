@@ -306,9 +306,9 @@ function RecoveryCard({
       </div>
       <p className="ww-backup__recovery-line">{line}</p>
       <div className="ww-backup__recovery-facts">
-        {record.plan && (
+        {record.plan?.deposited && (
           <DepositFact label={recoveryCopy.funding}>
-            <b>{formatDai(BigInt(record.plan.fundingAmount))}</b>
+            <b>{formatDai(BigInt(record.plan.deposited))}</b>
           </DepositFact>
         )}
         {recovery ? (
