@@ -29,6 +29,7 @@ const ready: State = {
   depositOwed: false,
   railPending: false,
   upgrade: "none",
+  rerootPending: false,
   current: false,
   locked: false,
   lockChecked: true,
@@ -131,6 +132,15 @@ describe("whether an action may start", () => {
     }
     for (const action of ["deposit", "receive", "requests", "savings", "claim"] as const)
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
+  })
+
+  it("holds a new link, and nothing else, while a backup passkey add has yet to switch the account", () => {
+    const adding = { ...ready, rerootPending: true }
+    expect(actionVerdict("link", adding)).toBe("backup")
+    for (const action of ACTIONS.filter((a) => a !== "link"))
+      expect(actionVerdict(action, adding)).toBe("open")
+    expect(actionVerdict("link", { ...adding, upgrade: "offered" })).toBe("upgrade")
+    expect(actionVerdict("link", { ...adding, demo: true })).toBe("open")
   })
 
   it("pauses only the actions that spend through the sponsor while a balance moves", () => {

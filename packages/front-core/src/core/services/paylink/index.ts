@@ -13,7 +13,9 @@ export { paylinkRowView } from "./paylinkRowView"
 export {
   canCancelAt,
   creatorLinkAction,
+  isOpenCreatorLink,
   isOtherRollupLink,
+  linkMadeBy,
   paylinkStatusIsUnspent,
   type CreatorLinkAction,
 } from "./creatorLinkAction"
@@ -60,4 +62,4 @@ export {
 export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"
 export { paylinkIdentity } from "./paylinkIdentity"
 export { rebuildPaylinks } from "./paylinkRescan"
-export type { PaylinkRescanDeps } from "./paylinkRescan"
+export type { PaylinkRescanDeps, PaylinkRescanResult } from "./paylinkRescan"

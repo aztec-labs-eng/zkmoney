@@ -441,6 +441,32 @@ describe("selectFeed", () => {
     expect(view("0xnew")?.canShare).toBe(false)
   })
 
+  it("offers a link's recovery only to the account that made it", () => {
+    const nowSec = NOW / 1000
+    const link = tx({
+      action: "Pay To Email",
+      emailPaymentAction: "Pay To Email",
+      flavor: "direct",
+      txHash: "0xp",
+      paylink: "https://l/#x",
+      fallbackSecret: "0xf",
+      obsidionAccountAddress: "0xone",
+      fromClaimable: 0,
+      untilClaimable: nowSec + 86_400,
+      refundableUntil: nowSec + 3_600,
+    } as never)
+    const offer = (account: string) =>
+      (
+        feedOf({ rows: [link] }, { chainNowSec: nowSec, account }).items[0] as Extract<
+          FeedItem,
+          { kind: "tx" }
+        >
+      ).creatorAction
+    expect(offer("0xONE")).toBe("cancel")
+    // A backup passkey add moves the wallet onto a new account; the escrow refunds only its maker.
+    expect(offer("0xtwo")).toBeUndefined()
+  })
+
   it("lists an old-version withdrawal, pending while it sends", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({

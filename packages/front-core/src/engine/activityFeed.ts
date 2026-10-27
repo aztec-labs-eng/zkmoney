@@ -115,6 +115,8 @@ export interface FeedContext {
   chainNowSec?: number
   /** The active rollup's network: a link made on another is retired here. */
   activeNetworkId?: string
+  /** The session's account: a link another account made offers no creator recovery. */
+  account?: string
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   sharePrice?: bigint
@@ -320,7 +322,7 @@ function txItems(
   requests: readonly PaymentRequest[],
   directory: TxContactDirectory,
   sources: Pick<FeedSources, "refunding" | "now">,
-  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId">,
+  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
   // A receive that paid a request link shows as the paid link.
@@ -348,7 +350,11 @@ function txItems(
             linkStatus,
             offer:
               linkStatus && chainNowSec != null
-                ? creatorLinkAction(link, { nowSec: chainNowSec, liveStatus: linkStatus })
+                ? creatorLinkAction(link, {
+                    nowSec: chainNowSec,
+                    liveStatus: linkStatus,
+                    account: ctx.account,
+                  })
                 : null,
             refundStatus,
             refundStarting: sources.refunding.has(link.payToEmailSecret ?? ""),
