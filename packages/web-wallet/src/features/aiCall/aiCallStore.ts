@@ -4,11 +4,10 @@
  * is written before the burn is sent.
  */
 import type { Hex } from "viem"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 export interface AiCallEntry {
   operationId: string
-  /** The L2 account that sent the burn. */
-  account: string
   /** The `CallExecutor` the burn paid. A redeploy replaces the sandbox executor. */
   executor: Hex
   createdAt: number
@@ -27,31 +26,31 @@ export interface AiCallEntry {
   claimed?: boolean
 }
 
-const KEY = "zkm.aiCall.entries.v1"
+const KEY = "aiCall.entries.v1"
 
-function read(): AiCallEntry[] {
-  try {
-    const raw = window.localStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as AiCallEntry[]) : []
-  } catch {
-    return []
-  }
+async function read(): Promise<AiCallEntry[]> {
+  const raw = await webStorage.getItem(KEY)
+  return raw ? (JSON.parse(raw) as AiCallEntry[]) : []
 }
 
-function write(entries: AiCallEntry[]): void {
-  window.localStorage.setItem(KEY, JSON.stringify(entries))
+async function write(entries: AiCallEntry[]): Promise<void> {
+  await webStorage.setItem(KEY, JSON.stringify(entries))
   listeners.forEach((listener) => listener())
 }
 
 const listeners = new Set<() => void>()
 
+/** Lives in the active account's wallet database, so each account sees only its own entries. */
 export const aiCallStore = {
-  list: (): AiCallEntry[] => read().sort((a, b) => b.createdAt - a.createdAt),
-  put(entry: AiCallEntry): void {
-    write([...read().filter((e) => e.operationId !== entry.operationId), entry])
+  list: async (): Promise<AiCallEntry[]> =>
+    (await read()).sort((a, b) => b.createdAt - a.createdAt),
+  async put(entry: AiCallEntry): Promise<void> {
+    await write([...(await read()).filter((e) => e.operationId !== entry.operationId), entry])
   },
-  patch(operationId: string, fields: Partial<AiCallEntry>): void {
-    write(read().map((e) => (e.operationId === operationId ? { ...e, ...fields } : e)))
+  async patch(operationId: string, fields: Partial<AiCallEntry>): Promise<void> {
+    await write(
+      (await read()).map((e) => (e.operationId === operationId ? { ...e, ...fields } : e)),
+    )
   },
   subscribe(listener: () => void): () => void {
     listeners.add(listener)

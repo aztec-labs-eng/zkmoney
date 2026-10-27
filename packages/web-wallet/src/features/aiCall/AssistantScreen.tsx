@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -490,10 +490,22 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function useAiCallEntries(): AiCallEntry[] {
-  const snapshot = useSyncExternalStore(aiCallStore.subscribe, () =>
-    JSON.stringify(aiCallStore.list()),
-  )
-  return useMemo(() => JSON.parse(snapshot) as AiCallEntry[], [snapshot])
+  const [entries, setEntries] = useState<AiCallEntry[]>([])
+  useEffect(() => {
+    let live = true
+    const load = () =>
+      void aiCallStore.list().then(
+        (list) => live && setEntries(list),
+        () => {},
+      )
+    load()
+    const unsubscribe = aiCallStore.subscribe(load)
+    return () => {
+      live = false
+      unsubscribe()
+    }
+  }, [])
+  return entries
 }
 
 function History({
@@ -503,8 +515,7 @@ function History({
   setup: AiCallSetup
   deps: Parameters<typeof claimFallback>[0]
 }) {
-  const account = deps.account.getAddress().toString()
-  const entries = useAiCallEntries().filter((e) => e.account === account)
+  const entries = useAiCallEntries()
   const { records } = useWithdrawals()
   if (entries.length === 0) return null
   return (

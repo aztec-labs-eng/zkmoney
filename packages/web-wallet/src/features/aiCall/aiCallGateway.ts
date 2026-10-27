@@ -158,9 +158,8 @@ export function submitAiCall(
       assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
       const ctx = await burnContext(deps, recipient)
       const { userPayload } = buildCallPayload(payload, submission.executorAmount)
-      aiCallStore.put({
+      await aiCallStore.put({
         operationId: op.operationId,
-        account: deps.account.getAddress().toString(),
         executor: submission.executor,
         createdAt: Date.now(),
         request: submission.request,
@@ -276,5 +275,5 @@ export async function claimFallback(
     recipient: deps.account.getAddress(),
     sharedSecretSalt: Fr.fromHexString(entry.fallbackSalt),
   })
-  aiCallStore.patch(entry.operationId, { claimed: true })
+  await aiCallStore.patch(entry.operationId, { claimed: true })
 }
