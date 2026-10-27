@@ -160,8 +160,8 @@ jobs:
       - name: Smoke test
         run: npm test
 
-  # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
-  # that to a package capability would leave the check unreported and block every unrelated PR.
+  # Report every suite failure, but let a cancelled workflow stop without starting the gate.
+  # Narrowing this to a package capability would leave unrelated PRs without the required check.
   # Unlabelled draft PRs are the one exception: nothing can merge, so nothing needs
   # reporting, and leaving the whole run skipped also keeps deploy-web-wallet's workflow_run
   # gate (`conclusion == 'success'`) from building a preview. Keep this draft test identical
@@ -177,7 +177,7 @@ jobs:
       - desktop-checks
     runs-on: ubuntu-latest
     if: >-
-      always() && (github.event_name != 'pull_request' ||
+      !cancelled() && (github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft'))
     steps:

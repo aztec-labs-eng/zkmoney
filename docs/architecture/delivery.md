@@ -29,6 +29,8 @@ flowchart LR
 
 `ci.yml` runs a planner (`scripts/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`.
 
+Superseded runs are cancelled through GitHub's native concurrency groups. The gate and sandbox cleanup, summaries, and report uploads use `!cancelled()`: they still run after test failures, but skip workflow cancellation so obsolete runs release their concurrency slots sooner. Disposable runners provide process isolation after cancellation. Internal and step timeouts can still leave failure reports; a hard job timeout may prevent uploads.
+
 For infrastructure, `ci-infra.yml` adds:
 
 | Job | Runs when | Does | Credentials |

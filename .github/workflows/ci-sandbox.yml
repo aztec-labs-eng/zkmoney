@@ -212,7 +212,7 @@ jobs:
           --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           pkill -f "npm start" || true
@@ -357,7 +357,7 @@ jobs:
         timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 
       - name: Upload sandbox and suite logs
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: metadata-migration-${{ matrix.mode }}
@@ -545,7 +545,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
@@ -854,8 +854,7 @@ jobs:
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
-      # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
-      # always() artifact upload) — a job-level cancel destroys both.
+      # A step timeout fails without cancelling the job, leaving time to publish its logs.
       - name: Bring up migration sandbox stack
         if: matrix.shard.name == 'migration'
         env:
@@ -869,7 +868,7 @@ jobs:
       # The bb.js CRS cache every bring-up process shares. Listed into the artifact so a CRS
       # failure in servers.log can be read against what was on disk.
       - name: List the CRS cache
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           { ls -la --time-style=full-iso ~/.bb-crs; sha256sum ~/.bb-crs/*; } > /tmp/webwallet-sandbox-logs/bb-crs.log 2>&1 || true
           cat /tmp/webwallet-sandbox-logs/bb-crs.log
@@ -884,12 +883,12 @@ jobs:
 
       - name: Stop sandbox services
         id: sandbox-cleanup
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: pnpm sandbox:down
 
       - name: Publish shared E2E summary
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         run: |
           summary="$E2E_RESULTS_DIR/$E2E_RUN_KEY/summary.md"
           if [[ -f "$summary" ]]; then
@@ -898,12 +897,10 @@ jobs:
             echo "Shared E2E produced no summary." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
-      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       # continue-on-error: the report is diagnostic. When the account's artifact storage quota is
       # full, CreateArtifact fails; that must not fail a shard whose tests passed.
       - name: Upload Playwright report + sandbox logs
-        if: always()
+        if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -916,7 +913,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload shared suite reports
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shared-e2e-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
