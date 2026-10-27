@@ -36,8 +36,8 @@ Two facts follow. First, every web-wallet change pays about 25 minutes for 32 su
 
 | Tier | When | Web E2E | Metadata migration |
 | --- | --- | --- | --- |
-| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. | `bootstrap` and `settlement` |
-| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | Every mode, adding `frozen-source`, `two-rollup-frozen` and `v5-frozen` |
+| `pr` | `pull_request`, and `ci-draft` dispatches | The canary suites, plus every suite whose spec file the diff changes. | `settlement` |
+| `full` | push to `main`/`alpha`/`next`/`v6`, `merge_group`, the nightly run, manual dispatch, a PR labeled `ci-full` | The complete inventory: ordinary, expiry and migration. | Every mode, adding `two-rollup-frozen` and `v5-frozen` |
 
 Only these two suites change between tiers. Package tasks, Postgres, SDK sandbox, FPC and front-core anvil keep their existing graph selection in both tiers. Every environment suite, metadata migration included, still runs only when the diff reaches its `@obsidion/ci-*` owner.
 
@@ -95,7 +95,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | Merge queue | Add the `merge_group` trigger now. Enable the queue on `next` once the full tier is green on most nightly runs for two weeks. | The trigger is inert until the queue exists. Then the queue makes the full tier a merge gate without another CI change. |
 | Canary set | Keep `onboarding-claim` and `bridge-deposit`. | They are the manifest's existing canaries and cover onboarding and the bridge. |
 | Auto-full paths | Whole-graph plans, E2E infrastructure, the Oxide pin. | Each one changes what every suite runs on. |
-| Metadata modes on PRs | `bootstrap` and `settlement`. The source variants run after merge. | `frozen-source` alone adds about four minutes to most front-core PRs. A PR that changes the migration path can use `ci-full`. |
+| Metadata modes on PRs | `settlement`. The source variants run after merge. | `frozen-source` alone adds about four minutes to most front-core PRs. A PR that changes the migration path can use `ci-full`. |
 | Recovery target | One working day. | Short enough that a red `next` does not mask a second regression. |
 
 ## Stack
@@ -104,7 +104,7 @@ These choices change what protects `next`. Each has a recommendation, and the st
 | --- | --- | --- |
 | 1 | Add the `pr`/`full` tier, smoke matrix, changed-suite selection, `ci-full` label, `merge_group` trigger and this document. | Push and dispatch runs keep the complete inventory. |
 | 2 | Add the nightly full run on `next` and `v6` without the Noir package store, and the `ci-full-red` issue. | It adds coverage and reporting. It removes nothing. |
-| 3 | Run two metadata-migration modes on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
+| 3 | Run only the settlement metadata-migration mode on the PR tier, and apply the full-tier fallback to the whole tier. | Push, nightly and dispatch runs keep every mode. |
 
 Throwaway PRs on top of the stack measure each diff class against the baseline above. The [results](#measured-impact) section records them.
 
