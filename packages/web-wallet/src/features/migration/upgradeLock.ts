@@ -19,7 +19,10 @@ export type UpgradeLock =
 
 const lockKey = (account: string) => `webwallet.upgradeLock/${account.toLowerCase()}`
 const versionKey = (account: string) => `webwallet.version/${account.toLowerCase()}`
+const createdKey = (account: string) => `webwallet.createdOn/${account.toLowerCase()}`
 const pinned = () => getConfig().oxideProfile.portal.toLowerCase()
+const sourceReadKey = (account: string, source: string) =>
+  `webwallet.retiredSourceRead/${pinned()}/${source.toLowerCase()}/${account.toLowerCase()}`
 const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
@@ -111,7 +114,26 @@ async function unfinishedRun(account: string): Promise<boolean> {
 export function markCreatedHere(account: string): void {
   if (upgradeLock(account).state !== "pending") return
   walletStorage.setItem(versionKey(account), pinned())
+  walletStorage.setItem(createdKey(account), pinned())
   changed()
+}
+
+/**
+ * Whether the account has nothing left to read on `source`, a deployment on another rollup: it was
+ * made here, or it is current here and a complete read found `source` frozen and empty.
+ */
+export function retiredSourceSettled(account: string, source: string): boolean {
+  if (walletStorage.getItem(createdKey(account)) === pinned()) return true
+  return (
+    upgradeLock(account).state === "released" &&
+    walletStorage.getItem(sourceReadKey(account, source)) === "1"
+  )
+}
+
+/** A complete read found `source` frozen and empty, with its history in. Kept only once the account is current. */
+export function markRetiredSourceSettled(account: string, source: string): void {
+  if (upgradeLock(account).state !== "released") return
+  walletStorage.setItem(sourceReadKey(account, source), "1")
 }
 
 /**

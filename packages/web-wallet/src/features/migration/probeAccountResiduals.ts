@@ -46,6 +46,7 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
+import { markRetiredSourceSettled, retiredSourceSettled } from "./upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
@@ -167,11 +168,17 @@ export async function probeAccountResiduals(
       { tuple, symbol: symbolOf(tuple) },
     ]),
   )
-  const readable = await Promise.all(listed.map((tuple) => isReadableSource(current, tuple)))
-  const historic = listed.filter((_, i) => readable[i])
-  const awaiting = listed.filter((_, i) => !readable[i])
+  const accountId = account.getAddress().toString()
+  const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
+  // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
+  const reading = listed.filter(
+    (tuple) => !offRollup(tuple) || !retiredSourceSettled(accountId, tuple.portal),
+  )
+  const readable = await Promise.all(reading.map((tuple) => isReadableSource(current, tuple)))
+  const historic = reading.filter((_, i) => readable[i])
+  const awaiting = reading.filter((_, i) => !readable[i])
   if (historic.length === 0 && awaiting.length === 0) {
-    console.info("[migration] no historic deployments in manifest")
+    console.info("[migration] no historic deployments to read")
     return {
       current,
       historic,
@@ -280,16 +287,19 @@ export async function probeAccountResiduals(
   // The account's history on a frozen wallet-token source of another generation: that generation's
   // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
   // Once that and this browser's retired rows are in, the links the upgrade refunded are marked.
+  // Each pass answers whether the source's history is in and its links were checked.
+  const passes = new Map<string, Promise<boolean>>()
   for (const tuple of historic) {
     if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
-    void chainFor(tuple)
+    const pass = chainFor(tuple)
       .then(async (chain) => {
-        if (chain.kind !== "generation") return
+        if (chain.kind !== "generation") return true
         const { session } = chain
+        const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+          session.rollupAddress
+        }/${tuple.l2Token.toLowerCase()}`
         const replay = importHistoricActivityOnce({
-          key: `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
-            session.rollupAddress
-          }/${tuple.l2Token.toLowerCase()}`,
+          key,
           read: async () =>
             retiredDatabaseOf(
               tuple.rollupVersion,
@@ -312,10 +322,13 @@ export async function probeAccountResiduals(
         // Its boot stage reports a failed import of this browser's databases.
         await Promise.allSettled([replay, importHistoricActivityOnce()])
         await markRefundedSourceLinks({ session, tuple, current, storageId })
+        return getActiveStorageId() === storageId && (await webStorage.getItem(key)) !== null
       })
-      .catch((error) =>
-        console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error),
-      )
+      .catch((error) => {
+        console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error)
+        return false
+      })
+    passes.set(tuple.portal.toLowerCase(), pass)
   }
   const awaitingFreeze = await Promise.all(
     awaiting.map(async (tuple) => {
@@ -365,6 +378,15 @@ export async function probeAccountResiduals(
       r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
     ),
   )
+  // A frozen source holds nothing new once read empty, so once its pass is in it settles.
+  for (const r of found) {
+    if (!offRollup(r.tuple) || !r.frozen || r.incomplete || r.hasResiduals || r.unverifiedMoves)
+      continue
+    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true)).then((done) => {
+      if (done && getActiveStorageId() === storageId)
+        markRetiredSourceSettled(accountId, r.tuple.portal)
+    })
+  }
   return {
     current,
     historic,

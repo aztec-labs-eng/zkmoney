@@ -24,6 +24,9 @@ const h = vi.hoisted(() => ({
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async () => null),
+  settled: vi.fn((_account: string, _source: string) => false),
+  markSettled: vi.fn(),
+  getItem: vi.fn(async (_key: string): Promise<string | null> => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
@@ -82,7 +85,13 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     },
   }),
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
+  webStorage: { getItem: h.getItem },
+}))
+vi.mock("../src/features/migration/upgradeLock", () => ({
+  retiredSourceSettled: h.settled,
+  markRetiredSourceSettled: h.markSettled,
+}))
 vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
@@ -152,6 +161,8 @@ beforeEach(() => {
   h.savingsTuple.mockResolvedValue(undefined)
   h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
   h.route.mockReturnValue(undefined)
+  h.settled.mockReturnValue(false)
+  h.getItem.mockResolvedValue(null)
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -496,6 +507,75 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     })
     await probeAccountResiduals(wallet, account)
     await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
+  })
+
+  describe("a source on another rollup", () => {
+    const v5 = { ...tuple, rollupVersion: "5" }
+    const empty = {
+      ...lockedSummary,
+      tuple: v5,
+      frozen: true,
+      lockedPaylinks: [],
+      paylinkCandidates: [],
+      incomplete: false,
+      hasResiduals: false,
+    }
+    const replayKey = `imported/0xv5rollup/${v5.l2Token}`
+    beforeEach(() => {
+      h.importOnce.mockImplementation(async () => null)
+      h.detect.mockResolvedValue({ current, historic: [v5], destinations: new Map() })
+      h.sourceChain.mockResolvedValue({
+        kind: "generation",
+        session: { ...session, rollupAddress: "0xv5rollup" },
+      })
+    })
+
+    it("is not read once settled, so nothing of its rollup loads", async () => {
+      h.settled.mockReturnValue(true)
+      const found = await probeAccountResiduals(wallet, account)
+      expect(h.settled).toHaveBeenCalledWith("0xacct", v5.portal)
+      expect(h.isReadableSource).not.toHaveBeenCalled()
+      expect(h.sourceChain).not.toHaveBeenCalled()
+      expect(h.probe).not.toHaveBeenCalled()
+      expect(found).toMatchObject({ historic: [], residuals: [] })
+    })
+
+    it("is read on this rollup whatever its marker says", async () => {
+      h.settled.mockReturnValue(true)
+      h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+      await probeAccountResiduals(wallet, account)
+      expect(h.settled).not.toHaveBeenCalled()
+      expect(h.probe.mock.calls[0]![0].historic).toEqual([tuple])
+    })
+
+    it("settles once a complete read finds it frozen and empty, with its history in", async () => {
+      h.probe.mockResolvedValue([empty])
+      h.getItem.mockImplementation(async (key) => (key === replayKey ? "{}" : null))
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(h.markSettled).toHaveBeenCalledWith("0xacct", v5.portal))
+    })
+
+    it("does not settle while its history replay is missing", async () => {
+      h.probe.mockResolvedValue([empty])
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(h.getItem).toHaveBeenCalledWith(replayKey))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(h.markSettled).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["an incomplete read", { incomplete: true }],
+      ["funds left", { balance: 1n, hasResiduals: true }],
+      ["an unverified Savings move", { unverifiedMoves: 1 }],
+      ["a live portal", { frozen: false }],
+    ])("does not settle after %s", async (_case, over) => {
+      h.probe.mockResolvedValue([{ ...empty, ...over }])
+      h.getItem.mockResolvedValue("{}")
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(h.markSettled).not.toHaveBeenCalled()
+    })
   })
 
   it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {
