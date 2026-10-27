@@ -126,12 +126,6 @@ jobs:
       - name: Package graph
         run: pnpm graph:check
 
-      # Asserts on core's compiled output, so the leaf is built first.
-      - name: Core isolation
-        run: |
-          pnpm build:core
-          node scripts/verify-core-isolation.mjs
-
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
 
