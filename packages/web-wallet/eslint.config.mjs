@@ -69,6 +69,7 @@ export default migrated({
   tests: [
     "test/activityStore.test.ts",
     "test/configNotice.test.tsx",
+    "test/depositTokensReadIntent.test.tsx",
     "test/fixedCents.test.ts",
     "test/notificationsPanel.test.tsx",
     "test/operationSurfaces.test.tsx",
