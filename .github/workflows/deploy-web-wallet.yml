@@ -38,7 +38,7 @@ jobs:
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
     name: Compile contracts
-    runs-on: gantry-aztec-8cpu
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

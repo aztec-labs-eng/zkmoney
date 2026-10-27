@@ -58,7 +58,8 @@ runs:
         AZTEC_VERSION: ${{ inputs.aztec-version }}
       run: |
         v5="$(node -p 'require("./packages/generation-v5/source.json").aztecVersion')"
-        "${HOME}/.aztec/bin/aztec-up" install "${v5}"
+        # The installer expects noirup in ~/.nargo, independent of the dependency cache.
+        env -u NARGO_HOME "${HOME}/.aztec/bin/aztec-up" install "${v5}"
         "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
 
     # The nested v5 checkout needs the same Oxide authentication as the host checkout.

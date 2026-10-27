@@ -200,8 +200,6 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
 - Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
 
-Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
-
 ## 6c. Cut over to a second rollup with the source frozen
 
 Portal A stays frozen on rollup 1 (:8080); B goes on rollup 2 (:8081). The user signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node.
