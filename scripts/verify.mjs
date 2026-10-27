@@ -337,7 +337,10 @@ any dependency build whose dist/ is stale.`)
       }
     }
     const run = await runTask(entry)
-    if (entry.kind === "build") outputTimes.set(entry.package, Date.now())
+    // Only `dist/` output feeds the freshness check, so a build without one invalidates nothing.
+    if (entry.kind === "build" && existsSync(resolve(repoRoot, entry.path, "dist"))) {
+      outputTimes.set(entry.package, Date.now())
+    }
     return { status: run.ok ? "pass" : "fail", ms: run.ms, output: run.output }
   }
   const results = await schedule(tasks, execute, {
