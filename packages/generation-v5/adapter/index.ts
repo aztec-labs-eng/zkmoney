@@ -221,6 +221,7 @@ function session(o: {
     new OxidePortalContract(client as unknown as ViemClient, tuple.portal as Address)
   // After a freeze, only an L1 refund changes what a frozen source can refund. So the session reads
   // each owner's frozen notes from the PXE once and checks their refund nullifiers on L1 at each read.
+  // A fresh read reads the PXE again and replaces the kept result.
   const frozenAnchors = new Map<string, Promise<void>>()
   const frozenNotes = new Map<string, ReturnType<typeof readRefundableFrozenNotes>>()
   const discovered = new Map<string, Promise<FrozenEscrow[]>>()
@@ -246,18 +247,17 @@ function session(o: {
   const readFrozenNotes = async (
     tuple: OxideEnvTuple,
     read: Parameters<typeof readRefundableFrozenNotes>[0],
+    fresh = false,
   ) => {
-    const notes = await memo(
-      frozenNotes,
-      `${read.portal.address}:${read.owner}`.toLowerCase(),
-      async () => {
-        await atFrozenAnchor(tuple)
-        const unrefunded = Object.assign(Object.create(read.portal), {
-          isRefundNullifierSpent: async () => false,
-        }) as OxidePortalContract
-        return readRefundableFrozenNotes({ ...read, portal: unrefunded })
-      },
-    )
+    const key = `${read.portal.address}:${read.owner}`.toLowerCase()
+    if (fresh) frozenNotes.delete(key)
+    const notes = await memo(frozenNotes, key, async () => {
+      await atFrozenAnchor(tuple)
+      const unrefunded = Object.assign(Object.create(read.portal), {
+        isRefundNullifierSpent: async () => false,
+      }) as OxidePortalContract
+      return readRefundableFrozenNotes({ ...read, portal: unrefunded })
+    })
     const refunded = await Promise.all(
       notes.map(({ id }) => read.portal.isRefundNullifierSpent(Fr.fromString(id))),
     )
@@ -266,17 +266,22 @@ function session(o: {
   const readFrozenEscrowNotes = async (
     tuple: OxideEnvTuple,
     read: Parameters<typeof readRefundableEscrowNotes>[0],
+    fresh = false,
   ) =>
     (
       await Promise.all(
         read.escrows.map(async (escrow) => {
           const owner = escrow.owner.address
-          const notes = await readFrozenNotes(tuple, {
-            ...read,
-            owner,
-            resolveSpendMetadata: escrow.resolveSpendMetadata,
-            simulateOptions: { from: NO_FROM, additionalScopes: [owner] },
-          })
+          const notes = await readFrozenNotes(
+            tuple,
+            {
+              ...read,
+              owner,
+              resolveSpendMetadata: escrow.resolveSpendMetadata,
+              simulateOptions: { from: NO_FROM, additionalScopes: [owner] },
+            },
+            fresh,
+          )
           return notes.map((note) => ({ ...note, escrow }))
         }),
       )
@@ -304,7 +309,7 @@ function session(o: {
   // The account's payment link escrows on a frozen source, found as v5's `sourceFrozenEscrows` finds
   // them. The funding events end at the freeze, so a session finds them once for each set of hints,
   // keyed by every field a hint carries.
-  const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
+  const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows, fresh = false) => {
     const hints = await creatorLinksFromRows((await paylinkRows()) as Transaction[])
     const key = [
       tuple.portal.toLowerCase(),
@@ -317,6 +322,7 @@ function session(o: {
         )
         .sort(),
     ].join("|")
+    if (fresh) discovered.delete(key)
     return memo(discovered, key, async () => {
       await atFrozenAnchor(tuple)
       const tokenService = await TokenService.create(
@@ -778,7 +784,7 @@ function session(o: {
             await account.makeDepositSpendMetadataResolver()
           )(account.getAddress()),
           depositDescriptors,
-          escrows: () => escrows(tuple, paylinkRows),
+          escrows: ({ fresh }) => escrows(tuple, paylinkRows, fresh),
           teeSigner,
           executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
           withdrawalSubsidy: tuple.withdrawalSubsidy
@@ -787,9 +793,10 @@ function session(o: {
           tipRecipient: EthAddress.fromString(tipRecipient),
         }),
         {
-          notes: () =>
-            readFrozenNotes(tuple, { ...read, owner: owner.address, resolveSpendMetadata }),
-          escrowNotes: (escrows) => readFrozenEscrowNotes(tuple, { ...read, escrows }),
+          notes: (fresh) =>
+            readFrozenNotes(tuple, { ...read, owner: owner.address, resolveSpendMetadata }, fresh),
+          escrowNotes: (escrows, fresh) =>
+            readFrozenEscrowNotes(tuple, { ...read, escrows }, fresh),
         },
       )
     },
@@ -857,32 +864,43 @@ function v5ExecutorCall(call: SourceExecutorCall): V5ExecutorCall {
 function plainRuntime(
   runtime: FrozenRefundMigrationRuntime,
   reads: {
-    notes(): ReturnType<typeof readRefundableFrozenNotes>
-    escrowNotes(escrows: FrozenEscrow[]): ReturnType<typeof readRefundableEscrowNotes>
+    notes(fresh: boolean): ReturnType<typeof readRefundableFrozenNotes>
+    escrowNotes(
+      escrows: FrozenEscrow[],
+      fresh: boolean,
+    ): ReturnType<typeof readRefundableEscrowNotes>
   },
 ): SourceRefundRuntime {
   const plainCall = executorCallOf(runtime)
   // The Inbox leaf of each deposit a read classified.
   const leaves = new Map<string, string>()
-  // The runtime's memos live on `runtime`, so a call through any view keeps them.
-  const base: FrozenRefundMigrationRuntime = Object.create(runtime, {
-    notes: { value: () => reads.notes() },
-    escrowNotes: {
-      value: async (fresh = false) => reads.escrowNotes(await runtime["readEscrows"](fresh)),
-    },
-    deposits: {
-      value: async (fresh?: boolean) => {
-        const read = await runtime["deposits"](fresh)
-        for (const { id, descriptor } of read) leaves.set(id, descriptor.messageLeafIndex)
-        return read
+  // The runtime's memos live on `runtime`, so a call through any view keeps them. The runtime's
+  // `notes()` takes no fresh flag, so a fresh `candidates` runs on a view whose reads are fresh.
+  const view = (freshNotes: boolean): FrozenRefundMigrationRuntime =>
+    Object.create(runtime, {
+      notes: { value: () => reads.notes(freshNotes) },
+      escrowNotes: {
+        value: async (fresh = false) =>
+          reads.escrowNotes(await runtime["readEscrows"](fresh), fresh),
       },
-    },
-  })
+      deposits: {
+        value: async (fresh?: boolean) => {
+          const read = await runtime["deposits"](fresh)
+          for (const { id, descriptor } of read) leaves.set(id, descriptor.messageLeafIndex)
+          return read
+        },
+      },
+    })
+  const base = view(false)
+  const freshBase = view(true)
   return {
     identity: runtime.identity,
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
     candidates: async (opts) => {
-      const { waiting, maxBatchAmount, ...read } = await runtime.candidates.call(base, opts)
+      const { waiting, maxBatchAmount, ...read } = await runtime.candidates.call(
+        opts?.fresh ? freshBase : base,
+        opts,
+      )
       return {
         ...read,
         candidates: read.candidates.map((c) => {
