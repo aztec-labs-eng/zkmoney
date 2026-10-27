@@ -5262,11 +5262,11 @@ describe("syncSipaDeposits skipCatchUp", () => {
   })
 
   it("keeps a replaying pass from beginning a catch-up, which it begins without it", async () => {
-    const begin = vi.spyOn(globalEventEmitter, "beginSyncCatchUp")
+    const begin = vi.spyOn(syncCatchUp, "begin")
     try {
       let catchingUp: boolean | undefined
       const refreshBalance = async () => {
-        catchingUp = globalEventEmitter.isSyncCatchingUp()
+        catchingUp = syncCatchUp.status.get()
       }
 
       await syncSipaDeposits({ ...makeDeps().deps, refreshBalance, skipCatchUp: true })
@@ -5289,8 +5289,8 @@ describe("syncSipaDeposits skipCatchUp", () => {
       messageSecret: SECRET_A.toString(),
       recipientL2Address: RECIPIENT_HEX,
     })
-    const outer = globalEventEmitter.beginSyncCatchUp()
-    const begin = vi.spyOn(globalEventEmitter, "beginSyncCatchUp")
+    const outer = syncCatchUp.begin()
+    const begin = vi.spyOn(syncCatchUp, "begin")
     try {
       await syncSipaDeposits({ ...makeDeps(store).deps, skipCatchUp: true })
       expect(begin).not.toHaveBeenCalled()

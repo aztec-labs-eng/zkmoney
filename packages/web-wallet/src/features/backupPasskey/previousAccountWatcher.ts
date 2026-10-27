@@ -20,7 +20,6 @@ import {
   refundOnItsWay,
   resolveOxideIdentity,
   settleStoredChunk,
-  TransactionStorage,
   txOutcome,
   WATCH_CHECK_MS,
   watchCheckDue,
@@ -44,6 +43,7 @@ import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { openedSession } from "../../platform/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
@@ -445,11 +445,14 @@ export class PreviousAccountWatcher {
           sameHex(record.recipientL2Address, address) &&
           recordHoldsMoney(record, previous.row, dust),
       )
-    const refunding = (await TransactionStorage.get(webStorage).getTransactions()).some((row) =>
-      refundOnItsWay(row as PaylinkTransaction, address),
-    )
+    // With no session open, its paylink rows are unread: the check is incomplete.
+    const activity = openedSession.get()?.activity
+    await activity?.ready
+    const refunding = !!activity?.rows
+      .get()
+      .some((row) => refundOnItsWay(row as PaylinkTransaction, address))
     const observation = {
-      completed: passCompleted && balance !== undefined,
+      completed: passCompleted && balance !== undefined && !!activity,
       held: (balance !== undefined && !isDust(balance, dust)) || recordHolds || refunding,
       inFlight: !!this.running,
     }

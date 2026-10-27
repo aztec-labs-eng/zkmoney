@@ -12,7 +12,6 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   PreviousAccountWatchStore,
-  TRANSACTIONS_STORAGE_KEY,
   WATCH_TAPER_MS,
   WATCH_WINDOW_MS,
   type PreviousAccountWatch,
@@ -64,6 +63,9 @@ const h = vi.hoisted(() => {
     refuel: vi.fn(),
     l2TokenService: vi.fn(),
     feeTuple: {} as Record<string, string>,
+    /** The open session's activity rows; none open while `noSession`. */
+    rows: [] as unknown[],
+    noSession: false,
     /** Manifest reads left to fail. */
     tupleFailures: 0,
     pinnedTuple: {} as Record<string, string>,
@@ -72,6 +74,13 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
+vi.mock("../src/platform/session", () => ({
+  openedSession: {
+    get: () =>
+      h.noSession ? null : { activity: { ready: Promise.resolve(), rows: { get: () => h.rows } } },
+    subscribe: () => () => {},
+  },
+}))
 vi.mock("../src/platform/storage/WebStorageAdapter", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/storage/WebStorageAdapter")>()),
   webStorage: h.storage,
@@ -284,6 +293,8 @@ beforeEach(() => {
     l2Token: `0x${"01".repeat(32)}`,
   }
   h.pinnedTuple = { ...h.feeTuple }
+  h.rows = []
+  h.noSession = false
   h.tupleFailures = 0
   h.auth = {
     sessionKeys: async () =>
@@ -607,28 +618,37 @@ describe("the previous account's passes", () => {
 
   it("keeps the watch open past its window while a refund of a link the previous account made is on its way", async () => {
     await seed({ watchUntilMs: T0 - 1 })
-    await h.storage.setItem(
-      TRANSACTIONS_STORAGE_KEY,
-      JSON.stringify([
-        {
-          kind: "paylink",
-          action: PaylinkActionEnum.PAY,
-          emailPaymentAction: PaylinkActionEnum.PAY,
-          flavor: "direct",
-          status: "success",
-          txHash: `0x${"45".repeat(32)}`,
-          timestamp: 1,
-          obsidionAccountAddress: PREVIOUS_KEY,
-          refundTxHash: `0x${"44".repeat(32)}`,
-          isRefunded: false,
-        },
-      ]),
-    )
+    h.rows = [
+      {
+        kind: "paylink",
+        action: PaylinkActionEnum.PAY,
+        emailPaymentAction: PaylinkActionEnum.PAY,
+        flavor: "direct",
+        status: "success",
+        txHash: `0x${"45".repeat(32)}`,
+        timestamp: 1,
+        obsidionAccountAddress: PREVIOUS_KEY,
+        refundTxHash: `0x${"44".repeat(32)}`,
+        isRefunded: false,
+      },
+    ]
     const pxe = fakeWallet()
     signIn(ROOT)
     getPreviousAccountWatcher().start(pxe.wallet)
 
     await vi.waitFor(async () => expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS))
+    expect((await watchOf())?.closed).toBeUndefined()
+  })
+
+  it("keeps the watch open past its window while no session's paylink rows can be read", async () => {
+    await seed({ watchUntilMs: T0 - 1 })
+    h.noSession = true
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    getPreviousAccountWatcher().start(pxe.wallet)
+
+    await vi.waitFor(() => expect(h.tokenService.getBalance).toHaveBeenCalled())
+    await idle()
     expect((await watchOf())?.closed).toBeUndefined()
   })
 
