@@ -4,8 +4,9 @@
  * gas maths stays oxide's.
  *
  * The source must value the token as the relayer does on that path, or the tip misses its floor. Oxide's relayer
- * values every L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), so L1 operation tips are
- * priced at `PAR_TIP_TOKEN` only. A prover claim is valued at the relayer's price oracle's rate.
+ * values an L1 operation's payout at one USD per whole token, so dollar tips are priced at `PAR_TIP_TOKEN`. A token
+ * the relayer is configured to price with a USD price contract, such as gold with its `GoldUsdPrice`, is priced with
+ * that contract. A prover claim is valued at the relayer's price oracle's rate.
  */
 import {
   ETH_USD_FEED_DECIMALS,
@@ -35,6 +36,8 @@ export type TipTokenPrice =
    * refuses an older answer.
    */
   | { kind: "feed"; feed: Address; decimals: number }
+  /** A USD price contract, such as oxide's `GoldUsdPrice`, whose `usdPerToken()` has 18 decimals. */
+  | { kind: "usdPrice"; contract: Address; decimals: number }
 
 /** An 18-dec dollar token such as DAI; what the relayer assumes for every L1 operation payout. */
 export const PAR_TIP_TOKEN: TipTokenPrice = { kind: "fixed", price: PAR_TOKEN_PRICE }
@@ -58,6 +61,19 @@ const FEED_DECIMALS_ABI = [
     stateMutability: "view",
     inputs: [],
     outputs: [{ type: "uint8" }],
+  },
+] as const
+
+const USD_PER_TOKEN_ABI = [
+  {
+    type: "function",
+    name: "usdPerToken",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      { name: "usd", type: "uint256" },
+      { name: "updatedAt", type: "uint256" },
+    ],
   },
 ] as const
 
@@ -85,6 +101,14 @@ export async function readTokenPrice(
           `price feed ${token.feed} answers with ${feedDecimals} decimals, not ${ETH_USD_FEED_DECIMALS}`,
         )
       return { usdPerToken: answer * FEED_TO_USD, decimals: token.decimals }
+    }
+    case "usdPrice": {
+      const [usdPerToken] = await client.readContract({
+        address: token.contract,
+        abi: USD_PER_TOKEN_ABI,
+        functionName: "usdPerToken",
+      })
+      return { usdPerToken, decimals: token.decimals }
     }
   }
 }

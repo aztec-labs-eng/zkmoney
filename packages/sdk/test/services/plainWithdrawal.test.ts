@@ -132,6 +132,10 @@ describe("plainUserPayload", () => {
     expect(payload.recipient.equals(recipient)).toBe(true)
     expect(payload.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
   })
+
+  it("offers a tip the caller priced, such as a gold release's", () => {
+    expect(decodePlainWithdrawalPayload(plainUserPayload(recipient, 7_500n)).relayerTip).toBe(7_500n)
+  })
 })
 
 describe("planPayout", () => {
@@ -153,6 +157,11 @@ describe("planPayout", () => {
     expect(planned.broadcasts).toEqual([])
     expect(planned.memo).toEqual(Buffer.alloc(0))
     expect(f.calls).toEqual([])
+  })
+
+  it("commits the plain burn to the relayer tip its options name", async () => {
+    const planned = await planPayout(wallet, service, token, burn, { ...options, relayerTip: 7_500n })
+    expect(planned.userPayload).toEqual(plainUserPayload(recipient, 7_500n))
   })
 
   it("pays the swap escrow and broadcasts only the escrow's swap", async () => {

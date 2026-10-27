@@ -44,6 +44,11 @@ export interface WithdrawalOptions {
   tuple?: WithdrawalDeployment
   /** Reads the executor's fee, and a swap factory, which must confirm the escrow before the burn is planned. */
   l1: Pick<PublicClient, "readContract">
+  /**
+   * What a plain burn's user payload offers the relayer that releases it; absent, `WITHDRAW_RELAYER_TIP`. A token that
+   * is not worth one USD, such as gold, prices its own tip.
+   */
+  relayerTip?: bigint
   /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
   swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
   /**
@@ -83,9 +88,12 @@ export interface PlannedWithdrawal
   operation: WithdrawOperation
 }
 
-/** The user payload a wallet burn to `recipient` commits to; it offers `WITHDRAW_RELAYER_TIP`. */
-export function plainUserPayload(recipient: EthAddress): Buffer {
-  return encodePlainWithdrawalPayload({ recipient, relayerTip: WITHDRAW_RELAYER_TIP })
+/** The user payload a wallet burn to `recipient` commits to; it offers `WITHDRAW_RELAYER_TIP` by default. */
+export function plainUserPayload(
+  recipient: EthAddress,
+  relayerTip: bigint = WITHDRAW_RELAYER_TIP,
+): Buffer {
+  return encodePlainWithdrawalPayload({ recipient, relayerTip })
 }
 
 /** What a burn moves: `proverTip` defaults to zero. */
@@ -153,7 +161,7 @@ export async function planPayout(
   if (!options.swap) {
     return {
       plainWithdrawal,
-      userPayload: plainUserPayload(burn.recipient),
+      userPayload: plainUserPayload(burn.recipient, options.relayerTip),
       finalizationRequest,
       memo: Buffer.alloc(0),
       broadcasts: [],
