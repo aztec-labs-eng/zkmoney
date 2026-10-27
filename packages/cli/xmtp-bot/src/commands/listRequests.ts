@@ -1,5 +1,4 @@
 import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
-import { loadRecords } from "@obsidion/front-core/dist/engine/persistentStore.js"
 import type { RequestDirection, RequestStatus } from "@obsidion/front-core/dist/engine/requests.js"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
@@ -22,17 +21,9 @@ export interface ListRequestsOptions {
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const activity = createActivity({ db: storage.db, networkId: () => undefined })
-  const { requests, paying } = botRequests(storage.db, activity)
-  // Watched while it reads, so the view resolves over the read requests and payments.
-  const off = requests.view.subscribe(() => {})
-  await loadRecords(paying)
-  await new Promise<void>((resolve) => {
-    const check = () => requests.loaded.get() && (stop(), resolve())
-    const stop = requests.loaded.subscribe(check)
-    check()
-  })
-  let rows = [...requests.view.get()]
-  off()
+  const { requests } = botRequests(storage.db, activity)
+  // The requests with their payments read; a failed read throws, and the CLI prints it.
+  let rows = [...(await requests.all())]
 
   if (opts.status) rows = rows.filter((r) => r.status === opts.status)
   if (opts.direction) rows = rows.filter((r) => r.direction === opts.direction)
