@@ -137,10 +137,11 @@ async function migrateFlow(
       startTime: Date.now(),
       deployment,
     },
-    burn: async () => {
+    burn: async (_record, onTxHash) => {
       const exit = await migration.burn(prepared, {
         account: params.account,
         operationId: op.operationId,
+        onTxHash,
         // Selects the retired FPC whose policy pins the historic token. Built lazily — the
         // subscribe leg is per-FPC.
         sponsor: () =>
