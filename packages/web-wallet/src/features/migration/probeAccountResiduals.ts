@@ -141,10 +141,9 @@ export async function probeAccountResiduals(
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
   const storageId = getActiveStorageId()
+  // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
-    // Under-report; next boot retries.
-    console.warn("[migration] another generation's manifest failed to load:", error)
-    return []
+    throw new ManifestUnavailableError(error)
   })
   const savings = await getSavingsTuple(config).catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)

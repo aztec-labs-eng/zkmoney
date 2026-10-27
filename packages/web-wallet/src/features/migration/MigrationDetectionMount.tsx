@@ -478,7 +478,9 @@ export function MigrationDetectionMount() {
     () => {},
   )
   useEffect(() => {
+    // A follower needs both services, so the saved runs are read only once it can start.
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
+    if (!contractService || !tokenService) return
     let cancelled = false
     const observing = new AbortController()
     const followed = new Set<string>()
@@ -489,7 +491,6 @@ export function MigrationDetectionMount() {
     // unless it is not `shown`, is the run the dialog shows. Either asks for the dialog only if it
     // stops for the user.
     const follow = async (source: OxideEnvTuple, promptless: boolean, shown = promptless) => {
-      if (!contractService || !tokenService) return
       const portal = source.portal.toLowerCase()
       if (followed.has(portal)) return
       followed.add(portal)
@@ -2011,6 +2012,8 @@ export function MigrationDetectionMount() {
     !offer &&
     !holding &&
     (state === "none" || state === "checking" || (residualsAsked && state !== "failed"))
+  // A saved run may still hold funds the scan no longer sees.
+  const runsUnread = !recordChecked && !resumeSource
   const retryChecks = () => {
     setCheckFailed(false)
     setChecks((n) => n + 1)
@@ -2045,7 +2048,7 @@ export function MigrationDetectionMount() {
               ))}
             </ul>
           )}
-          {!scanComplete ? (
+          {!scanComplete || runsUnread ? (
             <p className="ww-migration__lead">Still checking your funds on an old version.</p>
           ) : (
             !stuck.length && (
