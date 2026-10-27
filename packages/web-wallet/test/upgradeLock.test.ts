@@ -15,6 +15,7 @@ const {
   markNewAccountHere,
   recordRetiredSourceRead,
   releaseUpgradeLock,
+  retiredSourceCandidate,
   retiredSourceSettled,
   upgradeLock,
   useUpgradeLock,
@@ -122,47 +123,56 @@ describe("the upgrade lock", () => {
 })
 
 describe("a source on another rollup", () => {
-  const empty = (head: bigint, finalized: bigint) => ({ empty: true as const, head, finalized })
+  const tip = (number: bigint) => ({ number, hash: `0x${number.toString(16)}` })
+  const empty = (number: bigint, priorFinal: boolean) => ({
+    empty: true as const,
+    tip: tip(number),
+    priorFinal,
+  })
 
   it("settles only once the account is current here", async () => {
     await acquireUpgradeLock(ACCOUNT, 7n)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, 30n))
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, 150n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, false))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
 
     await releaseUpgradeLock(ACCOUNT)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(300n, 230n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(300n, false))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(400n, 300n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(400n, true))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(true)
     expect(retiredSourceSettled(ACCOUNT, "0x" + "06".repeat(20))).toBe(false)
   })
 
-  it("waits until its first empty read is final", async () => {
+  it("keeps the block that closed its latest empty read until that block is final", async () => {
     await releaseUpgradeLock(ACCOUNT)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, 30n))
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(140n, 99n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, false))
+    expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toEqual(tip(100n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(150n, false))
+    expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toEqual(tip(150n))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
 
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(170n, 100n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(true)
+    expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toBeUndefined()
   })
 
   it("starts over after a read that finds funds again", async () => {
     await releaseUpgradeLock(ACCOUNT)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, 30n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, false))
     recordRetiredSourceRead(ACCOUNT, SOURCE, { empty: false })
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, 150n))
-    expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
+    expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toBeUndefined()
 
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(300n, 200n))
-    expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(true)
+    // No earlier empty read is held, so nothing can be final yet.
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
+    expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
+    expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toEqual(tip(200n))
   })
 
   it("is read again while a new upgrade holds the account", async () => {
     await releaseUpgradeLock(ACCOUNT)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, 30n))
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, 100n))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, false))
+    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
     walletStorage.removeItem(`webwallet.version/${ACCOUNT}`)
     await acquireUpgradeLock(ACCOUNT, 7n)
 

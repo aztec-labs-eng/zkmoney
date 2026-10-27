@@ -46,7 +46,12 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
-import { recordRetiredSourceRead, retiredSourceSettled } from "./upgradeLock"
+import {
+  recordRetiredSourceRead,
+  retiredSourceCandidate,
+  retiredSourceSettled,
+  type L1Tip,
+} from "./upgradeLock"
 import {
   awaitingFreezeResidual,
   countPendingWithdrawals,
@@ -387,10 +392,15 @@ export async function probeAccountResiduals(
       r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
     ),
   )
-  // A frozen source holds nothing new once read empty, so it settles once that read is final.
+  // A frozen source holds nothing new once read empty, so it settles once such a read is final.
   let finalized: Promise<bigint> | undefined
   const finalizedBlock = () =>
     (finalized ??= publicClient.getBlock({ blockTag: "finalized" }).then((block) => block.number))
+  /** Whether `prior` is final and still the chain's block at its height. */
+  const onFinalChain = async (prior: L1Tip | undefined) => {
+    if (!prior || (await finalizedBlock()) < prior.number) return false
+    return (await publicClient.getBlock({ blockNumber: prior.number })).hash === prior.hash
+  }
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
@@ -400,10 +410,12 @@ export async function probeAccountResiduals(
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
       .then(async (done) => {
         if (!done || getActiveStorageId() !== storageId) return
+        // Read once the source's reads are done, so it is past every refund they saw.
+        const tip = await publicClient.getBlock({ blockTag: "latest" })
         recordRetiredSourceRead(accountId, r.tuple.portal, {
           empty: true,
-          head: scanHead,
-          finalized: await finalizedBlock(),
+          tip: { number: tip.number, hash: tip.hash },
+          priorFinal: await onFinalChain(retiredSourceCandidate(accountId, r.tuple.portal)),
         })
       })
       .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))

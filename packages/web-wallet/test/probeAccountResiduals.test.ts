@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   importOnce: vi.fn(async () => null),
   settled: vi.fn((_account: string, _source: string) => false),
   recordRead: vi.fn(),
+  candidate: vi.fn((_account: string, _source: string): unknown => undefined),
+  getBlock: vi.fn(),
   getItem: vi.fn(async (_key: string): Promise<string | null> => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
@@ -72,7 +74,7 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({
     getBlockNumber: async () => 1n,
-    getBlock: async () => ({ number: 0n }),
+    getBlock: h.getBlock,
     readContract: vi.fn(),
   }),
   getOtherManifestSources: h.otherSources,
@@ -96,6 +98,7 @@ vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
 vi.mock("../src/features/migration/upgradeLock", () => ({
   retiredSourceSettled: h.settled,
   recordRetiredSourceRead: h.recordRead,
+  retiredSourceCandidate: h.candidate,
 }))
 vi.mock("../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
@@ -168,6 +171,14 @@ beforeEach(() => {
   h.route.mockReturnValue(undefined)
   h.settled.mockReturnValue(false)
   h.getItem.mockResolvedValue(null)
+  h.candidate.mockReturnValue(undefined)
+  h.getBlock.mockImplementation(async (args: { blockTag?: string; blockNumber?: bigint }) =>
+    args.blockTag === "finalized"
+      ? { number: 6n, hash: "0xfinal" }
+      : args.blockNumber !== undefined
+      ? { number: args.blockNumber, hash: "0xcandidate" }
+      : { number: 9n, hash: "0xtip" },
+  )
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
@@ -562,10 +573,46 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       await vi.waitFor(() =>
         expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, {
           empty: true,
-          head: 1n,
-          finalized: 0n,
+          tip: { number: 9n, hash: "0xtip" },
+          priorFinal: false,
         }),
       )
+    })
+
+    it.each([
+      ["final and still on chain", { number: 5n, hash: "0xcandidate" }, true],
+      ["dropped by a reorg", { number: 5n, hash: "0xreorged" }, false],
+      ["not final yet", { number: 7n, hash: "0xcandidate" }, false],
+    ])(
+      "settles on an empty read only when the earlier read's block is %s",
+      async (_case, candidate, priorFinal) => {
+        h.probe.mockResolvedValue([empty])
+        h.candidate.mockReturnValue(candidate)
+        h.getItem.mockResolvedValue("{}")
+        await probeAccountResiduals(wallet, account)
+        await vi.waitFor(() =>
+          expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, {
+            empty: true,
+            tip: { number: 9n, hash: "0xtip" },
+            priorFinal,
+          }),
+        )
+      },
+    )
+
+    it("takes the tip that closes the read after the source's pass, not before its reads", async () => {
+      const order: string[] = []
+      h.probe.mockResolvedValue([empty])
+      h.getItem.mockResolvedValue("{}")
+      h.markRefundedSourceLinks.mockImplementation(async () => void order.push("links"))
+      const read = h.getBlock.getMockImplementation()!
+      h.getBlock.mockImplementation(async (args) => {
+        if (args.blockTag === "latest") order.push("tip")
+        return read(args)
+      })
+      await probeAccountResiduals(wallet, account)
+      await vi.waitFor(() => expect(h.recordRead).toHaveBeenCalled())
+      expect(order).toEqual(["links", "tip"])
     })
 
     it("does not settle while this browser's databases are not imported", async () => {

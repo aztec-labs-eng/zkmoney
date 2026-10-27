@@ -138,22 +138,41 @@ export function retiredSourceSettled(account: string, source: string): boolean {
   )
 }
 
+/** An L1 block, by number and hash. */
+export interface L1Tip {
+  number: bigint
+  hash: string
+}
+
+/** The L1 tip that closed the account's latest empty read of `source`, while it has not settled. */
+export function retiredSourceCandidate(account: string, source: string): L1Tip | undefined {
+  const raw = walletStorage.getItem(sourceReadKey(account, source))
+  if (raw === null || raw === SETTLED) return undefined
+  const { number, hash } = JSON.parse(raw) as { number: string; hash: string }
+  return { number: BigInt(number), hash }
+}
+
 /**
- * A complete read of `source`, frozen on another rollup, at L1 block `head`. `empty`: nothing left
- * there and its history in. Once the account is current here, the source settles when the first of
- * a row of empty reads is final, so a refund that a reorg drops is read again.
+ * A complete read of `source`, frozen on another rollup. `empty`: nothing left there and its history
+ * in, read up to L1 block `tip`. Once the account is current here, an empty read settles the source
+ * when `priorFinal`: the block that closed the previous empty read is final and still on chain, so
+ * every refund that read saw is final. Otherwise it waits on `tip`; a read that finds funds starts over.
  */
 export function recordRetiredSourceRead(
   account: string,
   source: string,
-  read: { empty: false } | { empty: true; head: bigint; finalized: bigint },
+  read: { empty: false } | { empty: true; tip: L1Tip; priorFinal: boolean },
 ): void {
   const key = sourceReadKey(account, source)
   if (!read.empty) return walletStorage.removeItem(key)
   if (upgradeLock(account).state !== "released") return
-  const since = walletStorage.getItem(key)
-  if (since === null) walletStorage.setItem(key, read.head.toString())
-  else if (since !== SETTLED && read.finalized >= BigInt(since)) walletStorage.setItem(key, SETTLED)
+  const held = walletStorage.getItem(key)
+  if (held === SETTLED) return
+  if (held !== null && read.priorFinal) return walletStorage.setItem(key, SETTLED)
+  walletStorage.setItem(
+    key,
+    JSON.stringify({ number: read.tip.number.toString(), hash: read.tip.hash }),
+  )
 }
 
 /**
