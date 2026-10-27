@@ -14,7 +14,7 @@ import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
   Contact,
   PaylinkTransaction,
-  PaymentRequest,
+  StoredRequest,
   SIPADepositRecord,
   Transaction,
   WithdrawalRecord,
@@ -479,6 +479,7 @@ export function demoTransactions(now: number): Transaction[] {
       timestamp: now - 4 * DAY,
       status: "success",
       txHash: hash("55"),
+      requestId: "req_demo_done",
     },
     {
       action: "receive",
@@ -673,7 +674,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
  * every row: the announce (and the receiver's ingest on the incoming one) carries them alongside the
  * display amount.
  */
-export function demoRequests(now: number, networkId: string): PaymentRequest[] {
+export function demoRequests(now: number, networkId: string): StoredRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [
     {
@@ -827,10 +828,9 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
       amountAtomic: atomic("60"),
       asset: WALLET_TOKEN_SYMBOL,
       direction: "outgoing",
-      status: "fulfilled",
+      status: "pending",
       createdAt: now - 9 * DAY,
       kind: "contact",
-      fulfillmentTxHash: hash("55"),
     },
   ]
 }

@@ -44,13 +44,10 @@ import {
 } from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
-import {
-  canManualRegistrationSweep,
-  manualRegistrationSweep,
-  registrationRecordForSipa,
-} from "../onboarding/registrationSweep"
+import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
+import { manualRegistrationSweep, registrationRecordForSipa } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
-import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
+import { recoverDeposit, type L1ExitStage } from "./sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import {

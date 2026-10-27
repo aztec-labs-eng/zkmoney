@@ -10,7 +10,6 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
-  RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -84,7 +83,7 @@ import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
-import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
+import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
@@ -157,8 +156,6 @@ function createAppServices(node: AztecNode) {
   // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
   // Registry's log, so it is seeded here purely so later get() calls need no adapter.
   NameClaimStore.get(storageAdapter)
-  // P2P payment requests — the receiver writes and the request UI observe the same instance.
-  RequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,
