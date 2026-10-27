@@ -16,7 +16,13 @@ import {
   packageTasks,
   parseArgs,
 } from "./ci-plan.mjs"
-import { commandsForPlan, formatCommand } from "./run-ci-plan.mjs"
+import {
+  formatCommand,
+  runTasks,
+  summarize,
+  tasksForPlan,
+  workspaceDependencies,
+} from "./run-ci-plan.mjs"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -396,18 +402,97 @@ test("GitHub outputs carry every capability and the requirements as booleans", (
 })
 
 test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
-  assert.throws(() => commandsForPlan({ version: 5, tasks: {} }), /unsupported CI plan version/)
+  const deps = workspaceDependencies(graph)
+  assert.throws(() => tasksForPlan({ version: 5, tasks: {} }, deps), /unsupported CI plan version/)
   assert.deepEqual(
-    commandsForPlan({ version: 6, tasks: { build: [], test: [], typecheck: [] } }),
+    tasksForPlan({ version: 6, tasks: { build: [], test: [], typecheck: [] } }, deps),
     [],
   )
-  const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))
-  assert.deepEqual(
-    commands.map((c) => c.args.at(-1)),
-    ["build", "test", "typecheck"],
+  const tasks = tasksForPlan(plan(["packages/core/src/index.ts"]), deps)
+  const scripts = tasks.map(({ script }) => script).join(" ")
+  assert.match(scripts, /^(build )+(test )+(typecheck ?)+$/)
+  assert.ok(tasks.some(({ id }) => id === "build @obsidion/oxide-build"))
+  assert.equal(formatCommand(tasks[0]), `pnpm --filter ${tasks[0].package} run build`)
+})
+
+test("a task needs its own build and the transitive builds of its dependencies", () => {
+  const tasks = tasksForPlan(plan(["packages/core/src/index.ts"]), workspaceDependencies(graph))
+  const needs = (id) => tasks.find((task) => task.id === id).needs.sort()
+  assert.deepEqual(needs("build @x/core"), [])
+  assert.deepEqual(needs("build @x/front-core"), [
+    "build @obsidion/contracts",
+    "build @obsidion/oxide-build",
+    "build @x/core",
+    "build @x/sdk",
+  ])
+  assert.deepEqual(needs("test @x/core"), ["build @x/core"])
+  assert.deepEqual(needs("typecheck @x/core"), ["build @x/core"])
+})
+
+const synthetic = (specs) =>
+  specs.map(([script, name, needs = []]) => ({
+    id: `${script} ${name}`,
+    package: name,
+    script,
+    needs,
+  }))
+
+test("the executor runs every task a failure does not block and skips only dependent tasks", async () => {
+  const tasks = synthetic([
+    ["build", "a"],
+    ["build", "b", ["build a"]],
+    ["build", "c"],
+    ["test", "a", ["build a"]],
+    ["test", "b", ["build a", "build b"]],
+    ["test", "c", ["build c"]],
+    ["typecheck", "c", ["build c"]],
+  ])
+  const ran = []
+  const results = await runTasks(
+    tasks,
+    async (task) => {
+      ran.push(task.id)
+      return task.id === "build a" || task.id === "test c" ? 1 : 0
+    },
+    { log: () => {} },
   )
-  assert.ok(commands[0].args.includes("@obsidion/oxide-build"))
-  assert.match(formatCommand(commands[0]), /^pnpm --filter /)
+  assert.deepEqual(ran, ["build a", "build c", "test c", "typecheck c"])
+  assert.deepEqual(results.get("build b"), { status: "skipped", cause: "build a" })
+  assert.deepEqual(results.get("test b"), { status: "skipped", cause: "build a" })
+  const { failed, lines } = summarize(tasks, results)
+  assert.deepEqual(
+    failed.map(({ id }) => id),
+    ["build a", "test c"],
+  )
+  assert.match(lines[0], /2 passed, 2 failed, 3 skipped/)
+  assert.ok(lines.includes("  skipped test b (blocked by build a)"))
+})
+
+test("the executor starts a build only after the builds it needs pass and caps concurrency", async () => {
+  const tasks = synthetic([
+    ["build", "base"],
+    ["build", "mid", ["build base"]],
+    ["build", "top", ["build base", "build mid"]],
+    ...["w", "x", "y", "z", "v"].map((name) => ["build", name]),
+  ])
+  const finished = new Set()
+  let active = 0
+  let peak = 0
+  await runTasks(
+    tasks,
+    async (task) => {
+      for (const need of task.needs)
+        assert.ok(finished.has(need), `${task.id} started before ${need}`)
+      peak = Math.max(peak, ++active)
+      await new Promise((r) => setTimeout(r, 5))
+      active--
+      finished.add(task.id)
+      return 0
+    },
+    { log: () => {} },
+  )
+  assert.equal(finished.size, tasks.length)
+  assert.equal(peak, 4)
 })
 
 test("the CLI defaults to the working tree only when given nothing else", () => {

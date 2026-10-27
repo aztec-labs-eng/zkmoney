@@ -87,6 +87,33 @@ jobs:
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
+  # A failed package tier on a PR cancels the run, so the sandbox tier stops spending. GitHub cannot
+  # cancel single jobs. The gate then reads cancelled, which blocks merge like a failure.
+  # Opt out with the `ci-no-fail-fast` label. Pushes and dispatches never cancel.
+  package-fail-fast:
+    name: Cancel on package failure
+    needs: package-tasks
+    if: failure() && needs.package-tasks.result == 'failure' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # cancels this run
+      contents: read
+      pull-requests: read # reads the opt-out label
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Cancel the remaining jobs
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-fail-fast.mjs`;
+            const { failFast } = await import(pathToFileURL(mod).href);
+            await failFast({ github, context, core });
+
   # ── Stage 2: Postgres-backed service tests ─────────────────────────────────
   postgres-tests:
     name: Postgres Tests

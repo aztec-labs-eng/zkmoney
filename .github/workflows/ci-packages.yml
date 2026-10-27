@@ -135,6 +135,9 @@ jobs:
       - name: Planner and runner invariants
         run: node --test scripts/ci-plan.test.mjs
 
+      - name: Package fail-fast tests
+        run: node --test .github/scripts/ci-fail-fast.test.mjs
+
       # Asserts on core's compiled output, so the leaf is built first.
       - name: Core isolation
         run: |
