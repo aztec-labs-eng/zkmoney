@@ -65,6 +65,22 @@ test("loadOxideManifestTuple reads the deployment's Sky escrow factory", async (
   assert.equal(tuple.skyEscrowFactory, factory)
 })
 
+test("loadOxideManifestTuple reads the deployment's bridge escrow factories", async () => {
+  const across = "0x00000000000000000000000000000000000000a1"
+  const cctp = "0x00000000000000000000000000000000000000c1"
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: MANIFEST_URL,
+    portal: PORTAL,
+    network: Network.TESTNET,
+    fetchImpl: jsonFetch(
+      manifest({ acrossBridgeEscrowFactory: across, cctpBridgeEscrowFactory: cctp }),
+    ),
+  })
+
+  assert.equal(tuple.acrossBridgeEscrowFactory, across)
+  assert.equal(tuple.cctpBridgeEscrowFactory, cctp)
+})
+
 test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async () => {
   const tuple = await loadOxideManifestTuple({
     manifestUrl: MANIFEST_URL,
