@@ -566,6 +566,27 @@ export const fundingLanding = (funding: BackupFunding): boolean =>
 export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
   record.fundings.length > 0
 
+/**
+ * Whether the rotation has yet to switch the wallet onto the two-key account. Until then the wallet
+ * acts as the one-key account, so a paylink made now could be refunded only to that account.
+ */
+export function rerootAhead(
+  record: Pick<BackupRotationRecord, "phase" | "suspended" | "reroot">,
+): boolean {
+  switch (record.phase === "attention" ? record.suspended : record.phase) {
+    case "created":
+    case "signed":
+    case "published":
+    case "funded":
+      return true
+    case "swept":
+    case "installed":
+      return record.reroot?.switched !== true
+    default:
+      return false
+  }
+}
+
 /** The latest run's progress as "n of m": its included or mined chunks over its plan. */
 export function moveProgress(
   record: Pick<BackupRotationRecord, "move">,

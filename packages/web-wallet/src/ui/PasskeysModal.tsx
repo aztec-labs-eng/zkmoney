@@ -491,6 +491,7 @@ const UNREGISTERED_FACTS: EntryFacts = {
   plan: true,
   moves: 0,
   withdrawalInFlight: false,
+  openLink: false,
   historicBalance: false,
 }
 

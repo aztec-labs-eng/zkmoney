@@ -120,6 +120,13 @@ export const entryCopy = {
   unreadable: "Could not check, try again",
 }
 
+/** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
+export const linkWaitsCopy = {
+  title: "Finish adding your backup passkey",
+  message:
+    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
+}
+
 export const fundCopy = {
   destination: "Your new account",
   fees: "Fees",
