@@ -623,6 +623,13 @@ export function ContactDetailScreen() {
           </div>
         )}
 
+        {!isL1 && !entry.tag && !inlineCard && (
+          <div role="status" className="ww-chat__not-upgraded">
+            <strong>You can't send to {saved && nickname ? entry.name : "this sender"} yet</strong>
+            <span>Ask for their @tag, then search for it to send or request funds.</span>
+          </div>
+        )}
+
         {isL1 && !inlineCard && (
           <>
             <button

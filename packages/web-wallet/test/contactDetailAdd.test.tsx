@@ -514,6 +514,17 @@ describe("Add contact for an unknown sender", () => {
     expect(nameInput().value).toBe("Landlord")
   })
 
+  it("says why a sender without a tag can't be paid", async () => {
+    const status = () => container.querySelector('[role="status"]')?.textContent
+    await goTo(STRANGER.address)
+    expect(status()).toContain("You can't send to this sender yet")
+    await goTo("ada")
+    expect(status()).toBeUndefined()
+    m.entries = [ADA, { ...STRANGER, name: "Landlord" }]
+    await goTo(STRANGER.address)
+    expect(status()).toContain("You can't send to Landlord yet")
+  })
+
   it("refuses an address as the name", async () => {
     await goTo(STRANGER.address)
     await clickAdd()
