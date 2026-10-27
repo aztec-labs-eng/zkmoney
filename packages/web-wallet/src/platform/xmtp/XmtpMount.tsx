@@ -3,7 +3,7 @@
  * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
  * leader — the stage-3 inbox: payment-request receive and connect-back receive via the hoisted
  * driver, plus the pending connect-back outbox flush. (Transfer receive is chain-native —
- * `TransferScannerMount` — and independent of XMTP.) A catch-up drain runs on
+ * the `transferScan` task — and independent of XMTP.) A catch-up drain runs on
  * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
  * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing and only publish the
  * shared UI state.

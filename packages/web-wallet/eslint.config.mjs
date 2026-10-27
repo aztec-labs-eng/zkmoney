@@ -12,6 +12,7 @@ export default migrated({
     "src/features/withdraw/WithdrawFreshModal.tsx",
     "src/features/withdraw/WithdrawToWalletModal.tsx",
     "src/platform/storage/activity.ts",
+    "src/platform/useWalletRuntime.ts",
     "src/ui/screens/HomeScreen.tsx",
   ],
   tests: ["test/activityStore.test.ts", "test/fixedCents.test.ts", "test/support/balances.ts"],

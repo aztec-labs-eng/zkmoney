@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/activityFixture"
-import { makeScheduler } from "../../utils/xmtpReceiveFixtures"
 import { diskKv } from "../../engine/diskKv"
 
 const ME = "0x" + "aa".repeat(32)
@@ -34,23 +33,21 @@ describe("transfer scan: rows and cursor save together", () => {
       tags: { resolveL2: async () => null },
       contacts: { findByL2Address: async () => null },
       token: { address: "0xtok", symbol: "DAI", decimals: 6 },
-      scheduler: makeScheduler(),
     })
     const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
 
     disk.fail(true)
-    await scanner.start(ctx)
+    await expect(scanner.pass(ctx, { full: true })).rejects.toThrow("disk")
     expect(activity.hasTxHash(HASH)).toBe(false)
     expect(kv.getItem(CURSOR)).toBeNull()
     expect(kv.keys().filter((k) => k.startsWith("acct/activity/"))).toEqual([])
     expect(onIncoming).not.toHaveBeenCalled()
 
     disk.fail(false)
-    await scanner.tickNow()
+    await scanner.pass(ctx, { full: true })
     expect(activity.hasTxHash(HASH)).toBe(true)
     expect(kv.getItem(CURSOR)).toBe("100")
     expect(kv.getItem(`acct/activity/${HASH}`)).not.toBeNull()
     expect(onIncoming).toHaveBeenCalledTimes(1)
-    scanner.stop()
   })
 })
