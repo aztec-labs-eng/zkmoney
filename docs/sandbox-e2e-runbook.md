@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (about 2½ min on 8 vCPUs, cold or warm build caches; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```

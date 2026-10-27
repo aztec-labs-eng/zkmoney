@@ -272,8 +272,8 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which the deployer and the relayer and resolver
-# runtimes read too, so all of them deploy one class.
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
+# resolver runtime builds read too, so every deploy and binding uses one class.
 BUILT_ARTIFACTS=(
   "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"
   "$REPO_ROOT/packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json"
@@ -333,8 +333,8 @@ ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
 RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
 BACKEND_UP=0
 wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2 && BACKEND_UP=1
-# Build the relayer and resolver runtimes (minutes cold) under the deploys. They need step 3's outputs; the launcher
-# waits for them so its own run.sh calls find the runtimes current.
+# Build the relayer and resolver runtimes (minutes cold) under the deploys. They need step 3's outputs; step 5 waits for
+# them before starting the launcher, so the launcher's own run.sh calls find the runtimes current.
 RUNTIME_BUILDS=""
 if [ "$BACKEND_UP" = 0 ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   for svc in oxide-relayer resolver-service; do
