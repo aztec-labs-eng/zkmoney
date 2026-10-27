@@ -76,6 +76,9 @@ vi.mock("../src/features/migration/upgradeFirst", () => ({
   upgradeFirst: { v6MayStart: h.v6MayStart },
 }))
 vi.mock("../src/platform/xmtp/adapters", () => ({ createContactsByL2: () => ({}) }))
+vi.mock("../src/features/requests/recurring/recurringRequestActions", () => ({
+  startRecurringRequests: () => () => {},
+}))
 
 const { TransferScannerMount } = await import("../src/platform/transactions/TransferScannerMount")
 
