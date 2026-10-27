@@ -1,8 +1,9 @@
 /**
  * Whether the signed-in account may start an action now, and why not. One policy for the action
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
- * then the sponsored rail. A deposit stays open to the registration that owes it. Withdraw refunds
- * an old version's funds to L1 before anything else, since that needs none of them.
+ * then the sponsored rail. A new link also waits while a backup passkey add has yet to switch the
+ * account. A deposit stays open to the registration that owes it. Withdraw refunds an old version's
+ * funds to L1 before anything else, since that needs none of them.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"

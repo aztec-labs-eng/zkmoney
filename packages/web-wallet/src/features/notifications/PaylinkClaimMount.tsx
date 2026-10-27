@@ -22,7 +22,7 @@ import {
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../platform/session"
-import { markPaylinksRescanned } from "../paylink/paylinkRescanState"
+import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 
@@ -56,17 +56,18 @@ export function PaylinkClaimMount(): null {
       getActiveAccount: () => accountAddress,
     })
     active = reconciler
-    const rescan = async () => {
+    /** Whether the pass read every link the account made. */
+    const rescan = async (): Promise<boolean> => {
       await bootPriority.whenReady("paylinkRescan")
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) return false
       // Cached once the account is unlocked; a locked wallet skips this pass.
       const masterSecret = await getSecretKey()
-      if (!masterSecret || controller.signal.aborted) return
+      if (!masterSecret || controller.signal.aborted) return false
       // Stamped from the pinned identity at boot; the rows this rebuild writes are scoped to it.
       const networkId = getActiveNetworkId()
       if (!networkId) {
         console.warn("[PaylinkClaimMount] no active network id; paylink rebuild skipped")
-        return
+        return false
       }
       const token = await tokenService.fetchTokenInformation()
       const { complete } = await rebuildPaylinks({
@@ -87,21 +88,28 @@ export function PaylinkClaimMount(): null {
         kv,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
-      if (!controller.signal.aborted) markPaylinksRescanned(complete ? accountAddress : undefined)
+      return complete
     }
     const run = () => {
       if (controller.signal.aborted || document.visibilityState !== "visible") return
       void rescan()
-        .catch((err) => console.warn("[PaylinkClaimMount] paylink rescan failed", err))
-        .then(() => {
-          if (!controller.signal.aborted) return reconciler.reconcile()
+        .catch((err) => {
+          console.warn("[PaylinkClaimMount] paylink rescan failed", err)
+          return false
+        })
+        .then((complete) => {
+          if (controller.signal.aborted) return
+          markPaylinksRescanned(accountAddress, complete)
+          return reconciler.reconcile()
         })
     }
+    const withdrawRescan = providePaylinkRescan(run)
     run()
     document.addEventListener("visibilitychange", run)
     const timer = setInterval(run, SWEEP_MS)
     return () => {
       controller.abort()
+      withdrawRescan()
       clearInterval(timer)
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined

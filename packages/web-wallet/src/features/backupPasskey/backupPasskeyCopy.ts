@@ -104,7 +104,7 @@ export const entryCopy = {
   unreadable: "Could not check, try again",
 }
 
-/** Why a new paylink waits for the add: the account it would escrow under is the one being left. */
+/** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
 export const linkWaitsCopy = {
   title: "Finish adding your backup passkey",
   message:

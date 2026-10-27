@@ -14,6 +14,7 @@ declare global {
 }
 
 const ONE_KEY = `0x${"11".repeat(32)}`
+const OTHER = `0x${"22".repeat(32)}`
 const NOW = 1_800_000_000
 
 vi.mock("../src/features/withdraw/useWithdrawals", () => ({
@@ -27,7 +28,7 @@ vi.mock("../src/features/migration/upgradeLock", () => ({
 }))
 vi.mock("../src/features/identity/walletIdentity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/identity/walletIdentity")>()),
-  loadWalletIdentity: () => null,
+  loadWalletIdentity: () => ({ address: ONE_KEY }),
 }))
 vi.mock("../src/features/onboarding/registrationResume", () => ({
   unlockedSessionKeys: async () => ({
@@ -54,7 +55,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import("../src/features/backupPasskey/backupPasskeyFacts")
-const { markPaylinksRescanned } = await import("../src/features/paylink/paylinkRescanState")
+const { markPaylinksRescanned, providePaylinkRescan } = await import(
+  "../src/features/paylink/paylinkRescanState"
+)
 const { activeAccount, closeSession, openSession, session } = await import(
   "../src/platform/session"
 )
@@ -78,9 +81,11 @@ const rebuilt: PaylinkTransaction = {
 
 const wallet = {} as never
 const contractService = {} as never
+let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  facts = useBackupEntryFacts(wallet, contractService, true).facts
+  entry = useBackupEntryFacts(wallet, contractService, true)
+  facts = entry.facts
   return null
 }
 
@@ -89,7 +94,8 @@ let root: Root
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  markPaylinksRescanned(undefined)
+  // A pass for another account leaves this one's unread.
+  markPaylinksRescanned(OTHER, true)
   const { activity } = openSession(activeAccount())
   for (const row of activity.rows.get()) activity.remove(row.id)
   facts = undefined
@@ -115,14 +121,14 @@ describe("the backup entry's open paylink on a fresh device", () => {
 
     await act(async () => {
       await session().activity.importHistoricRows([rebuilt])
-      markPaylinksRescanned(ONE_KEY)
+      markPaylinksRescanned(ONE_KEY, true)
     })
     await settle()
     expect(openLink()).toBe(true)
   })
 
   it("sees a link that lands after the rescan finished", async () => {
-    await act(async () => markPaylinksRescanned(ONE_KEY))
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
     expect(openLink()).toBe(false)
 
@@ -131,5 +137,20 @@ describe("the backup entry's open paylink on a fresh device", () => {
     })
     await settle()
     expect(openLink()).toBe(true)
+  })
+
+  it("reads unreadable while the latest pass failed, and its retry starts another", async () => {
+    const rerun = vi.fn()
+    const withdraw = providePaylinkRescan(rerun)
+    await act(async () => markPaylinksRescanned(ONE_KEY, false))
+    await settle()
+    expect(facts).toBe("unreadable")
+
+    await act(async () => entry!.refresh())
+    expect(rerun).toHaveBeenCalledOnce()
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    await settle()
+    expect(openLink()).toBe(false)
+    withdraw()
   })
 })

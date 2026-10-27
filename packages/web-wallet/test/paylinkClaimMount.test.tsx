@@ -38,7 +38,7 @@ const { PaylinkClaimMount } = await import("../src/features/notifications/Paylin
 const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 beforeEach(() => void openSession(activeAccount()))
 afterEach(closeSession)
-const { markPaylinksRescanned, usePaylinksRescanned } = await import(
+const { markPaylinksRescanned, rescanPaylinks, usePaylinksRescanned } = await import(
   "../src/features/paylink/paylinkRescanState"
 )
 
@@ -49,7 +49,7 @@ let root: Root
 
 beforeEach(() => {
   vi.clearAllMocks()
-  markPaylinksRescanned(undefined)
+  markPaylinksRescanned("0xother", true)
   h.networkId = undefined
   h.fetchTokenInformation.mockResolvedValue({ address: "0xtoken", symbol: "DAI", decimals: 18 })
   h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
@@ -106,6 +106,14 @@ describe("PaylinkClaimMount", () => {
     h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
     await act(async () => document.dispatchEvent(new Event("visibilitychange")))
     await vi.waitFor(() => expect(rescanned).toBe(true))
+
+    // A pass that throws is no complete read either.
+    h.rebuildPaylinks.mockRejectedValue(new Error("node down"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await act(async () => rescanPaylinks())
+    await vi.waitFor(() => expect(rescanned).toBe(false))
+    expect(h.rebuildPaylinks).toHaveBeenCalledTimes(3)
+    warn.mockRestore()
   })
 
   it("skips the rebuild, and says so, while no network id is pinned", async () => {

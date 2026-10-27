@@ -71,7 +71,10 @@ export interface PaylinkRescanDeps {
 export interface PaylinkRescanResult {
   /** The rows created, oldest funding tx first. */
   created: PaylinkTransaction[]
-  /** The pass read every link the account made up to its head: none deferred, not aborted. */
+  /**
+   * Storage now holds every link the account made up to the node head this pass read. False when a
+   * note could not be read yet or the pass was aborted.
+   */
   complete: boolean
 }
 

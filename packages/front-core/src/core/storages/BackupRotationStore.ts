@@ -533,8 +533,8 @@ export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): 
   record.fundings.length > 0
 
 /**
- * Whether the rotation has yet to switch the wallet onto the two-key account. Until it does, the
- * wallet acts as the one-key account, and what that account leaves escrowed stays its own.
+ * Whether the rotation has yet to switch the wallet onto the two-key account. Until then the wallet
+ * acts as the one-key account, so a paylink made now could be refunded only to that account.
  */
 export function rerootAhead(
   record: Pick<BackupRotationRecord, "phase" | "suspended" | "reroot">,
