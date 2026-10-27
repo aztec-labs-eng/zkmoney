@@ -99,6 +99,7 @@ The plan JSON carries `version: 7`; the executor rejects any other. Version 7 re
 - Ordinary documentation adds no package or environment tasks; bundled product documentation selects the package and external bundle that consume it.
 - A rename affects both the old and new package owners.
 - Pull-request planning uses the complete PR file list; push planning uses the complete pushed range.
+- File count never widens selection. PR inventories must match GitHub's reported changed-file count; pushes use a Git tree diff between the before and after commits, fetching missing commits in shallow checkouts. An unavailable or incomplete diff still fails open.
 - A draft workflow dispatch resolves the open pull request at the dispatched head; if it cannot establish that diff completely, planning fails open.
 - Only declared `build`, `test`, and `typecheck` scripts become package tasks.
 - A byte-identical `typecheck` following `build` is omitted as duplicate work.

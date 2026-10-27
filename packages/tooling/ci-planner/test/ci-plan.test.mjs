@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
 import {
-  PAGE_BUDGET,
   capabilitiesFor,
   classifyFiles,
   createPlan,
@@ -267,19 +266,27 @@ test("a package the planner names by string must exist in the workspace", () => 
   )
 })
 
-function fakeGithub({ eventName, items = [], payload = {}, sha = "abc" }) {
+function fakeGithub({
+  eventName,
+  items = [],
+  reportedFiles = items.length,
+  payload = {},
+  sha = "abc",
+}) {
   const context = { eventName, payload, sha, repo: { owner: "o", repo: "r" } }
   const github = {
     paginate: async () => items,
     rest: {
-      pulls: { listFiles: {} },
+      pulls: {
+        listFiles: {},
+        get: async () => ({ data: { changed_files: reportedFiles } }),
+      },
       repos: {
         listPullRequestsAssociatedWithCommit: async () => ({ data: payload.associated ?? [] }),
-        compareCommitsWithBasehead: async () => ({ data: { files: items } }),
       },
     },
   }
-  return { github, context }
+  return { github, context, pushedFiles: () => items.map(({ filename }) => filename) }
 }
 
 test("a rename affects both the old and the new owner", async () => {
@@ -293,20 +300,45 @@ test("a rename affects both the old and the new owner", async () => {
   assert.deepEqual(files.sort(), ["packages/core/moved.ts", "packages/sdk/moved.ts"])
 })
 
+test("large complete diffs do not widen selection", async () => {
+  const items = Array.from({ length: 350 }, (_, i) => ({ filename: `docs/${i}.md` }))
+  for (const event of [
+    { eventName: "pull_request", payload: { pull_request: { number: 1 } } },
+    {
+      eventName: "workflow_dispatch",
+      payload: { associated: [{ state: "open", head: { sha: "abc" }, number: 1 }] },
+    },
+    { eventName: "push", payload: { before: "before", after: "after" } },
+  ]) {
+    const files = await githubChangedFiles(fakeGithub({ ...event, items }))
+    assert.deepEqual(
+      files,
+      items.map(({ filename }) => filename),
+    )
+    assert.deepEqual(enabled(plan(files).capabilities), [])
+  }
+})
+
 test("an incomplete diff fails open", async () => {
-  const tooMany = Array.from({ length: PAGE_BUDGET }, (_, i) => ({
-    filename: `packages/sdk/${i}.ts`,
-  }))
   assert.equal(
     await githubChangedFiles(
       fakeGithub({
         eventName: "pull_request",
         payload: { pull_request: { number: 1 } },
-        items: tooMany,
+        items: [{ filename: "packages/sdk/a.ts" }],
+        reportedFiles: 2,
       }),
     ),
     null,
   )
+  const unavailable = fakeGithub({
+    eventName: "push",
+    payload: { before: "before", after: "after" },
+  })
+  unavailable.pushedFiles = () => {
+    throw new Error("unavailable commit")
+  }
+  assert.equal(await githubChangedFiles(unavailable), null)
   assert.equal(
     await githubChangedFiles(
       fakeGithub({ eventName: "push", payload: { before: "0".repeat(40), after: "abc" } }),

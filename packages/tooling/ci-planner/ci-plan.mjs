@@ -141,16 +141,17 @@ export function changedFiles({ base, workingTree, files = [] } = {}) {
   return [...changed].sort()
 }
 
-export const PAGE_BUDGET = 300
-
 async function listPullRequestFiles({ github, context }, pullNumber) {
-  const items = await github.paginate(github.rest.pulls.listFiles, {
+  const request = {
     owner: context.repo.owner,
     repo: context.repo.repo,
     pull_number: pullNumber,
-    per_page: 100,
-  })
-  return githubFilePaths(items)
+  }
+  const [{ data: pullRequest }, items] = await Promise.all([
+    github.rest.pulls.get(request),
+    github.paginate(github.rest.pulls.listFiles, { ...request, per_page: 100 }),
+  ])
+  return items.length === pullRequest.changed_files ? githubFilePaths(items) : null
 }
 
 function githubFilePaths(items) {
@@ -164,18 +165,25 @@ function githubFilePaths(items) {
   return [...paths]
 }
 
-/** Return null when the event diff cannot be established completely; callers fail open. */
-export async function githubChangedFiles({ github, context }) {
-  if (context.eventName === "pull_request") {
-    const files = await listPullRequestFiles(
-      { github, context },
-      context.payload.pull_request.number,
-    )
-    return files.length >= PAGE_BUDGET ? null : files
-  }
-
-  if (context.eventName === "workflow_dispatch") {
+function gitPushFiles(before, after) {
+  for (const commit of [before, after]) {
     try {
+      run("git", ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`])
+    } catch {
+      run("git", ["fetch", "--no-tags", "--depth=1", "origin", commit])
+    }
+  }
+  return gitFiles(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", before, after])
+}
+
+/** Return null when the event diff cannot be established completely; callers fail open. */
+export async function githubChangedFiles({ github, context, pushedFiles = gitPushFiles }) {
+  try {
+    if (context.eventName === "pull_request") {
+      return await listPullRequestFiles({ github, context }, context.payload.pull_request.number)
+    }
+
+    if (context.eventName === "workflow_dispatch") {
       const { data: pullRequests } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
         owner: context.repo.owner,
         repo: context.repo.repo,
@@ -185,23 +193,12 @@ export async function githubChangedFiles({ github, context }) {
         ({ state, head }) => state === "open" && head.sha === context.sha,
       )
       if (!pullRequest) return null
-      const files = await listPullRequestFiles({ github, context }, pullRequest.number)
-      return files.length >= PAGE_BUDGET ? null : files
-    } catch {
-      return null
+      return await listPullRequestFiles({ github, context }, pullRequest.number)
     }
-  }
 
-  try {
-    const before = context.payload.before
-    if (!before || /^0+$/.test(before)) return null
-    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      basehead: `${before}...${context.payload.after}`,
-    })
-    const files = githubFilePaths(comparison.files ?? [])
-    return files.length >= PAGE_BUDGET ? null : files
+    const { before, after } = context.payload
+    if (!before || /^0+$/.test(before) || !after) return null
+    return await pushedFiles(before, after)
   } catch {
     return null
   }
