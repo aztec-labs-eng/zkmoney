@@ -154,6 +154,9 @@ export const GRANTED_REGISTRATION = "GrantedRegistrationError"
  */
 export const RESERVED_REGISTRATION = "ReservedRegistrationError"
 
+/** This browser recorded a signup under the passkey, and its tag never registered. */
+export const UNFINISHED_SIGNUP = "UnfinishedSignupError"
+
 /**
  * The sign-in prompt closed without a passkey. A deliberate cancel and a sheet that offered
  * nothing look the same to the wallet, so the card names the likely causes and offers the tag.
@@ -226,6 +229,7 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   },
   // No message: the screen writes it, naming the reserved tag.
   [RESERVED_REGISTRATION]: { title: "Your signup didn't finish", retry: false },
+  [UNFINISHED_SIGNUP]: { title: "Your signup didn't finish", retry: false },
 }
 
 export function refusalFor(

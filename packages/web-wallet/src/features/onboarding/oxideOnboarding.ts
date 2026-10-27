@@ -171,6 +171,8 @@ export type EnterResult =
       /** The settled signing key, so a tag diagnosis can match this attempt against the account. */
       pubkey?: string
       addresses?: string[]
+      /** The tag a retired rollup's record in this browser names for the credential. */
+      usertag?: string
       /** Which device answered and its class, for the screen's diagnosis. */
       observed?: Observation
       storedAddressMismatch?: boolean
@@ -1380,6 +1382,7 @@ export async function enterWithPasskey(
     pubkey: recovered.pubkey,
     addresses: deriver.addresses,
     observed,
+    ...(recovered.usertag ? { usertag: recovered.usertag } : {}),
     ...(generations.catalogIncomplete ? { catalogIncomplete: true } : {}),
   })
   if (resolved.kind === "unknown") {

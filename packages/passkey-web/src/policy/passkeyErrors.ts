@@ -368,8 +368,8 @@ function backupRefusalMessage(
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
     super(
-      "No wallet was found for this passkey. Open zk.money on the device you signed up on, or " +
-        "contact support.",
+      "No wallet was found for this passkey. If you signed up on another device, open zk.money " +
+        "there. Otherwise, contact support.",
     )
     this.name = "NoWalletForPasskeyError"
   }

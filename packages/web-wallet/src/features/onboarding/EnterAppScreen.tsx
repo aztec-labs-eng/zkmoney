@@ -54,6 +54,7 @@ import {
   RESERVED_REGISTRATION,
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
+  UNFINISHED_SIGNUP,
   promptCauses,
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
@@ -143,12 +144,14 @@ type LastAction =
  * `committed` marks a refusal raised after an account was committed and its signup may hold a tag,
  * whose ways on are its retry and the signup it continues; `probeCommitted` one raised after the
  * arrival probe committed a registered account and a later write failed, whose only ways on are
- * re-probing and the cancel. `resumeTag` names the reservation whose card's way on picks it back up.
+ * re-probing and the cancel. `resumeTag` names the reservation whose card's way on picks it back up;
+ * `signupTag` the tag a new signup starts with.
  */
 type Refusal = RouteRefusal & {
   committed?: boolean
   probeCommitted?: boolean
   resumeTag?: string
+  signupTag?: string
 }
 
 /** How long a pause in typing waits before the tag is read. */
@@ -169,6 +172,7 @@ const NO_RETRY = new Set<string>([
   INCONCLUSIVE,
   NO_PASSKEY_RECORDED,
   SET_UNREAD,
+  UNFINISHED_SIGNUP,
 ])
 
 /**
@@ -251,6 +255,20 @@ const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, 
 
 const NETWORK_MESSAGE = "Couldn't check this passkey against the network. Try again."
 
+/** The card for a signup this browser recorded whose tag never registered: no wallet exists. */
+const unfinishedCard = (tag: string): Refusal => ({
+  name: UNFINISHED_SIGNUP,
+  message: `This passkey signed up for @${tag} on this device, but the signup never finished, so there is no wallet to open. Sign up again to create one.`,
+  signupTag: tag,
+})
+
+function mockRefusal(mock: string | null): Refusal | undefined {
+  if (mock === "unfinished") return unfinishedCard("msunfunded")
+  if (mock !== "no-wallet") return undefined
+  const { name, message } = new NoWalletForPasskeyError()
+  return { name, message }
+}
+
 /** The card a matched reservation shows before the signup picks it back up. */
 const reservedCard = (tag: string): Refusal => ({
   name: RESERVED_REGISTRATION,
@@ -323,16 +341,19 @@ export function EnterAppScreen() {
   // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
   const chooser = params.get("choose") === "1"
   const avoid = params.get("avoid") ?? undefined
-  // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
-  const mock = import.meta.env.DEV && params.get("mock") === "confirm"
-  const [confirming, setConfirming] = useState(mock)
+  // Dev-only `/enter?mock=confirm` opens the confirm-tag modal, and `mock=no-wallet` or
+  // `mock=unfinished` a refusal card, with no passkey prompt.
+  const mockParam = import.meta.env.DEV ? params.get("mock") : null
+  const mockCard = mockRefusal(mockParam)
+  const mock = mockParam === "confirm" || mockCard !== undefined
+  const [confirming, setConfirming] = useState(mockParam === "confirm")
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
   const [claimPending] = useState(() => !!peekClaimStash())
   const [connectPending] = useState(() => hasConnectStash())
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
-  const [refusal, setRefusal] = useState<Refusal>()
+  const [refusal, setRefusal] = useState<Refusal | undefined>(mockCard)
   // The tag naming the claim: the URL's until a row or the field selects another.
   const [selectedTag, setSelectedTag] = useState(handle)
   const [start, setStart] = useState(false)
@@ -663,8 +684,10 @@ export function EnterAppScreen() {
     entry: Entry,
     live: () => boolean,
   ): Promise<boolean> => {
-    const tag =
-      entry.tag || (result.credentialId ? usertagFor(config.rpId, result.credentialId) : undefined)
+    const recorded = result.credentialId
+      ? usertagFor(config.rpId, result.credentialId) ?? result.usertag
+      : undefined
+    const tag = entry.tag || recorded
     if (!tag || !result.credentialId || !result.pubkey) return false
     const diagnosis = await diagnoseMiss(
       {
@@ -675,7 +698,10 @@ export function EnterAppScreen() {
       tag,
     ).catch(() => undefined)
     if (!live() || !diagnosis) return false
-    const card = missDiagnosisCard(diagnosis, tag)
+    // A tag this browser recorded that never registered is a signup that never finished. A typed one
+    // the screen's inline notice answers.
+    const card =
+      diagnosis === "notFound" && !entry.tag ? unfinishedCard(tag) : missDiagnosisCard(diagnosis, tag)
     if (!card) return false
     fireEvent("action_failed", { action: entry.action, code: BY_TAG_FAILURE_CODES[diagnosis] })
     setRefusal(
@@ -1351,6 +1377,12 @@ export function EnterAppScreen() {
                 : refusal.name === SET_UNREAD
                 ? // Back to the screen, where the tag field takes focus; no prompt opens.
                   { title: "Type your @tag", onClick: back, testId: "enter-type-tag" }
+                : refusal.signupTag
+                ? {
+                    title: "Sign up again",
+                    onClick: () => claimRoute(`/${refusal.signupTag}`),
+                    testId: "enter-sign-up",
+                  }
                 : resumeTag
                 ? {
                     title: "Continue signing up",

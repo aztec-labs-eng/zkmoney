@@ -778,6 +778,28 @@ describe("EnterAppScreen miss diagnosis", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
+  it("a retired session whose recorded tag never registered offers a new signup, not another device", async () => {
+    h.diagnoseMiss.mockResolvedValue("notFound")
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: "cred-a",
+      pubkey: "ab".repeat(64),
+      addresses: ["0xelsewhere"],
+      usertag: "msunfunded",
+    })
+    await render()
+    expect(h.diagnoseMiss).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: "cred-a" }),
+      "msunfunded",
+    )
+    expect(refused()?.dataset.reason).toBe("UnfinishedSignupError")
+    expect(refused()!.textContent).toContain("@msunfunded")
+    expect(refused()!.textContent).not.toMatch(/device you signed up on/)
+    await click("enter-sign-up")
+    expect(h.navigate).toHaveBeenCalledWith("/claim/msunfunded", { replace: true })
+  })
+
   it.each(["DIFFERENT_PASSKEY", "INCONCLUSIVE", "NOT_REPRODUCED_HERE"])(
     "a %s verdict offers Back and the cancel, no retry, and its text names only those",
     async (diagnosis) => {
