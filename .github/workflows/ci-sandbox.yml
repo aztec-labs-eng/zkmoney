@@ -4,7 +4,7 @@ name: CI — Sandbox Tests
 # trigger here would double every run, and this is the most expensive suite in the repo.
 #
 # workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
-# path the flags don't reach. It forces every job on; e2e_mode selects the complete group or canary.
+# path the flags don't reach. Its suite inputs default on; e2e_mode selects the complete group or canary.
 # The Actions UI only offers it once this file is on the default branch; before then, and for
 # any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
@@ -15,6 +15,22 @@ on:
         type: choice
         options: [shared, canary]
         default: shared
+      run_sdk:
+        description: "Run SDK sandbox tests"
+        type: boolean
+        default: true
+      run_fpc:
+        description: "Run FPC sandbox tests"
+        type: boolean
+        default: true
+      run_e2e:
+        description: "Run web wallet E2E tests"
+        type: boolean
+        default: true
+      run_front_core:
+        description: "Run front-core anvil and metadata-migration tests"
+        type: boolean
+        default: true
   workflow_call:
     # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
@@ -133,7 +149,7 @@ jobs:
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: 20
-    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
+    if: inputs.run_sdk
 
     strategy:
       fail-fast: false
@@ -211,7 +227,7 @@ jobs:
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if: inputs.run_front_core
     strategy:
       fail-fast: false
       matrix:
@@ -362,7 +378,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
-    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    if: inputs.run_fpc
     strategy:
       fail-fast: false
       matrix:
@@ -541,7 +557,7 @@ jobs:
     needs: [build-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if: inputs.run_front_core
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -584,7 +600,7 @@ jobs:
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -603,7 +619,7 @@ jobs:
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
