@@ -131,8 +131,8 @@ export async function deploySandboxSwaps(params: {
       uniswapV3Adapter,
       portalDepositAdapter,
       uniswapV3Quoter,
-      "multiStepExecutor.dai": daiExecutor,
-      "multiStepExecutor.weth": wethExecutor,
+      daiMultiStepExecutor: daiExecutor,
+      wethMultiStepExecutor: wethExecutor,
     },
   }
 }

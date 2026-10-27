@@ -137,7 +137,7 @@ export async function planPayout(
 
   const portal = EthAddress.fromString(tuple.portal)
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
-  const plainWithdrawal = { executor, fee }
+  const plainWithdrawal = { executor, fee, ...(options.multiStep ? { multiStep: true } : {}) }
 
   if (options.escrow) {
     const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow

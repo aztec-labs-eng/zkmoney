@@ -1,6 +1,7 @@
 // Every wallet withdrawal settles into its deployment's PlainWithdrawalExecutor: the executor takes its fee, pays the
 // relayer tip named in the user payload and forwards the rest to the payload's recipient.
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step_executor.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import {
   assertPlainWithdrawalTip,
@@ -16,6 +17,8 @@ export interface PlainWithdrawalContext {
   executor: EthAddress
   /** The executor's `FEE()`, taken from each withdrawal. */
   fee: bigint
+  /** The executor is a `MultiStepExecutor`, whose payload pays the tip and fixed transfers before its steps. */
+  multiStep?: boolean
 }
 
 /** The withdrawals a batch declares, in the order the token emits them: its withdraw operations and
@@ -45,13 +48,19 @@ export function assertWalletWithdrawals(
       throw new Error("A wallet withdrawal must broadcast its finalization request")
     }
     if (withdrawal.executor.equals(plainWithdrawal!.executor)) {
-      const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.userPayload)
       assertPlainWithdrawalTip(
         withdrawal.amount,
         withdrawal.proverTip,
-        relayerTip,
+        fixedSpend(withdrawal.userPayload, plainWithdrawal!.multiStep),
         plainWithdrawal!.fee,
       )
     }
   }
+}
+
+/** What the executor pays before the rest: the relayer tip, and a multi-step payload's fixed transfers. */
+function fixedSpend(userPayload: Buffer, multiStep: boolean | undefined): bigint {
+  if (!multiStep) return decodePlainWithdrawalPayload(userPayload).relayerTip
+  const { relayerTip, transfers } = decodeMultiStepPayload(userPayload)
+  return transfers.reduce((sum, transfer) => sum + transfer.amount, relayerTip)
 }

@@ -259,7 +259,11 @@ describe("planPayout", () => {
       multiStep: { executor, userPayload, withdrawalFee: 2n },
     })
 
-    expect(planned.plainWithdrawal).toEqual({ executor: EthAddress.fromString(executor), fee: 2n })
+    expect(planned.plainWithdrawal).toEqual({
+      executor: EthAddress.fromString(executor),
+      fee: 2n,
+      multiStep: true,
+    })
     expect(planned.userPayload).toEqual(userPayload)
     expect(planned.finalizationRequest.portal.toString()).toBe(tuple.portal)
     expect(planned.broadcasts).toEqual([])

@@ -76,11 +76,11 @@ function deployment(contracts: Record<string, string>, variables?: Record<string
 }
 
 const CONTRACTS = {
-  "uniswapV3Adapter": UNISWAP,
-  "portalDepositAdapter": PORTAL_DEPOSIT,
-  "uniswapV3Quoter": QUOTER,
-  "multiStepExecutor.dai": DAI_EXECUTOR,
-  "multiStepExecutor.weth": WETH_EXECUTOR,
+  uniswapV3Adapter: UNISWAP,
+  portalDepositAdapter: PORTAL_DEPOSIT,
+  uniswapV3Quoter: QUOTER,
+  daiMultiStepExecutor: DAI_EXECUTOR,
+  wethMultiStepExecutor: WETH_EXECUTOR,
 }
 
 const swaps = (): BridgeSwaps => resolveBridgeSwaps(deployment(CONTRACTS))!
@@ -103,7 +103,7 @@ describe("resolveBridgeSwaps", () => {
   })
 
   it("offers no swaps where a bridge lacks its executor, or the quoter is missing", () => {
-    const { "multiStepExecutor.weth": _, ...noWethExecutor } = CONTRACTS
+    const { wethMultiStepExecutor: _, ...noWethExecutor } = CONTRACTS
     const { uniswapV3Quoter: __, ...noQuoter } = CONTRACTS
     expect(resolveBridgeSwaps(deployment(noWethExecutor))).toBeUndefined()
     expect(resolveBridgeSwaps(deployment(noQuoter))).toBeUndefined()

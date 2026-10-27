@@ -14,7 +14,7 @@ The L1 leg is public. The finalization transaction shows the source portal, the 
 
 Oxide lists swaps as a `features` entry with project `swap`. The feature binds each bridge it serves by a role, such as `dai` or `weth`, and lists its contracts:
 
-- `multiStepExecutor.<role>`: the `MultiStepExecutor` of the bridge in that role. A swap out of the bridge burns into it.
+- `<role>MultiStepExecutor`, such as `daiMultiStepExecutor`: the `MultiStepExecutor` of the bridge in that role. Contract keys are camelCase identifiers, as config profiles require. A swap out of the bridge burns into it.
 - `uniswapV3Adapter` and `portalDepositAdapter`: the stateless adapters that the executor's steps call.
 - `uniswapV3Quoter`: a Uniswap V3 QuoterV2. The wallet prices a route with it before the burn.
 

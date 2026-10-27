@@ -39,7 +39,7 @@ const isUsableAddress = (value: string | undefined): value is Address =>
   !!value && /^0x[0-9a-fA-F]{40}$/.test(value) && !isAllZeroHex(value)
 
 /** The contract key of the `MultiStepExecutor` that serves the bridge in `role`. */
-export const swapExecutorKey = (role: string) => `multiStepExecutor.${role}`
+export const swapExecutorKey = (role: string) => `${role}MultiStepExecutor`
 
 export function swapFeature(deployment: OxideDeployment): OxideFeature | undefined {
   return deployment.features?.find((feature) => feature.project === SWAP_PROJECT)
