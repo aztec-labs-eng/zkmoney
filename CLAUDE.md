@@ -248,10 +248,12 @@ earns you sdk. Depends on contracts (and therefore core).
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
-`derived`, `batch`, the catch-up flag, persistent stores over a sync `KvStore`, error codes) and
-the domain stores built on them (`balances`, read by the views as bigint through
-`useAssetContext().balances`; `activity`), which run without React. The React
-contexts and hooks still here predate that; new view code reads engine state through
+`derived`, `batch`, the catch-up flag, persistent stores over a sync `KvStore`, error codes, and
+the task runtime `startRuntime`) and the domain stores built on them (`balances`, read by the views
+as bigint through `useAssetContext().balances`; `activity`), which run without React. Background
+work is a runtime task with a boot stage, a cadence and persisted backoff, never a `*Mount`
+component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts, hooks and
+mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
 **5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the

@@ -156,8 +156,7 @@ describe("web chain-native transfer ingest", () => {
     const txStorage = await freshTxStorage(storage)
     const contacts = contactStoreFake([])
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()])
-    await scanner.start(scanContext)
-    scanner.stop()
+    await scanner.pass(scanContext, { full: true })
 
     const row = txStorage.byHash(TX_HASH) as TokenTransaction | undefined
     expect(row).toBeDefined()
@@ -183,9 +182,8 @@ describe("web chain-native transfer ingest", () => {
     const scanner = scannerOver(txStorage, createContactsByL2(contactStoreFake([])), [
       scannedEvent(),
     ])
-    await scanner.start(scanContext)
-    await scanner.tickNow()
-    scanner.stop()
+    await scanner.pass(scanContext, { full: true })
+    await scanner.pass(scanContext, { full: true })
     expect(txStorage.rows.get()).toHaveLength(1)
   })
 })
@@ -226,8 +224,7 @@ describe("createContactsByL2", () => {
     const scanner = scannerOver(txStorage, createContactsByL2(contactStoreFake(entries)), [
       scannedEvent(),
     ])
-    await scanner.start(scanContext)
-    scanner.stop()
+    await scanner.pass(scanContext, { full: true })
     expect((txStorage.byHash(TX_HASH) as TokenTransaction).from).toBe("ally")
   })
 })
@@ -362,8 +359,7 @@ describe("requests from a sender added from a transfer", () => {
     const txStorage = await freshTxStorage(storage)
     const events = [scannedEvent({ amount: "10000" })]
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), events)
-    await scanner.start(scanContext)
-    scanner.stop()
+    await scanner.pass(scanContext, { full: true })
     expect(await contacts.findByTag("alice")).toMatchObject({ autoAdded: true })
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
