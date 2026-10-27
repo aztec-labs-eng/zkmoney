@@ -192,12 +192,6 @@
     "order": 4
   },
   {
-    "id": "migration",
-    "runner": "playwright",
-    "path": "migration/detection.spec.ts",
-    "phase": "isolated"
-  },
-  {
     "id": "preflight-navigation",
     "runner": "playwright",
     "path": "preflight/deposit-navigation.spec.ts",

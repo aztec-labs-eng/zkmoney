@@ -3,21 +3,19 @@ import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
 import { ciMatrix } from "../src/ci-matrix.mjs"
 
-test("CI gives ordinary, expiry and migration suites independent stacks", () => {
+test("CI gives ordinary and expiry suites independent stacks", () => {
   const matrix = ciMatrix()
   assert.deepEqual(
     matrix.map((job) => job.name),
-    ["ordinary", "expiry", "migration"],
+    ["ordinary", "expiry"],
   )
   assert.equal(matrix[0].mode, "ordinary")
   assert.equal(matrix[0].specs, "")
   assert.equal(matrix[1].mode, "expiry")
   assert.equal(matrix[1].specs, "")
-  assert.equal(matrix[2].mode, "")
-  assert.deepEqual(matrix[2].specs.split(" "), ["migration/detection.spec.ts"])
   assert.deepEqual(
     ciMatrix("canary").map((job) => job.name),
-    ["canary", "migration"],
+    ["canary"],
   )
   assert.equal(ciMatrix("canary")[0].mode, "canary")
   assert.throws(() => ciMatrix("isolated"), /Unknown E2E mode/)
@@ -36,8 +34,8 @@ test("every browser spec and SDK relayer suite is scheduled exactly once", () =>
   )
 })
 
-test("migration and warp scenarios cannot enter the ordinary pool", () => {
-  for (const id of ["migration", "payments-paylink", "paylink-swap-claim", "paylink-swap-visitor"])
+test("warp scenarios cannot enter the ordinary pool", () => {
+  for (const id of ["payments-paylink", "paylink-swap-claim", "paylink-swap-visitor"])
     assert.throws(() =>
       validateSuites(suites.map((s) => (s.id === id ? { ...s, phase: "ordinary" } : s))),
     )

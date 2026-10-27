@@ -334,7 +334,7 @@ describe("the working beat", () => {
       root.render(
         <OperationHandOff
           onLeave={() => {}}
-          renderWorking={(beat, _label, hint) => (
+          renderWorking={(beat, hint) => (
             <div>
               own {beat} {hint}
             </div>

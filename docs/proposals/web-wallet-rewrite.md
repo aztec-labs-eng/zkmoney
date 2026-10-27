@@ -726,7 +726,6 @@ What the code still holds that the design above does not. A change that resolves
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Older test suites that mock `platform/session` | Converting them to the real `openSession`. |
-| The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed | The burn record moves into the account's persistent stores, saved in one `kv.batch` with the row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |

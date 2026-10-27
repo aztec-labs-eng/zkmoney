@@ -38,8 +38,6 @@ export interface OperationRecord {
   summary: string
   /** The storage namespace the flow's own records live in; null for a visitor. */
   scope: string | null
-  /** The operation this one runs inside, e.g. a claim's deposit address. */
-  parent?: string
   /**
    * Its owner retries it after a reload: a `local` one interrupted, or a `sent` one the chain
    * dropped, goes back to its owner instead of failing.
@@ -163,7 +161,7 @@ export class OperationStore {
   async begin(
     input: Pick<
       OperationRecord,
-      "operationId" | "flow" | "summary" | "scope" | "parent" | "resumable" | "background"
+      "operationId" | "flow" | "summary" | "scope" | "resumable" | "background"
     >,
     now: number = Date.now(),
   ): Promise<OperationRecord> {

@@ -9,7 +9,7 @@ import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
-import { getOperationStore, type OperationFlow } from "../src/features/operations/operations"
+import { getOperationStore } from "../src/features/operations/operations"
 import {
   OperationHandOff,
   type OperationHandOffHandle,
@@ -33,10 +33,10 @@ afterEach(async () => {
   for (const id of ids) await getOperationStore().remove(id)
 })
 
-async function begin(operationId: string, flow: OperationFlow = "send", parent?: string) {
+async function begin(operationId: string) {
   ids.push(operationId)
   await act(async () => {
-    await getOperationStore().begin({ operationId, flow, summary: "$25", scope: null, parent })
+    await getOperationStore().begin({ operationId, flow: "send", summary: "$25", scope: null })
   })
 }
 const store = () => getOperationStore()
@@ -172,16 +172,6 @@ describe("OperationHandOff", () => {
     expect(container.querySelector(".ww-pay__cancel")).toBeNull()
   })
 
-  it("names a running child operation in place of the preparing text", async () => {
-    await begin("op-root", "migration")
-    await render()
-    await begin("op-child", "paylink-claim", "op-root")
-    expect(container.textContent).toContain("Receiving")
-    expect(container.textContent).not.toContain("Preparing transaction")
-    await act(async () => store().remove("op-child"))
-    expect(container.textContent).toContain("Preparing transaction")
-    expect(onLeave).not.toHaveBeenCalled()
-  })
 })
 
 // The hand-off lives in the component alone: a screen renders it and says where to leave to.

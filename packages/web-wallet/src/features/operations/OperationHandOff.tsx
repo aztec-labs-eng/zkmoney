@@ -18,7 +18,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 import type { OperationRecord } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { flowCopy } from "./operationCopy"
 import { currentOperation, getOperationStore } from "./operations"
 
 export interface OperationHandOffHandle {
@@ -34,11 +33,10 @@ export interface OperationHandOffProps {
   /** Offered on the working beat while the flow can still honour it. */
   onCancel?: () => void
   /**
-   * The working beat, for a flow that draws its own; `PayWorking` otherwise. `label` names a child
-   * operation the root runs, in place of the preparing text. `hint` is the passkey advice to place
-   * under the stage; absent once the prompt is over.
+   * The working beat, for a flow that draws its own; `PayWorking` otherwise. `hint` is the passkey
+   * advice to place under the stage; absent once the prompt is over.
    */
-  renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
+  renderWorking?: (beat: PayWorkingBeat, hint?: ReactNode) => ReactNode
   /**
    * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
    * it leaves once the operation is sent. `prepared` holds it through every ceremony and proof the
@@ -124,17 +122,11 @@ export function OperationHandOff({
     }
   }, [leave, until])
 
-  const store = getOperationStore()
-  const root = rootId.current
-  const child = root
-    ? store.list().find((r) => r.parent === root && store.isLive(r.operationId))
-    : undefined
-  const label = child ? flowCopy(child.flow).live : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
   const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
   return renderWorking ? (
-    renderWorking(beat, label, hint)
+    renderWorking(beat, hint)
   ) : (
-    <PayWorking beat={beat} label={label} onCancel={onCancel} hint={hint} />
+    <PayWorking beat={beat} onCancel={onCancel} hint={hint} />
   )
 }

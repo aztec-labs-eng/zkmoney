@@ -43,8 +43,6 @@ export interface OperationInput {
   operationId: string
   flow: OperationFlow
   summary: string
-  /** The operation this one runs inside. */
-  parent?: string
 }
 
 export interface OperationHandle {
@@ -294,15 +292,10 @@ export function useTabLine(operationId: string | undefined): TabLine | undefined
   )
 }
 
-/**
- * The outermost operation a flow in this page runs: a live record with no parent, or whose parent
- * no longer runs. A child such as a claim's deposit address shows under it.
- */
+/** The operation a flow in this page runs. */
 export function currentOperation(records: OperationRecord[]): OperationRecord | undefined {
   const store = getOperationStore()
-  return records.find(
-    (r) => !r.background && store.isLive(r.operationId) && (!r.parent || !store.isLive(r.parent)),
-  )
+  return records.find((r) => !r.background && store.isLive(r.operationId))
 }
 
 export function useCurrentOperation(): OperationRecord | undefined {

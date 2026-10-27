@@ -4,11 +4,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { keccak256, toHex, zeroHash, type Address, type Hex } from "viem"
-import {
-  decodeMetadataUpdateIntentData,
-  decodeUserRecordMetadata,
-  userRecordStateHash,
-} from "@oxide/l1-contracts"
+import { userRecordStateHash } from "@oxide/l1-contracts"
 import {
   MetadataMigrationService,
   type MetadataMigrationServiceOptions,
@@ -325,7 +321,6 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const f = fixture()
     const plan = JSON.parse(await f.make({}).service.prepare())
     expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
-    expect(plan.sourceBatch).toBeUndefined()
     expect(f.signRecordUpdate).not.toHaveBeenCalled()
   })
 
