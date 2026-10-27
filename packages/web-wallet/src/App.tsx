@@ -82,6 +82,7 @@ import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
+import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -328,6 +329,8 @@ function WalletGate() {
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
+      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
+      {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}

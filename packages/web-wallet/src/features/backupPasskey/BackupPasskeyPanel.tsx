@@ -7,14 +7,12 @@ import {
   fundingLanding,
   fundRotation,
   moveDeclined,
-  resumeRotation,
-  retryMove,
+  moveProgress,
+  recordMoved,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
   type FlowRefusal,
-  type FlowResult,
-  type FlowWait,
 } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
@@ -28,6 +26,7 @@ import {
   attentionCopy,
   entryCopy,
   fundCopy,
+  moveCopy,
   panelCopy,
   rotationSteps,
   stepDetail,
@@ -35,10 +34,8 @@ import {
   type NamedLine,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
+import { getRotationDriver, useRotationDrive } from "./rotationDrive"
 import "./backupPasskey.css"
-
-/** How long the panel waits before asking the chain again while a step is pending on it. */
-export const RESUME_POLL_MS = 15_000
 
 export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
@@ -98,26 +95,25 @@ function Named({ line: [before, name, after] }: { line: NamedLine }) {
   )
 }
 
-/** A refusal the record already shows: the step ran elsewhere, or the attempt is gone. */
-const alreadyShown = (error: unknown) =>
-  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
-
-/** What a resume reads off the record: a record whose key changed is resumed again. */
-const resumeKey = (record: BackupRotationRecord) =>
-  [
-    record.attemptId,
-    record.phase,
-    record.attention,
-    record.suspended,
-    record.publish?.count,
-    ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
-  ].join("|")
-
-function Steps({ record, approver }: { record: BackupRotationRecord; approver?: string }) {
+function Steps({
+  record,
+  approver,
+  waiting,
+}: {
+  record: BackupRotationRecord
+  approver?: string
+  /** The line for a step that waits on the user, in place of the step's own. */
+  waiting?: string
+}) {
   const current =
     record.phase === "attention" || record.phase === "conflict" ? -1 : stepIndex(record)
   const detail =
-    record.phase === "created" ? <Named line={approveCopy.detail(approver)} /> : stepDetail(record)
+    waiting ??
+    (record.phase === "created" ? (
+      <Named line={approveCopy.detail(approver)} />
+    ) : (
+      stepDetail(record)
+    ))
   return (
     <ol className="ww-backup__steps" aria-label="Backup passkey steps">
       {rotationSteps.map((label, i) => {
@@ -216,9 +212,9 @@ function SecondaryButton({
 
 /**
  * A pending rotation from its saved record: the step it is on, what the user can do there, and
- * the side states. The flow is resumed over the record whenever it changes and polled while a step
- * waits on the chain or a resume failed; the approval, the funding and a declined move prompt wait
- * for the user.
+ * the side states. The session's driver resumes it; the panel shows the driver's answer and runs
+ * the steps the user taps, the move's passkey prompts included. A declined move prompt waits for
+ * the user's Try again.
  */
 export function BackupPasskeyPanel({
   record,
@@ -226,7 +222,6 @@ export function BackupPasskeyPanel({
   approver,
   onCancelled,
   onFinished,
-  pollMs = RESUME_POLL_MS,
 }: {
   record: BackupRotationRecord
   deps: BackupFlowDeps
@@ -235,15 +230,17 @@ export function BackupPasskeyPanel({
   /** The attempt was dropped; the caller shows the leftover-passkey line. */
   onCancelled: () => void
   onFinished: () => void
-  pollMs?: number
 }) {
   const [busy, setBusy] = useState(false)
   const [stepError, setStepError] = useState<{ error: unknown; approving: boolean }>()
-  const [resume, setResume] = useState<{ wait?: FlowWait; error?: string; again: boolean }>()
-  const [resumeRun, setResumeRun] = useState(0)
-  const latest = useRef(record)
-  latest.current = record
-  const resuming = useRef<{ key: string; promise: Promise<FlowResult> }>(undefined)
+  const drive = useRotationDrive(record.owner)
+  // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
+  const open = useRef<AbortController>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    open.current = controller
+    return () => controller.abort()
+  }, [])
 
   const run = async (step: () => Promise<unknown>, approving = false) => {
     setBusy(true)
@@ -251,7 +248,7 @@ export function BackupPasskeyPanel({
     try {
       await step()
     } catch (err) {
-      if (alreadyShown(err)) return
+      if (recordMoved(err)) return
       warnFailure("step failed", err)
       setStepError({ error: err, approving })
     } finally {
@@ -259,71 +256,13 @@ export function BackupPasskeyPanel({
     }
   }
 
-  // One resume at a time, over the record as it stands. The record a resume writes re-runs this
-  // effect while that resume is still settling: its result is for the record it read, so the new
-  // record is resumed once it ends.
-  const resumable = record.phase !== "created"
-  const key = resumeKey(record)
-  useEffect(() => {
-    if (!resumable) return
-    let stale = false
-    setResume(undefined)
-    const inFlight = resuming.current
-    if (inFlight && inFlight.key !== key) {
-      const again = () => {
-        if (!stale) setResumeRun((n) => n + 1)
-      }
-      inFlight.promise.then(again, again)
-      return () => {
-        stale = true
-      }
-    }
-    const flight = inFlight ?? {
-      key,
-      promise: resumeRotation(deps, latest.current).finally(() => {
-        resuming.current = undefined
-      }),
-    }
-    resuming.current = flight
-    flight.promise.then(
-      (result) => {
-        if (!stale) setResume({ wait: result.wait, again: false })
-      },
-      (err) => {
-        if (stale) return
-        // A step moved the record under this resume without changing its key: nothing else would
-        // resume it, so ask again later.
-        if (err instanceof RotationFlowError && err.code === "phase") {
-          setResume({ again: true })
-          return
-        }
-        if (alreadyShown(err)) return
-        warnFailure("resume failed", err)
-        setResume({ error: errorLine(err), again: true })
-      },
-    )
-    return () => {
-      stale = true
-    }
-  }, [deps, resumable, key, resumeRun])
-
-  // A step waiting on the chain, a resume that failed, and a park the chain alone can lift are asked
-  // again after a while, but not during a user's step, whose writes a resume would race. The funding
-  // and a declined prompt wait for the user; the record says if a decline stands, as a retry lifts it
-  // without a resume.
+  // An answer for another attempt is not shown.
+  const resume = drive?.record.attemptId === record.attemptId ? drive.resume : undefined
   const wait = resume?.wait
-  const parked = record.attention === "route" || record.attention === "stranded"
-  const declinedMove = moveDeclined(record)
-  const userWait = wait === "funding" || (wait === "declined" && declinedMove)
-  const again =
-    !busy && resume !== undefined && (resume.again || (wait !== undefined && !userWait) || parked)
-  useEffect(() => {
-    if (!again) return
-    const timer = setTimeout(() => setResumeRun((n) => n + 1), pollMs)
-    return () => clearTimeout(timer)
-  }, [again, pollMs, resumeRun])
-
-  const checking = resumable && resume === undefined
+  const approving = drive?.approving ?? false
+  const checking = record.phase !== "created" && resume === undefined
+  // Only once the driver answers `declined`: an earlier chunk in flight comes first.
+  const declinedMove = moveDeclined(record) && wait === "declined"
   // Worded here so a declined approval names the approver as it stands. A wrong passkey ends the
   // prompt the way a closed one does.
   const stepLine =
@@ -333,17 +272,25 @@ export function BackupPasskeyPanel({
     ) : (
       errorLine(stepError.error)
     ))
-  const error = stepLine ?? (declinedMove ? panelCopy.declined : resume?.error)
+  const error =
+    stepLine ??
+    (declinedMove
+      ? panelCopy.declined
+      : resume?.error === undefined
+      ? undefined
+      : errorLine(resume.error))
+  const driver = getRotationDriver()
   const checkAgain = () => {
     setStepError(undefined)
-    setResumeRun((n) => n + 1)
+    driver.check(record.owner)
   }
   const cancel = () =>
     run(async () => {
       await cancelRotation(deps, record)
       onCancelled()
     })
-  const retry = () => run(() => retryMove(deps, record))
+  const retry = () => run(() => driver.retry(record.owner, open.current?.signal))
+  const approveMove = () => run(() => driver.approve(record.owner, open.current?.signal))
   const finish = () =>
     run(async () => {
       await deps.store.remove(record.owner)
@@ -458,7 +405,7 @@ export function BackupPasskeyPanel({
               <PrimaryGradientButton
                 key={action}
                 title={panelCopy.tryAgain}
-                isLoading={busy || checking}
+                isLoading={busy || checking || approving}
                 onClick={retry}
                 testId="backup-move-retry"
               />
@@ -479,9 +426,20 @@ export function BackupPasskeyPanel({
       <div className="ww-backup__actions">
         <PrimaryGradientButton
           title={panelCopy.tryAgain}
-          isLoading={busy || checking}
+          isLoading={busy || checking || approving}
           onClick={retry}
           testId="backup-move-retry"
+        />
+      </div>
+    )
+  } else if (wait === "approval" || approving) {
+    body = (
+      <div className="ww-backup__actions">
+        <PrimaryGradientButton
+          title={busy || approving ? panelCopy.approving : approveCopy.button(approver)}
+          isLoading={busy || approving}
+          onClick={approveMove}
+          testId="backup-move-approve"
         />
       </div>
     )
@@ -506,7 +464,13 @@ export function BackupPasskeyPanel({
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
       <span className="ww-contacts__label">Backup passkey</span>
-      <Steps record={record} approver={approver} />
+      <Steps
+        record={record}
+        approver={approver}
+        waiting={
+          wait === "approval" || declinedMove ? moveCopy.line(moveProgress(record)) : undefined
+        }
+      />
       <p
         className="ww-search__error ww-backup__error"
         aria-live="assertive"
