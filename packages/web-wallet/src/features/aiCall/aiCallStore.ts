@@ -7,8 +7,6 @@ import type { Hex } from "viem"
 
 export interface AiCallEntry {
   operationId: string
-  /** The withdrawal record, once the burn is seeded. */
-  localId?: string
   createdAt: number
   request: string
   summary: string
@@ -37,11 +35,7 @@ function read(): AiCallEntry[] {
 }
 
 function write(entries: AiCallEntry[]): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(entries))
-  } catch {
-    // A private window can refuse storage; the panel then keeps the entry in memory only.
-  }
+  window.localStorage.setItem(KEY, JSON.stringify(entries))
   listeners.forEach((listener) => listener())
 }
 

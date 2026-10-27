@@ -514,7 +514,7 @@ function History({
         <EntryStatus
           key={entry.operationId}
           entry={entry}
-          record={records.find((r) => r.localId === entry.localId)}
+          record={records.find((r) => r.operationId === entry.operationId)}
           setup={setup}
           deps={deps}
         />
@@ -586,7 +586,14 @@ function EntryStatus({
             entry.outputDecimals,
           )}.`}
           tone="success"
-        />
+        >
+          {outcome.deposit && (
+            <p>
+              {units(outcome.deposit.amount, "DAI")} that the call did not spend went back into the
+              portal under your fallback commitment.
+            </p>
+          )}
+        </Warning>
       )}
       {outcome?.kind === "fell-back" && (
         <Warning
@@ -608,7 +615,7 @@ function EntryStatus({
           </p>
         </Warning>
       )}
-      {outcome?.kind === "fell-back" && outcome.deposit && !entry.claimed && (
+      {outcome?.deposit && !entry.claimed && (
         <PrimaryGradientButton
           title="Claim the returned DAI"
           onClick={() => void doClaim(outcome.deposit!)}

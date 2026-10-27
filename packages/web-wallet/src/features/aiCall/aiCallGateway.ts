@@ -188,7 +188,6 @@ export function submitAiCall(
         },
         onStage,
       )
-      aiCallStore.patch(op.operationId, { localId: record.localId })
       return record
     },
   )
@@ -199,16 +198,14 @@ const DEPOSIT_EVENT = parseAbi([
 ])
 const FALLBACK_REASONS = ["invalid payload", "not a withdrawal", "deadline passed", "call failed"]
 
-export type AiCallOutcome =
+/** The redeposit under the fallback commitment, absent when nothing was left or the executor paid L1 instead. */
+type Redeposit = { deposit?: { index: bigint; amount: bigint } }
+
+export type AiCallOutcome = (
   | { kind: "settled"; spent: bigint; leftover: bigint; txHash: Hex }
-  | {
-      kind: "fell-back"
-      reason: string
-      detail?: string
-      txHash: Hex
-      /** The redeposit under the fallback commitment, absent when it paid L1 instead. */
-      deposit?: { index: bigint; amount: bigint }
-    }
+  | { kind: "fell-back"; reason: string; detail?: string; txHash: Hex }
+) &
+  Redeposit
 
 /** What the executor did in the withdrawal's L1 transaction. */
 export async function readAiCallOutcome(
@@ -220,21 +217,23 @@ export async function readAiCallOutcome(
   const receipt = await l1.getTransactionReceipt({ hash: txHash })
   const own = receipt.logs.filter((log) => log.address.toLowerCase() === executor.toLowerCase())
   const events = parseEventLogs({ abi: CallExecutorAbi, logs: own })
+  const redeposit = parseEventLogs({ abi: DEPOSIT_EVENT, logs: receipt.logs }).find(
+    (e) => e.args.recipientCommitment.toLowerCase() === commitment.toLowerCase(),
+  )
+  const deposit = redeposit && { index: redeposit.args.index, amount: redeposit.args.amount }
   const settled = events.find((e) => e.eventName === "CallSettled")
   if (settled?.eventName === "CallSettled") {
-    return { kind: "settled", spent: settled.args.spent, leftover: settled.args.leftover, txHash }
+    const { spent, leftover } = settled.args
+    return { kind: "settled", spent, leftover, txHash, deposit }
   }
   const fellBack = events.find((e) => e.eventName === "FellBack")
   if (fellBack?.eventName !== "FellBack") return undefined
-  const deposit = parseEventLogs({ abi: DEPOSIT_EVENT, logs: receipt.logs }).find(
-    (e) => e.args.recipientCommitment.toLowerCase() === commitment.toLowerCase(),
-  )
   return {
     kind: "fell-back",
     reason: FALLBACK_REASONS[fellBack.args.reason] ?? "unknown",
     detail: describeExecutorRevert(fellBack.args.revertData),
     txHash,
-    deposit: deposit && { index: deposit.args.index, amount: deposit.args.amount },
+    deposit,
   }
 }
 

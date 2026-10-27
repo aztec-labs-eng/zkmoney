@@ -31,13 +31,13 @@ export const VAULT_DEPOSIT = "deposit(uint256,address)"
 /** The "Receive" choice that lets the model pick one of the curated vaults. */
 export const ANY_VAULT = "Vault shares"
 
-/** The share token of a registry protocol that is a curated vault: a protocol whose address is a curated token. */
+/** The share token of a curated ERC-4626 vault: a protocol with `convertToAssets` whose address is a curated token. */
 export function vaultShareToken(registry: Registry, protocolId: string): CuratedToken | undefined {
   const protocol = registry.protocols.find((p) => p.id === protocolId)
-  return (
-    protocol &&
-    registry.tokens.find((t) => t.address.toLowerCase() === protocol.address.toLowerCase())
-  )
+  if (!protocol?.abi.some((item) => item.type === "function" && item.name === "convertToAssets")) {
+    return undefined
+  }
+  return registry.tokens.find((t) => t.address.toLowerCase() === protocol.address.toLowerCase())
 }
 
 /** A stand-in for Sourcify, which does not serve chain 31337: the sandbox contracts with a known ABI. */

@@ -16,6 +16,7 @@ import {
   sandboxAbiSources,
   sandboxRegistry,
   VAULT_DEPOSIT,
+  vaultShareToken,
   type ConfirmedInputs,
   type PlanEnvironment,
 } from "../src/features/aiCall/aiCallPlan"
@@ -286,6 +287,12 @@ describe("the DeFi registry", () => {
       expect(protocol?.actions).toContain(proposal.functionSignature)
     }
     expect(registry.protocols.find((p) => p.id === "uniswap-v3")?.name).toContain("tick -3")
+  })
+
+  it("values shares only for an ERC-4626 vault, not for every protocol that is its own output token", () => {
+    const registry = sandboxRegistry(DAI, { ...DEMO, defi })
+    expect(vaultShareToken(registry, "compound-v3")).toBeUndefined()
+    expect(vaultShareToken(registry, "morpho-dai-prime")?.symbol).toBe("mDAI-prime")
   })
 
   it("hands the verifier the request data that the wallet fills, such as an airdrop proof", async () => {
