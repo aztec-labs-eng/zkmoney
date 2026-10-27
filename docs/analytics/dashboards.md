@@ -80,7 +80,7 @@ Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket s
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones. `onboarding_tag_drawn` with `shuffle` is a re-roll on the activation card and counts as `shuffles`, not a new draw. A ticket signup's start is its payment link's offer, and its passkey requests count as attempts (both carry `entry` = `ticket`). `accounts` counts only accounts made with a new passkey (`mode = create`): an account entered with an existing passkey, as after the reload that follows a session switch, reports `enter` | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
-| Landings by source | Trends, breakdown by `source` — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`). The values are in [Signup funnel events](./signup-funnel-events.md#channel-and-source); older builds sent `invite` as a source | `onboarding_started` |
+| Landings by source | Trends, breakdown by `source` — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`). | `onboarding_started` |
 | Tag choice at passkey | HogQL table: accounts made with a new passkey (`mode = create`) per `route` (`random` \| `paid` \| `past_user` \| `ticket`) and each route's percent — the tag held when the passkey was made, so `paid` + `past_user` is the share that chose their own. A tag changed after the passkey shows in the name sheet routes | `onboarding_account_created` |
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
@@ -109,7 +109,7 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Where new users come from and how many get an account. Every acquisition step carries the landing's `channel` (the link type) and `source` (utm tag or referrer); see [Signup funnel events](./signup-funnel-events.md). The steps carry no identifier, so ratios are weekly counts, not people. `unknown` is a row from a build before `channel` and `source`.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |

@@ -690,7 +690,7 @@ const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_
 const ACQUISITION: DashboardSpec = {
   name: "Acquisition",
   description:
-    "Where new users come from and how many get an account (docs/analytics/signup-funnel-events.md). Every step carries the landing's channel (the link type) and source (utm tag or referrer). The steps carry no identifier, so ratios are counts per week, not people. unknown is a build from before channel and source.",
+    "Where new users come from and how many get an account. Every step carries the landing's channel (the link type) and source (utm tag or referrer). The steps carry no identifier, so ratios are counts per week, not people. unknown is a build from before channel and source.",
   insights: [
     {
       name: "Acquisition steps by week",
@@ -944,7 +944,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Signup funnel",
     description:
-      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people; a reload counts again.",
+      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
     insights: [
       {
         name: "Signup steps by day",
