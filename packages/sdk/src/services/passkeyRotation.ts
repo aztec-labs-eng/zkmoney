@@ -33,7 +33,7 @@ import {
   type UserOpIntent,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
-import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+import { readWithdrawalFee } from "@oxide/oxide-client/executors/withdrawal_executor.js"
 import {
   buildRotationIntent,
   buildRotationSweep,
@@ -291,12 +291,10 @@ export type AccountStateAt = "latest" | "finalized" | Hex
 
 /** The block read at was replaced while its state was read: the snapshot would mix two blocks. */
 export class AccountStateReorgedError extends Error {
-  constructor(
-    readonly blockNumber: bigint,
-    readonly expected: Hex,
-    readonly canonical: Hex,
-  ) {
-    super(`block ${blockNumber} changed under the read: expected ${expected}, the chain holds ${canonical}`)
+  constructor(readonly blockNumber: bigint, readonly expected: Hex, readonly canonical: Hex) {
+    super(
+      `block ${blockNumber} changed under the read: expected ${expected}, the chain holds ${canonical}`,
+    )
     this.name = "AccountStateReorgedError"
   }
 }
@@ -884,7 +882,7 @@ export async function fundingAmount(
 ): Promise<FundingAmount> {
   const { tuple, proverTip } = args
   const [withdrawalFee, route] = await Promise.all([
-    readPlainWithdrawalFee(client, EthAddress.fromString(args.plainWithdrawalExecutor)),
+    readWithdrawalFee(client, EthAddress.fromString(args.plainWithdrawalExecutor)),
     readSweepRouteLiveness(client, {
       forwardingTable: tuple.forwardingTable,
       token: tuple.token,

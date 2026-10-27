@@ -7,7 +7,7 @@ import {
   type SkyEscrowArgs,
 } from "@oxide/experiments/sky/sky_savings.js"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
-import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+import { readWithdrawalFee } from "@oxide/oxide-client/executors/withdrawal_executor.js"
 import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
@@ -63,6 +63,15 @@ export interface WithdrawalOptions {
     executor?: Address
     withdrawalFee: bigint
   }
+  /**
+   * A bridge swap built on oxide's `MultiStepExecutor`: the burn pays `executor` under `userPayload`, and the relayer
+   * finalizes it from the burn's finalization request. `withdrawalFee` is the executor's fee the payload was priced with.
+   */
+  multiStep?: {
+    executor: Address
+    userPayload: Buffer
+    withdrawalFee: bigint
+  }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -115,11 +124,15 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
-  const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
+  const executor = EthAddress.fromString(
+    options.escrow?.executor ?? options.multiStep?.executor ?? tuple.plainWithdrawalExecutor,
+  )
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),
-    options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
+    options.escrow?.withdrawalFee ??
+      options.multiStep?.withdrawalFee ??
+      readWithdrawalFee(options.l1, executor),
   ])
 
   const portal = EthAddress.fromString(tuple.portal)
@@ -147,6 +160,16 @@ export async function planPayout(
       finalizationRequest,
       memo: encodeWithdrawalMemo({ sky }),
       broadcasts: [broadcastL1Operation(runBroadcaster, run)],
+    }
+  }
+
+  if (options.multiStep) {
+    return {
+      plainWithdrawal,
+      userPayload: options.multiStep.userPayload,
+      finalizationRequest,
+      memo: Buffer.alloc(0),
+      broadcasts: [],
     }
   }
 

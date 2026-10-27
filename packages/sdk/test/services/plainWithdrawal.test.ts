@@ -250,6 +250,23 @@ describe("planPayout", () => {
     expect(l1.readContract).not.toHaveBeenCalled()
   })
 
+  it("pays a multi-step executor under its payload and broadcasts nothing beside the finalization request", async () => {
+    const executor = `0x${"5f".repeat(20)}` as const
+    const userPayload = Buffer.from("bead", "hex")
+
+    const planned = await planPayout(wallet, service, token, burn, {
+      ...options,
+      multiStep: { executor, userPayload, withdrawalFee: 2n },
+    })
+
+    expect(planned.plainWithdrawal).toEqual({ executor: EthAddress.fromString(executor), fee: 2n })
+    expect(planned.userPayload).toEqual(userPayload)
+    expect(planned.finalizationRequest.portal.toString()).toBe(tuple.portal)
+    expect(planned.broadcasts).toEqual([])
+    expect(planned.memo).toEqual(Buffer.alloc(0))
+    expect(l1.readContract).not.toHaveBeenCalled()
+  })
+
   it("accepts Sky args that derive the escrow, and refuses args for another escrow", async () => {
     const sky = {
       route: SkyRoute.Stake,

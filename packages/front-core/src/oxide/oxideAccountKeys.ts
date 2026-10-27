@@ -140,3 +140,26 @@ export function deriveSkyEscrowSalts(
     )
   return { recipient: salt("recipient"), recovery: salt("recovery") }
 }
+
+/**
+ * The two secrets a bridge swap commits to: the recipient salt of the deposit it lands in the destination portal, and
+ * the wallet secret its recovery salt derives from. Both come from the master secret and the swap's nonce, so a
+ * wallet restored from its secret can still claim or recover a swap.
+ */
+export function deriveSwapSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+): { recipient: Fr; recovery: Fr } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new Error("deriveSwapSalts: nonce must be 0x-prefixed 32-byte hex")
+  }
+  const salt = (purpose: string) =>
+    new Fr(
+      deriveScalar(
+        masterSecret,
+        `oxide:bridge-swap-${purpose}-salt:${nonce.toLowerCase()}`,
+        Fr.MODULUS,
+      ),
+    )
+  return { recipient: salt("recipient"), recovery: salt("recovery") }
+}

@@ -33,7 +33,7 @@ import {
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
   readExecutorSubsidy,
-  readPlainWithdrawalFee,
+  readWithdrawalFee,
 } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
@@ -138,7 +138,7 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
             args: [amount],
           })
       const withdrawalFee = staking
-        ? await readPlainWithdrawalFee(client, EthAddress.fromString(executor))
+        ? await readWithdrawalFee(client, EthAddress.fromString(executor))
         : 0n
       const escrowFunding = released - withdrawalFee - releaseTip
       const { relayerTip } = await quoteSkyEscrowTip(

@@ -390,9 +390,9 @@ type SavingsDeposit = NonNullable<SavingsMove["deposit"]>
  * may sit past the deposit, so the search starts over at the floor: a block before the burn's time, or the
  * destination's first block when that time is unknown.
  */
-async function findDeposit(
-  move: SavingsMove,
-  destination: SavingsMoveDestination,
+export async function findDeposit(
+  move: Pick<SavingsMove, "recipientCommitment" | "depositScanFrom" | "depositScanFloor">,
+  destination: Pick<SavingsMoveDestination, "portal" | "fromBlock">,
   client: SavingsMoveSettleDeps["publicClient"],
   startedAtMs?: number,
 ): Promise<{ deposit?: SavingsDeposit; scanFrom: string; scanFloor: string }> {

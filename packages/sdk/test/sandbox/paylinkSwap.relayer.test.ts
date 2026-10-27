@@ -18,7 +18,7 @@ import {
   loadTeeSigner,
   fetchWithdrawalIds,
   planSwapOnWithdraw,
-  readPlainWithdrawalFee,
+  readWithdrawalFee,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -93,7 +93,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
-      withdrawalFee: await readPlainWithdrawalFee(
+      withdrawalFee: await readWithdrawalFee(
         client,
         EthAddress.fromString(tuple.plainWithdrawalExecutor!),
       ),
