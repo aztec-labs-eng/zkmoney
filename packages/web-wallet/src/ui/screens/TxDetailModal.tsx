@@ -44,6 +44,7 @@ import {
   isOtherRollupLink,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
+import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
@@ -330,7 +331,10 @@ export function TxDetailModal({
                   leadingIcon="share"
                   onClick={() => {
                     void navigator
-                      .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
+                      .share({
+                        text: `I sent you ${amountFace} on zk.money`,
+                        url: paylinkRowShareUrl(row.paylink!),
+                      })
                       .catch(() => {})
                   }}
                 />
@@ -339,7 +343,9 @@ export function TxDetailModal({
                 title={copied ? "Copied!" : "Copy paylink"}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copy(row.paylink!).then((copiedLink) => copiedLink && onClose())
+                  void copy(paylinkRowShareUrl(row.paylink!)).then(
+                    (copiedLink) => copiedLink && onClose(),
+                  )
                 }
               />
             </div>

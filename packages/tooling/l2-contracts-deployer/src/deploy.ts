@@ -260,6 +260,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     DEFAULT_CONTRACTS.paylinkDirect,
     DEFAULT_CONTRACTS.paylinkEmail,
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
+    DEFAULT_CONTRACTS.linkLocator,
   ] as const
   const artifactByContract = Object.fromEntries(
     await Promise.all(

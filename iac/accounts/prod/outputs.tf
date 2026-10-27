@@ -32,3 +32,8 @@ output "us_east_1_alert_topic_arn" {
   description = "Account-owned production alert topic for us-east-1 CloudFront and campaign resources."
   value       = module.us_east_1_alerts.arn
 }
+
+output "apex_links_function_arn" {
+  description = "The viewer-request function the site's distribution associates for short links."
+  value       = aws_cloudfront_function.apex_links.arn
+}

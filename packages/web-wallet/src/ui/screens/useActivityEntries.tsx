@@ -173,6 +173,7 @@ import { DepositDetailModal, TagPurchaseModal } from "./DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "./FreshWithdrawalDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
+import { paylinkRowShareUrl } from "../../features/shortLinks"
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -810,6 +811,8 @@ export function useActivityEntries(): ActivityEntriesState {
     openDepositAddress?: string
     /** An upgrade's run key: its row's sheet. */
     openUpgradeRun?: string
+    /** A request link's id: its share sheet. */
+    openRequestId?: string
     /** Full text of the notification that opened the detail. */
     notice?: string
     /** The row status that makes the notice stale. */
@@ -987,6 +990,14 @@ export function useActivityEntries(): ActivityEntriesState {
     const request = requestsById.get(id)
     if (request) setRequestLinkDetail(request)
   }
+
+  const openRequestId = routerState?.openRequestId
+  useEffect(() => {
+    const request = openRequestId ? requestsById.get(openRequestId) : undefined
+    if (!request) return
+    setRequestLinkDetail(request)
+    navigate(".", { replace: true, state: null })
+  }, [openRequestId, requestsById, navigate])
 
   const openDepositExit = (record: SIPADepositRecord, processing?: SipaProcessingState) => {
     const offer = depositDetailOffer(record, processing)
@@ -1215,14 +1226,14 @@ export function useActivityEntries(): ActivityEntriesState {
                         actionStyle: "gradient" as const,
                         onClick: () =>
                           shareLink(
-                            row.paylink!,
+                            paylinkRowShareUrl(row.paylink!),
                             `I sent you ${row.amount.replace(/^[+-]/, "")} on zk.money`,
                           ),
                       }
                     : {
                         title: copiedLinkId === row.id ? "Copied!" : "Copy link",
                         actionStyle: "gradient" as const,
-                        onClick: () => void copyLink(row.id, row.paylink!),
+                        onClick: () => void copyLink(row.id, paylinkRowShareUrl(row.paylink!)),
                       },
                 ]
               : []),

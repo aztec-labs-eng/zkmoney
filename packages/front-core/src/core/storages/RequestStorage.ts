@@ -51,6 +51,8 @@ export interface PaymentRequest {
   sipaPreimage?: SipaLinkPreimage
   /** When the requester last sent the payer a reminder (epoch ms). */
   remindedAt?: number
+  /** The request's short link, once its publish landed; shared in place of the full link. */
+  shortLink?: string
 }
 
 interface StoredShape {
@@ -220,6 +222,18 @@ export class RequestStorage {
         return { applied: false }
       }
       all[idx] = { ...all[idx], remindedAt: at }
+      await this.write(all)
+      return { applied: true }
+    })
+  }
+
+  /** Records the short link a request's publish made live. */
+  async setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }> {
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0) return { applied: false }
+      all[idx] = { ...all[idx], shortLink }
       await this.write(all)
       return { applied: true }
     })

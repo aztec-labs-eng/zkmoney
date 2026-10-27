@@ -209,7 +209,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sandbox.wallet,
           `sponsor[authorize_intents,paylink_${
             email ? "email" : "direct"
-          }.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]`,
+          }.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]`,
           create,
         )
       : await create()
@@ -333,7 +333,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // the slice. The SDK's payout plan refuses the first and last itself, so these simulate the
       // escrow call directly, as the creator.
       const { contract: escrow } = await paylinkService.reconstructPaylinkContract(params)
-      const direct = (withdrawal: bigint, proverTip = 0n) =>
+      const direct = (withdrawal: bigint, proverTip = 0n, terms = params.terms!) =>
         escrow.methods.claim_with_withdrawal!(
           fresh.getAddress(),
           withdrawal,
@@ -341,7 +341,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           Fr.ZERO,
           proverTip,
           emptyTransferMeta(),
+          terms,
         ).simulate({ from: user.getAddress(), additionalScopes: [escrow.address] })
+      await expect(direct(SLICE, 0n, Fr.random())).rejects.toThrow(
+        /link terms do not match the escrow/,
+      )
       await expect(direct(0n)).rejects.toThrow(/withdrawal required/)
       await expect(direct(PAYLINK_AMOUNT)).rejects.toThrow(/withdrawal must leave a payout/)
       await expect(direct(SLICE, SLICE + 1n)).rejects.toThrow(/prover tip exceeds amount/)

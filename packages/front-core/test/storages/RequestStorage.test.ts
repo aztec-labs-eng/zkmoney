@@ -51,6 +51,14 @@ describe("RequestStorage", () => {
     expect((await store.list()).map((r) => r.remindedAt)).toEqual([5, undefined, undefined])
   })
 
+  it("records a request's short link", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(request({ id: "open" }))
+    expect(await store.setShortLink("open", "https://zk.money/r#seed")).toEqual({ applied: true })
+    expect(await store.setShortLink("nope", "https://zk.money/r#seed")).toEqual({ applied: false })
+    expect((await store.findById("open"))?.shortLink).toBe("https://zk.money/r#seed")
+  })
+
   it("findById returns null for a missing id", async () => {
     const store = new RequestStorage(new InMemoryStorageAdapter())
     expect(await store.findById("nope")).toBeNull()

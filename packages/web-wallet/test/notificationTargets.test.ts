@@ -48,6 +48,13 @@ const items = [
 ] as unknown as ActivityItem[]
 
 describe("notification target -> activity detail", () => {
+  it("opens a request link's publish at its request's sheet, as it has no activity row", () => {
+    expect(notificationRoute(entry({ type: "request.share", requestId: "0x0a1b" }))).toEqual({
+      to: "/activity",
+      state: { openRequestId: "0x0a1b" },
+    })
+  })
+
   it("routes bridge targets by kind and tx targets by hash", () => {
     expect(
       notificationRoute(

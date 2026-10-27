@@ -317,7 +317,9 @@ describe("NewLinkScreen", () => {
     expect(container.textContent).toContain("Confirm with passkey")
     await endSigningAndHandOff()
     expect(location.pathname).toBe("/activity")
-    expect(location.state).toEqual({ openPaylink: link.url })
+    expect(location.state).toEqual({
+      openPaylink: `${window.location.origin}/link#${link.fragment}`,
+    })
     expect(container.textContent).toBe("Activity")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
 
@@ -362,7 +364,9 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Create paylink")?.click())
     await act(async () => new Promise((r) => setTimeout(r)))
     expect(location.pathname).toBe("/activity")
-    expect(location.state).toEqual({ openPaylink: link.url })
+    expect(location.state).toEqual({
+      openPaylink: `${window.location.origin}/link#${link.fragment}`,
+    })
     expect(container.textContent).toBe("Activity")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })

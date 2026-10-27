@@ -34,9 +34,11 @@
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
-// Passkey RP host: when the tier lists Android apps, its zone apex (the passkey RP ID) is an alias
-// too, and answers only GET/HEAD /.well-known/assetlinks.json, publicly: Credential Manager reads
-// it to accept those apps' passkeys for the RP. Every other path on it 404s.
+// Zone apex: when the tier lists Android apps or serves short links, its zone apex is an alias too.
+// It answers GET/HEAD /.well-known/assetlinks.json publicly: Credential Manager reads it to accept
+// those apps' passkeys for the RP. With short links on, GET/HEAD /p, /r, /connect and /pay/<tag>
+// redirect to the wallet alias's /link, /request, /connect and /pay/<tag>; the browser carries the
+// #fragment, which never reaches here. Every other path on it 404s.
 //
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
 // exactly /link, /request and /pay/<tag>, which rewrite to link.html, request.html and pay.html:
@@ -55,6 +57,9 @@ const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const RP_HOSTNAME = '${rp_hostname}';
 const ASSET_LINKS = ${asset_links};
+const APEX_LINKS = ${apex_links};
+// Short link path on the apex -> the wallet page that opens it (packages/web-wallet shortLinks.ts).
+const APEX_LINK_PAGES = { '/p': '/link', '/r': '/request', '/connect': '/connect' };
 const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
@@ -136,6 +141,21 @@ function assetLinks(request) {
   };
 }
 
+function apexHost(request) {
+  const read = request.method === 'GET' || request.method === 'HEAD';
+  const uri = request.uri;
+  const page = APEX_LINK_PAGES[uri] || (PAY_PAGE.test(uri) ? uri : '');
+  if (!APEX_LINKS || !read || !page) return assetLinks(request);
+  return {
+    statusCode: 302,
+    statusDescription: 'Found',
+    headers: {
+      location: { value: 'https://' + WALLET_HOSTNAME + page },
+      'cache-control': { value: 'no-store' },
+    },
+  };
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -150,7 +170,7 @@ async function handler(event) {
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
 
-  if (!!RP_HOSTNAME && host === RP_HOSTNAME) return assetLinks(request);
+  if (!!RP_HOSTNAME && host === RP_HOSTNAME) return apexHost(request);
 
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {

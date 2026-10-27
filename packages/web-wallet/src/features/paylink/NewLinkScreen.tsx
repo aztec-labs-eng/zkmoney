@@ -40,6 +40,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { paylinkRowUrl } from "../shortLinks"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -84,7 +85,8 @@ export function NewLinkScreen() {
   const leave = () => {
     left.current = true
     outcome.finish()
-    const state = link.current ? { openPaylink: link.current.url } : undefined
+    // The row stores the full link, so the sheet is found by that, not the short one shared.
+    const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
     navigate("/activity", { replace: true, state })
   }
 

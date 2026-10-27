@@ -1,4 +1,5 @@
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -31,6 +32,7 @@ import {
   decodePaylinkInline,
   nextOperationId,
   PaylinkActionEnum,
+  PAYLINK_TERMS_REFUSAL,
   QueueStatus,
   paylinkVoucherUses,
   readClaimFpcAllowance,
@@ -675,13 +677,14 @@ async function createSponsoredLinkFlow(
     human,
     { flavor, to: email, memo, operationId: op.operationId },
   )
-  const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, url: string) => ({
+  // The row keeps the full link: refunds, migration and status reads decode it. Shares convert it.
+  const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, link: PaymentLink) => ({
     payToEmailSecret: p.secret.toString(),
     fallbackSecret: p.fallbackSecret.toString(),
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
-    paylink: url,
+    paylink: paylinkRowUrl(link.fragment),
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
@@ -718,7 +721,7 @@ async function createSponsoredLinkFlow(
           }
           await TxLifecycleService.getInstance().patchPaylinkSynthRow(
             queueId,
-            rowFields(prepared, link.url),
+            rowFields(prepared, link),
           )
           opts.onLink?.(link)
         },
@@ -730,7 +733,7 @@ async function createSponsoredLinkFlow(
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The row now carries the tx-bearing link: later copies let a claimer read the memo.
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
-    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
+    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link))
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
@@ -1628,7 +1631,7 @@ function linkShape(
   txHash?: string,
 ): PaymentLink {
   return {
-    url: `${location.origin}/link#${fragment}`,
+    url: paylinkShareUrl(fragment),
     fragment,
     amount: amount === undefined ? undefined : formatUnits(amount, decimals),
     status: "unclaimed",
@@ -1761,7 +1764,9 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       commitment: resolved.commitment.toString(),
       txHash: resolved.txHash,
     }
-  } catch {
+  } catch (e) {
+    // A note other than the one the link was made for is refused outright.
+    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL) throw e
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   }
   return { ...link, status: "unclaimed" }

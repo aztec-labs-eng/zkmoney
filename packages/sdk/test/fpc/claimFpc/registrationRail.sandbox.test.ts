@@ -67,6 +67,11 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../../src/services/paylink/paylinkKeys.js"
 import {
+  linkAnnounceInteraction,
+  LinkKind,
+  randomLinkKey,
+} from "../../../src/services/linkLocator/linkLocator.js"
+import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
   TEST_RAIL_REGISTERED,
@@ -260,6 +265,49 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         })
 
         const flavor = "subscribe[registration,authorize_intents]"
+        await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "onboards a user whose first batch is a request link's announce",
+      async () => {
+        // The wallet's first short request link from an account with no subscription yet.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const innerCalls = (
+          await (
+            await linkAnnounceInteraction(
+              wallet,
+              contractService,
+              LinkKind.Request,
+              randomLinkKey(),
+              new TextEncoder().encode("a synthetic request packet"),
+            )
+          ).request()
+        ).calls
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = "subscribe[registration,link_locator.announce]"
         await wallet.sendTx(
           payload,
           withClaimFpcGasRecord(
