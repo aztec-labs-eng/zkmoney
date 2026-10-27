@@ -2715,6 +2715,54 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     }
   })
 
+  it("rounds Upgrade complete's figures down, as Home does, once the funds land", async () => {
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    markOldHoldingsRead("0xabc")
+    h.railPending = false
+    // 150.2799… DAI: Home shows $150.27, and rounding half up would show $150.28.
+    const landed = 150_279_919_024_594_332_800n
+    const old = (amount: bigint) =>
+      BalanceStorage.get(webStorage).updateBalance(
+        oldVersionScope(source.portal, "0xabc"),
+        source.l2Token,
+        amount,
+      )
+    await old(landed)
+    const doneCard = () =>
+      [
+        ...document.querySelectorAll('[data-testid="cutover-upgrade-done"] .ww-cutover__row-value'),
+      ].map((value) => value.textContent)
+    try {
+      prepares()
+      runTo({ phase: "arriving", plan: "p" })
+      h.runMetadata.mockImplementationOnce(async () => {
+        h.balance = { main: landed, known: true }
+        h.probe.mockResolvedValue({
+          current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
+          historic: [source],
+          residuals: [],
+          pendingWithdrawals: 0,
+        })
+        snapshot = { phase: "done", plan: "p" }
+        publish()
+        return snapshot
+      })
+      await move()
+      await act(async () => vi.advanceTimersByTimeAsync(50))
+      await render({ request: false })
+      // Released, the lock's figure no longer stands in for the live balance.
+      expect(upgradeLock("0xabc").state).toBe("released")
+      expect(doneCard()).toEqual(["$150.27", "$0.00"])
+      expect(detectedModal()?.textContent).toContain("your balance of $150.27 again")
+    } finally {
+      h.railPending = undefined
+      h.balance = { main: 0n, known: true }
+      walletStorage.removeItem("webwallet.identity")
+      walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+      await old(0n)
+    }
+  })
+
   // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
   it("keeps zk.money open at arriving, on 3 and every screen, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
