@@ -57,6 +57,7 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), useLocation: ()
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: m.fireEvent,
   fireOnboardingEvent: vi.fn(),
+  reportLanding: vi.fn(),
   failureCode: () => "unknown",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))

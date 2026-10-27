@@ -9,8 +9,8 @@ import {
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { fireEvent, fireOnboardingEvent } from "../../lib/analytics"
-import { landingSource } from "../../lib/trafficSource"
+import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
+import { markTicketChannel } from "../../lib/trafficSource"
 import { shortL1Addr, usdFigure } from "../../ui/format"
 import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
@@ -122,6 +122,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     stashClaimLink(link.fragment)
   }, [link.fragment])
+  useEffect(() => reportLanding("paylink"), [])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -208,7 +209,8 @@ export function PaylinkVisitorScreen({
   const reportTicketStart = () => {
     if (ticketShown.current) return
     ticketShown.current = true
-    fireOnboardingEvent("onboarding_started", { entry: "ticket", source: landingSource() })
+    markTicketChannel()
+    fireOnboardingEvent("onboarding_started", { entry: "ticket" })
   }
 
   /**

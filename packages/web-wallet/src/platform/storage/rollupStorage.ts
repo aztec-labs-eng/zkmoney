@@ -29,6 +29,8 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.unresolved-payments",
   // Read before the profile names a rollup, and a user's node choice outlives a roll.
   "webwallet.endpoints",
+  // The signup analytics' channel and source, kept an hour.
+  "webwallet.attribution",
 ])
 
 /** Families older builds kept wallet state under, at the top level and in partitions. */

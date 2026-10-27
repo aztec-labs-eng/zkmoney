@@ -14,7 +14,8 @@ import {
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
+import { firstInTab } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
@@ -115,6 +116,16 @@ type Found = {
   hints: SignInHints
   /** The L1 read found keys beyond the first; unset on a remembered account, which had no read. */
   moreKeys?: boolean
+}
+
+// How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
+const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const
+type LoginMethod = (typeof LOGIN_METHODS)[Entry["action"]]
+
+/** A failed login: `action_failed` for a consenting browser, and an identifier-free funnel count. */
+function failEntry(props: { action: Entry["action"]; code: string }) {
+  fireEvent("action_failed", props)
+  fireOnboardingEvent("login_failed", { method: LOGIN_METHODS[props.action], code: props.code })
 }
 
 type Unclaimed = Extract<EnterResult, { reason: "unclaimed" }>
@@ -304,6 +315,10 @@ function walletPath(raw: string | undefined): string | undefined {
  */
 export function EnterAppScreen() {
   const navigate = useNavigate()
+  useEffect(() => {
+    reportLanding("login")
+    if (firstInTab("login_opened")) fireOnboardingEvent("login_opened")
+  }, [])
   const [params] = useSearchParams()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -435,7 +450,7 @@ export function EnterAppScreen() {
 
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter", extra?: Partial<Refusal>) => {
-    fireEvent("action_failed", { action, code: failureCode(e) })
+    failEntry({ action, code: failureCode(e) })
     setRefusal({
       name: e.name,
       message: e.message,
@@ -444,7 +459,7 @@ export function EnterAppScreen() {
     })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
-    fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
+    failEntry({ action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
 
   const claimRoute = (search: string, boundGrantOwner?: string) =>
     navigate(`/claim${search}`, {
@@ -507,11 +522,13 @@ export function EnterAppScreen() {
     account: ObsidionAccount,
     entered: { handle: string; address: string },
     live: () => boolean,
+    method: LoginMethod = "chooser",
   ) => {
     if (!live()) return
     setObsidionAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
     if (!live()) return
+    fireOnboardingEvent("login_succeeded", { method })
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
@@ -543,7 +560,7 @@ export function EnterAppScreen() {
       outcome = await claimTag(tag, keys, config, obsidionWallet!)
     } catch (e) {
       if (!live()) return
-      fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+      failEntry({ action: entry.action, code: failureCode(e) })
       setRefusal(reservedCard(tag))
       return
     }
@@ -551,7 +568,7 @@ export function EnterAppScreen() {
     // replayed again by the next sign-in; nothing of it is kept here.
     if (!live()) return
     if (outcome.kind === "custody") {
-      await finish(result.account, { handle: tag, address }, live)
+      await finish(result.account, { handle: tag, address }, live, LOGIN_METHODS[entry.action])
       return
     }
     saveRegistrationTerms(
@@ -674,7 +691,7 @@ export function EnterAppScreen() {
     if (!live() || !diagnosis) return false
     const card = missDiagnosisCard(diagnosis, tag)
     if (!card) return false
-    fireEvent("action_failed", { action: entry.action, code: BY_TAG_FAILURE_CODES[diagnosis] })
+    failEntry({ action: entry.action, code: BY_TAG_FAILURE_CODES[diagnosis] })
     setRefusal(
       diagnosis === "NOT_REPRODUCED_HERE" ? { ...card, ...macHelpFor(result.observed) } : card,
     )
@@ -825,7 +842,12 @@ export function EnterAppScreen() {
     // wallet are still the attempt's, and stop at its cancel or when its session was replaced.
     if (result.entered) {
       const { account, handle, address } = result
-      await finish(account, { handle, address }, () => live() && result.held())
+      await finish(
+        account,
+        { handle, address },
+        () => live() && result.held(),
+        LOGIN_METHODS[entry.action],
+      )
       return
     }
     if (!live()) return
@@ -879,7 +901,7 @@ export function EnterAppScreen() {
       if (diagnosed || !live()) return
       // An incomplete catalog proves no account absent: a retry, never "no wallet".
       if (result.catalogIncomplete) {
-        fireEvent("action_failed", { action: entry.action, code: "unknown" })
+        failEntry({ action: entry.action, code: "unknown" })
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
         return
       }
@@ -903,7 +925,7 @@ export function EnterAppScreen() {
             result,
             entry: { tag: entry.tag, action: entry.action },
           }
-          fireEvent("action_failed", { action: entry.action, code: failureCode(e) })
+          failEntry({ action: entry.action, code: failureCode(e) })
           setRefusal({ name: "error", message: NETWORK_MESSAGE })
           return
         }
@@ -957,7 +979,7 @@ export function EnterAppScreen() {
         if (reloadIfSwitched({ tag: handle, action: "enter" })) return
         if (op.signal.aborted || isGateCancelled(e)) return
         if (e instanceof StoredAddressMismatchError) {
-          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          failEntry({ action: "enter", code: failureCode(e) })
           setRefusal(mismatchRefusal(e))
           return
         }
@@ -969,7 +991,7 @@ export function EnterAppScreen() {
           setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
           throw e
         }
-        fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+        failEntry({ action: "enter", code: failureCode(e) })
         activateStart(true)
         return
       }
@@ -1019,7 +1041,7 @@ export function EnterAppScreen() {
         if (op.signal.aborted || isGateCancelled(e)) return
         const unusable = inAppBrowserRefusal(e)
         if (isPasskeyNotOffered(e)) {
-          fireEvent("action_failed", { action: "enter", code: "passkey_prompt_closed" })
+          failEntry({ action: "enter", code: "passkey_prompt_closed" })
           setRefusal(
             unusable
               ? { ...unusable, cause: e }
@@ -1033,7 +1055,7 @@ export function EnterAppScreen() {
         // A record we hold no longer reproduces from this passkey: the wallet's own card, its copy
         // chosen by the verdict.
         if (e instanceof StoredAddressMismatchError) {
-          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          failEntry({ action: "enter", code: failureCode(e) })
           setRefusal(mismatchRefusal(e))
           return
         }
@@ -1054,7 +1076,7 @@ export function EnterAppScreen() {
           throw e
         }
         if (unusable) {
-          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          failEntry({ action: "enter", code: failureCode(e) })
           setRefusal({ ...unusable, cause: e })
           return
         }
@@ -1133,7 +1155,7 @@ export function EnterAppScreen() {
             throw e
           }
           if (unusable) {
-            fireEvent("action_failed", { action: "enter:by-tag", code: failureCode(e) })
+            failEntry({ action: "enter:by-tag", code: failureCode(e) })
             setRefusal({ ...unusable, cause: e })
             return
           }

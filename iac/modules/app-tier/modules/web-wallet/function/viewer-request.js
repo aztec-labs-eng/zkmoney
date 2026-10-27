@@ -141,6 +141,19 @@ function assetLinks(request) {
   };
 }
 
+function query(parts) {
+  return parts.length ? '?' + parts.join('&') : '';
+}
+
+// utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.
+function utmParams(querystring) {
+  const parts = [];
+  for (const name in querystring || {}) {
+    if (name.startsWith('utm_')) parts.push(name + '=' + querystring[name].value);
+  }
+  return parts;
+}
+
 function apexHost(request) {
   const read = request.method === 'GET' || request.method === 'HEAD';
   const uri = request.uri;
@@ -150,7 +163,7 @@ function apexHost(request) {
     statusCode: 302,
     statusDescription: 'Found',
     headers: {
-      location: { value: 'https://' + WALLET_HOSTNAME + page },
+      location: { value: 'https://' + WALLET_HOSTNAME + page + query(utmParams(request.querystring)) },
       'cache-control': { value: 'no-store' },
     },
   };

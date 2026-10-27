@@ -78,6 +78,7 @@ vi.mock("../src/ui/screening", () => ({
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
   fireOnboardingEvent: h.fireEvent,
+  reportLanding: vi.fn(),
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))

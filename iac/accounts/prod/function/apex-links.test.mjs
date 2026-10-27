@@ -31,6 +31,19 @@ test("short links redirect to the wallet's pages", () => {
   }
 })
 
+test("short links carry utm tags and nothing else", () => {
+  const handler = load()
+  const res = handler({
+    request: {
+      uri: "/r",
+      method: "GET",
+      headers: {},
+      querystring: { utm_source: { value: "email" }, ref: { value: "x" } },
+    },
+  })
+  assert.equal(res.headers.location.value, "https://wallet.zk.money/request?utm_source=email")
+})
+
 test("everything else passes to the site", () => {
   const handler = load()
   for (const [uri, method] of [
