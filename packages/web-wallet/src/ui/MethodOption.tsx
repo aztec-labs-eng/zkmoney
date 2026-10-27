@@ -1,9 +1,10 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import glowBlue from "../assets/deposit/glow-blue.svg"
+import glowGreen from "../assets/deposit/glow-green.svg"
 import glowPurple from "../assets/deposit/glow-purple.svg"
 
-const GLOWS = { blue: glowBlue, purple: glowPurple } as const
+const GLOWS = { blue: glowBlue, green: glowGreen, purple: glowPurple } as const
 
 /**
  * A card that opens a way to move funds. Plain, it is a row with an icon and a chevron, the

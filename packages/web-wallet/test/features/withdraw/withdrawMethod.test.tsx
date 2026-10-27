@@ -19,14 +19,43 @@ const STACK = {
 
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
+vi.mock("../../../src/config/env", () => ({
+  getConfig: () => ({ network: env.network, l1ChainId: 1 }),
+}))
+const RAINBOW = "0x5c1A4e9D8b2F71c0a6E3d5B9f8C2e4A7d1b37e02"
+const saved = vi.hoisted(() => ({ wallets: [] as object[] }))
+vi.mock("../../../src/features/withdraw/WithdrawScreen", () => ({
+  useSavedL1Wallets: () => saved.wallets,
+}))
+vi.mock("../../../src/features/withdraw/useWalletPrivacy", () => ({
+  useWalletPrivacy: () =>
+    new Map([
+      [
+        RAINBOW.toLowerCase(),
+        {
+          ring: { linked: "weak", activity: "weak", identity: "clear" },
+          level: "Partly private",
+          used: "Withdrew here 2×",
+          transactions: "Yes",
+          named: "No",
+        },
+      ],
+    ]),
+}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
 }))
 
 const { WithdrawMethodScreen } = await import("../../../src/features/withdraw/WithdrawMethodScreen")
 
-const Probe = () => <output data-location>{useLocation().pathname}</output>
+const Probe = () => {
+  const { pathname, state } = useLocation()
+  return (
+    <output data-location data-state={JSON.stringify(state)}>
+      {pathname}
+    </output>
+  )
+}
 
 describe("WithdrawMethodScreen", () => {
   let container: HTMLDivElement
@@ -34,7 +63,11 @@ describe("WithdrawMethodScreen", () => {
 
   const text = () => container.textContent ?? ""
   const options = () =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>(".ww-deposit__connect"))
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        "[data-testid='withdraw-fresh'], [data-testid='withdraw-new-address'], .ww-deposit__connect",
+      ),
+    )
   const titles = () => options().map((o) => o.querySelector("b")!.textContent)
   const location = () => container.querySelector("[data-location]")?.textContent
   const button = (label: string) =>
@@ -58,6 +91,7 @@ describe("WithdrawMethodScreen", () => {
   beforeEach(() => {
     env.network = Network.SANDBOX
     env.tuple = () => Promise.resolve(STACK)
+    saved.wallets = []
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -68,26 +102,38 @@ describe("WithdrawMethodScreen", () => {
     container.remove()
   })
 
-  it("offers every method, fresh framed, with the how-to when the manifest names the stack", async () => {
+  it("offers every method, the fresh address as the page's banner, with the how-to when the manifest names the stack", async () => {
     await render()
     expect(titles()).toEqual([
       "Withdraw to a fresh address",
-      "Withdraw to an existing address",
+      "Withdraw to a new address",
       "Withdraw to ether.fi",
     ])
-    expect(options().map((o) => o.classList.contains("ww-paymethod--best"))).toEqual([
-      true,
-      false,
-      false,
-    ])
+    expect(options()[0]!.classList.contains("ww-method-banner")).toBe(true)
     expect(options()[2]!.textContent).toContain("USDC or USDT on Ethereum only")
 
     expect(text()).not.toContain("Open MetaMask")
     await click(button("Need a fresh address? See how to create one."))
     expect(text()).toContain("Open MetaMask and click the account name at the top.")
-    await click(button("Rabby"))
-    expect(text()).toContain("Open Rabby and click the address at the top.")
+    await click(button("Coinbase"))
+    expect(text()).toContain("Open Coinbase Wallet and tap the account name at the top.")
     expect(text()).not.toContain("Open MetaMask")
+  })
+
+  it("rates each saved wallet and goes straight on with the one picked", async () => {
+    saved.wallets = [{ address: RAINBOW, name: "Rainbow", entry: {} }]
+    await render()
+    expect(container.querySelector(".ww-privacy")!.textContent).toContain("Partly private")
+    expect(text()).toContain("Withdrew here 2×")
+    await click(container.querySelector(".zkm-contact-row")!)
+    expect(location()).toBe("/withdraw/existing")
+    expect(
+      JSON.parse(container.querySelector("[data-location]")!.getAttribute("data-state")!),
+    ).toEqual({
+      recipient: RAINBOW,
+      alias: "Rainbow",
+      go: true,
+    })
   })
 
   it.each([
@@ -102,7 +148,7 @@ describe("WithdrawMethodScreen", () => {
     env.network = network
     env.tuple = tuple
     await render()
-    expect(titles()).toEqual(["Withdraw to an existing address"])
+    expect(titles()).toEqual(["Withdraw to a new address"])
     expect(container.querySelector("[aria-expanded]")).toBeNull()
     await click(options()[0]!)
     expect(location()).toBe("/withdraw/existing")
@@ -111,7 +157,7 @@ describe("WithdrawMethodScreen", () => {
   it("offers ether.fi with the existing address when only the swap factory and executor are named", async () => {
     env.tuple = () => Promise.resolve({ swapEscrowFactoryV2: "0x11", operationExecutor: "0x12" })
     await render()
-    expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
+    expect(titles()).toEqual(["Withdraw to a new address", "Withdraw to ether.fi"])
   })
 
   it.each([

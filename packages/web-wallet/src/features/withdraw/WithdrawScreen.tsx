@@ -80,15 +80,19 @@ export function WithdrawScreen() {
   const config = getConfig()
   const navigate = useNavigate()
   const close = useBack("/withdraw")
-  // Prefill from contact-detail navigation.
-  const prefill = (useLocation().state ?? {}) as { recipient?: string; alias?: string }
+  // Prefill from contact-detail navigation; a saved wallet picked on the method step goes straight on.
+  const prefill = (useLocation().state ?? {}) as {
+    recipient?: string
+    alias?: string
+    go?: boolean
+  }
   const [query, setQuery] = useState(prefill.recipient ?? "")
   const [picked, setPicked] = useState<Address | "connected">()
   const [naming, setNaming] = useState(false)
   const [typedName, setTypedName] = useState("")
   const [step, setStep] = useState<"pick" | "privacy" | "amount">("pick")
   // A pressed row, waiting on the checks before it leaves the step.
-  const [going, setGoing] = useState(false)
+  const [going, setGoing] = useState(!!prefill.go && !!prefill.recipient)
   // Fixed as the row leaves, so nothing that changes under a later step can move the destination.
   const [chosen, setChosen] = useState<{
     recipient: Address
