@@ -148,6 +148,7 @@ export type OxideSandboxOutputs = {
   registrationController?: string
   namePortal?: string
   swapEscrowFactoryV2?: string
+  cctpBridgeEscrowFactory?: string
   l2Token: string
   l2Broadcaster: string
   rollupVersion: string
@@ -257,6 +258,7 @@ export function sandboxDeployment(
     pcr0: bareHex(meta.pcr0, 96),
     operationExecutor: outputs.operationExecutor,
     ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),
+    ...optional("cctpBridgeEscrowFactory", outputs.cctpBridgeEscrowFactory),
     ...(outputs.features
       ? {
           features: Object.fromEntries(

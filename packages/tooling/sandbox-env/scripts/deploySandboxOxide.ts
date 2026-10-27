@@ -105,6 +105,9 @@ import {
   deploySIPAResolver,
   deployDepositSubsidy,
   deploySwapEscrowFactory,
+  deployCctpBridgeEscrowFactory,
+  MockTokenMessengerV2Abi,
+  MockTokenMessengerV2Bytecode,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   fundPaymaster,
@@ -457,6 +460,7 @@ function envOutputs(): OxideSandboxOutputs {
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
     accountMetadataRegistry: requiredNonZero(spec("OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY")),
     swapEscrowFactoryV2: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY_V2"),
+    cctpBridgeEscrowFactory: optionalAddress("OXIDE_SANDBOX_CCTP_BRIDGE_ESCROW_FACTORY"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
@@ -588,17 +592,25 @@ async function configureSandboxDepositSubsidy(
   publicClient: ReturnType<typeof createPublicClient>,
   args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
 ): Promise<void> {
-  const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
+  const subsidy = {
+    address: args.depositSubsidy.toString() as Address,
+    abi: DepositSubsidyAbi,
+  } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
-    publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
-    publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
-    publicClient.readContract({ ...feed, functionName: "decimals" }),
-    publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
-    publicClient.getGasPrice(),
-  ])
+  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
+    await Promise.all([
+      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+      publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
+      publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
+      publicClient.readContract({ ...feed, functionName: "decimals" }),
+      publicClient.readContract({
+        address: args.token,
+        abi: MintableTokenAbi,
+        functionName: "decimals",
+      }),
+      publicClient.getGasPrice(),
+    ])
   const usdPerEth = round[1]
   const pricedGasPrice =
     gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
@@ -685,7 +697,7 @@ async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
   dai: Address,
-): Promise<string> {
+): Promise<{ swapEscrowFactoryV2: string; cctpBridgeEscrowFactory: string }> {
   const deployToken = async (name: string, symbol: string): Promise<Address> => {
     const { address } = await deployL1Contract(client, MintableTokenAbi, MintableTokenBytecode, [
       name,
@@ -816,12 +828,34 @@ async function deploySwapOnWithdrawStack(
   )
 
   // The vendored viem's PublicClient is structurally incompatible with the workspace one.
-  return await deploySwapEscrowFactory(
+  const swapEscrowFactoryV2 = await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
     { dai, usdc, usdt, weth, router, threePool, ethUsdFeed, daiWethPair },
   )
+  // The sandbox has no CCTP: the bridge escrow burns into a mock that records the burn and keeps the USDC.
+  const { address: tokenMessenger } = await deployL1Contract(
+    client,
+    MockTokenMessengerV2Abi,
+    MockTokenMessengerV2Bytecode,
+    [],
+  )
+  const cctpBridgeEscrowFactory = await deployCctpBridgeEscrowFactory(
+    client,
+    publicClient as Parameters<typeof deployCctpBridgeEscrowFactory>[1],
+    {
+      dai,
+      usdc,
+      threePool,
+      tokenMessenger: tokenMessenger.toString() as Address,
+      hyperEvmCctpForwarder: SANDBOX_HYPEREVM_CCTP_FORWARDER,
+    },
+  )
+  return { swapEscrowFactoryV2, cctpBridgeEscrowFactory }
 }
+
+/** A stand-in for Circle's HyperEVM forwarder: the sandbox's burns never leave the mock token messenger. */
+const SANDBOX_HYPEREVM_CCTP_FORWARDER = "0x00000000000000000000000000000000000cc7f0" as Address
 
 export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
@@ -1409,15 +1443,12 @@ export async function deployLocalOxideSandbox(params: {
           : []),
       ],
     })
-    const {
-      depositSIPAImplementation,
-      registrationSIPAImplementation,
-      userOpSIPAImplementation,
-    } = await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      forwardingTable,
-      nameRegistry: shared.registry as Address,
-    })
+    const { depositSIPAImplementation, registrationSIPAImplementation, userOpSIPAImplementation } =
+      await deploySIPAImplementations(walletClient, publicClient, {
+        sipaFactory: shared.sipaFactory as Address,
+        forwardingTable,
+        nameRegistry: shared.registry as Address,
+      })
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
@@ -1454,7 +1485,7 @@ export async function deployLocalOxideSandbox(params: {
         priceFeed,
       )
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
-    const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
+    const { swapEscrowFactoryV2, cctpBridgeEscrowFactory } = await deploySwapOnWithdrawStack(
       extendedClient,
       publicClient,
       token as Address,
@@ -1538,6 +1569,7 @@ export async function deployLocalOxideSandbox(params: {
       plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
+      cctpBridgeEscrowFactory,
       l2Token: l2Token.toString(),
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
