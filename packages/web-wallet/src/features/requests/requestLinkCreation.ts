@@ -23,7 +23,7 @@ export interface RequestLinkStore {
 }
 
 /** What this wallet recorded when it derived `sipa`. */
-async function recordedSipaOrigin(sipa: string): Promise<SipaOrigin | undefined> {
+export async function recordedSipaOrigin(sipa: string): Promise<SipaOrigin | undefined> {
   const deposits = SIPADepositStore.get(webStorage)
   await deposits.load()
   return deposits.get(sipa as Address)?.origin

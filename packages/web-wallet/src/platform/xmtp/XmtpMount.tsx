@@ -16,10 +16,12 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
+  RecurringRequestStorage,
   RequestReceiver,
   RequestStorage,
   XmtpInboxReceiverDriver,
   contactAddedNotificationInput,
+  recurringRequestReceivedNotificationInput,
   createClaimedTagVerifier,
   flushPendingConnectBacks,
   getActiveNetworkId,
@@ -133,7 +135,11 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(RequestStorage.get()),
+    createRequestStoreWrites(RequestStorage.get(), RecurringRequestStorage.get(), (series) => {
+      void notifications
+        .createIfAbsent(recurringRequestReceivedNotificationInput(series, Date.now()))
+        .catch((err) => console.warn("[XmtpMount] recurring-request notification failed", err))
+    }),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contactStorage, allowNonContactRequests),

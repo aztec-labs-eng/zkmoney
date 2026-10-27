@@ -46,6 +46,7 @@ import {
   importHistoricContactsOnce,
 } from "../../features/migration/historicActivityImport"
 import { upgradeFirst } from "../../features/migration/upgradeFirst"
+import { startRecurringRequests } from "../../features/requests/recurring/recurringRequestActions"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
@@ -82,6 +83,8 @@ export function TransferScannerMount(): null {
       transactionStore,
       ContactStorage.get(),
     )
+    // Due periods become request rows, which the reconciler above joins.
+    const stopRecurring = startRecurringRequests()
 
     let disposed = false
     let building = false
@@ -265,6 +268,7 @@ export function TransferScannerMount(): null {
       document.removeEventListener("visibilitychange", onVisibility)
       built?.release()
       stopReconciler()
+      stopRecurring()
     }
   }, [tokenService, obsidionWallet, obsidionAccount, currentNetwork, contractService])
 

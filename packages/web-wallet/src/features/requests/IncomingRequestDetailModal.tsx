@@ -9,6 +9,7 @@ import {
 import { whenLabel } from "../../ui/detailRows"
 import { requestAmountLabel } from "../../ui/format"
 import { PayModalChrome } from "../../ui/PayModalChrome"
+import { usePeriodLabel } from "./recurring/useRecurringRequests"
 
 /**
  * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the
@@ -29,6 +30,7 @@ export function IncomingRequestDetailModal({
 }) {
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
+  const repeats = usePeriodLabel(request)
   return (
     <Modal variant="bare" label="Payment request" className="ww-txd ww-txd--request" onClose={onClose}>
       <PayModalChrome
@@ -62,6 +64,7 @@ export function IncomingRequestDetailModal({
           value={<StatusBadge label="Unpaid" badgeStyle="awaitingClaim" />}
         />
         {!fromNonContact && <ConfirmationSheetDetailRow label="To" value={handle} />}
+        {repeats && <ConfirmationSheetDetailRow label="Repeats" value={repeats} />}
         {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
         <ConfirmationSheetDetailRow label="Fee" value="Free" />
         {!fromNonContact && (

@@ -9,10 +9,13 @@ import {
   approvedContactTags,
   contactRowFromEntry,
   incomingRequestToRow,
+  incomingSeriesToRow,
   isPaymentContactEntry,
   type Contact,
   type ContactsByL2,
   type IncomingRequestInput,
+  type RecurringRequest,
+  type RecurringRequestStorage,
   type RequestSenderPolicy,
   type RequestStorage,
   type RequestStoreWrites,
@@ -103,13 +106,30 @@ export function createRequestSenderPolicy(
   }
 }
 
-/** Receiver writes over the front-core `RequestStorage`, via the shared row mapping. */
-export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
+/**
+ * Receiver writes over the front-core `RequestStorage` and, when given, `RecurringRequestStorage`,
+ * via the shared row mappings. `onSeriesAdded` hears each newly stored incoming series.
+ */
+export function createRequestStoreWrites(
+  store: RequestStorage,
+  series?: RecurringRequestStorage,
+  onSeriesAdded?: (row: RecurringRequest) => void,
+): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>
       store.applyStatus(requestId, status, txHash),
+    ...(series && {
+      addIncomingSeries: async (input) => {
+        const row = incomingSeriesToRow(input)
+        const result = await series.addIfAbsent(row)
+        if (result.inserted) onSeriesAdded?.(row)
+        return result
+      },
+      findSeriesById: (seriesId) => series.findById(seriesId),
+      applySeriesStatus: (seriesId, status) => series.applyStatus(seriesId, status),
+    }),
   }
 }

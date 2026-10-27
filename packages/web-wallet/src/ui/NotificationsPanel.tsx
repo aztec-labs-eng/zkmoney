@@ -46,6 +46,7 @@ const ICON: Record<string, string> = {
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
+  "arrow.triangle.2.circlepath": "refresh",
 }
 
 export interface NotificationRoute {
@@ -74,6 +75,10 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
+  }
+  if (t.type === "request.recurring") {
+    const seriesId = (entry.target as { seriesId?: string }).seriesId
+    return { to: "/requests", ...(seriesId && { state: { openSeries: seriesId } }) }
   }
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }

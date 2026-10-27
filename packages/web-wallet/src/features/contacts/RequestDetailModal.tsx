@@ -16,6 +16,7 @@ import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "./requestActions"
 import { REMIND_TITLE, type RemindState } from "./useRemind"
+import { usePeriodLabel } from "../requests/recurring/useRecurringRequests"
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],
@@ -98,6 +99,7 @@ export function RequestDetailModal({
   const [row, setRow] = useState<PaymentRequest>()
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
+  const repeats = usePeriodLabel(row)
 
   useEffect(() => {
     RequestStorage.get()
@@ -167,8 +169,12 @@ export function RequestDetailModal({
         <div className="ww-review-card">
           <ConfirmationSheetDetailRow label="Type" value="Receive" />
           <ConfirmationSheetDetailRow label="Amount" value={usdBalance(String(row.amount))} />
+          {repeats && <ConfirmationSheetDetailRow label="Repeats" value={repeats} />}
           {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
-          <ConfirmationSheetDetailRow label="Request date" value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label={repeats ? "Due date" : "Request date"}
+            value={rowTimestamp(row.createdAt)}
+          />
           <ConfirmationSheetDetailRow
             label="Tx hash"
             value={

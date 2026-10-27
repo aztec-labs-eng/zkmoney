@@ -71,6 +71,19 @@ import {
 import { declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { REMIND_TITLE, useRemind } from "./useRemind"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
+import { createRecurringRequest } from "../requests/recurring/recurringRequestActions"
+import {
+  REPEAT_INTERVALS,
+  parsePaymentCount,
+  startAtFor,
+  type RepeatChoice,
+} from "../requests/recurring/recurringRequestFlow"
+import {
+  RepeatFields,
+  emptyRequestDraft,
+  recurringScheduleError,
+  type RequestDraft,
+} from "../requests/recurring/RepeatFields"
 import { RequestDetailModal } from "./RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { useRecipientUpgraded } from "./useRecipientUpgraded"
@@ -100,7 +113,7 @@ export function ContactDetailScreen() {
   const [savingAlias, setSavingAlias] = useState(false)
   const [renameError, setRenameError] = useState("")
   /** The open inline request form; undefined when closed, so closing also drops the draft. */
-  const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
+  const [requestDraft, setRequestDraft] = useState<RequestDraft>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -329,10 +342,42 @@ export function ContactDetailScreen() {
     if (notUpgraded) setRequestDraft(undefined)
   }, [notUpgraded])
 
+  const submitRecurringRequest = async (
+    draft: RequestDraft,
+    repeat: Exclude<RepeatChoice, "once">,
+  ) => {
+    const tokenAddress = tokenService?.tokenAddress?.toString()
+    const startAt = startAtFor(draft.start)
+    const count = parsePaymentCount(draft.count)
+    if (!entry?.tag || !tokenAddress || startAt === null || count === null) return
+    const series = await createRecurringRequest({
+      contactTag: entry.tag,
+      amountText: draft.amount,
+      note: draft.note,
+      interval: REPEAT_INTERVALS[repeat],
+      startAt,
+      count,
+      tokenAddress,
+    })
+    if (!series) {
+      showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
+      return
+    }
+    fireEvent("request_created", {
+      source: "contact",
+      amount_bucket: requestAmountBucket(series.amount),
+    })
+    setRequestDraft(undefined)
+  }
+
   const submitRequest = async () => {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
+      if (requestDraft.repeat !== "once") {
+        await submitRecurringRequest(requestDraft, requestDraft.repeat)
+        return
+      }
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
       const row = newOutgoingRequest(
@@ -475,7 +520,8 @@ export function ContactDetailScreen() {
   const payable =
     !notUpgraded && selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
   const parsedAmount = parseAmount(requestDraft?.amount ?? "")
-  const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
+  const scheduleError = requestDraft ? recurringScheduleError(requestDraft) : undefined
+  const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 && !scheduleError
   const inlineCard = confirmingDelete || renaming || !!requestDraft
   return (
     <div className="ww-panel" ref={setPanel}>
@@ -619,7 +665,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
+              onClick={() => guard("receive", () => setRequestDraft(emptyRequestDraft()))}
             >
               Request
             </button>
@@ -706,9 +752,10 @@ export function ContactDetailScreen() {
                 />
               </div>
             </div>
-            {requestAmountError && (
+            <RepeatFields draft={requestDraft} onChange={setRequestDraft} />
+            {(requestAmountError || scheduleError) && (
               <p role="alert" className="zkm-field__error" style={{ margin: 0 }}>
-                {requestAmountError}
+                {requestAmountError ?? scheduleError}
               </p>
             )}
             <div style={{ display: "flex", gap: 12 }}>

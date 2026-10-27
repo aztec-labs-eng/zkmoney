@@ -10,6 +10,7 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
+  RecurringRequestStorage,
   RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
@@ -159,6 +160,7 @@ function createAppServices(node: AztecNode) {
   NameClaimStore.get(storageAdapter)
   // P2P payment requests — the receiver writes and the request UI observe the same instance.
   RequestStorage.get(storageAdapter, requestsWriteLock)
+  RecurringRequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,

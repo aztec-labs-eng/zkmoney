@@ -94,6 +94,13 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
+  it("opens Requests on a recurring request", () => {
+    expect(notificationRoute(entry({ type: "request.recurring", seriesId: "0x0a" }))).toEqual({
+      to: "/requests",
+      state: { openSeries: "0x0a" },
+    })
+  })
+
   it("opens the migration dialog, in place, for funds left on an old version", () => {
     expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({
       migration: "residuals",

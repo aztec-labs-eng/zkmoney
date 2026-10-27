@@ -448,8 +448,8 @@ function AccountlessRequest({
     return packet.amountAtomic > 0n
       ? `Pay ${usdFigure(
           formatUnits(result.grossAtomic, result.decimals),
-        )} with fee. Public onchain payment.`
-      : "Public onchain payment."
+        )} with fee. Public payment on Ethereum.`
+      : "Public payment on Ethereum."
   }
 
   return (

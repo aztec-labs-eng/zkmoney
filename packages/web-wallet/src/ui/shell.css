@@ -9947,6 +9947,15 @@ details[open] .ww-withdraw__warning-chevron {
     text-align: center;
   }
 }
+.ww-requests__recurring {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.ww-requests__recurring .ww-requests__code {
+  width: 100%;
+  text-align: left;
+}
 .ww-requests__list {
   display: flex;
   flex-direction: column;

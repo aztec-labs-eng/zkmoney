@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { ActivityListSkeleton } from "../../ui/Skeletons"
 import { useActivityEntries } from "../../ui/screens/useActivityEntries"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { NonContactRequestsEntry } from "./NonContactRequestsScreen"
+import { RecurringRequestsSection } from "./recurring/RecurringRequestsSection"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice"
 import { useNonContactRequests } from "./useNonContactRequests"
 
@@ -13,9 +14,11 @@ type Box = "Sent" | "Received"
 /**
  * Unpaid requests in one place, under a row for your code. Sent holds the ones you made; Received
  * holds those made to you, with requests from people outside your contacts behind their own entry.
+ * Recurring requests sit above each list.
  */
 export function RequestsScreen() {
   const navigate = useNavigate()
+  const openSeries = (useLocation().state as { openSeries?: string } | null)?.openSeries
   const phone = usePhoneLayout()
   const { entries, hydrated, requestsUnavailable, detailModals } = useActivityEntries()
   const [box, setBox] = useState<Box>("Sent")
@@ -78,6 +81,10 @@ export function RequestsScreen() {
           {tab("Received", receivedCount ? `Received · ${receivedCount}` : "Received", "receive")}
         </div>
         {box === "Received" && hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
+        <RecurringRequestsSection
+          direction={box === "Received" ? "incoming" : "outgoing"}
+          openId={openSeries}
+        />
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
           <div className={`ww-requests__list${phone ? "" : " ww-requests__list--hover"}`}>
