@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-CI runs compatible browser and SDK relayer suites in two groups on `gantry-aztec-8cpu-ondemand` runners: ordinary suites share one sandbox while clock-warping expiry suites share another. The groups run concurrently so the ordered expiry tail does not extend the ordinary job's critical path. Migration remains a separate matrix entry because it replaces deployments.
+CI runs compatible browser and SDK relayer suites in two groups on `gantry-aztec-8cpu-ondemand` runners: ordinary suites share one sandbox while clock-warping expiry suites share another. The groups run concurrently so the ordered expiry tail does not extend the ordinary job's critical path. A migration spec, which replaces deployments, gets a separate matrix entry; none is scheduled until the same-rollup upgrade spec returns ([ZKM-1618](https://linear.app/aztec-labs/issue/ZKM-1618/bring-same-rollup-portal-upgrades-onto-the-new-upgrade-flow)).
 
 ## Execution model
 
@@ -40,7 +40,7 @@ Depending on the selected mode, it has these phases:
 
 Suite failures are recorded without abandoning the queue, so the other lanes and the ordered expiry phase still finish. Infrastructure failure aborts the process group. Cleanup and reporting live in the command's `finally` path; GitHub retains one outer `always()` cleanup as a cancellation safety net.
 
-`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
+`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs, plus an isolated migration job when a migration spec is scheduled. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
 
 GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure; CI runs 4 on its 8-vCPU runner, where eight lanes saturate the CPU and suites time out. On a larger machine more lanes also shorten each suite, because the coordinator's progress requests are satisfied by any suite's block.
 

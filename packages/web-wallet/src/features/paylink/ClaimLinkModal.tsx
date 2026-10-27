@@ -230,16 +230,12 @@ export function ClaimProvingModal({
     <Modal variant="create" label="Claiming payment">
       <OperationHandOff
         onLeave={onLeave}
-        renderWorking={(passkey, child, hint) => (
+        renderWorking={(passkey, hint) => (
           <div className="ww-create-modal__body ww-claim-proving">
             <div className="ww-claim-proving__status">
               <GradientSpinner size={48} />
               <span className="ww-claim-proving__label">
-                {passkey === "signing"
-                  ? SIGNING_LABEL
-                  : (beat ?? "building") === "building" && child
-                  ? child
-                  : BEAT_LABEL[beat ?? "building"]}
+                {passkey === "signing" ? SIGNING_LABEL : BEAT_LABEL[beat ?? "building"]}
               </span>
               {hint}
             </div>

@@ -22,7 +22,6 @@ interface FakeRecord {
   flow: string
   summary: string
   scope: string | null
-  parent?: string
   state: "local" | "sent" | "settled" | "failed"
   startedAt: number
   provingStartedAt?: number
@@ -115,7 +114,7 @@ export function fakeOperationsModule() {
 
   const inProgress = () => records.get().filter((r) => r.state === "local" || r.state === "sent")
   const currentOperation = (list: FakeRecord[]) =>
-    list.find((r) => live.has(r.operationId) && (!r.parent || !live.has(r.parent)))
+    list.find((r) => live.has(r.operationId))
   const tabBoundOperation = (list: FakeRecord[]) =>
     list.find((r) => r.state === "local" && live.has(r.operationId))
   const use = () => useSyncExternalStore(records.subscribe, records.get)
@@ -164,7 +163,7 @@ export function fakeOperationsModule() {
     useBusyLabel: () => (use(), busyLabel()),
     /** Mirrors the real one: see `runOperation` in `features/operations/operations`. */
     runOperation: async <T>(
-      input: { operationId?: string; flow: string; summary: string; parent?: string },
+      input: { operationId?: string; flow: string; summary: string },
       run: (op: unknown) => Promise<T>,
       txHashOf?: (result: T) => string | undefined,
     ): Promise<T> => {

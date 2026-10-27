@@ -15,24 +15,17 @@ const commitment = (day: number, nonce: number) =>
 
 const chain = vi.hoisted(() => ({
   next: 0,
-  depositCalls: vi.fn(async () => [{ sipa: true }]),
   broadcastOperations: [] as unknown[],
-  resolveDeposit: vi.fn(async (_c: unknown, day: number, nonce: number) => ({
-    sipaAddress: `0x${String(day * 1000 + nonce).padStart(40, "0")}`,
-    resolution: { messageSecret: { day, nonce } },
-  })),
 }))
 vi.mock("../../src/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../src/services/metadataMigration.js")>()),
 }))
 vi.mock("../../src/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++chain.next }),
-  resolveMigrationDeposit: chain.resolveDeposit,
   migrationDirectCommitment: async (_c: unknown, day: number, nonce: number) => ({
     recipientCommitment: commitment(day, nonce),
     sharedSecret: BigInt(day * 1000 + nonce),
   }),
-  migrationDepositCalls: chain.depositCalls,
   migrationDirectAnnouncementCalls: async (
     _c: unknown,
     day: number,
@@ -210,9 +203,7 @@ function fixture(
 
 beforeEach(() => {
   vi.restoreAllMocks()
-  chain.resolveDeposit.mockClear()
   chain.next = 0
-  chain.depositCalls.mockClear()
   chain.broadcastOperations = []
 })
 
@@ -224,11 +215,10 @@ describe("a source on the migration executor route", () => {
     expect(f.build).not.toHaveBeenCalled()
   })
 
-  it("saves each batch as a direct deposit under its commitment, with no tip and no SIPA", async () => {
+  it("saves each batch as a direct deposit under its commitment, with no tip", async () => {
     const f = fixture()
     await f.make().prepareRemaining()
 
-    expect(chain.resolveDeposit).not.toHaveBeenCalled()
     const batches = [...f.saved.values()]
     expect(batches).toHaveLength(3)
     for (const [i, batch] of batches.entries()) {
@@ -246,8 +236,6 @@ describe("a source on the migration executor route", () => {
           recipientCommitment: commitment(1, nonce),
         },
       })
-      expect(batch).not.toHaveProperty("day")
-      expect(batch).not.toHaveProperty("nonce")
     }
     // The runtime proves each batch for its commitment with no tip.
     expect(f.build.mock.calls.map(([, recipient, tip]) => [recipient, tip])).toEqual(
@@ -278,7 +266,6 @@ describe("a source on the migration executor route", () => {
     expect(f.sendTx.mock.calls[0]![0]).toEqual({
       innerCalls: [{ announce: commitment(1, 1), day: 1, nonce: 1 }, { broadcast: true }],
     })
-    expect(chain.depositCalls).not.toHaveBeenCalled()
     expect(f.assertMigrationReady).toHaveBeenCalledTimes(3)
     expect(f.assertMigrationReady).toHaveBeenCalledWith(
       { kind: "frozen-deposit", ids: ["a"] },

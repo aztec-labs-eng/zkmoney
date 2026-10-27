@@ -1192,47 +1192,15 @@ describe("MigrationDetectionMount — frozen sources", () => {
   })
 
   // Home's balances show what moves; the sheet shows what it costs (Figma 12709:36185).
-  it("counts the approvals the upgrade asks for, with no fee and not what it moves", async () => {
+  it("counts the approvals the upgrade asks for", async () => {
     withTokenService()
     session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
     probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
     await render()
     const text = detectedModal()?.textContent
     expect(text).toContain("Move your funds")
-    expect(text).not.toContain("network fees")
     expect(text).toContain(passkeyTimes(4))
     expect(text).toContain("Keep zk.money open")
-    for (const dropped of ["Amount", "Fees $", "You'll receive", "About an hour"])
-      expect(text).not.toContain(dropped)
-  })
-
-  // Its saved batches keep their selections, which the quote can't see.
-  it("shows a resumed run what its start was quoted, not a fresh quote", async () => {
-    withTokenService()
-    session({ movable: 30n * 10n ** 18n, batches: 3, approvals: 4, fees: 15n * 10n ** 17n })
-    probe(frozen({ balance: 10n * 10n ** 18n, sweptDeposits: 2 }))
-    const record = { phase: "needsAttention", plan: "p", error: "x" }
-    const read = webStorage.getItem.bind(webStorage)
-    const saved = vi
-      .spyOn(webStorage, "getItem")
-      .mockImplementation(async (key) =>
-        key === "migration-test" ? JSON.stringify(record) : read(key),
-      )
-    try {
-      await render()
-      let text = detectedModal()?.textContent
-      expect(text).not.toContain("network fees")
-      expect(text).not.toContain("Approvals")
-      act(() => root.unmount())
-      root = createRoot(container)
-      Object.assign(record, { summary: { fees: (2n * 10n ** 18n).toString(), approvals: 6 } })
-      await render()
-      text = detectedModal()?.textContent
-      expect(text).not.toContain("network fees")
-      expect(text).toContain("Something went wrong")
-    } finally {
-      saved.mockRestore()
-    }
   })
 
   it("adds the refunds a run takes to the notes, and names what no batch can afford", async () => {
@@ -1418,7 +1386,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     })
     await render()
     const text = detectedModal()?.textContent
-    expect(text).not.toContain("network fees")
     expect(text).toContain(passkeyTimes(2))
     expect(text).not.toContain("Also there: $12.00 on another old version.")
     expect(h.metadataSession).toHaveBeenCalledWith(
@@ -1743,7 +1710,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     })
     probe([susds, dai])
     await render()
-    expect(detectedModal()?.textContent).not.toContain("network fees")
     h.runMetadata.mockImplementation(async (_controller, options) => ({
       plan: "signed",
       phase: options.prepareOnly ? "broadcasting" : "done",
@@ -1838,16 +1804,12 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     expect(showReportableError).not.toHaveBeenCalled()
   })
 
-  it("offers sUSDS alone once the tag is current, without a fee line", async () => {
+  it("offers sUSDS alone once the tag is current", async () => {
     sessions({ registration: false })
     probe([susds])
     await render()
-    const text = detectedModal()?.textContent
     expect(upgradeButton()).toBeDefined()
-    expect(text).not.toContain("pay no tip")
-    expect(text).not.toContain("network fees")
-    expect(text).not.toContain("Deposit to keep your tag")
-    expect(text).toContain(passkeyTimes(1))
+    expect(detectedModal()?.textContent).toContain(passkeyTimes(1))
   })
 
   it("is done only once the sUSDS run lands after the DAI run", async () => {
@@ -1933,9 +1895,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       sessions({ executor: [daiPortal], registration: false })
       probe([daiFunds])
       await render()
-      const text = detectedModal()?.textContent
-      expect(text).not.toContain("network fees")
-      expect(text).not.toContain("Deposit to keep your tag")
 
       runAll()
       h.metadataSession.mockClear()
@@ -3048,7 +3007,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Go to wallet")!.click())
     expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).not.toContain("network fees")
     expect(detectedModal()?.textContent).toContain(passkeyTimes(3))
   })
 
@@ -3089,19 +3047,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(offered()).toBe(true)
     await startUpgrade()
     expect(offered()).toBe(false)
-  })
-
-  it("never asks a saved run to fund its own upgrade", async () => {
-    boot({ phase: "needsAttention", plan: "p", error: "x" })
-    h.probe.mockResolvedValue({
-      current: { ...incomplete.tuple, accountMetadataRegistry: "0x" + "56".repeat(20) },
-      historic: [source],
-      residuals: [],
-      pendingWithdrawals: 0,
-    })
-    await render()
-    expect(detectedModal()?.textContent).toContain("Something went wrong")
-    expect(detectedModal()?.textContent).not.toContain("fund the upgrade yourself")
   })
 
   it("shows S1 on every launch, and Start again opens 2 Sign", async () => {

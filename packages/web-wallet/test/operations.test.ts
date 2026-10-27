@@ -17,7 +17,6 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
-  tabBoundOperation,
 } from "../src/features/operations/operations"
 import { userFlowActive } from "../src/features/provingGate"
 import { recoverInterrupted } from "../src/features/operations/OperationsMount"
@@ -203,33 +202,6 @@ describe("runOperation", () => {
     })
     expect(gated).toBe(true)
     expect(userFlowActive()).toBe(false)
-  })
-})
-
-describe("currentOperation", () => {
-  it("is the outermost live operation; every live local record still binds the tab", async () => {
-    const store = getOperationStore()
-    let release!: () => void
-    const parentDone = runOperation(
-      { operationId: "parent", flow: "paylink-claim", summary: "$5 paylink" },
-      () =>
-        runOperation(
-          { operationId: "child", flow: "deposit", summary: "Deposit address", parent: "parent" },
-          () => new Promise<void>((resolve) => (release = resolve)),
-        ),
-    )
-    await flush()
-    await flush()
-    const records = store.list()
-    expect(records.find((r) => r.operationId === "child")?.parent).toBe("parent")
-    expect(currentOperation(records)?.operationId).toBe("parent")
-    // The child alone binds the tab once its parent stopped running.
-    store.release("parent")
-    expect(currentOperation(store.list())?.operationId).toBe("child")
-    expect(tabBoundOperation(store.list())).toBeDefined()
-    release()
-    await parentDone
-    expect(currentOperation(store.list())).toBeUndefined()
   })
 })
 

@@ -26,7 +26,7 @@ const batch: UpgradeBatchItem = {
 }
 
 describe("upgrade batch details", () => {
-  it("shows the refund's state and the send that carried it, with no tip and no deposit address", async () => {
+  it("shows the refund's state and the send that carried it", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const container = document.createElement("div")
     document.body.appendChild(container)
@@ -35,8 +35,6 @@ describe("upgrade batch details", () => {
     const text = document.body.textContent ?? ""
     expect(text).toContain("$10")
     expect(text).toContain("Releasing")
-    expect(text).not.toContain("Relayer tip")
-    expect(text).not.toContain("Paid to")
     expect(text).toContain("Sent in")
     await act(async () => root.unmount())
     container.remove()

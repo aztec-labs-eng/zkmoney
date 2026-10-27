@@ -82,17 +82,6 @@ it("ends a record that started in the millisecond the tab became active", async 
   expect(store.get("same-ms")).toMatchObject({ state: "failed", cause: "interrupted" })
 })
 
-it("keeps the parent a child operation runs inside", async () => {
-  await store.begin({
-    operationId: "child",
-    flow: "deposit",
-    summary: "x",
-    scope: null,
-    parent: "root",
-  })
-  expect(store.get("child")?.parent).toBe("root")
-})
-
 it("stops listening for saved hashes once reset", async () => {
   await begin("op")
   const old = store

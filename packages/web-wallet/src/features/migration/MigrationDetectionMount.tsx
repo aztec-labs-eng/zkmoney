@@ -88,7 +88,6 @@ import {
 import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { upgradeVerdict } from "../actionGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
-import { PayWorking } from "../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
 import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "./approvalGate"
 import {
@@ -1929,8 +1928,6 @@ export function MigrationDetectionMount() {
   }
 
   const close = () => {
-    // Before the hand-off a close cancels the run; after it, the run goes on without the dialog.
-    if (!left.current) migrationRun.current?.abort()
     setRequested(false)
     setResidualsAsked(false)
     setActionAsked(undefined)
@@ -1978,111 +1975,82 @@ export function MigrationDetectionMount() {
   }
   const phase = metadataRecord && !retrying ? upgradePhaseText(metadataRecord) : undefined
   const title = actionAsked ? actionUpgradeTitle[actionAsked.action] : offerCopy.title
-  const working = runActive && !handedOff
   // Counted over the upgrade once the shown run asks: a run yet to ask keeps its own label.
   const approvals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   return (
     <Modal variant="bare" label="Upgrade zk.money" className="ww-modal--create" onClose={close}>
       <div data-testid="migration-detected-modal" className="ww-migration">
-        {working ? (
-          <OperationHandOff
-            until="prepared"
-            prepared={prepared}
-            onLeave={onLeave}
-            renderWorking={(beat, _label, hint) => (
-              <>
-                <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
-                {approvals && approvals.approved < approvals.total && (
-                  <p className="ww-migration__note">
-                    Approve {approvals.approved + 1} of {approvals.total}
-                  </p>
-                )}
-                <UpgradeKeepOpen />
-              </>
-            )}
-          />
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+        </div>
+        {offer ? (
+          <UpgradeIntro title={title} lead={offerCopy.lead} />
+        ) : holding ? (
+          <UpgradeIntro title={title} lead={checkingLead} />
+        ) : state === "finishing" ? (
+          <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
+        ) : state === "running" ? (
+          <UpgradeIntro title={title} lead={followingLead} />
         ) : (
           <>
-            <div className="ww-modal__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
-            </div>
-            {offer ? (
-              <UpgradeIntro title={title} lead={offerCopy.lead} />
-            ) : holding ? (
-              <UpgradeIntro title={title} lead={checkingLead} />
-            ) : state === "finishing" ? (
-              <UpgradeIntro title={finishingCopy.title} lead={finishingCopy.lead} />
-            ) : state === "running" ? (
-              <UpgradeIntro title={title} lead={followingLead} />
-            ) : (
-              <>
-                <GradientText
-                  gradient="title"
-                  size={24}
-                  weight={700}
-                  style={{ textAlign: "center" }}
-                >
-                  Couldn't check your old funds
-                </GradientText>
-                <p className="ww-migration__lead">
-                  Some funds on an old version could not be checked. Try again to see them.
-                </p>
-              </>
-            )}
-            {/* The upgrade charges no fee: the sheet counts only the approvals, the record update's
-                and one for each batch of the account's own funds. */}
-            {offer && metadataFlow && summary && (
-              <div className="ww-pay__summary">
-                <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
-              </div>
-            )}
-            {(keepOpen || (metadataFlow && !runActive && offer)) && <UpgradeKeepOpen />}
-            {phase && <p className="ww-migration__note">{phase}</p>}
-            {metadataRecord?.error && !retrying && (
-              <p className="ww-migration__note" role="alert">
-                {upgradeStopText(metadataRecord)}
-              </p>
-            )}
-            {offer && metadataFlow && notes.length > 0 && (
-              <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
-            )}
-            {pendingWithdrawals > 0 && (
-              <p className="ww-migration__note" data-testid="migration-pending-withdrawals">
-                {pendingWithdrawals} withdrawal(s) in progress are unaffected.
-              </p>
-            )}
-            {offer ? (
-              <PrimaryGradientButton
-                title={
-                  runActive || sourceFollowed
-                    ? "Upgrading…"
-                    : busy
-                    ? busyLabel
-                    : figurePending
-                    ? "Checking balances…"
-                    : resumeSource && metadataRecord
-                    ? continueLabel(metadataRecord, approvals)
-                    : "Upgrade now"
-                }
-                isDisabled={busy || runActive || sourceFollowed || figurePending || !networkReady}
-                onClick={() => void onMigrate()}
-              />
-            ) : (
-              state === "failed" && (
-                <PrimaryGradientButton
-                  title="Try again"
-                  isDisabled={refreshing}
-                  onClick={() =>
-                    checkFailed || registrationFailed ? retryChecks() : void refresh()
-                  }
-                />
-              )
-            )}
-            <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
-              {runActive || sourceFollowed || !offer ? "Close" : "Maybe later"}
-            </button>
+            <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+              Couldn't check your old funds
+            </GradientText>
+            <p className="ww-migration__lead">
+              Some funds on an old version could not be checked. Try again to see them.
+            </p>
           </>
         )}
+        {/* The upgrade charges no fee: the sheet counts only the approvals, the record update's
+            and one for each batch of the account's own funds. */}
+        {offer && metadataFlow && summary && (
+          <div className="ww-pay__summary">
+            <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
+          </div>
+        )}
+        {metadataFlow && offer && <UpgradeKeepOpen />}
+        {phase && <p className="ww-migration__note">{phase}</p>}
+        {metadataRecord?.error && !retrying && (
+          <p className="ww-migration__note" role="alert">
+            {upgradeStopText(metadataRecord)}
+          </p>
+        )}
+        {offer && metadataFlow && notes.length > 0 && (
+          <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
+        )}
+        {pendingWithdrawals > 0 && (
+          <p className="ww-migration__note" data-testid="migration-pending-withdrawals">
+            {pendingWithdrawals} withdrawal(s) in progress are unaffected.
+          </p>
+        )}
+        {offer ? (
+          <PrimaryGradientButton
+            title={
+              sourceFollowed
+                ? "Upgrading…"
+                : busy
+                ? busyLabel
+                : figurePending
+                ? "Checking balances…"
+                : resumeSource && metadataRecord
+                ? continueLabel(metadataRecord, approvals)
+                : "Upgrade now"
+            }
+            isDisabled={busy || sourceFollowed || figurePending || !networkReady}
+            onClick={() => void onMigrate()}
+          />
+        ) : (
+          state === "failed" && (
+            <PrimaryGradientButton
+              title="Try again"
+              isDisabled={refreshing}
+              onClick={() => (checkFailed || registrationFailed ? retryChecks() : void refresh())}
+            />
+          )
+        )}
+        <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
+          {sourceFollowed || !offer ? "Close" : "Maybe later"}
+        </button>
       </div>
     </Modal>
   )
