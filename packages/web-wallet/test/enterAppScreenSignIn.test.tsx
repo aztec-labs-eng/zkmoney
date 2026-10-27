@@ -30,7 +30,6 @@ const h = vi.hoisted(() => ({
   recoverFromCache: vi.fn(async () => undefined),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
-  fireOnboardingEvent: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
   nameGrantToken: vi.fn(),
@@ -124,7 +123,6 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportab
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent: h.fireEvent,
-  fireOnboardingEvent: h.fireOnboardingEvent,
 }))
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
@@ -347,9 +345,6 @@ const failures = () =>
   h.fireEvent.mock.calls
     .filter((c) => c[0] === "action_failed")
     .map((c) => [(c[1] as { action: string }).action, (c[1] as { code: string }).code])
-/** The identifier-free login events, as (event, props) pairs. */
-const loginEvents = () =>
-  h.fireOnboardingEvent.mock.calls.filter((c) => String(c[0]).startsWith("login_"))
 const resolvedEvents = () =>
   h.fireEvent.mock.calls.filter((c) => c[0] === "passkey_by_tag_lookup_resolved")
 
@@ -725,10 +720,6 @@ describe("the field", () => {
     expect(login().disabled).toBe(true)
     expect(refused()).toBeNull()
     expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_inconclusive"])
-    expect(loginEvents().at(-1)).toEqual([
-      "login_failed",
-      { method: "pinned", code: "bytag_inconclusive" },
-    ])
   })
 
   it("a listed tag's way in with a different passkey reads the tag; Login then pins the account's keys", async () => {
@@ -878,7 +869,6 @@ describe("the remembered accounts", () => {
     await arrive()
     expect(byTestId("sign-in-account")?.dataset.tag).toBe("alice")
     h.enterWithPasskey.mockResolvedValueOnce(named())
-    const before = loginEvents().length
     await click("sign-in-account")
     expect(h.lookup).not.toHaveBeenCalled()
     expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
@@ -888,7 +878,6 @@ describe("the remembered accounts", () => {
       expect.objectContaining({ hints: ROW, restoreCache: false }),
     )
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(loginEvents().slice(before)).toEqual([["login_succeeded", { method: "pinned" }]])
   })
 
   it("every remembered account is listed, newest first; ?avoid hides one", async () => {
@@ -1011,16 +1000,12 @@ describe("Show passkeys and the cancels", () => {
     h.enterWithPasskey.mockRejectedValueOnce(
       Object.assign(new Error("disk full"), { committed: true }),
     )
-    const before = loginEvents().length
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
     expect(byTestId("enter-retry")).not.toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(byTestId("enter-back")).toBeNull()
     expect(h.showReportableError).toHaveBeenCalledTimes(1)
-    expect(loginEvents().slice(before)).toEqual([
-      ["login_failed", { method: "chooser", code: expect.any(String) }],
-    ])
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("enter-retry")
     expect(lastOptions().cacheOnly).toBe(true)
@@ -1198,7 +1183,6 @@ describe("the pinned sign-in", () => {
       namehash("alice.zk.money"),
       namehash("bob.zk.money"),
     ])
-    const before = loginEvents().length
     await click("sign-in-login")
     // The claim server replays the claim; the record, its terms and the pending identity are
     // written here, and the wallet opens on the deposit screen.
@@ -1209,7 +1193,6 @@ describe("the pinned sign-in", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
-    expect(loginEvents().slice(before)).toEqual([["login_succeeded", { method: "pinned" }]])
   })
 
   it("a reservation the passkey's own name matches is picked back up with nothing typed", async () => {

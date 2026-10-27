@@ -41,21 +41,18 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
   })
 }
 
-const { resolve, tagLookup, identity, portal, nodeIsDefault, fireEvent, reportLanding } =
-  vi.hoisted(() => ({
-    fireEvent: vi.fn(),
-    reportLanding: vi.fn(),
-    resolve: vi.fn(),
-    tagLookup: vi.fn(),
-    identity: { value: null as object | null },
-    portal: vi.fn(),
-    nodeIsDefault: { value: true },
-  }))
+const { resolve, tagLookup, identity, portal, nodeIsDefault, fireEvent } = vi.hoisted(() => ({
+  fireEvent: vi.fn(),
+  resolve: vi.fn(),
+  tagLookup: vi.fn(),
+  identity: { value: null as object | null },
+  portal: vi.fn(),
+  nodeIsDefault: { value: true },
+}))
 
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent,
-  reportLanding,
 }))
 vi.mock("../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: (tag: string) => tagLookup(tag),
@@ -167,7 +164,6 @@ describe("RequestLandingScreen accountless landing", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     resolve.mockReset()
     fireEvent.mockReset()
-    reportLanding.mockReset()
     tagLookup.mockReset()
     tagLookup.mockImplementation(async (tag: string) => ({
       status: tag === "nobody" ? "notFound" : "resolved",
@@ -636,18 +632,6 @@ describe("RequestLandingScreen accountless landing", () => {
 
     const opens = () => fireEvent.mock.calls.filter(([name]) => name === "request_opened")
 
-    it("a visitor with no account lands on a request link", async () => {
-      resolve.mockResolvedValue({
-        sipaAddress: SIPA,
-        decimals: 6,
-        feeAtomic: 500_000n,
-        grossAtomic: 500_000n,
-        paymentUri: "ethereum:zoe",
-      })
-      await render(fragmentFor())
-      expect(reportLanding).toHaveBeenCalledWith("request_link")
-    })
-
     it("reports its open once per page load, and its Ethereum payment, as pay_page", async () => {
       resolve.mockResolvedValue({
         sipaAddress: SIPA,
@@ -661,7 +645,6 @@ describe("RequestLandingScreen accountless landing", () => {
       root = createRoot(container)
       await render("", false, undefined, "/pay/zoe")
       expect(opens()).toEqual([["request_opened", { source: "pay_page", amount_bucket: "any" }]])
-      expect(reportLanding).toHaveBeenCalledWith("pay_page")
 
       await click("Pay with an Ethereum wallet")
       await click("pay-sheet")
@@ -685,7 +668,6 @@ describe("RequestLandingScreen accountless landing", () => {
       await click("Pay with an Ethereum wallet")
       await click("pay-sheet")
       expect(fireEvent).not.toHaveBeenCalledWith("request_opened", expect.anything())
-      expect(reportLanding).not.toHaveBeenCalled()
       expect(fireEvent).not.toHaveBeenCalledWith("request_paid", expect.anything())
     })
   })

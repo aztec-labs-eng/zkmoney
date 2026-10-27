@@ -16,14 +16,33 @@ test("consent granted: usage events post to the ingest API", async ({ context, p
     if (method === "POST") events.push(body as Record<string, unknown>)
   })
   await addVirtualAuthenticator(context, page)
+  const attribution = page.waitForResponse((r) => r.url().includes("/domain/invite/attribute"), {
+    timeout: FLOW_TIMEOUT,
+  })
 
+  // An invite link from an X post; the signup then opens on its own page load.
+  await page.goto("/?invite=k7mv2xq&utm_source=x-post")
   await onboard(page, suiteHandle("ag"), FLOW_TIMEOUT, { consent: "grant" })
 
-  // The signup's steps went on the onboarding stream; the next boot is a usage event.
+  // The signup's steps went on the onboarding stream, attributed to the landing; the next boot is
+  // a usage event.
+  const attributed = { channel: "invite", source: "x-post" }
+  for (const event of ["onboarding_started", "onboarding_account_created", "wallet_entered"]) {
+    expect(
+      events.find((e) => e.event === event),
+      event,
+    ).toMatchObject({
+      platform: "web-signup",
+      props: attributed,
+    })
+  }
   expect(events.find((e) => e.event === "wallet_entered")).toMatchObject({
-    platform: "web-signup",
     props: { entry: "link" },
   })
+  // The invite reached account-service before the tag registered: an unknown code, not a 409.
+  const response = await attribution
+  expect(response.status()).toBe(404)
+  expect(await response.json()).toEqual({ error: "invite_code_unknown" })
   expect(events.find((e) => e.event === "wallet_entered")).not.toHaveProperty("session_id")
   await page.reload()
   await expect

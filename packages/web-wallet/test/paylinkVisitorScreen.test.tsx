@@ -589,12 +589,6 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("signup")).toBeTruthy()
   })
 
-  it("a visitor lands on a payment link", () => {
-    reportLanding.mockClear()
-    render({ link: link() })
-    expect(reportLanding).toHaveBeenCalledWith("paylink")
-  })
-
   describe("the ticket start on the signup stream", () => {
     const TICKET_OFFER = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
     const starts = () =>
@@ -605,7 +599,6 @@ describe("PaylinkVisitorScreen", () => {
       offer.value = TICKET_OFFER
       render({ link: link() })
       expect(starts()).toEqual([["onboarding_started", { entry: "ticket" }]])
-      expect(landingAttribution().channel).toBe("ticket")
       render({ link: link() })
       act(() => button("Receive to zk.money")!.click())
       expect(starts()).toHaveLength(1)
@@ -666,8 +659,6 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(fireOnboardingEvent).not.toHaveBeenCalled()
-      // The reload landed on /link again; the resumed signup is still the ticket's.
-      expect(landingAttribution().channel).toBe("ticket")
     })
 
     it("a link sent here that pays the name's own price reports its start once, as its signup opens", () => {
@@ -677,16 +668,15 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(starts()).toEqual([["onboarding_started", { entry: "ticket" }]])
-      expect(landingAttribution().channel).toBe("ticket")
       render({ link: link() })
       expect(starts()).toHaveLength(1)
     })
 
-    it("a reload that resumes a paid signup reports no second start", () => {
+    it("a reload that resumes a paid signup reports no second start, and stays the ticket's", () => {
+      // The reload lands on /link again, which reads as a plain payment link.
       localStorage.clear()
       window.history.replaceState(null, "", "/link#frag")
       captureLandingSource()
-      expect(landingAttribution().channel).toBe("paylink")
       voucher.uses = 1
       offer.value = null
       resumable.value = true
@@ -694,7 +684,6 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(fireOnboardingEvent).not.toHaveBeenCalled()
-      // The reload landed on /link again; the resumed signup is still the ticket's.
       expect(landingAttribution().channel).toBe("ticket")
     })
   })

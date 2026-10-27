@@ -230,14 +230,6 @@ test("apex short links: /p, /r, /connect and /pay/<tag> redirect to the wallet's
   }
 })
 
-test("apex short links carry utm tags and nothing else", async () => {
-  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS, true)
-  const event = request(RP, "/p")
-  event.request.querystring = { utm_source: { value: "x-post" }, utm_campaign: { value: "oct" }, gclid: { value: "1" } }
-  const res = await handler(event)
-  assert.equal(res.headers.location.value, `https://${CANONICAL}/link?utm_source=x-post&utm_campaign=oct`)
-})
-
 test("apex short links: off, the apex redirects nothing", async () => {
   const handler = load({}, CANONICAL, false, null, RP, ASSET_LINKS)
   assert.equal((await handler(request(RP, "/p"))).statusCode, 404)

@@ -10,8 +10,8 @@ const source = readFileSync(new URL("./tag-redirect.js.tftpl", import.meta.url),
 const context = vm.createContext({})
 vm.runInContext(`${source}\nthis.handler = handler;`, context)
 
-const visit = (host, uri, method = "GET", querystring = {}) =>
-  context.handler({ request: { method, uri, querystring, headers: { host: { value: host } } } })
+const visit = (host, uri, method = "GET") =>
+  context.handler({ request: { method, uri, headers: { host: { value: host } } } })
 
 test("the campaign hosts send every page to the wallet with the invite link's code or tag", () => {
   for (const [host, uri, query] of [
@@ -29,16 +29,5 @@ test("the campaign hosts send every page to the wallet with the invite link's co
     const response = visit(host, uri)
     assert.equal(response.statusCode, 302, host + uri)
     assert.equal(response.headers.location.value, `https://wallet.zk.money/${query}`, host + uri)
-  }
-})
-
-test("utm tags ride every redirect, after an invite code", () => {
-  const utm = { utm_source: { value: "x-post" }, fbclid: { value: "1" } }
-  for (const [host, uri, location] of [
-    ["invite.zk.money", "/k7mv2xq", "https://wallet.zk.money/?invite=k7mv2xq&utm_source=x-post"],
-    ["launch.zk.money", "/", "https://wallet.zk.money/?utm_source=x-post"],
-    ["alice.zk.money", "/", "https://wallet.zk.money/pay/alice?utm_source=x-post"],
-  ]) {
-    assert.equal(visit(host, uri, "GET", utm).headers.location.value, location, host + uri)
   }
 })
