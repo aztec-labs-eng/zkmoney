@@ -295,6 +295,10 @@ async function toCreateRequest() {
   return held.request!
 }
 
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
@@ -1405,7 +1409,9 @@ describe("signup create on this computer — passkey telemetry", () => {
       closedCreate()
       await continueAtSteps()
       expect(line()).toBeNull()
-      expect(byTestId("phone-steps-unfinished")!.textContent).toBe(PHONE_STEPS_COPY.local.unfinished)
+      expect(byTestId("phone-steps-unfinished")!.textContent).toBe(
+        PHONE_STEPS_COPY.local.unfinished,
+      )
       blockedCreate()
       await continueAtSteps()
       expect(line()!.textContent).toBe(PHONE_STEPS_COPY.local.blocked)

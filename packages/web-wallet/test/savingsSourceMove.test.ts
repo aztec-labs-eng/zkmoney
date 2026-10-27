@@ -2,7 +2,7 @@
  * The Savings source's move flow up to the burn: a move out connects its co-signer then, and tries
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SavingsMoveStorage,
   SkyFactoryMismatchError,
@@ -107,7 +107,6 @@ vi.mock("../src/features/operations/operations", async (importOriginal) => ({
   runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ get: () => undefined, load: async () => {}, list: () => [] }),
   noteSponsoredMine: () => {},
   ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
@@ -122,6 +121,9 @@ const { createSavingsSource, savingsFinalizeDeployment } = await import(
   "../src/features/savings/savingsGateway"
 )
 const { SavingsQuoteChangedError } = await import("../src/features/savings/quoteChanged")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({
   direction: "in",

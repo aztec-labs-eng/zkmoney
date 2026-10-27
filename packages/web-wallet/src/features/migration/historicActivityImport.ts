@@ -9,7 +9,6 @@ import {
   importHistoricActivity,
   importHistoricContacts,
   SIPADepositStore,
-  WithdrawalStorage,
   type HistoricActivityImported,
   type RetiredDatabase,
 } from "@obsidion/front-core"
@@ -43,7 +42,7 @@ export function importHistoricActivityOnce(
         : (read) => webStorage.readOtherDatabases(read),
       transactions: session().activity,
       sipaDeposits: SIPADepositStore.get(webStorage),
-      withdrawals: WithdrawalStorage.get(webStorage),
+      withdrawals: session().withdrawals,
       savingsMoves: getSavingsMoveStore(),
       ownsStorage: () => getActiveStorageId() === storageId,
       holdSession: withSessionLock,

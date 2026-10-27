@@ -112,9 +112,6 @@ vi.mock("src/core", async () => {
       get: () => ({ load: async () => {}, list: () => [], onListChanged: () => () => {} }),
     },
     TransactionStorage: { get: () => ({ getTransactions: vi.fn(async () => []) }) },
-    WithdrawalStorage: {
-      get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
-    },
     AccountStorage: {
       get: () => ({
         getAccount: vi.fn(async () => ({ completeAddress: mockStorageState.completeAddress })),

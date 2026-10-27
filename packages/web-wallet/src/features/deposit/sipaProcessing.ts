@@ -16,7 +16,6 @@ import {
 } from "@obsidion/front-core"
 import { onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { sipaProcessingObserver } from "./sipaProcessingObserver"
 
 export { sipaProcessingObserver }
@@ -26,7 +25,7 @@ let upgradesAttached = false
 
 /** The page's one activity feed, with pending deposits annotated by the observer and the account's upgrade batches. */
 export function bridgeActivityFeed(observer: SipaProcessingObserver | undefined): ActivityFeed {
-  const feed = ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
+  const feed = ActivityFeed.get(SIPADepositStore.get(webStorage))
   if (observer && !attached) {
     attached = true
     feed.setProcessingSource(observer)

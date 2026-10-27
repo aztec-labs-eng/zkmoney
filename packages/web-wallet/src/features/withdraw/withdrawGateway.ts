@@ -1,6 +1,6 @@
 /**
  * The L2→L1 withdrawal rail for the browser, composing the shared machinery
- * (`TokenService.exitToL1PrivateSponsored`, `WithdrawalStorage`,
+ * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store,
  * `WithdrawalTrackingService`, `resolveWithdrawalWiring`) over browser
  * collaborators. The burn is ClaimFPC-sponsored — web has no fee service, so
  * the FPC batch is the only fee rail — and finalization is oxide's headless
@@ -8,8 +8,8 @@
  *
  * The tracker singleton needs the wallet's node plus an sdk
  * `L1WithdrawalFinalizationReader` over the tuple's portal; front-core
- * originates no contract call. Boot is memoized per page load and re-armed by
- * `useWithdrawals` whenever a wallet is available.
+ * originates no contract call. It runs over the open session's store, and a
+ * session that opens later gets a tracker of its own.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -47,12 +47,14 @@ import {
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   withdrawalRecipients,
+  bestEffort,
+  withdrawalFailure,
   type WithdrawalDeployment,
-  WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
   type FieldLike,
   type WithdrawalRecord,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -60,7 +62,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
@@ -78,11 +80,8 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-export function getWithdrawalStore(): WithdrawalStorage {
-  return WithdrawalStorage.get(webStorage)
-}
-
-let trackerBoot: Promise<WithdrawalTrackingService | null> | undefined
+/** The tracker over one session's store. */
+let trackerBoot: { store: Withdrawals; boot: Promise<WithdrawalTrackingService | null> } | undefined
 
 function l1Client() {
   const config = getConfig()
@@ -102,14 +101,15 @@ export async function currentDeployment(
 }
 
 /**
- * Boot (once per page load) and resume the chain watcher. Returns null when
- * the manifest lacks the oxide-rails coordinates — withdrawals are simply
- * unavailable there. A failed boot is not sticky; the next call retries.
+ * Boot (once per session) and resume the chain watcher over the session's store. Returns null
+ * when the manifest lacks the oxide-rails coordinates — withdrawals are simply unavailable there.
+ * A failed boot is not sticky; the next call retries.
  */
 export function ensureWithdrawalTracker(
   wallet: ObsidionWallet,
+  store: Withdrawals = session().withdrawals,
 ): Promise<WithdrawalTrackingService | null> {
-  if (!trackerBoot) {
+  if (trackerBoot?.store !== store) {
     const boot = (async () => {
       const config = getConfig()
       const tuple = await getOxideTuple(config)
@@ -120,11 +120,14 @@ export function ensureWithdrawalTracker(
       >[0]
       const readerFor = (d: { portal: Hex }) =>
         new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
+      // Another session's boot took over while the manifest loaded.
+      if (trackerBoot?.store !== store) return null
+      WithdrawalTrackingService.reset()
       const tracker = WithdrawalTrackingService.get({
         // Slowed rather than stopped behind a hidden tab: an exit already burned on L2 has to keep
         // advancing through its phases, or it sits unfinalized until someone looks at the wallet.
         scheduler: slowWhenHidden(3),
-        store: getWithdrawalStore(),
+        store,
         node: wallet.node,
         finalizationReader: readerFor(wiring),
         deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
@@ -140,12 +143,12 @@ export function ensureWithdrawalTracker(
       await tracker.resumeAll()
       return tracker
     })()
-    trackerBoot = boot
+    const booted = (trackerBoot = { store, boot })
     boot.catch(() => {
-      if (trackerBoot === boot) trackerBoot = undefined
+      if (trackerBoot === booted) trackerBoot = undefined
     })
   }
-  return trackerBoot
+  return trackerBoot.boot
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -225,7 +228,7 @@ async function rescanToken(
           throw err
         }),
     }),
-    store: getWithdrawalStore(),
+    store: session().withdrawals,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
@@ -328,8 +331,8 @@ export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, wallet } = input
-  const store = getWithdrawalStore()
-  await store.load()
+  const store = session().withdrawals
+  await store.ready
   const localId = input.localId ?? newWithdrawalLocalId()
   const record = await store.create({ ...input.record, localId, operationId: op.operationId })
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
@@ -342,8 +345,8 @@ export async function runBurn<R extends BurnResult>(
     // went out. When that one is an earlier withdrawal, it is pending again, whatever it read.
     const conflict = conflictingPendingTx(err)
     if (conflict) {
-      await store.remove(localId).catch(() => {})
-      const earlier = await revivePendingWithdrawal(store, conflict).catch(() => null)
+      await bestEffort("unknown", store.remove(localId))
+      const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
       if (earlier)
         await ensureWithdrawalTracker(wallet)
           .then((tracker) => tracker?.watch(earlier))
@@ -366,12 +369,13 @@ export async function runBurn<R extends BurnResult>(
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
     if (isFlowCancelled(err)) {
-      await store.remove(localId).catch(() => {})
+      await bestEffort("unknown", store.remove(localId))
     } else {
       const message =
         sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
         (err instanceof Error ? err.message : "Withdrawal failed")
-      await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+      const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+      await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err
   } finally {
@@ -380,18 +384,20 @@ export async function runBurn<R extends BurnResult>(
   const figures = await input.minedFigures?.(result).catch(() => undefined)
   let mined: WithdrawalRecord
   try {
-    mined = await store.markMined(
-      localId,
-      result.txHash,
-      result.blockNumber,
-      figures?.amount ?? record.rawAmount ?? "0",
-      figures?.relayerTip ?? record.relayerTip,
-    )
+    const marked = await store.apply(localId, {
+      type: "mined",
+      l2TxHash: result.txHash,
+      blockNumber: result.blockNumber,
+      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
+      relayerTip: figures?.relayerTip ?? record.relayerTip,
+    })
+    if (!marked) throw new Error(`no withdrawal record ${localId}`)
+    mined = marked
   } catch (err) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
     console.warn("[withdrawGateway] burn mined; its record could not be updated:", err)
     op.leaveToChain(result.txHash)
-    return { record: store.get(localId) ?? record }
+    return { record: (await store.get(localId)) ?? record }
   }
   // Oxide's relayer finalizes the burn regardless, and `OperationsMount` resumes the tracker on the
   // next load.

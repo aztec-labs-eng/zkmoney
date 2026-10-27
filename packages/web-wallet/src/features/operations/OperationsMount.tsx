@@ -5,11 +5,18 @@
  */
 import { useEffect } from "react"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { bestEffort, useAztecContext, useStore, type Activity } from "@obsidion/front-core"
+import {
+  bestEffort,
+  useAztecContext,
+  useStore,
+  type Activity,
+  type Database,
+  type Withdrawals,
+} from "@obsidion/front-core"
 import { openedSession } from "../../platform/session"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { ensureWithdrawalTracker, getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { ensureWithdrawalTracker } from "../withdraw/withdrawGateway"
 import { getOperationStore } from "./operations"
 
 export const RESOLVE_SENT_MS = 10_000
@@ -25,7 +32,7 @@ const warn = (err: unknown) =>
  * failed while the other says it is on chain.
  */
 export async function recoverInterrupted(
-  activity: Activity,
+  { db, activity, withdrawals }: Stores,
   activeSince: number,
   now: number = Date.now(),
 ): Promise<void> {
@@ -33,34 +40,53 @@ export async function recoverInterrupted(
   // nothing is failed until a later boot reads it.
   const reconciled = await bestEffort(
     "unknown",
-    activity.ready.then(() => reconcileHashes(activity, activeSince)).then(() => true),
+    Promise.all([activity.ready, withdrawals.ready])
+      .then(() => reconcileHashes({ db, activity, withdrawals }, activeSince))
+      .then(() => true),
   )
   if (!reconciled) return
   const age = now - activeSince
   await Promise.all([
     activity.failInterrupted(now, age).catch(warn),
     getOperationStore().failInterrupted(activeSince, now).catch(warn),
-    getWithdrawalStore().failInterruptedSubmissions(now, age).catch(warn),
+    withdrawals.failInterrupted(now, age).catch(warn),
   ])
 }
 
-async function reconcileHashes(activity: Activity, activeSince: number): Promise<void> {
+/** The session's flow records. */
+interface Stores {
+  db: Database
+  activity: Activity
+  withdrawals: Withdrawals
+}
+
+async function reconcileHashes({ db, activity, withdrawals }: Stores, activeSince: number) {
   const ops = getOperationStore()
-  const withdrawals = getWithdrawalStore()
-  await Promise.all([ops.load(), withdrawals.load()])
+  await ops.load()
+  const burns = await withdrawals.all()
   for (const op of ops.list()) {
     const row = await activity.get(op.operationId)
-    const burn = withdrawals.list().find((w) => w.operationId === op.operationId)
+    const burn = burns.find((w) => w.operationId === op.operationId)
     if (op.state === "sent" && op.txHash) {
       const txHash = op.txHash
-      if (row && !row.txHash) await activity.setHash(op.operationId, txHash)
-      if (burn?.phase === "submitting" && !burn.l2TxHash) {
-        await withdrawals.patch(burn.localId, {
-          phase: "submitting",
-          l2TxHash: txHash as `0x${string}`,
-          reorgEpoch: burn.reorgEpoch,
-        })
-      }
+      // The row's hash and its burn's are one fact.
+      await db.write(async (w) => {
+        if (row && !row.txHash) await activity.setHash(op.operationId, txHash, w)
+        if (burn?.phase === "submitting" && !burn.l2TxHash) {
+          await withdrawals.apply(
+            burn.localId,
+            {
+              type: "patch",
+              fields: {
+                phase: "submitting",
+                l2TxHash: txHash as `0x${string}`,
+                reorgEpoch: burn.reorgEpoch,
+              },
+            },
+            w,
+          )
+        }
+      })
     } else if (op.state === "local" && op.startedAt <= activeSince) {
       const txHash = row?.txHash || burn?.l2TxHash
       if (txHash) await ops.markSent(op.operationId, txHash)
@@ -84,7 +110,7 @@ export function OperationsMount({
   useEffect(() => {
     if (!ready || !open || swept) return
     swept = true
-    void recoverInterrupted(open.activity, activeSince)
+    void recoverInterrupted(open, activeSince)
   }, [ready, open, activeSince])
 
   useEffect(() => {
@@ -97,12 +123,13 @@ export function OperationsMount({
     return () => scheduler.clearInterval(handle)
   }, [ready, node])
 
+  // One tracker per session: a visitor's runs over the anonymous store until a sign-in opens another.
   useEffect(() => {
-    if (!ready || !obsidionWallet) return
-    ensureWithdrawalTracker(obsidionWallet).catch((err) =>
+    if (!ready || !obsidionWallet || !open) return
+    ensureWithdrawalTracker(obsidionWallet, open.withdrawals).catch((err) =>
       console.warn("[OperationsMount] withdrawal tracker boot failed:", err),
     )
-  }, [ready, obsidionWallet])
+  }, [ready, obsidionWallet, open])
 
   return null
 }

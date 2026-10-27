@@ -31,7 +31,7 @@ import {
   raceErrorModal,
   bellEntries,
   readAccountStorage,
-  readActivityRows,
+  readAccountRecords,
   unlockIfLocked,
   walletEntries,
 } from "../support/browser"
@@ -615,7 +615,7 @@ async function createPaylink(page: Page, amount: string): Promise<void> {
     .poll(
       async () => {
         await mine()
-        const rows = await readActivityRows<{ kind?: string; status: string }>(page)
+        const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "activity")
         return rows.find((row) => row.kind === "paylink-create")?.status
       },
       { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },

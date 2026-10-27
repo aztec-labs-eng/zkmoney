@@ -11,11 +11,13 @@ import {
   useBootReady,
   useCachedRecords,
   useContractServiceContext,
+  useStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { createSavingsSource, getSavingsTuple, savingsRescanToken } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
-import { getWithdrawalStore, rescanWithdrawals } from "../withdraw/withdrawGateway"
+import { rescanWithdrawals } from "../withdraw/withdrawGateway"
+import { useSession } from "../../platform/session"
 
 /** How often a pending move's deposit is looked for. */
 const SAVINGS_SETTLE_INTERVAL_MS = 30_000
@@ -89,7 +91,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     ],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
-  const { records: burns } = useCachedRecords(useMemo(getWithdrawalStore, []))
+  const { records: burns } = useStore(useSession().withdrawals.list)
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
   const unadopted = burns.filter(
     (burn) =>

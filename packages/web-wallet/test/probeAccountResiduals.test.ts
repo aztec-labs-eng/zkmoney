@@ -38,10 +38,8 @@ const h = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
 }))
 
-vi.mock("../src/platform/session", () => ({
-  session: () => ({ activity: { all: async () => [] }, notifications: {} }),
-}))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<typeof import("@obsidion/front-core")>()),
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
     recordPending = h.recordPending
@@ -53,14 +51,14 @@ vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationStore: { get: () => ({}) },
   bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
-  WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
   deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
   retiredDatabaseOf: (_version: string, db: unknown) => db,
 }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (original) => ({
+  ...(await original<typeof import("@obsidion/sdk")>()),
   detectHistoricDeployments: h.detect,
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
@@ -128,6 +126,8 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
   "../src/features/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import("../src/features/migration/freezeWatch")
+const { closeSession, openSession } = await import("../src/platform/session")
+const { memoryBackend, openDatabase } = await import("@obsidion/front-core")
 
 const wallet = { node: {}, pxe: {} } as never
 const account = {
@@ -159,6 +159,8 @@ const lockedSummary = {
 beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
+  closeSession()
+  openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })

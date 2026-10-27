@@ -26,7 +26,7 @@ import {
   type SipaProcessingObserver,
   type Sourced,
   type Transaction,
-  type WithdrawalRecord,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import {
@@ -34,7 +34,6 @@ import {
   replacedRegistrationRecords,
 } from "../../features/onboarding/webRegistration"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
-import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { depositRecords } from "../../platform/storage/requests"
@@ -58,12 +57,10 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
 }
 
 // A record source mirrors its list for the page's life, so each is built once per page.
-let withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>> | undefined
 let moves: ReadonlyStore<FeedSources["moves"]> | undefined
 let pending: ReadonlyStore<Loaded<PendingRegistrationRecord>> | undefined
 let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
 
-export const withdrawalRecords = () => (withdrawals ??= legacyRecords(getWithdrawalStore()))
 const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
 export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingStore()))
 export const oldVersionWithdrawalRecords = () =>
@@ -103,6 +100,7 @@ export type FeedBase = Omit<FeedSources, "rows">
 /** What every feed reads beside its rows. */
 export function feedBase(
   requests: Requests,
+  withdrawals: Withdrawals,
   observer: SipaProcessingObserver | undefined,
 ): ReadonlyStore<FeedBase> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
@@ -116,7 +114,7 @@ export function feedBase(
       requests.view,
       requests.loaded,
       depositRecords(),
-      withdrawalRecords(),
+      withdrawals.list,
       upgradesStore(),
       savingsMoves(),
       oldVersionWithdrawalRecords(),
@@ -184,10 +182,11 @@ const RECENT_PEOPLE_ROWS = 100
 export function contactActivity(
   activity: Activity,
   requests: Requests,
+  withdrawals: Withdrawals,
 ): ReadonlyStore<ContactActivitySources> {
   const recent = activity.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
-    [recent, requests.view, depositRecords(), withdrawalRecords()] as const,
+    [recent, requests.view, depositRecords(), withdrawals.list] as const,
     (transactions, requests, deposits, burns) => ({
       transactions: transactions.records,
       requests,

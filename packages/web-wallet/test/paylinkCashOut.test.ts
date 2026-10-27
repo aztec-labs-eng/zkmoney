@@ -119,10 +119,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
   "../src/features/paylink/paylinkExit"
 )
-const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const withdrawals = () => session().withdrawals
+const clearWithdrawals = () =>
+  Promise.all(
+    withdrawals()
+      .list.get()
+      .records.map((r) => withdrawals().remove(r.localId)),
+  )
 
 const deps = (compliant = true) =>
   ({
@@ -141,7 +152,6 @@ const claimedEvents = () =>
 describe("cashOutLink", () => {
   beforeEach(async () => {
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
     vi.clearAllMocks()
   })
 
@@ -263,7 +273,9 @@ describe("cashOutLink", () => {
     )
 
     expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
@@ -275,21 +287,26 @@ describe("cashOutLink", () => {
       await cashOutLink(deps(), "fragment-at-limit", RECIPIENT)
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       await vi.waitFor(() => expect(claimedEvents()).toHaveLength(1))
-      await getWithdrawalStore().clearAll()
+      await clearWithdrawals()
 
       readPaylinkEscrowNote.mockResolvedValue(note(LIMIT_ATOMIC + 1n))
       await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
         `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
       )
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
-      expect(getWithdrawalStore().list()).toHaveLength(0)
+      expect(
+        [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      ).toHaveLength(0)
       expect(
         getOperationStore()
           .list()
           .filter((op) => op.state === "local"),
       ).toHaveLength(0)
       // Nothing was owed for the refused link.
-      await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+      await reportPaylinkClaims(
+        [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+        webStorage,
+      )
       expect(claimedEvents()).toHaveLength(1)
     } finally {
       readPaylinkEscrowNote.mockResolvedValue(note(ESCROW))
@@ -304,13 +321,18 @@ describe("cashOutLink", () => {
   })
 
   it("does not mark a mined burn failed when recording its receipt fails", async () => {
-    const store = getWithdrawalStore()
+    const store = withdrawals()
+    const apply = store.apply.bind(store)
     const mark = vi
-      .spyOn(store, "markMined")
-      .mockRejectedValueOnce(new Error("Storage unavailable"))
+      .spyOn(store, "apply")
+      .mockImplementation((id, event) =>
+        event.type === "mined"
+          ? Promise.reject(new Error("Storage unavailable"))
+          : apply(id, event),
+      )
     const record = await cashOutLink(deps(), "fragment", RECIPIENT)
     expect(record.phase).toBe("submitting")
-    expect(store.list()[0]!.phase).toBe("submitting")
+    expect(store.list.get().records[0]!.phase).toBe("submitting")
     // Left to the chain under the mined hash.
     expect(getOperationStore().get(record.operationId!)).toMatchObject({
       state: "sent",
@@ -327,7 +349,7 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT)
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
-    expect(record.error).toBeUndefined()
+    expect(record.failure).toBeUndefined()
     const op = getOperationStore().get(record.operationId!)
     expect(op).toMatchObject({ state: "sent", txHash: L2_TX, flow: "paylink-claim-l1" })
     expect(getOperationStore().isLive(record.operationId!)).toBe(false)
@@ -365,7 +387,9 @@ describe("cashOutLink", () => {
       status: TxStatus.DROPPED,
     } as never)
     await expect(cashOutLink(dependencies, "fragment", RECIPIENT)).rejects.toThrow(/Node rejected/)
-    expect(getWithdrawalStore().list()[0]?.phase).toBe("failed")
+    expect(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)[0]?.phase,
+    ).toBe("failed")
   })
 
   it("keeps a failed attempt as a failed record — the escrow still holds the money", async () => {
@@ -373,9 +397,9 @@ describe("cashOutLink", () => {
 
     await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow(/proving died/)
 
-    const [record] = getWithdrawalStore().list()
+    const [record] = [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)
     expect(record!.phase).toBe("failed")
-    expect(record!.error).toBe("proving died")
+    expect(record!.failure).toEqual({ code: "withdrawal.failed", detail: "proving died" })
     expect(record!.l2TxHash).toBeUndefined()
     // Seeded with the tip, so the sheet could show the breakdown while the burn was in flight.
     expect(record!.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
@@ -385,7 +409,6 @@ describe("cashOutLink", () => {
 describe("cashOutLink claim reporting", () => {
   beforeEach(async () => {
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
     vi.clearAllMocks()
     analytics.enabled = true
   })
@@ -401,7 +424,10 @@ describe("cashOutLink claim reporting", () => {
     expect(wire).not.toContain("0a".repeat(32))
     expect(wire).not.toContain(ESCROW.toString())
     // The withdrawals view reporting again finds nothing owed.
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(claimedEvents()).toHaveLength(1)
   })
 
@@ -412,13 +438,27 @@ describe("cashOutLink claim reporting", () => {
     })
     const record = await cashOutLink(deps(), "fragment", RECIPIENT)
     expect(record.phase).toBe("submitting")
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(claimedEvents()).toHaveLength(0)
 
     // The tracker finds the receipt later, perhaps after a reload.
-    await getWithdrawalStore().markMined(record.localId, L2_TX, 42, ESCROW.toString())
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await withdrawals().apply(record.localId, {
+      type: "mined",
+      l2TxHash: L2_TX,
+      blockNumber: 42,
+      rawAmount: ESCROW.toString(),
+    })
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(claimedEvents()).toHaveLength(1)
   })
 
@@ -426,7 +466,10 @@ describe("cashOutLink claim reporting", () => {
     exitPaylinkWithVoucher.mockRejectedValueOnce(new Error("proving died"))
     await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow(/proving died/)
     await expect(cashOutLink(deps(false), "fragment", RECIPIENT)).rejects.toThrow(/Sanctioned/)
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(claimedEvents()).toHaveLength(0)
   })
 
@@ -434,7 +477,10 @@ describe("cashOutLink claim reporting", () => {
     analytics.enabled = false
     await cashOutLink(deps(), "fragment", RECIPIENT)
     analytics.enabled = true
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(claimedEvents()).toHaveLength(0)
   })
 })

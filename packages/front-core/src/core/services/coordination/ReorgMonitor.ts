@@ -19,7 +19,7 @@ import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
 import { PENDING, type Activity } from "../../../engine/activity"
-import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
+import type { Withdrawals } from "../../../engine/withdrawals"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { Transaction } from "src/types"
@@ -43,10 +43,7 @@ export type ReorgTransactionStore = Pick<
   Activity,
   "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
-export type ReorgWithdrawalStore = Pick<
-  WithdrawalStorage,
-  "load" | "list" | "demote" | "reviveDroppedBurn" | "setBurnDroppedAt"
->
+export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
 
 export interface ReorgMonitorDeps {
@@ -257,17 +254,14 @@ export class ReorgMonitor {
     // WithdrawalTrackingService.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
-      await withdrawalStore.load()
-      const rows = withdrawalStore
-        .list()
-        .filter(
-          (r) =>
-            !!r.l2TxHash &&
-            r.phase !== "done" &&
-            (r.phase !== "failed" || !!r.droppedBurn) &&
-            r.phase !== "submitting" &&
-            isActiveNetwork(r.networkId),
-        )
+      const rows = (await withdrawalStore.all()).filter(
+        (r) =>
+          !!r.l2TxHash &&
+          r.phase !== "done" &&
+          (r.phase !== "failed" || !!r.droppedBurn) &&
+          r.phase !== "submitting" &&
+          isActiveNetwork(r.networkId),
+      )
       for (const row of rows) {
         push(() => this.reconcileWithdrawal(withdrawalStore, row, fetchReceipt, summary))
       }
@@ -448,7 +442,7 @@ export class ReorgMonitor {
       // The vouching a payment's corrective needs: an included receipt that says SUCCESS.
       const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
       if (!included || receipt.executionResult !== TxExecutionResult.SUCCESS) return
-      if (!(await store.reviveDroppedBurn(row.localId))) return
+      if (!(await store.apply(row.localId, { type: "revived" }))) return
       summary.reConfirmed++
       // The failure's epoch, so the corrective pairs with the alert it answers.
       this.emit({
@@ -465,25 +459,24 @@ export class ReorgMonitor {
       // The node answers "dropped" for any hash it has not seen, and a replica may not have seen
       // a burn mined moments ago. Fail only if a look past the settle window still reads dropped.
       if (row.burnDroppedAt === undefined) {
-        await store.setBurnDroppedAt(row.localId, this.now())
+        await store.apply(row.localId, { type: "burnDropped", at: this.now() })
         return
       }
       if (this.now() - row.burnDroppedAt < DROPPED_BURN_SETTLE_MS) return
     }
 
-    // The store refuses a released record; only a record it changed is reported.
+    // The transition refuses a released record; only a record it changed is reported.
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
-      const failed = await store.demote(row.localId, { droppedBurn: true })
-      if (failed.phase !== "failed") return
+      const failed = await store.apply(row.localId, { type: "demoted", droppedBurn: true })
+      if (!failed) return
       summary.failed++
       this.emit({ type: "failed", txHash, reorgEpoch: failed.reorgEpoch, source: "withdrawal" })
     } else if (status === TxStatus.PENDING) {
-      const demoted = await store.demote(row.localId)
-      if (demoted.reorgEpoch === row.reorgEpoch) return
+      if (!(await store.apply(row.localId, { type: "demoted" }))) return
       summary.demoted++
       this.emit({ type: "demoted", txHash })
     } else if (row.burnDroppedAt !== undefined) {
-      await store.setBurnDroppedAt(row.localId, undefined)
+      await store.apply(row.localId, { type: "burnDropped", at: undefined })
     }
   }
 }

@@ -129,7 +129,6 @@ import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../paylink/registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
@@ -253,6 +252,7 @@ import {
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
 } from "./registrationFunnel"
+import { session } from "../../platform/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
@@ -1914,7 +1914,7 @@ export function OnboardingScreen({
     const ticket = ticketActivation(
       rec,
       loadRegistrationTerms(rec.account, rec.tag),
-      getWithdrawalStore().list(),
+      session().withdrawals.list.get().records,
     )
     if (!ticket) return
     if (ticket.state !== "ready") {

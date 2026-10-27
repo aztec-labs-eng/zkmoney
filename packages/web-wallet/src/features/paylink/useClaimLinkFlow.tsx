@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
+import {
+  useAztecContext,
+  useContractServiceContext,
+  TxInFlightError,
+  useStore,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -16,7 +21,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { useDepositSkim } from "../onboarding/registrationTerms"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
-import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
+import { type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
   ClaimLinkModal,
@@ -84,6 +89,7 @@ import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
 import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
+import { session } from "../../platform/session"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -222,13 +228,10 @@ export function useClaimLinkFlow(
   const [tapped, setTapped] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
+  const burns = useStore(session().withdrawals.list, (list) => list.records)
   const readContinuation = () =>
     fragment && claimDeps
-      ? ticketSignupContinuation(
-          fragment,
-          claimDeps.account.getAddress().toString(),
-          getWithdrawalStore().list(),
-        )
+      ? ticketSignupContinuation(fragment, claimDeps.account.getAddress().toString(), burns)
       : null
   const continuation = readContinuation()
   // This account's registration still waiting for its deposit, when no registration is this
@@ -237,7 +240,7 @@ export function useClaimLinkFlow(
   const accountAddress = claimDeps?.account.getAddress().toString() ?? loadWalletIdentity()?.address
   const unfunded =
     fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
-      ? unfundedRegistration(accountAddress, getWithdrawalStore().list())
+      ? unfundedRegistration(accountAddress, burns)
       : null
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
   useEffect(() => {
@@ -253,7 +256,7 @@ export function useClaimLinkFlow(
   useEffect(() => {
     if (!fragment) return
     const offRegistrations = onTicketRegistrationsChanged(rerender)
-    const offBurns = getWithdrawalStore().onListChanged(rerender)
+    const offBurns = session().withdrawals.list.subscribe(rerender)
     return () => {
       offRegistrations()
       offBurns()
@@ -270,13 +273,11 @@ export function useClaimLinkFlow(
     let live = true
     // Decided once the burns are loaded: until then, after a reload, the link's own burn is missing
     // and its registration reads as funded by other means.
-    void getWithdrawalStore()
-      .load()
-      .then(() => {
-        if (!live || readContinuation() !== null || !ticketSignupCommitted(fragment)) return
-        clearClaimStash(fragment)
-        onDone()
-      })
+    void session().withdrawals.ready.then(() => {
+      if (!live || readContinuation() !== null || !ticketSignupCommitted(fragment)) return
+      clearClaimStash(fragment)
+      onDone()
+    })
     return () => {
       live = false
     }

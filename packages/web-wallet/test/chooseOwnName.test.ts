@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import { seedBootConfig } from "./seedBootConfig"
@@ -54,6 +54,10 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
     pending: true,
   })
 }
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 describe("chooseOwnName", () => {
   beforeAll(seedBootConfig)

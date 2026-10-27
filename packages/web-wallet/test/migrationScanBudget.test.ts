@@ -171,7 +171,11 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/session", () => ({
-  session: () => ({ activity: { all: async () => [] }, notifications: {} }),
+  session: () => ({
+    activity: { all: async () => [] },
+    withdrawals: { ready: Promise.resolve(), all: async () => [] },
+    notifications: {},
+  }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -181,7 +185,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     retire = async () => undefined
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
   deriveRefundableSipaSources: h.sources,
   setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) }),

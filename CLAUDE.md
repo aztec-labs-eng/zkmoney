@@ -354,8 +354,8 @@ never the reverse.
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
 - `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
-  (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
-  not contract interaction — it stays in front-core.
+  (node RPC plus an injected sdk finalization reader), writing transition events to the session's
+  withdrawal store. Node RPC, not contract interaction — it stays in front-core.
 - `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
   moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
   over records, node-tested.

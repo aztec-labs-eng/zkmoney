@@ -77,7 +77,12 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 const { submitFreshAddressWithdrawal } = await import(
   "../src/features/withdraw/freshAddressGateway"
 )
-const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const withdrawals = () => session().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
@@ -114,7 +119,6 @@ const exitCalls = (d: ReturnType<typeof deps>) =>
 
 beforeEach(async () => {
   localStorage.clear()
-  await getWithdrawalStore().clearAll()
   claimSponsorContext.mockClear()
 })
 
@@ -222,7 +226,7 @@ describe("submitFreshAddressWithdrawal", () => {
     const d = deps(given)
     await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(error)
     expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(withdrawals().list.get().records).toHaveLength(0)
   })
 })
 
@@ -249,6 +253,6 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
     )
     expect(d.screener.screen).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(withdrawals().list.get().records).toHaveLength(0)
   })
 })

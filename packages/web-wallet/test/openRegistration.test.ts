@@ -1,6 +1,6 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
 import {
   openRegistration,
@@ -20,6 +20,10 @@ vi.mock("../src/config/env", () => ({
 }))
 
 const record = pendingRecord({ l1ChainId: 31337 })
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 beforeEach(async () => {
   resetRegistrationStores()

@@ -23,7 +23,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
-import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -132,7 +131,7 @@ async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
 }
 
 async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
-  const store = getWithdrawalStore()
+  const store = session().withdrawals
   for (const record of records) await store.create(record)
 }
 

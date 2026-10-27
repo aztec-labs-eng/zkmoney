@@ -39,7 +39,7 @@ function harness(
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
   const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
-  const withdrawalListeners = new Set<(r: readonly WithdrawalRecord[]) => void>()
+  const withdrawals = memoryStore<{ records: readonly WithdrawalRecord[] }>({ records: [] })
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const readBalances = async () => ({ "0xtok": await readBalance(), ...opts.others?.() })
@@ -93,13 +93,7 @@ function harness(
       tokenAddress: "0xtok",
     },
     transactions: transactions.readonly,
-    withdrawals: {
-      list: () => [],
-      onListChanged: (l) => {
-        withdrawalListeners.add(l)
-        return () => withdrawalListeners.delete(l)
-      },
-    },
+    withdrawals: withdrawals.readonly,
     boot,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
@@ -126,7 +120,7 @@ function harness(
     txs,
     listIncoming,
     readBalance,
-    withdrawalListeners,
+    withdrawals,
     source,
     publish,
     tags,
@@ -231,7 +225,7 @@ describe("WalletSyncCoordinator", () => {
     const h = harness()
     await h.start()
     const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
-    h.withdrawalListeners.forEach((l) => l([record]))
+    h.withdrawals.set({ records: [record] })
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
     h.stop()

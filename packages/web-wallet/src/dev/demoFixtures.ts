@@ -638,8 +638,8 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       phase: "failed",
       startTime: now - 8 * DAY,
       endTime: now - 8 * DAY + MINUTE,
-      // Pre-mine throw, carried over from the burn call verbatim: the passkey never answered.
-      error: "Passkey assertion returned no credential",
+      // Pre-mine throw: the passkey never answered.
+      failure: { code: "withdrawal.failed", detail: "Passkey assertion returned no credential" },
     },
   ]
 }

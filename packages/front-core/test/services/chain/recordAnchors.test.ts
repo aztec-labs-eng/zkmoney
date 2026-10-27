@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import type { Address, Hash } from "viem"
+import type { Address } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import { setActiveNetworkId } from "../../../src/core/activeNetworkId"
@@ -7,8 +7,6 @@ import type {
   ReorgTxReceiptLike,
   ReorgNodeLike,
 } from "../../../src/core/services/chain/receiptTypes"
-import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
-import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   SIPADepositStore,
   type SIPADepositRecord,
@@ -32,56 +30,6 @@ describe("receipt shape", () => {
     }
     const node: ReorgNodeLike = { getTxReceipt: async () => receipt }
     await expect(node.getTxReceipt(TX_HASH)).resolves.toEqual(receipt)
-  })
-})
-
-describe("WithdrawalRecord anchors + networkId", () => {
-  function makeRecord(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
-    return {
-      localId: "local-1",
-      recipient: "0x1234567890abcdef1234567890abcdef12345678" as Address,
-      recipientProvenance: "saved-recipient",
-      amount: "1.0",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: 1_700_000_000_000,
-      ...overrides,
-    }
-  }
-
-  beforeEach(() => {
-    resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
-  })
-
-  it("create stamps networkId from the active network when absent", async () => {
-    setActiveNetworkId(NETWORK_ID)
-    const store = WithdrawalStorage.get(new InMemoryStorageAdapter())
-    await store.load()
-    const stored = await store.create(makeRecord())
-    expect(stored.networkId).toBe(NETWORK_ID)
-  })
-
-  it("create keeps an explicit networkId", async () => {
-    setActiveNetworkId(NETWORK_ID)
-    const store = WithdrawalStorage.get(new InMemoryStorageAdapter())
-    await store.load()
-    const stored = await store.create(makeRecord({ networkId: "0xother" }))
-    expect(stored.networkId).toBe("0xother")
-  })
-
-  it("blockHash + reorgEpoch round-trip via patch", async () => {
-    const store = WithdrawalStorage.get(new InMemoryStorageAdapter())
-    await store.load()
-    await store.create(makeRecord())
-    const patched = await store.patch("local-1", {
-      phase: "l2_mined",
-      l2TxHash: TX_HASH as Hash,
-      blockNumber: 42,
-      blockHash: BLOCK_HASH,
-      reorgEpoch: 1,
-    })
-    expect(patched.blockHash).toBe(BLOCK_HASH)
-    expect(patched.reorgEpoch).toBe(1)
   })
 })
 

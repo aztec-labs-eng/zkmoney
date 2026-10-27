@@ -1,8 +1,6 @@
 export { RecordStorage } from "./RecordStorage"
 export type { RecordStorageOptions } from "./RecordStorage"
 
-export { KEY_WITHDRAWALS, WithdrawalStorage, newWithdrawalLocalId } from "./WithdrawalStorage"
-
 export { WITHDRAWAL_RECORD_VERSION, WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,

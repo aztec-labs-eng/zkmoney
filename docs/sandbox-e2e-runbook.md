@@ -141,7 +141,7 @@ Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, a
    ```
    ETH pays with a plain call (`<RECIPIENT>::fallback{value: …}` in the trace); stables show a `Transfer`. The DAI transfer to the tip recipient equals `swapRelayerTip`.
 
-**If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.@obsidion/withdrawals/records")`, then:
+**If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.acct/withdrawals/<localId>")` (the keys are listed by `__zkmWalletStorage.keys()`), then:
 
 ```shell
 pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]

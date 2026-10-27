@@ -9,11 +9,11 @@ import {
   depositOwed,
   registrationStage,
   SIPADepositStore,
-  WithdrawalStorage,
   type FundingBurn,
   type PendingRegistrationRecord,
   type RegistrationStage,
 } from "@obsidion/front-core"
+import { session } from "../../platform/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -22,7 +22,7 @@ import { getPendingStore, registrationAddressPublished } from "./webRegistration
 
 export function readRegistrationStage(
   record: PendingRegistrationRecord,
-  burns: readonly FundingBurn[] = WithdrawalStorage.get(webStorage).list(),
+  burns: readonly FundingBurn[] = session().withdrawals.list.get().records,
 ): RegistrationStage {
   return registrationStage(record, {
     deposit: SIPADepositStore.get(webStorage).get(record.sipaAddress as Address),
@@ -49,7 +49,7 @@ export function subscribeRegistrationStage(onChange: () => void): () => void {
   const offs = [
     getPendingStore().onListChanged(onChange),
     SIPADepositStore.get(webStorage).onListChanged(onChange),
-    WithdrawalStorage.get(webStorage).onListChanged(onChange),
+    session().withdrawals.list.subscribe(onChange),
   ]
   return () => offs.forEach((off) => off())
 }

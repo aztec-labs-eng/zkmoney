@@ -4,7 +4,7 @@
  * chain watcher. An ordinary claim keeps none.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { PendingRegistrationStore, WithdrawalStorage } from "@obsidion/front-core"
+import { PendingRegistrationStore } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
@@ -97,7 +97,6 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", API)
 const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../src/features/paylink/sponsoredPaylink"
 )
-const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests, startBroadcasts } =
   await import("../src/features/broadcasts/broadcasts")
 const { ClaimBatchFullError } = await import("@obsidion/sdk")
@@ -105,7 +104,9 @@ const { getOperationStore, getOperationsInProgress } = await import(
   "../src/features/operations/operations"
 )
 const { trackBackgroundProve } = await import("../src/features/provingGate")
-const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
 beforeEach(() => void openSession(activeAccount()))
 afterEach(closeSession)
 
@@ -150,7 +151,8 @@ const fundSeparately = () =>
     fundRegistration: true,
     batchRegistrationBroadcast: false,
   })
-const withdrawals = () => getWithdrawalStore().list()
+const withdrawals = async () =>
+  [...(await session().withdrawals.all())].sort((a, b) => b.startTime - a.startTime)
 const sdkOptions = (call = 0) =>
   h.claimSdk.mock.calls[call]?.[2] as {
     operationId: string
@@ -160,7 +162,6 @@ const sdkOptions = (call = 0) =>
 
 beforeEach(async () => {
   localStorage.clear()
-  ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
   await pending.load()
   vi.clearAllMocks()
   h.claimSdk.mockResolvedValue(HASH)
@@ -187,9 +188,9 @@ beforeEach(async () => {
 describe("a registration-funding claim's burn record", () => {
   it("is seeded before the batch signs and marked mined after it, armed on the watcher", async () => {
     await terms({ proverTip: TIP.toString() })
-    let seeded: ReturnType<typeof withdrawals> = []
+    let seeded: Awaited<ReturnType<typeof withdrawals>> = []
     h.claimSdk.mockImplementation(async () => {
-      seeded = withdrawals()
+      seeded = await withdrawals()
       return HASH
     })
     expect(await fund()).toBe(HASH)
@@ -224,10 +225,10 @@ describe("a registration-funding claim's burn record", () => {
     })
     expect(String(withdraw?.l1Recipient).toLowerCase()).toBe(sipaAddress)
 
-    const [mined] = withdrawals()
+    const [mined] = await withdrawals()
     expect(mined).toMatchObject({ phase: "l2_mined", l2TxHash: HASH, blockNumber: 42 })
     expect(h.watch).toHaveBeenCalledWith(expect.objectContaining({ l2TxHash: HASH }))
-    expect(withdrawals()).toHaveLength(1)
+    expect(await withdrawals()).toHaveLength(1)
   })
 
   it("burns no prover tip when the review committed none, and learns the device's burn time", async () => {
@@ -237,7 +238,7 @@ describe("a registration-funding claim's burn record", () => {
     })
     expect(await fund()).toBe(HASH)
     await new Promise((r) => setTimeout(r))
-    const [record] = withdrawals()
+    const [record] = await withdrawals()
     expect(record?.rawAmount).toBe(BURN.toString())
     expect(record?.proverTip).toBeUndefined()
     expect(sdkOptions().voucher?.withdraw?.proverTip).toBe(0n)
@@ -253,13 +254,13 @@ describe("a registration-funding claim's burn record", () => {
     sessionStorage.clear()
     const record = pending.current(l2Address)!
     const terms = loadRegistrationTerms(account, "alice")
-    expect(ticketActivation(record, terms, withdrawals())).toEqual({ state: "submitted" })
+    expect(ticketActivation(record, terms, await withdrawals())).toEqual({ state: "submitted" })
     expect(ticketActivation(record, terms, [])).toEqual({ state: "missing_link" })
   })
 
   it("is nothing for an ordinary claim", async () => {
     expect(await claimSponsoredLink(deps, "fixture")).toBe(HASH)
-    expect(withdrawals()).toHaveLength(0)
+    expect(await withdrawals()).toHaveLength(0)
     expect(sdkOptions().voucher?.withdraw).toBeUndefined()
     expect(h.watch).not.toHaveBeenCalled()
   })
@@ -267,7 +268,7 @@ describe("a registration-funding claim's burn record", () => {
   it("is refused, with nothing seeded, while the terms lapsed", async () => {
     terms({ deadline: Math.floor(Date.now() / 1000) - 60 })
     await expect(fund()).rejects.toMatchObject({ reason: "expired" })
-    expect(withdrawals()).toHaveLength(0)
+    expect(await withdrawals()).toHaveLength(0)
     expect(h.claimSdk).not.toHaveBeenCalled()
   })
 
@@ -305,7 +306,7 @@ describe("a registration-funding claim's burn record", () => {
       freshPayloads.set(sipaAddress, {} as never)
       let seededAtSend: number | undefined
       sendsAlone("0xalone", async () => {
-        seededAtSend = withdrawals().length
+        seededAtSend = (await withdrawals()).length
         expect(jobOf()).toMatchObject({ state: "sent", txHash: "0xalone" })
         return "0xalone"
       })
@@ -388,7 +389,7 @@ describe("a registration-funding claim's burn record", () => {
         expect(err).toMatchObject({ reason: "unpublished" })
         expect((err as Error).cause).toBeInstanceOf(TimeoutError)
         expect(h.claimSdk).not.toHaveBeenCalled()
-        expect(withdrawals()).toHaveLength(0)
+        expect(await withdrawals()).toHaveLength(0)
       } finally {
         vi.useRealTimers()
       }
@@ -400,7 +401,7 @@ describe("a registration-funding claim's burn record", () => {
       expect(refused).toBeInstanceOf(RegistrationFundingError)
       expect(refused).toMatchObject({ reason: "unpublished" })
       expect(h.claimSdk).not.toHaveBeenCalled()
-      expect(withdrawals()).toHaveLength(0)
+      expect(await withdrawals()).toHaveLength(0)
     })
 
     it("claims once the chain lands a separate broadcast whose own wait failed", async () => {
@@ -462,7 +463,7 @@ describe("a registration-funding claim's burn record", () => {
       expect(jobOf()).toMatchObject({ state: "queued", kind: "registration" })
       expect(pending.current(l2Address)?.broadcast).toBe(false)
       expect(h.claimSdk).not.toHaveBeenCalled()
-      expect(withdrawals()).toHaveLength(0)
+      expect(await withdrawals()).toHaveLength(0)
     })
 
     it("sends the broadcast on its own first when the batch has no room for it", async () => {
@@ -490,13 +491,16 @@ describe("a registration-funding claim's burn record", () => {
   it("fails the record with the send's error, and drops it on a cancel", async () => {
     h.claimSdk.mockRejectedValueOnce(new Error("Simulation failed"))
     await expect(fund()).rejects.toThrow("Simulation failed")
-    expect(withdrawals()).toHaveLength(1)
-    expect(withdrawals()[0]).toMatchObject({ phase: "failed", error: "Simulation failed" })
+    expect(await withdrawals()).toHaveLength(1)
+    expect((await withdrawals())[0]).toMatchObject({
+      phase: "failed",
+      failure: { code: "withdrawal.failed", detail: "Simulation failed" },
+    })
     expect(h.watch).not.toHaveBeenCalled()
 
     h.claimSdk.mockRejectedValueOnce(new Error("Cancelled"))
     await expect(fund()).rejects.toThrow("Cancelled")
-    expect(withdrawals()).toHaveLength(1)
+    expect(await withdrawals()).toHaveLength(1)
   })
 
   it("keeps a broadcast burn at its hash when the receipt wait fails, and reports the claim by it", async () => {
@@ -506,8 +510,8 @@ describe("a registration-funding claim's burn record", () => {
     })
     h.getTxReceipt.mockRejectedValue(new Error("node away"))
     await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
-    expect(withdrawals()[0]).toMatchObject({ phase: "submitting", l2TxHash: HASH })
-    expect(withdrawals()[0]?.error).toBeUndefined()
+    expect((await withdrawals())[0]).toMatchObject({ phase: "submitting", l2TxHash: HASH })
+    expect((await withdrawals())[0]?.failure).toBeUndefined()
     expect(h.watch).toHaveBeenCalled()
     // Both stamps saved, so the claim's operation is left to the chain.
     expect(getOperationStore().get(sdkOptions().operationId)).toMatchObject({
@@ -540,7 +544,7 @@ describe("a registration-funding claim's burn record", () => {
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toMatchObject({ name: "TxInFlightError" })
     expect(node).not.toHaveBeenCalled()
-    expect(withdrawals()[0]).toMatchObject({ phase: "failed" })
+    expect((await withdrawals())[0]).toMatchObject({ phase: "failed" })
   })
 
   /**
@@ -623,7 +627,10 @@ describe("a registration-funding claim's burn record", () => {
     })
     h.getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED } as never)
     await expect(fund()).rejects.toThrow("Node rejected the batch")
-    expect(withdrawals()[0]).toMatchObject({ phase: "failed", error: "Node rejected the batch" })
+    expect((await withdrawals())[0]).toMatchObject({
+      phase: "failed",
+      failure: { code: "withdrawal.failed", detail: "Node rejected the batch" },
+    })
   })
 })
 

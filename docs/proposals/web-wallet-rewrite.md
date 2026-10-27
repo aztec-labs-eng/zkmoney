@@ -315,7 +315,7 @@ Where the v6 branch stands against this model:
 | Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `link` (a paylink row's secret): keyed lookups by the claim reconciler and the creator-row writes. `open`: the created links still in escrow, which Home and the bell read. `claimed` (claim time): the bell's claim and reversal entries. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
 | Notifications | the unread ones | `unread`: the load, and the bell's activity range, which starts 24 hours before the oldest unread receive or claim. `seen` (first seen, or reported anew): the last 24 hours, which the bell lists with the load, and the limit's trim, once per page. "Already rang" checks read one record by id. |
 | Requests | all (§12) | — |
-| Withdrawals | all | — |
+| Withdrawals | all | `hash` (burn hash): the tracker's submit and hash lookups, and the adopt check of the withdrawal rescan and the historic import. |
 
 ### 4.4 State
 
@@ -728,7 +728,7 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, withdrawals, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
 | Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | The SIPA slice (ZKM-1624) decides how to bound request payments once deposit records are on the `Database`, without storing a computed "paid" (§4.4 rule 3). |
@@ -737,9 +737,8 @@ What the code still holds that the design above does not. A change that resolves
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Older test suites that mock `platform/session` | Converting them to the real `openSession`. |
+| The withdrawal tracker (`WithdrawalTrackingService`) runs outside the runtime: it keeps polling a hidden tab at a third of its pace, it runs for visitors before sign-in, and `checkAgain`, the reorg monitor and the Savings rescan wake it. The runtime pauses hidden periodic tasks, runs only after unlock, and its handle lives in one React effect (ZKM-1623) | A session-owned runtime. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
-| Withdrawal records store English `error` text, not `failure: { code }` | Converting withdrawals onto the `Database` (slice 2, ZKM-1622): a store version that moves the text to codes, with copy for each code. |
-| A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed. Boot's hash reconcile writes an operation's hash to its row and its burn one store at a time | Converting withdrawals onto the `Database` (slice 2, ZKM-1622): then each saves the row's hash and the burn's in one `db.write`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |

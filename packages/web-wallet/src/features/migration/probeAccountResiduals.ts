@@ -15,7 +15,6 @@ import {
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   retiredDatabaseOf,
-  WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -391,8 +390,8 @@ export async function probeAccountResiduals(
     console.info("[migration] account changed — probe results dropped")
     return null
   }
-  const withdrawals = WithdrawalStorage.get(webStorage)
-  await withdrawals.load()
+  const { withdrawals } = session()
+  await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
   await pendingPaylinks.recordPending(pending)
   // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
@@ -438,7 +437,7 @@ export async function probeAccountResiduals(
     residuals: [...withFeatures, ...awaitingFreeze].filter(
       (r) => r.hasResiduals || r.incomplete || !!r.unverifiedMoves,
     ),
-    pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
+    pendingWithdrawals: countPendingWithdrawals(await withdrawals.all()),
     chainTimeUnknown: chainSec === null,
   }
 }

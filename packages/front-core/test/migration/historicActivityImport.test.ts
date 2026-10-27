@@ -7,7 +7,6 @@ import {
   importHistoricActivity,
   KEY_SAVINGS_MOVES,
   KEY_SIPA_DEPOSITS,
-  KEY_WITHDRAWALS,
   retiredDatabaseOf,
   SavingsMoveStorage,
   setActiveNetworkId,
@@ -15,7 +14,6 @@ import {
   TRANSACTIONS_STORAGE_KEY,
   TRANSFER_SCAN_CURSOR_PREFIX,
   transferScanNetworkOf,
-  WithdrawalStorage,
   type RetiredDatabase,
   type SavingsMoveRecord,
   type SIPADepositRecord,
@@ -26,6 +24,7 @@ import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { encodeRecord } from "../../src/engine/persistentStore"
+import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
@@ -123,7 +122,6 @@ const readOf =
 function setup() {
   resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
-  resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   const storage = new InMemoryStorageAdapter()
   AccountStorage.get(storage)
   const transactions = createActivity({
@@ -131,7 +129,10 @@ function setup() {
     networkId: () => ACTIVE,
   })
   const sipaDeposits = SIPADepositStore.get(storage)
-  const withdrawals = WithdrawalStorage.get(storage)
+  const withdrawals = createWithdrawals({
+    db: openDatabase(memoryBackend()),
+    networkId: () => ACTIVE,
+  })
   const savingsMoves = new SavingsMoveStorage(storage)
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
@@ -192,7 +193,11 @@ describe("importHistoricActivity", () => {
     expect(unfinished.operationId).toBeUndefined()
     expect("queueId" in unfinished).toBe(false)
     expect(sipaDeposits.list().map((d) => [d.sipaAddress, d.networkId])).toEqual([["0xsipa1", OLD]])
-    expect(withdrawals.list().map((w) => [w.localId, w.networkId])).toEqual([["w1", OLD]])
+    expect(
+      [...(await withdrawals.all())]
+        .sort((a, b) => b.startTime - a.startTime)
+        .map((w) => [w.localId, w.networkId]),
+    ).toEqual([["w1", OLD]])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toContain('"databases":["7"]')
   })
 
@@ -305,7 +310,7 @@ describe("importHistoricActivity", () => {
       ["0xB1", undefined],
     ])
     expect(sipaDeposits.list().map((d) => d.sipaAddress)).toEqual(["0xsipa8"])
-    expect(withdrawals.list()).toEqual([])
+    expect([...(await withdrawals.all())].sort((a, b) => b.startTime - a.startTime)).toEqual([])
   })
 
   it("a failed read leaves no marker", async () => {
@@ -433,9 +438,9 @@ describe("importHistoricActivity from a source generation", () => {
 
     expect(result).toMatchObject({ transactions: 1, withdrawals: 1 })
     expect(
-      withdrawals
-        .list()
-        .map((w) => w.localId)
+      withdrawals.list
+        .get()
+        .records.map((w) => w.localId)
         .sort(),
     ).toEqual(["here", "other"])
     expect((await transactions.all())[0]?.networkId).toBe(OLD)

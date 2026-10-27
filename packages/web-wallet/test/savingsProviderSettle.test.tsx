@@ -6,7 +6,7 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SavingsMoveStorage, WithdrawalStorage, type WithdrawalRecord } from "@obsidion/front-core"
+import { SavingsMoveStorage, type WithdrawalRecord, type Withdrawals } from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   movesReplayed: vi.fn(),
 }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
-const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
+let withdrawals: Withdrawals
 
 // Stable like the real contexts: the source is memoized over them.
 const ctx = vi.hoisted(() => ({
@@ -45,12 +45,10 @@ vi.mock("../src/features/savings/savingsGateway", () => ({
   savingsRescanToken: () => h.savingsToken(),
 }))
 vi.mock("../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => withdrawals,
-  rescanWithdrawals: h.rescan,
-}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({ rescanWithdrawals: h.rescan }))
 
 const { WebSavingsProvider } = await import("../src/features/savings/SavingsProvider")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 
 const burn = (localId: string, sky: boolean): WithdrawalRecord =>
   ({
@@ -84,8 +82,7 @@ beforeEach(async () => {
   h.whenReady.mockImplementation(() => new Promise<void>(() => {}))
   h.rescan.mockImplementation(async () => [])
   await moves.load()
-  await withdrawals.load()
-  await withdrawals.clearAll()
+  withdrawals = openSession(activeAccount()).withdrawals
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -93,6 +90,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  closeSession()
 })
 
 describe("WebSavingsProvider", () => {

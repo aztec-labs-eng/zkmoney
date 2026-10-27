@@ -6,7 +6,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -96,6 +96,10 @@ const FACTS = {
   sweepFeeAtomic: 250_000_000_000_000_000n,
   txAmountCap: 5166n * 10n ** 18n,
 }
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 describe("DepositScreen — deposit quote", () => {
   beforeAll(seedBootConfig)

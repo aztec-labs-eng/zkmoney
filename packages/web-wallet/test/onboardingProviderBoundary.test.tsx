@@ -171,6 +171,10 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 let container: HTMLDivElement
 let root: Root
 
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 beforeEach(async () => {
   vi.clearAllMocks()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

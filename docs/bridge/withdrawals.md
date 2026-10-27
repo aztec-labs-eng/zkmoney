@@ -78,7 +78,7 @@ A bridge can replace its executor (a new fee, a new beneficiary), and a burn alr
 - A self-finalize sends the burn to the portal and through the executor its record names; `buildWithdrawFinalizationCall` refuses a burn whose recovered executor differs from it.
 - A rescan skips a burn whose executor's terms cannot be read, and finds it again on a later scan.
 
-Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. The rescan reads every burn's recovery data anyway, so `rebuildWithdrawals` also migrates: `WithdrawalStorage.migrateExecutors` stamps each version 1 record whose burn it found with the executor that burn paid, and that executor's fee where the record names none, then marks it version 2 and never restamps it. A record whose burn no scan has found stays at version 1. Its self-finalize uses the executor the bridge lists, and it is refused when the record's portal is not the bridge's.
+Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. The rescan reads every burn's recovery data anyway, so `rebuildWithdrawals` also migrates: the store's `migrateExecutors` stamps each version 1 record whose burn it found with the executor that burn paid, and that executor's fee where the record names none, then marks it version 2 and never restamps it. A record whose burn no scan has found stays at version 1. Its self-finalize uses the executor the bridge lists, and it is refused when the record's portal is not the bridge's.
 
 ## Withdrawal phase machine
 

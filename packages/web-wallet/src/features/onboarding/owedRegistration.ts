@@ -1,12 +1,12 @@
-import { depositOwed, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { depositOwed, useStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { ticketActivation } from "../paylink/ticketContinuation"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { useOpenRegistration } from "./openRegistration"
 import { useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { quoteExpired, signedWithoutSchedule, useRegistrationTerms } from "./registrationTerms"
 import { useRegistrationPublishStalled } from "./webRegistration"
+import { session } from "../../platform/session"
 
 export interface OwedRegistration {
   record: PendingRegistrationRecord
@@ -22,11 +22,12 @@ export function useOwedRegistration(): OwedRegistration | null {
   const stalled = useRegistrationPublishStalled(record)
   const admitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  const burns = useStore(session().withdrawals.list, (list) => list.records)
   if (!record) return null
   const nowMs = Date.now()
   const needsCheck =
     record.l1ChainId !== getConfig().l1ChainId ||
-    ticketActivation(record, terms, getWithdrawalStore().list(), nowMs) !== null ||
+    ticketActivation(record, terms, burns, nowMs) !== null ||
     quoteExpired(terms, nowMs) ||
     signedWithoutSchedule(terms) ||
     stalled ||
