@@ -219,3 +219,34 @@ describe("RequestStorage", () => {
     expect(listener).toHaveBeenCalledTimes(3)
   })
 })
+
+describe("RequestStorage.attachSipa", () => {
+  const link = { sipaAddress: "0x" + "11".repeat(20), requesterTag: "alice" }
+  const row = (overrides: Partial<PaymentRequest> = {}): PaymentRequest => ({
+    id: "0x01",
+    contactTag: "bob",
+    amount: 5,
+    asset: "DAI",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: 1,
+    ...overrides,
+  })
+
+  it("adds an address to a pending outgoing row once", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(row())
+    expect(await store.attachSipa("0x01", link)).toMatchObject(link)
+    const again = await store.attachSipa("0x01", { ...link, sipaAddress: "0x" + "22".repeat(20) })
+    expect(again?.sipaAddress).toBe(link.sipaAddress)
+  })
+
+  it("leaves paid and incoming rows without an address", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(row({ status: "fulfilled" }))
+    await store.add(row({ id: "0x02", direction: "incoming" }))
+    expect((await store.attachSipa("0x01", link))?.sipaAddress).toBeUndefined()
+    expect((await store.attachSipa("0x02", link))?.sipaAddress).toBeUndefined()
+    expect(await store.attachSipa("0x03", link)).toBeNull()
+  })
+})

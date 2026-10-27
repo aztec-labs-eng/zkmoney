@@ -229,6 +229,27 @@ export class RequestStorage {
     })
   }
 
+  /**
+   * Gives a pending outgoing row an Ethereum deposit address, so a share link for it can be paid
+   * from Ethereum. A row that already has one keeps it. Returns the row as stored.
+   */
+  async attachSipa(
+    id: string,
+    link: Required<Pick<PaymentRequest, "sipaAddress" | "requesterTag">> &
+      Pick<PaymentRequest, "sipaPreimage" | "requesterAddress">,
+  ): Promise<PaymentRequest | null> {
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0) return null
+      const row = all[idx]
+      if (row.sipaAddress || row.direction !== "outgoing" || row.status !== "pending") return row
+      all[idx] = { ...row, ...link }
+      await this.write(all)
+      return all[idx]
+    })
+  }
+
   async remove(id: string): Promise<void> {
     await this.mutate(async () => {
       const all = await this.read()

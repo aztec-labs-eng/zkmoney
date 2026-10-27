@@ -34,7 +34,7 @@ export function recurringPeriodDueNotificationInput(
     title: "Payment due",
     description: `${dollars(row.amount)} to @${row.contactTag}`,
     timestampMs,
-    systemIcon: "calendar",
+    systemIcon: "arrow.triangle.2.circlepath",
     severity: "info",
     target,
   }
@@ -59,7 +59,7 @@ export function recurringRequestReceivedNotificationInput(
       series.amount,
     )}, ${recurringIntervalLabel(series.interval).toLowerCase()}`,
     timestampMs,
-    systemIcon: "calendar",
+    systemIcon: "arrow.triangle.2.circlepath",
     severity: "info",
     target,
   }
