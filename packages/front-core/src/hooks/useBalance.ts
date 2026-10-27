@@ -1,7 +1,8 @@
 import { useMemo } from "react"
 import { useAssetContext } from "src/contexts"
 import { selectWalletAsset } from "../utils/tokenIdentity"
-import { useBalanceSyncing } from "./useBalanceSyncing"
+import { bootPriority } from "../core/services/transactions/bootPriority"
+import { useStore } from "./useStore"
 
 /**
  * Derives balance from asset context.
@@ -9,7 +10,7 @@ import { useBalanceSyncing } from "./useBalanceSyncing"
  */
 export function useBalance() {
   const { assets, liveAssetsLoaded, activeTokenAddress } = useAssetContext()
-  const { syncing, progress } = useBalanceSyncing()
+  const { syncing, progress } = useStore(bootPriority.balanceSync)
 
   return useMemo(() => {
     const walletAsset = selectWalletAsset(assets, activeTokenAddress)
