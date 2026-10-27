@@ -25,15 +25,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  AppNotificationStore,
   BalanceStorage,
+  bestEffort,
   checkSpentViaPaylinkService,
-  useBalance,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
   useSavingsPosition,
+  useStore,
   retryableStop,
   readSavingsPrice,
   readSavingsVault,
@@ -42,6 +42,7 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
+  type ResidualItem,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -59,7 +60,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -80,9 +81,12 @@ import {
   watchForFeature,
   watchForFreeze,
 } from "./freezeWatch"
+import { itemNote, lockedUntil, money } from "./residualNotes"
+import { useSession } from "../../platform/session"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
-import { loadMigrationFee, migrationAmounts } from "./migrationFee"
+import { dataKey, migrationAmounts } from "@obsidion/front-core"
+import { loadMigrationFee } from "./migrationFee"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -197,16 +201,12 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
   return eligible || reason === "within-window"
 }
 
-function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
-  const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
-  return new Date(latest * 1000).toLocaleDateString()
-}
-
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, loadAssets } = useAssetContext()
+  const { tokenService, loadAssets, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { notifications } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -349,7 +349,7 @@ export function MigrationDetectionMount() {
       : bootChoice?.account === account
       ? bootChoice.choose
       : upgradeMovedFunds(account)
-  const { walletBalance, balanceKnown } = useBalance()
+  const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   const savings = useSavingsPosition()
 
@@ -615,6 +615,8 @@ export function MigrationDetectionMount() {
       observing.abort()
       followRun.current = () => {}
     }
+    // A finished run's refreshes need not restart the follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     obsidionWallet,
     obsidionAccount,
@@ -1149,8 +1151,8 @@ export function MigrationDetectionMount() {
     }
   }
   const landing =
-    balanceKnown && !oldHoldings.pending
-      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + oldHoldings.recordedMain - lost.main
+    mainBalance.known && !oldHoldings.pending
+      ? (mainBalance.main?.atomic ?? 0n) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
   const savingsLanding =
@@ -1212,31 +1214,26 @@ export function MigrationDetectionMount() {
     }),
   )
   const notes = stuck.map(itemNote)
-  const description = notes.join(" · ")
+  const stuckKey = dataKey(stuck)
   // Only a complete scan judges the row; an incomplete one leaves it as it is.
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
   useEffect(() => {
     if (!scanComplete) return
-    void (async () => {
-      const store = AppNotificationStore.get(webStorage)
-      await store.load()
-      if (!description) return store.remove(RESIDUALS_NOTIFICATION_ID)
-      const known = store.get(RESIDUALS_NOTIFICATION_ID)
-      // Unchanged notes keep their timestamp, so a row the user dismissed stays dismissed.
-      await store.upsert({
+    if (stuck.length === 0)
+      return void bestEffort("unknown", notifications.retract(RESIDUALS_NOTIFICATION_ID))
+    // Unchanged items keep their time, so a row the user dismissed stays dismissed.
+    void bestEffort(
+      "unknown",
+      notifications.report({
         id: RESIDUALS_NOTIFICATION_ID,
-        sourceId: RESIDUALS_NOTIFICATION_ID,
-        producer: "migration",
-        domain: "migration",
-        title: "Funds on an old version",
-        description,
-        timestampMs: known?.description === description ? known.timestampMs : Date.now(),
-        systemIcon: "clock.arrow.circlepath",
-        severity: "info",
-        target: { type: "migration.residuals" },
-      })
-    })().catch(console.warn)
-  }, [scanComplete, description])
+        at: Date.now(),
+        kind: "migrationResiduals",
+        data: { items: stuck },
+      }),
+    )
+    // `stuck` is read whenever its data changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanComplete, stuckKey, notifications])
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
@@ -1414,36 +1411,25 @@ export function MigrationDetectionMount() {
     SENT.has(metadataRecord?.phase ?? "preparing")
   const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
   useEffect(() => {
-    void (async () => {
-      const store = AppNotificationStore.get(webStorage)
-      await store.load()
-      if (!needsYou) {
-        if (movedOn && store.get(RUN_NOTIFICATION_ID)) await store.remove(RUN_NOTIFICATION_ID)
-        return
-      }
-      const description =
-        needsYou === "failed"
-          ? "We couldn't check your old funds. Open it to try again."
-          : needsYou === "needsApproval"
-          ? "Your upgrade needs another approval. Open it to continue."
-          : needsYou === "needsAttention"
-          ? "Your upgrade stopped. Open it to see why and continue."
-          : "Your upgrade is paused. Open it to continue."
-      const known = store.get(RUN_NOTIFICATION_ID)
-      await store.upsert({
+    if (!needsYou) {
+      if (movedOn && notifications.has(RUN_NOTIFICATION_ID))
+        void bestEffort("unknown", notifications.retract(RUN_NOTIFICATION_ID))
+      return
+    }
+    const stop =
+      needsYou === "failed" || needsYou === "needsApproval" || needsYou === "needsAttention"
+        ? needsYou
+        : "paused"
+    void bestEffort(
+      "unknown",
+      notifications.report({
         id: RUN_NOTIFICATION_ID,
-        sourceId: RUN_NOTIFICATION_ID,
-        producer: "migration",
-        domain: "migration",
-        title: "Your upgrade needs you",
-        description,
-        timestampMs: known?.description === description ? known.timestampMs : Date.now(),
-        systemIcon: "exclamationmark.circle",
-        severity: needsYou === "needsAttention" || needsYou === "failed" ? "error" : "info",
-        target: { type: "migration.run" },
-      })
-    })().catch(console.warn)
-  }, [needsYou, movedOn])
+        at: Date.now(),
+        kind: "migrationRun",
+        data: { stop },
+      }),
+    )
+  }, [needsYou, movedOn, notifications])
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.
   const left = useRef(false)
@@ -1815,13 +1801,10 @@ export function MigrationDetectionMount() {
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
   const probeBalance =
     probed &&
-    balanceKnown &&
+    mainBalance.known &&
     counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
       ? {
-          main: counted.reduce(
-            (total, r) => total + r.balance,
-            parseUnits(walletBalance, DEFAULT_DECIMALS),
-          ),
+          main: counted.reduce((total, r) => total + r.balance, mainBalance.main?.atomic ?? 0n),
           savings: savings.position?.value,
         }
       : {}
@@ -2254,27 +2237,15 @@ function holdsBalance(r: HistoricResidualSummary): boolean {
   return holdsFunds(r) || (r.frozen && r.waitingDeposits > 0)
 }
 
-/** One kind of fund left on a retired version; `amount` in dollars when known. */
-type ResidualItem =
-  | { kind: "balance"; amount: number; stranded: "small" | "frozen" }
-  | { kind: "other"; amount: number }
-  /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
-  | { kind: "awaiting" | "awaitingFeature"; amount?: number; deposits: number }
-  | {
-      kind: "unclaimed" | "transit" | "waiting" | "link" | "unverified"
-      count: number
-      amount?: number
-    }
-  | { kind: "locked"; count: number; amount?: number; until: string }
-
 const dollars = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS))
-// Dust under a cent still counts: never show it as nothing.
-const money = (amount: number) => (amount > 0 && amount < 0.005 ? "<$0.01" : usd(amount))
 
 /** A payment link's amount is its row's; one without a known amount leaves the total unknown. */
-function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): number | undefined {
+function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): bigint | undefined {
   if (rows.some((row) => !row.token || row.token.hasUnknownAmount)) return undefined
-  return rows.reduce((sum, row) => sum + row.token!.amount, 0)
+  return rows.reduce(
+    (sum, row) => sum + row.amountAtomic * 10n ** BigInt(DEFAULT_DECIMALS - row.token!.decimals),
+    0n,
+  )
 }
 
 /**
@@ -2299,30 +2270,30 @@ function residualItems(
     if (r.balance > 0n || r.sweptDeposits > 0)
       items.push({
         kind: awaiting,
-        amount: r.balance > 0n ? dollars(v.value(r.balance)) : undefined,
+        amount: r.balance > 0n ? v.value(r.balance) : undefined,
         deposits: r.sweptDeposits,
       })
   } else if (v.quote) {
     if (!v.executing && v.quote.movable > 0n)
-      items.push({ kind: "other", amount: dollars(v.value(v.quote.movable)) })
+      items.push({ kind: "other", amount: v.value(v.quote.movable) })
     if (v.quote.stranded > 0n)
-      items.push({ kind: "balance", amount: dollars(v.value(v.quote.stranded)), stranded: "small" })
+      items.push({ kind: "balance", amount: v.value(v.quote.stranded), stranded: "small" })
   } else if (r.balance > 0n && r.frozen) {
     const stranded = v.metadataFlow ? "small" : "frozen"
-    items.push({ kind: "balance", amount: dollars(v.value(r.balance)), stranded })
+    items.push({ kind: "balance", amount: v.value(r.balance), stranded })
   } else if (r.balance > 0n && !v.executing) {
-    items.push({ kind: "other", amount: dollars(v.value(r.balance)) })
+    items.push({ kind: "other", amount: v.value(r.balance) })
   }
   if (r.sweptDeposits > 0 && !awaiting && (r.frozen ? !v.quote : r.balance === 0n))
     items.push({ kind: "unclaimed", count: r.sweptDeposits })
   if (r.inTransitDeposits > 0) {
-    const amount = r.inTransitAmount > 0n ? dollars(v.value(r.inTransitAmount)) : undefined
+    const amount = r.inTransitAmount > 0n ? v.value(r.inTransitAmount) : undefined
     items.push({ kind: "transit", count: r.inTransitDeposits, amount })
   }
   // A quote reads the Inbox later than the scan did, so a quoted source's waiting is its quote's.
   const waiting = v.quote ? v.quote.waiting : r.waitingAmount
   if (r.waitingDeposits > 0 && (!v.quote || waiting > 0n)) {
-    const amount = waiting > 0n ? dollars(v.value(waiting)) : undefined
+    const amount = waiting > 0n ? v.value(waiting) : undefined
     items.push({ kind: "waiting", count: r.waitingDeposits, amount })
   }
   if (r.unverifiedMoves) items.push({ kind: "unverified", count: r.unverifiedMoves })
@@ -2334,44 +2305,10 @@ function residualItems(
       kind: "locked",
       count: r.lockedPaylinks.length,
       amount: linkTotal(r.lockedPaylinks),
-      until: lockedUntilLabel(r.lockedPaylinks),
+      until: Math.max(...r.lockedPaylinks.map((row) => row.untilClaimable ?? 0)),
     })
   }
   return items
-}
-
-/** A few words each, for the bell and "Also there". */
-function itemNote(item: ResidualItem): string {
-  const sum = item.amount === undefined ? undefined : money(item.amount)
-  switch (item.kind) {
-    case "balance":
-      return item.stranded === "small" ? `${sum} too small to move` : `${sum} on a frozen version`
-    case "other":
-      return `${sum} on another old version`
-    case "awaiting":
-    case "awaitingFeature": {
-      const held = [sum, item.deposits ? `${item.deposits} unclaimed deposit(s)` : undefined]
-      const once =
-        item.kind === "awaiting" ? "once that version freezes" : "once the new version is ready"
-      return `${held.filter(Boolean).join(" and ")} on the old version. You can upgrade ${
-        item.deposits ? "them" : "it"
-      } ${once}.`
-    }
-    case "unclaimed":
-      return sum ? `${sum} in unclaimed deposits` : `${item.count} unclaimed deposit(s)`
-    case "transit":
-      return sum ? `${sum} in transit` : `${item.count} deposit(s) in transit`
-    case "waiting":
-      return sum
-        ? `${sum} waiting on the old network`
-        : `${item.count} deposit(s) waiting on the old network`
-    case "link":
-      return sum ? `${sum} in open paylink(s)` : `${item.count} open paylink(s)`
-    case "unverified":
-      return `${item.count} Savings move(s) this device can't verify`
-    case "locked":
-      return `${sum ? `${sum} in` : item.count} paylink(s) locked until ${item.until}`
-  }
 }
 
 const deposits = (n: number) => (n === 1 ? "A deposit" : `${n} deposits`)
@@ -2420,10 +2357,10 @@ function itemLine(item: ResidualItem): string {
       } can't be verified from this device`
     case "locked":
       return sum
-        ? `${sum} in ${links(item.count)} locked until ${item.until}`
-        : `${one ? "A payment link is" : `${item.count} payment links are`} locked until ${
-            item.until
-          }`
+        ? `${sum} in ${links(item.count)} locked until ${lockedUntil(item.until)}`
+        : `${
+            one ? "A payment link is" : `${item.count} payment links are`
+          } locked until ${lockedUntil(item.until)}`
   }
 }
 

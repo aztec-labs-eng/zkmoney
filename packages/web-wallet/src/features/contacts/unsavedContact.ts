@@ -2,12 +2,11 @@ import {
   ContactStorage,
   normalizeTag,
   TagValidationError,
-  TransactionStorage,
   validateAddress,
   type Contact,
   type Transaction,
 } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
@@ -54,10 +53,9 @@ export async function lookUpUnsavedContact(idOrTag: string): Promise<Contact | n
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const transactions = await TransactionStorage.get(webStorage)
-      .getTransactions()
-      .catch(() => [])
-    return unsavedContact(tag, pastAddressOf(tag, transactions) ?? "")
+    const { activity } = session()
+    await activity.ready
+    return unsavedContact(tag, pastAddressOf(tag, activity.rows.get()) ?? "")
   } catch (e) {
     if (e instanceof TagValidationError) return null
     throw e

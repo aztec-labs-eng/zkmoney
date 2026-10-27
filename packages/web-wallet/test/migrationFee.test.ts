@@ -23,7 +23,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositFee: h.depositFee,
 }))
 
-const { loadMigrationFee, migrationAmounts } = await import(
+const { migrationAmounts } = await import("@obsidion/front-core")
+const { loadMigrationFee } = await import(
   "../src/features/migration/migrationFee"
 )
 

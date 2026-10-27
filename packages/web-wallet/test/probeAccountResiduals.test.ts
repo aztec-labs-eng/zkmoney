@@ -35,8 +35,12 @@ const h = vi.hoisted(() => ({
   deployment: vi.fn(),
   invalidate: vi.fn(),
   route: vi.fn(),
+  config: {} as Record<string, unknown>,
 }))
 
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ activity: { rows: { get: () => [] } }, notifications: {} }),
+}))
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
@@ -47,10 +51,8 @@ vi.mock("@obsidion/front-core", () => ({
     }
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  AppNotificationStore: { get: () => ({}) },
   bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
-  TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
@@ -68,9 +70,7 @@ vi.mock("@obsidion/sdk", () => ({
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
   migrationRouteFor: h.route,
 }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }),
-}))
+vi.mock("../src/config/env", () => ({ getConfig: () => h.config }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({
     getBlockNumber: async () => 1n,
@@ -158,6 +158,7 @@ const lockedSummary = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
@@ -384,6 +385,25 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("fails, rather than reads no history, when another generation's manifest can't be read", async () => {
     h.otherSources.mockRejectedValue(new Error("timed out"))
+    await expect(probeAccountResiduals(wallet, account)).rejects.toBeInstanceOf(
+      ManifestUnavailableError,
+    )
+    expect(h.detect).not.toHaveBeenCalled()
+  })
+
+  it("fails, rather than reads no history, when boot could not read a previous generation's profile", async () => {
+    // Boot leaves the unread generation out of the config's source rollups, so another
+    // generation's manifests resolve to none, as they do for an account with no history.
+    h.config = {
+      ...h.config,
+      sourceRollupIssues: [
+        {
+          profileUrl: "https://config.example/profiles/v5/0.44.0.json",
+          code: "UNREACHABLE",
+          message: "profile fetch failed: no complete response within 15000ms",
+        },
+      ],
+    }
     await expect(probeAccountResiduals(wallet, account)).rejects.toBeInstanceOf(
       ManifestUnavailableError,
     )

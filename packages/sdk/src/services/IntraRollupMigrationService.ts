@@ -25,6 +25,7 @@ import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
+import type { TxHashCallback } from "../obsidion/ObsidionWallet.js"
 import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
@@ -169,8 +170,10 @@ export interface IntraRollupMigrationArgs {
    * waits when called alone. Default 30 min.
    */
   timeoutMs?: number
-  /** Correlates the burn's proving events, so a caller can stamp its own record at submit. */
+  /** Correlates the burn's proving events. */
   operationId?: string
+  /** Awaited before the node takes a sponsored burn: saves its hash. */
+  onTxHash?: TxHashCallback
 }
 
 /** Output of {@link IntraRollupMigrationService.prepareExit}: priced and resolved. */
@@ -412,7 +415,12 @@ export class IntraRollupMigrationService {
     prepared: PreparedMigrationExit,
     args: Pick<
       IntraRollupMigrationArgs,
-      "account" | "sponsor" | "resolveSpendMetadata" | "resolveDepositSpendMetadata" | "operationId"
+      | "account"
+      | "sponsor"
+      | "resolveSpendMetadata"
+      | "resolveDepositSpendMetadata"
+      | "operationId"
+      | "onTxHash"
     >,
   ): Promise<MigrationExit> {
     const { fromTokenService, publicClient } = this.deps
@@ -431,7 +439,7 @@ export class IntraRollupMigrationService {
           EthAddress.fromString(sipaAddress),
           amount.toString(),
           await args.sponsor(),
-          { ...exitOptions, userAccount: args.account as ObsidionAccount },
+          { ...exitOptions, userAccount: args.account as ObsidionAccount, onTxHash: args.onTxHash },
         )
       : await (
           await fromTokenService.exitToL1Private(
