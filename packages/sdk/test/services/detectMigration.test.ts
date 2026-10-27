@@ -412,13 +412,13 @@ describe("the mainnet gate on the pinned entry", () => {
     fetchImpl: fetchReturning({ schemaVersion: "4", deployments: [prodEntry] }),
   }
 
-  it("refuses a mainnet entry from another cut in both loaders", async () => {
-    await expect(IntraRollupMigrationService.detectHistoricDeployments(args)).rejects.toThrow(
-      /gitSha/,
-    )
+  it("accepts a mainnet entry from another cut in both loaders", async () => {
+    await expect(IntraRollupMigrationService.detectHistoricDeployments(args)).resolves.toMatchObject({
+      current: { portal: PORTAL_A, gitSha: prodEntry.gitSha },
+    })
     await expect(
       IntraRollupMigrationService.detectMigration({ ...args, cache: mapCache() }),
-    ).rejects.toThrow(/gitSha/)
+    ).resolves.toMatchObject({ current: { portal: PORTAL_A, gitSha: prodEntry.gitSha } })
   })
 
   it("accepts the expected cut and bare-extracts off mainnet", async () => {
