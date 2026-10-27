@@ -328,7 +328,9 @@ export function persistentStore<R, I extends string = never>(
           refill = true
           continue
         }
-        if (full && !first(key, list[list.length - 1].entry)) continue
+        const last = list.at(-1)
+        // A set emptied by this commit refills; until then it holds what the commit adds.
+        if (full && last && !first(key, last.entry)) continue
         const before = list.findIndex((i) => first(key, i.entry))
         list.splice(before === -1 ? list.length : before, 0, item(key, id, raw))
         changed = true

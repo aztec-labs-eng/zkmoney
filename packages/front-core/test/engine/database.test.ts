@@ -27,6 +27,23 @@ describe("openDatabase", () => {
     expect([...backend.entries]).toEqual([["a", "2"]])
   })
 
+  it("keeps each key's saved value when the write stages one while its read waits", async () => {
+    const db = openDatabase(
+      memoryBackend(
+        new Map([
+          ["a", "A"],
+          ["b", "B"],
+        ]),
+      ),
+    )
+    const read = await db.write(async (w) => {
+      const both = w.getMany(["a", "b"])
+      w.put("a", "x")
+      return both
+    })
+    expect(read).toEqual(["x", "B"])
+  })
+
   it("runs one write at a time, in call order", async () => {
     const db = openDatabase(memoryBackend())
     const order: string[] = []

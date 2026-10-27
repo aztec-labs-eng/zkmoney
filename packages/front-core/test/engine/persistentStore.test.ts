@@ -307,6 +307,16 @@ describe("persistentStore queries", () => {
     expect(keysUnder(backend, "acct/rows.i/status/")).toEqual(["acct/rows.i/status/failed/a"])
   })
 
+  it("moves the sole row of a full window", async () => {
+    const { rows } = open()
+    await rows.put(row("a", 1))
+    const newest = watch(rows.query("time", { reverse: true, limit: 1 }))
+    await settle()
+    await rows.put(row("a", 5))
+    await settle()
+    expect(newest.last()).toEqual({ records: [row("a", 5)], loaded: true, failed: false })
+  })
+
   it("pages older rows from a cursor", async () => {
     const { rows } = open()
     for (let i = 1; i <= 5; i++) await rows.put(row(`r${i}`, i))

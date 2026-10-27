@@ -95,9 +95,10 @@ export function openDatabase(backend: DatabaseBackend): Database {
         async getMany(keys) {
           live()
           const at = keys.map((key) => prefix + key)
-          const saved = await backend.getMany(at.filter((key) => !staged.has(key)))
-          let i = 0
-          return at.map((key) => (staged.has(key) ? staged.get(key) ?? undefined : saved[i++]))
+          const fetched = at.filter((key) => !staged.has(key))
+          const saved = await backend.getMany(fetched)
+          const read = new Map(fetched.map((key, i) => [key, saved[i]]))
+          return at.map((key) => (staged.has(key) ? staged.get(key) ?? undefined : read.get(key)))
         },
         put(key, value) {
           live()
