@@ -261,14 +261,23 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
-  packages/ci/postgres:
+  packages/ci/postgres-account-service:
     dependencies:
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../../backend/account-service
+
+  packages/ci/postgres-reports:
+    dependencies:
       '@obsidion/web-wallet':
         specifier: workspace:*
         version: link:../../web-wallet
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../../backend/zkmoney-api
+
+  packages/ci/postgres-zkmoney-api:
+    dependencies:
       '@obsidion/zkmoney-api':
         specifier: workspace:*
         version: link:../../backend/zkmoney-api

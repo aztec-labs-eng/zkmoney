@@ -106,4 +106,4 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 
 - `pnpm --filter @obsidion/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
 - `pnpm --filter @obsidion/zkmoney-api test:pg` checks the migrations, the view, the reader's privileges, and the provisioner script and its exit status against a disposable Postgres 16 container. It needs Docker and `python3`. `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name. The tests run the script with a `psql` on `PATH` that runs the container's `psql`, so the script's TLS settings are not tested.
-- CI runs `test:pg` in the Postgres workflow through `@obsidion/ci-postgres`. A change to the provisioner script selects that suite.
+- CI runs `test:pg` in the Postgres workflow through `@obsidion/ci-postgres-zkmoney-api`. A change to the provisioner script selects that suite.

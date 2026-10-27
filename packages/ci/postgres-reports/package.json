@@ -1,0 +1,10 @@
+{
+  "name": "@obsidion/ci-postgres-reports",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Graph-only owner for the web wallet's report-submission suite, which posts through real zkmoney-api ingest on Docker Postgres.",
+  "dependencies": {
+    "@obsidion/web-wallet": "workspace:*",
+    "@obsidion/zkmoney-api": "workspace:*"
+  }
+}

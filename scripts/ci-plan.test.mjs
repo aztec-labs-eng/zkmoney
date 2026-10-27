@@ -70,8 +70,18 @@ const graph = [
     scripts: { build: "tsc --noEmit", test: "vitest run" },
     deps: ["@x/core"],
   }),
-  pkg("@obsidion/ci-postgres", "packages/ci/postgres", {
-    deps: ["@x/account-service", "@obsidion/zkmoney-api"],
+  pkg("@x/web-wallet", "packages/web-wallet", {
+    scripts: { build: "vite build", test: "vitest run" },
+    deps: ["@x/front-core", "@obsidion/zkmoney-api"],
+  }),
+  pkg("@obsidion/ci-postgres-account-service", "packages/ci/postgres-account-service", {
+    deps: ["@x/account-service"],
+  }),
+  pkg("@obsidion/ci-postgres-zkmoney-api", "packages/ci/postgres-zkmoney-api", {
+    deps: ["@obsidion/zkmoney-api"],
+  }),
+  pkg("@obsidion/ci-postgres-reports", "packages/ci/postgres-reports", {
+    deps: ["@x/web-wallet", "@obsidion/zkmoney-api"],
   }),
   pkg("@obsidion/ci-sandbox-front-core", "packages/ci/sandbox-front-core", {
     deps: ["@x/front-core"],
@@ -262,7 +272,7 @@ test("a package change selects dependents, then the closure needed to build thei
   assert.deepEqual(p.directPackages, ["@x/core"])
   assert.ok(p.affectedPackages.includes("@x/sdk"))
   assert.ok(p.affectedPackages.includes("@obsidion/l2-contracts-deployer"))
-  assert.ok(p.affectedPackages.includes("@obsidion/ci-postgres"))
+  assert.ok(p.affectedPackages.includes("@obsidion/ci-postgres-account-service"))
   assert.ok(!p.affectedPackages.includes("@obsidion/desktop-download-web"))
   assert.ok(p.buildPackages.includes("@obsidion/oxide-build"), "build closure reaches the adapter")
   assert.ok(!p.buildPackages.includes("@obsidion/desktop-download-web"))
@@ -287,24 +297,62 @@ test("environment suites come from affected graph owners", () => {
   const p = plan(["packages/front-core/src/x.ts"])
   assert.deepEqual(enabled(p.capabilities), [
     "packageTasks",
+    "postgres",
+    "postgresReports",
     "repoChecks",
     "sandbox",
     "sandboxE2e",
     "sandboxFrontCore",
   ])
   const caps = capabilitiesFor(
-    { affectedPackages: ["@obsidion/ci-postgres"], externalTargets: [], repositoryFiles: [] },
+    {
+      affectedPackages: ["@obsidion/ci-postgres-account-service"],
+      externalTargets: [],
+      repositoryFiles: [],
+    },
     { selectAll: false, failOpenAll: false },
   )
   assert.equal(caps.postgres, true)
+  assert.equal(caps.postgresAccountService, true)
+  assert.equal(caps.postgresReports, false)
   assert.equal(caps.sandbox, false)
+})
+
+test("each Postgres suite is selected by the packages it exercises", () => {
+  const postgres = (file) =>
+    enabled(plan([file]).capabilities).filter((name) => name.startsWith("postgres"))
+  assert.deepEqual(postgres("packages/web-wallet/src/App.tsx"), ["postgres", "postgresReports"])
+  assert.deepEqual(postgres("packages/backend/account-service/src/app.ts"), [
+    "postgres",
+    "postgresAccountService",
+  ])
+  assert.deepEqual(postgres("packages/backend/zkmoney-api/src/app.ts"), [
+    "postgres",
+    "postgresReports",
+    "postgresZkmoneyApi",
+  ])
+  assert.deepEqual(postgres("packages/core/src/index.ts"), [
+    "postgres",
+    "postgresAccountService",
+    "postgresReports",
+    "postgresZkmoneyApi",
+  ])
+  assert.deepEqual(postgres("packages/sdk/src/x.ts"), ["postgres", "postgresReports"])
+  for (const file of ["scripts/some-new-tool.sh", "pnpm-lock.yaml"]) {
+    assert.deepEqual(postgres(file), [
+      "postgres",
+      "postgresAccountService",
+      "postgresReports",
+      "postgresZkmoneyApi",
+    ])
+  }
 })
 
 test("an explicit file list is isolated from the working tree", () => {
   const p = plan(["packages/sdk/src/x.ts"])
   assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
   assert.equal(p.source.workingTree, false)
-  assert.equal(p.version, 6)
+  assert.equal(p.version, 7)
 })
 
 test("a package the planner names by string must exist in the workspace", () => {
@@ -387,18 +435,21 @@ test("GitHub outputs carry every capability and the requirements as booleans", (
   const core = { setOutput: (k, v) => outputs.set(k, v), info: () => {} }
   emitGithubOutputs(plan(["packages/front-core/src/x.ts"]), core)
   assert.equal(outputs.get("sandbox_front_core"), "true")
-  assert.equal(outputs.get("postgres"), "false")
+  assert.equal(outputs.get("postgres"), "true")
+  assert.equal(outputs.get("postgres_reports"), "true")
+  assert.equal(outputs.get("postgres_account_service"), "false")
+  assert.equal(outputs.get("postgres_zkmoney_api"), "false")
   assert.equal(outputs.get("requires_oxide"), "true")
-  assert.equal(JSON.parse(outputs.get("plan")).version, 6)
+  assert.equal(JSON.parse(outputs.get("plan")).version, 7)
   for (const [key, value] of outputs) {
     if (key !== "plan") assert.ok(value === "true" || value === "false", `${key}=${value}`)
   }
 })
 
 test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
-  assert.throws(() => commandsForPlan({ version: 5, tasks: {} }), /unsupported CI plan version/)
+  assert.throws(() => commandsForPlan({ version: 6, tasks: {} }), /unsupported CI plan version/)
   assert.deepEqual(
-    commandsForPlan({ version: 6, tasks: { build: [], test: [], typecheck: [] } }),
+    commandsForPlan({ version: 7, tasks: { build: [], test: [], typecheck: [] } }),
     [],
   )
   const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))

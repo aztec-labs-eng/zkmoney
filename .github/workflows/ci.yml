@@ -44,6 +44,9 @@ jobs:
       requires_oxide: ${{ steps.plan.outputs.requires_oxide }}
       requires_contract_artifacts: ${{ steps.plan.outputs.requires_contract_artifacts }}
       postgres: ${{ steps.plan.outputs.postgres }}
+      postgres_account_service: ${{ steps.plan.outputs.postgres_account_service }}
+      postgres_zkmoney_api: ${{ steps.plan.outputs.postgres_zkmoney_api }}
+      postgres_reports: ${{ steps.plan.outputs.postgres_reports }}
       sandbox: ${{ steps.plan.outputs.sandbox }}
       sandbox_sdk: ${{ steps.plan.outputs.sandbox_sdk }}
       sandbox_fpc: ${{ steps.plan.outputs.sandbox_fpc }}
@@ -93,6 +96,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.postgres == 'true'
     uses: ./.github/workflows/ci-postgres.yml
+    with:
+      run_account_service: ${{ needs.plan.outputs.postgres_account_service == 'true' }}
+      run_zkmoney_api: ${{ needs.plan.outputs.postgres_zkmoney_api == 'true' }}
+      run_reports: ${{ needs.plan.outputs.postgres_reports == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 

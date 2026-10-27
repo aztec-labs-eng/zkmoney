@@ -4,6 +4,17 @@ name: CI — Postgres-backed Services
 # the package-plan and draft gating. A direct trigger here would double every run.
 on:
   workflow_call:
+    # One input per job, each selected by its own graph-only owner.
+    inputs:
+      run_account_service:
+        type: boolean
+        default: true
+      run_zkmoney_api:
+        type: boolean
+        default: true
+      run_reports:
+        type: boolean
+        default: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -22,6 +33,7 @@ jobs:
   # suites boot imports the vendored @oxide output, so the declared closure is built first.
   account-service-pg:
     name: account-service (Postgres stores + routes)
+    if: inputs.run_account_service
     runs-on: ubuntu-latest
 
     steps:
@@ -67,6 +79,7 @@ jobs:
   # Node-only — no Aztec, Foundry or oxide submodule.
   zkmoney-api-views:
     name: zkmoney-api (Postgres views)
+    if: inputs.run_zkmoney_api
     runs-on: ubuntu-latest
 
     steps:
@@ -102,6 +115,7 @@ jobs:
   # Web wallet report submission through real zkmoney-api ingest on disposable Docker Postgres.
   report-button:
     name: Report submission (web wallet)
+    if: inputs.run_reports
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

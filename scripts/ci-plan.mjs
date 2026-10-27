@@ -79,7 +79,9 @@ const externalPackageInputs = [
 
 // Graph-only owners: an environment-backed suite runs when its owner is affected.
 const capabilityOwners = {
-  postgres: "@obsidion/ci-postgres",
+  postgresAccountService: "@obsidion/ci-postgres-account-service",
+  postgresZkmoneyApi: "@obsidion/ci-postgres-zkmoney-api",
+  postgresReports: "@obsidion/ci-postgres-reports",
   sandboxSdk: "@obsidion/ci-sandbox-sdk",
   sandboxFpc: "@obsidion/ci-sandbox-fpc",
   sandboxE2e: "@obsidion/ci-sandbox-e2e",
@@ -259,6 +261,9 @@ const outputNames = {
   packageTasks: "package_tasks",
   repoChecks: "repo_checks",
   postgres: "postgres",
+  postgresAccountService: "postgres_account_service",
+  postgresZkmoneyApi: "postgres_zkmoney_api",
+  postgresReports: "postgres_reports",
   sandbox: "sandbox",
   sandboxSdk: "sandbox_sdk",
   sandboxFpc: "sandbox_fpc",
@@ -406,7 +411,9 @@ export function capabilitiesFor(
   const capabilities = {
     packageTasks: false,
     repoChecks: affected.size > 0 || external.size > 0 || repositoryFiles.length > 0 || selectAll,
-    postgres: selected(capabilityOwners.postgres),
+    postgresAccountService: selected(capabilityOwners.postgresAccountService),
+    postgresZkmoneyApi: selected(capabilityOwners.postgresZkmoneyApi),
+    postgresReports: selected(capabilityOwners.postgresReports),
     sandboxSdk: selected(capabilityOwners.sandboxSdk),
     sandboxFpc: selected(capabilityOwners.sandboxFpc),
     sandboxE2e: selected(capabilityOwners.sandboxE2e),
@@ -414,9 +421,12 @@ export function capabilitiesFor(
     iac: failOpenAll || external.has("iac"),
     desktop: failOpenAll || external.has("desktop"),
   }
-  capabilities.sandbox = Object.entries(capabilities).some(
-    ([name, enabled]) => name.startsWith("sandbox") && name !== "sandbox" && enabled,
-  )
+  const anyOf = (prefix) =>
+    Object.entries(capabilities).some(
+      ([name, enabled]) => name.startsWith(prefix) && name !== prefix && enabled,
+    )
+  capabilities.postgres = anyOf("postgres")
+  capabilities.sandbox = anyOf("sandbox")
   return capabilities
 }
 
@@ -443,7 +453,7 @@ export function createPlan(
     : selectProjects(taskOwners.map(({ name }) => `${name}...`))
 
   const partialPlan = {
-    version: 6,
+    version: 7,
     source: {
       base: base ?? null,
       workingTree: workingTree ?? (!base && (files?.length ?? 0) === 0),

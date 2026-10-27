@@ -1,0 +1,9 @@
+{
+  "name": "@obsidion/ci-postgres-zkmoney-api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Graph-only owner for zkmoney-api's Docker Postgres view suites.",
+  "dependencies": {
+    "@obsidion/zkmoney-api": "workspace:*"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@obsidion/ci-postgres-account-service",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Graph-only owner for account-service's Docker Postgres store and route suites.",
+  "dependencies": {
+    "@obsidion/account-service": "workspace:*"
+  }
+}
