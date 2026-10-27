@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { BackupRotationStore, type BackupRotationRecord } from "@obsidion/front-core"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
@@ -36,17 +35,16 @@ export function rereadBackupRotation(): void {
 }
 
 /**
- * The pending rotation, if any: null once a read found none (or the feature is off), `loading`
- * before the first read lands and `unreadable` while the saved records cannot be read; no add may
- * start in either. With `owner` only that L1 account's record counts; without it any account's
- * does, for a surface that has not read the account yet.
+ * The pending rotation, if any: null once a read found none, `loading` before the first read lands
+ * and `unreadable` while the saved records cannot be read; no add may start in either. With `owner`
+ * only that L1 account's record counts; without it any account's does, for a surface that has not
+ * read the account yet.
  */
 export function useBackupRotation(owner?: string): BackupRotationState {
   useEffect(() => {
-    if (backupPasskeySettingsEnabled) getBackupRotationStore()
+    getBackupRotationStore()
   }, [])
   const current = useSyncExternalStore(records.subscribe, records.get, records.get)
-  if (!backupPasskeySettingsEnabled) return null
   if (typeof current === "string") return current
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
