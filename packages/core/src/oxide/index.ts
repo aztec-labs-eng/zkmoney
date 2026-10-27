@@ -354,7 +354,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(
       entry.frozenDepositsRefundVkSha256 ?? entry.frozenDepositRefundVkSha256,
     ),
-    swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
+    swapEscrowFactoryV2:
+      optionalString(entry.swapEscrowFactoryV2) ??
+      swapFeatureFactory(entry.features, entry.bridgeId),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
     features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
@@ -451,6 +453,25 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
         : [],
     ),
   )
+}
+
+/**
+ * The SwapEscrowFactory of the deployment's `swap` feature that binds this bridge. A deployment without features names
+ * the factory in the bridge's own `swapEscrowFactoryV2`. Two swap features for one bridge fail the entry: the escrow
+ * address derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
+ */
+function swapFeatureFactory(features: unknown, bridgeId: unknown): string | undefined {
+  if (typeof bridgeId !== "string") return undefined
+  const factories = (parseFeatures(features) ?? []).filter(
+    (feature) => feature.project === "swap" && Object.values(feature.bridges).includes(bridgeId),
+  )
+  if (factories.length > 1) {
+    const ids = factories.map((feature) => feature.id).join(", ")
+    throw new OxideManifestValidationError(
+      `oxide env registry: bridge ${bridgeId} has more than one swap feature (${ids})`,
+    )
+  }
+  return optionalString(factories[0]?.contracts.swapEscrowFactory)
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
