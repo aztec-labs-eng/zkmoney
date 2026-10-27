@@ -10,6 +10,7 @@ import {
   fundingLocalId,
   moveProgress,
   persistedRotation,
+  rerootAhead,
   storeRotation,
   stripSettled,
   type BackupFunding,
@@ -494,5 +495,32 @@ describe("moveProgress", () => {
         },
       }),
     ).toEqual({ included: 1, total: 2, depositBound: false })
+  })
+})
+
+describe("rerootAhead", () => {
+  const at = (phase: BackupRotationPhase, over: Partial<BackupRotationRecord> = {}) =>
+    rerootAhead({ phase, ...over })
+
+  it("holds from the backup's creation until the re-root switches the wallet", () => {
+    for (const phase of ["created", "signed", "published", "funded"] as const) {
+      expect(at(phase)).toBe(true)
+    }
+    expect(at("swept")).toBe(true)
+    expect(at("installed", { reroot: { batch: "0x01" } })).toBe(true)
+    expect(at("swept", { reroot: { switched: true } })).toBe(false)
+    expect(at("installed", { reroot: { switched: true } })).toBe(false)
+  })
+
+  it("ends once the wallet runs on the two-key account, or the rotation will not run", () => {
+    for (const phase of ["rerooted", "moved", "done", "conflict", "recovered"] as const) {
+      expect(at(phase)).toBe(false)
+    }
+  })
+
+  it("reads an attention by the phase it interrupted", () => {
+    expect(at("attention", { attention: "route", suspended: "published" })).toBe(true)
+    expect(at("attention", { attention: "move", suspended: "rerooted" })).toBe(false)
+    expect(at("attention", { attention: "corrupt" })).toBe(false)
   })
 })

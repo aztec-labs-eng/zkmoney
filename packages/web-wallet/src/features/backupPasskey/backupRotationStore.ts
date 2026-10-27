@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react"
-import { BackupRotationStore, type BackupRotationRecord } from "@obsidion/front-core"
+import { BackupRotationStore, rerootAhead, type BackupRotationRecord } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -33,6 +33,29 @@ export function getBackupRotationStore(): BackupRotationStore {
 /** Reads the saved records again after a read failed. */
 export function rereadBackupRotation(): void {
   if (store) read(store)
+}
+
+/**
+ * Whether a backup passkey add on this device has yet to switch the account at `address` onto its
+ * two-key account. A record not yet signed names no account, so it counts for any. Records not read
+ * yet, or unreadable, hold nothing.
+ */
+export function rerootPending(records: Records, address: string | undefined): boolean {
+  if (!address || typeof records === "string") return false
+  const key = address.toLowerCase()
+  return records.some(
+    (record) =>
+      rerootAhead(record) &&
+      (!record.rotation || record.rotation.builtOver.l2Address.toLowerCase() === key),
+  )
+}
+
+/** {@link rerootPending} over the saved records, kept current. */
+export function useRerootPending(address: string | undefined): boolean {
+  useEffect(() => {
+    getBackupRotationStore()
+  }, [])
+  return rerootPending(useSyncExternalStore(records.subscribe, records.get, records.get), address)
 }
 
 /**

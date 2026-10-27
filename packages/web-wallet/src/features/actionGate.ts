@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
+import { useRerootPending } from "./backupPasskey/backupRotationStore"
 import { useUpgradeLock } from "./migration/upgradeLock"
 import { loadWalletIdentity } from "./identity/walletIdentity"
 import {
@@ -35,6 +36,7 @@ export type WalletAction =
  * - `checking`: whether the sponsored rail carries the account is not known yet.
  * - `registering`: the account's registration has yet to reach the rollup.
  * - `refund`: withdraw refunds an old version's funds to L1.
+ * - `backup`: a backup passkey add has yet to switch the account; a link made now stays the old one's.
  */
 export type ActionVerdict =
   | "open"
@@ -45,6 +47,7 @@ export type ActionVerdict =
   | "checking"
   | "registering"
   | "refund"
+  | "backup"
 
 export interface ActionState {
   /** No identity reads as named. */
@@ -53,6 +56,8 @@ export interface ActionState {
   depositOwed: boolean
   railPending: boolean | undefined
   upgrade: UpgradeState
+  /** A backup passkey add has yet to switch the account onto its two-key account. */
+  rerootPending: boolean
   /** The account's upgrade lock is released: it is current on this version. */
   current: boolean
   /** The account's upgrade lock is held: an upgrade it started is not done. */
@@ -84,6 +89,7 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (needs.claim && s.claimPending) return "home"
   const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
+  if (action === "link" && s.rerootPending && !s.demo) return "backup"
   if (!needs.rail || s.demo) return "open"
   if (s.railPending === undefined) return "checking"
   return s.railPending ? "registering" : "open"
@@ -125,6 +131,7 @@ export function useActionState(): ActionState {
     depositOwed: useRegistrationDepositOwed(),
     railPending: useSponsoredRailPending(),
     upgrade: useUpgradeStatus().state,
+    rerootPending: useRerootPending(identity?.address),
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
