@@ -168,6 +168,24 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * The CCTP bridge-on-withdraw the burn funds: what its escrow, the burn's L1 recipient, commits to.
+   * Written before the burn signs, and read off the recovery memo on a rebuilt burn. Amounts are
+   * bigints serialized as strings.
+   */
+  cctpBridge?: {
+    route: number
+    destinationDomain: number
+    /** Who the burn credits on the far side: for the HyperCore route, the HyperCore account. */
+    recipient: Address
+    minFinalityThreshold: number
+    maxFee: string
+    factory: Address
+    recoveryCommitment: Hex
+    relayerTip: string
+    nonce: Hex
+  }
+
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 

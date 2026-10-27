@@ -90,7 +90,7 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): WithdrawalRecord {
-  const { swap, sky } = event
+  const { swap, sky, cctp } = event
   return {
     localId: newWithdrawalLocalId(),
     l2TxHash: event.txHash as Hash,
@@ -133,6 +133,21 @@ function rebuiltRecord(
             recoveryCommitment: sky.recoveryCommitment,
             relayerTip: sky.relayerTip.toString(),
             nonce: sky.nonce,
+          },
+        }
+      : {}),
+    ...(cctp
+      ? {
+          cctpBridge: {
+            route: cctp.route,
+            destinationDomain: cctp.destinationDomain,
+            recipient: cctp.recipient,
+            minFinalityThreshold: cctp.minFinalityThreshold,
+            maxFee: cctp.maxFee.toString(),
+            factory: cctp.factory,
+            recoveryCommitment: cctp.recoveryCommitment,
+            relayerTip: cctp.relayerTip.toString(),
+            nonce: cctp.nonce,
           },
         }
       : {}),

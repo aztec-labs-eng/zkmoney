@@ -307,6 +307,34 @@ describe("rebuildWithdrawals", () => {
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ savingsMoves: 1 }))
   })
 
+  it("rebuilds a CCTP bridge's args, naming the escrow the burn paid", async () => {
+    const store = await newStore()
+    const CCTP_TX = `0x${"77".repeat(32)}` as Hash
+    const cctp = {
+      route: 1,
+      destinationDomain: 19,
+      recipient: `0x${"4c".repeat(20)}` as Hex,
+      minFinalityThreshold: 1000,
+      maxFee: 1_200_000n,
+      factory: FACTORY,
+      recoveryCommitment: `0x${"4d".repeat(32)}` as Hex,
+      relayerTip: TIP,
+      nonce: NONCE,
+    }
+    const source = makeSource([{ ...EVENTS[0]!, txHash: CCTP_TX, proverTip: 0n, cctp }])
+
+    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
+
+    const record = store.getByL2TxHash(CCTP_TX)!
+    expect(record.recipient).toBe(EVENTS[0]!.l1Recipient)
+    expect(record.cctpBridge).toEqual({
+      ...cctp,
+      maxFee: "1200000",
+      relayerTip: TIP.toString(),
+    })
+    expect(record.skyMove).toBeUndefined()
+  })
+
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
     await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })

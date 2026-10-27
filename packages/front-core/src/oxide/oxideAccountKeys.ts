@@ -140,3 +140,34 @@ export function deriveSkyEscrowSalts(
     )
   return { recipient: salt("recipient"), recovery: salt("recovery") }
 }
+
+/**
+ * The salt hiding the recovery account in a CCTP bridge escrow's `recoveryCommitment`, from the
+ * master secret and the escrow nonce, as for a swap escrow.
+ */
+export function deriveCctpEscrowRecoverySalt(masterSecret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new Error("deriveCctpEscrowRecoverySalt: nonce must be 0x-prefixed 32-byte hex")
+  }
+  return new Fr(
+    deriveScalar(
+      masterSecret,
+      `oxide:cctp-escrow-recovery-salt:${nonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
+}
+
+/**
+ * The key that owns the wallet's Hyperliquid account `index`. It is not the account's L1 key and is
+ * linked to nothing else the wallet holds, so the Hyperliquid account shows no tie to the account.
+ * A wallet restored from its secret derives the same key, and so keeps its Hyperliquid funds.
+ */
+export function deriveHyperliquidKey(masterSecret: FieldLike, index: number): PrivateKeyAccount {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    throw new Error("deriveHyperliquidKey: index must be a non-negative integer")
+  }
+  return privateKeyToAccount(
+    bytes32(deriveScalar(masterSecret, `zkmoney:hyperliquid-account:${index}`, secp256k1.CURVE.n)),
+  )
+}
