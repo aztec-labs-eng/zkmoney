@@ -134,10 +134,13 @@ export function merge({ previous, captures, commit, branch, now }) {
   const usable = previous?.version === MAP_VERSION && previous.branch === branch
   const suites = { ...(usable ? previous.suites : {}) }
   const lastRun = {}
+  // When any suite last captured coverage. `updated` moves even when no capture landed.
+  let captured = usable ? previous.captured : undefined
   for (const run of captures) {
     for (const [id, result] of Object.entries(run.suites)) {
       lastRun[id] = result.captured ? result.status : "uncaptured"
       if (!result.captured) continue
+      captured = now
       if (result.status === "passed") {
         suites[id] = { commit, captured: now, files: result.files }
       } else if (suites[id]) {
@@ -148,7 +151,7 @@ export function merge({ previous, captures, commit, branch, now }) {
       }
     }
   }
-  return { version: MAP_VERSION, branch, updated: now, lastRun, suites }
+  return { version: MAP_VERSION, branch, updated: now, captured, lastRun, suites }
 }
 
 function option(args, name) {

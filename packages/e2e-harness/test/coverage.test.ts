@@ -98,6 +98,19 @@ test("a passed suite replaces its entry; a failed one only adds files", () => {
   assert.deepEqual(map.suites.c, previous.suites.c)
   assert.equal(map.suites.d, undefined)
   assert.deepEqual(map.lastRun, { a: "passed", b: "failed", c: "uncaptured", d: "failed" })
+  assert.equal(map.captured, "t1")
+})
+
+test("the map's capture time moves only when a suite captured coverage", () => {
+  const previous = { version: 1, branch: "next", captured: "t0", suites: {} }
+  const uncaptured = { suites: { a: { status: "failed", captured: false } } }
+  const map = merge({ previous, captures: [uncaptured], commit: "n", branch: "next", now: "t1" })
+  assert.equal(map.captured, "t0")
+  assert.equal(map.updated, "t1")
+  assert.equal(
+    merge({ previous: null, captures: [], commit: "n", branch: "next", now: "t1" }).captured,
+    undefined,
+  )
 })
 
 test("a map from another branch or version is not reused", () => {

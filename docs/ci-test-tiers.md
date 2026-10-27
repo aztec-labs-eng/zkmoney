@@ -96,7 +96,7 @@ The nightly run sets `coverage`. With it:
 3. After the run, `coverage-map.mjs capture` resolves the executed bytes through the bundle's maps, and through a workspace package's own `dist` maps, to repository source files.
 4. The `E2E coverage map` job merges the captures into the branch's previous map and uploads it as `e2e-coverage-map-<branch>` for 30 days. The job is outside `gate`.
 
-Each suite entry records its files, the commit and the capture time. A passed suite replaces its entry. A failed suite stops at its first failure, so its capture only adds files to the old entry, and the entry keeps its old commit. A suite with no capture keeps its old entry. `lastRun` records what each suite did in the latest run.
+Each suite entry records its files, the commit and the capture time. A passed suite replaces its entry. A failed suite stops at its first failure, so its capture only adds files to the old entry, and the entry keeps its old commit. A suite with no capture keeps its old entry. `lastRun` records what each suite did in the latest run. The map's `captured` time is the last run in which any suite captured coverage.
 
 The map does not cover:
 
