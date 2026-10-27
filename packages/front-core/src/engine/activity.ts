@@ -415,10 +415,14 @@ export function activityPages(
   let watchers = 0
   const publish = () => {
     const next = held[held.length - 1].query.get()
-    if (held.length > 1 && (next.loaded || next.failed)) {
+    if (held.length > 1 && next.loaded) {
       // The larger page landed: the smaller one goes.
       offs.shift()?.()
       held = held.slice(1)
+    } else if (held.length > 1 && next.failed) {
+      // The larger page failed: the smaller one stays, and the next `more` reads it again.
+      if (offs.length === held.length) offs.pop()?.()
+      held = held.slice(0, -1)
     }
     const { limit, query } = held[0]
     const set = query.get()

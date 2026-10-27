@@ -296,6 +296,27 @@ describe("activity: pages", () => {
   })
 })
 
+describe("activity: pages failing", () => {
+  it("keeps the page shown when the next one fails, and reads it again on the next more", async () => {
+    const backend = memoryBackend()
+    const activity = open(backend)
+    for (let i = 1; i <= 5; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const pages = activityPages(activity, 2)
+    const stop = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    backend.failing = { reads: true }
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get()).toMatchObject({ loaded: true, failed: false, complete: false })
+    expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4])
+    backend.failing = {}
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4, 3, 2])
+    stop()
+  })
+})
+
 describe("activity: lifecycle", () => {
   it("fails only this device's hashless rows older than the cutoff", async () => {
     const activity = open()

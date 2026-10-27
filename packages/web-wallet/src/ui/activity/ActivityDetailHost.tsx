@@ -249,6 +249,10 @@ export function ActivityDetailHost({
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
+  // A row outside the listed rows stays watched by its hash while its sheet is open.
+  const shownHash = detail?.kind === "tx" ? detail.item.tx.txHash : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
@@ -256,10 +260,8 @@ export function ActivityDetailHost({
     chainNode: paylinkDeps?.wallet.node,
     account: paylinkDeps?.account.getAddress().toString(),
     rows,
-    txHash: openTxHash,
+    txHash: openTxHash ?? shownHash,
   })
-  const [sheet, setSheet] = useState<Sheet>(null)
-  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   const notice = sheet && "detail" in sheet ? sheet.notice : undefined
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
