@@ -47,6 +47,22 @@ test("migration and warp scenarios cannot enter the ordinary pool", () => {
   )
 })
 
+test("only an ordinary suite may move to the expiry shard", () => {
+  const moved = suites.filter((s) => s.shard)
+  assert.ok(moved.length > 0 && moved.every((s) => s.phase === "ordinary" && s.shard === "expiry"))
+  assert.throws(
+    () => validateSuites(suites.map((s) => (s.id === "migration" ? { ...s, shard: "expiry" } : s))),
+    /expiry shard/,
+  )
+  assert.throws(
+    () =>
+      validateSuites(
+        suites.map((s) => (s.id === "payments-send" ? { ...s, shard: "ordinary" } : s)),
+      ),
+    /expiry shard/,
+  )
+})
+
 test("a canary run is a strict, non-empty subset of the shared group", () => {
   const canary = suites.filter((s) => s.canary)
   assert.ok(canary.length > 0)

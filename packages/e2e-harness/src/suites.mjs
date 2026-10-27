@@ -31,6 +31,8 @@ export function validateSuites(entries = suites) {
       : null
     if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)
+    if (suite.shard !== undefined && (suite.shard !== "expiry" || suite.phase !== "ordinary"))
+      throw new Error(`Only an ordinary suite may move to the expiry shard: ${key}`)
     if (
       suite.runner === "playwright" &&
       /warpChain(By|To)/.test(

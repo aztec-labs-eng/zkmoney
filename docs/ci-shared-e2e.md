@@ -40,7 +40,7 @@ Depending on the selected mode, it has these phases:
 
 Suite failures are recorded without abandoning the queue, so the other lanes and the ordered expiry phase still finish. Infrastructure failure aborts the process group. Cleanup and reporting live in the command's `finally` path; GitHub retains one outer `always()` cleanup as a cancellation safety net.
 
-`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
+`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. The `expiry` job also runs the ordinary suites marked `"shard": "expiry"` (see below). Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
 
 GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure; CI runs 4 on its 8-vCPU runner, where eight lanes saturate the CPU and suites time out. On a larger machine more lanes also shorten each suite, because the coordinator's progress requests are satisfied by any suite's block.
 
@@ -51,6 +51,8 @@ Everything the suites themselves load is exported by the `@obsidion/e2e-harness`
 ## Manifest and isolation
 
 [`packages/e2e-harness/suites.json`](../packages/e2e-harness/suites.json) is the single suite inventory. [`src/suites.mjs`](../packages/e2e-harness/src/suites.mjs) rejects missing or duplicate specs, incorrect isolated/preflight placement, and clock-mutating specs outside the expiry phase, and [`src/ci-matrix.mjs`](../packages/e2e-harness/src/ci-matrix.mjs) turns it into the job matrix. Both stay plain `.mjs` because the GitHub matrix step loads them with bare node before anything is installed.
+
+An ordinary suite marked `"shard": "expiry"` runs in the expiry job's ordinary phase, before the expiry suites, instead of in the ordinary job. It keeps the ordinary phase, so it never runs beside an expiry suite. The marks balance the two jobs' end times: the expiry tail is sequential and leaves the expiry job's lanes free until it starts. Move a suite only when measured per-suite seconds show that the slower job ends earlier.
 
 Every suite gets a stable ID, unique handles, a fresh funded L1 sender and withdrawal recipient, and a separate report/PXE directory. The coordinator mints one token pool to its own treasury key at startup, serializes the treasury's sends, debug mining and time advancement, and lets each suite sign its own portal and SIPA transactions. Expiry suites require exclusive access. No Aztec or Oxide implementation logic is copied into the harness.
 

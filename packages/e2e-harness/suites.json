@@ -10,7 +10,8 @@
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
-    "phase": "ordinary"
+    "phase": "ordinary",
+    "shard": "expiry"
   },
   {
     "id": "onboarding-consent",
@@ -64,7 +65,8 @@
     "id": "onboarding-laptop-creation",
     "runner": "playwright",
     "path": "onboarding/laptop-creation.spec.ts",
-    "phase": "ordinary"
+    "phase": "ordinary",
+    "shard": "expiry"
   },
   {
     "id": "onboarding-drawn-tag",
@@ -143,7 +145,8 @@
     "id": "sdk-direct-relayer",
     "runner": "vitest",
     "path": "test/sandbox/paylinkSwap.relayer.test.ts",
-    "phase": "ordinary"
+    "phase": "ordinary",
+    "shard": "expiry"
   },
   {
     "id": "sdk-email-relayer",
@@ -155,7 +158,8 @@
     "id": "sdk-sky-savings",
     "runner": "vitest",
     "path": "test/sandbox/skySavings.relayer.test.ts",
-    "phase": "ordinary"
+    "phase": "ordinary",
+    "shard": "expiry"
   },
   {
     "id": "sdk-forwarding-table",

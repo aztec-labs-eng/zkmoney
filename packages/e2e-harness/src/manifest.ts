@@ -14,6 +14,8 @@ export type Suite = {
   phase: SuitePhase
   canary?: boolean
   order?: number
+  /** An ordinary suite that the expiry job runs before its expiry tail, to balance the two jobs. */
+  shard?: "expiry"
 }
 
 export type RunMode = "shared" | "ordinary" | "expiry" | "canary"
@@ -31,7 +33,8 @@ export const suiteSeconds: Record<string, number> = JSON.parse(
 export function expectedSuites(mode: RunMode): Suite[] {
   return manifest.filter((suite) => {
     if (mode === "canary") return suite.phase === "ordinary" && suite.canary
-    if (mode === "ordinary" || mode === "expiry") return suite.phase === mode
+    if (mode === "ordinary") return suite.phase === "ordinary" && suite.shard !== "expiry"
+    if (mode === "expiry") return suite.phase === "expiry" || suite.shard === "expiry"
     return suite.phase === "ordinary" || suite.phase === "expiry"
   })
 }
