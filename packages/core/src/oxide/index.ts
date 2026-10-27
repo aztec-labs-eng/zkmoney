@@ -124,25 +124,20 @@ export interface ExtractOxideEnvTupleOptions {
    */
   requireProdSchema?: boolean
   /**
-   * When set, the manifest's `gitSha` MUST equal this or extraction throws —
-   * mainnet enforces same-sha parity fatally (vs the non-blocking drift WARN
-   * OxideEnvRegistryClient emits for testnet/staging).
+   * Explicit SHA expectations reject mismatches. The network policy leaves this unset;
+   * OxideEnvRegistryClient reports SHA drift as a non-blocking warning.
    */
   expectedGitSha?: string
 }
 
 /**
- * The policy every read of the pinned (canonical) entry applies: on MAINNET the full prod schema
- * and the same-sha gate against `expectedGitSha`; elsewhere a bare extract. Historic entries are
- * never held to the pinned entry's sha.
+ * Mainnet requires the full prod schema; other networks use a bare extract. Git SHA drift is advisory.
  */
 export function pinnedEntryPolicy(pin: {
   network: Network
   expectedGitSha?: string
 }): ExtractOxideEnvTupleOptions | undefined {
-  return pin.network === Network.MAINNET
-    ? { requireProdSchema: true, expectedGitSha: pin.expectedGitSha }
-    : undefined
+  return pin.network === Network.MAINNET ? { requireProdSchema: true } : undefined
 }
 
 /**
@@ -628,7 +623,7 @@ export interface LoadOxideManifestOpts {
   portal: string
   /** MAINNET applies the prod-schema gate + entryPoint/ensDomain overlay; other networks bare-extract. */
   network: Network
-  /** Required on MAINNET: the manifest gitSha must match (fatal on mismatch). */
+  /** Deployment provenance; a different manifest gitSha does not block a read. */
   expectedGitSha?: string
   /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: typeof fetch

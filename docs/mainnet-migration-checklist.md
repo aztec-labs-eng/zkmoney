@@ -34,9 +34,7 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
   the launch ships the v5 stack only). The mainnet profile pins oxide's v5 mainnet cut; its gitSha
   and manifest values are value-fills at cutover, and the vendor pin must sit on an
   interface-identical cut.
-- **Manifest-drift tolerance** → same-sha means no drift; mainnet keeps `manifest-incompatible`
-  **fatal** (a wrong manifest fails closed rather than degrading to empty registry rows with real
-  funds).
+- **Manifest-drift tolerance** → `expectedGitSha` records deployment provenance; SHA drift does not block manifest reads on mainnet, and the registry client warns when it applies a different non-empty SHA. Mainnet keeps structural `manifest-incompatible` errors **fatal** so a broken manifest cannot degrade to empty registry rows with real funds.
 - **L1 token + decimals** → **BOLD** `0x6440f144b7e50d6a8439336510312d2f54beb01d`, **18 dp**
   (owner-asserted; not an in-repo source today). Already wired flat-18 on every network — the
   manifest supplies the token address, `tokenDecimalsForNetwork` supplies the base. **Source of

@@ -80,17 +80,19 @@ test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async
   assert.equal(Object.isFrozen(tuple), true)
 })
 
-test("loadOxideManifestTuple enforces the pinned git SHA on mainnet", async () => {
-  await assert.rejects(
-    loadOxideManifestTuple({
+test("loadOxideManifestTuple accepts mainnet git SHA drift or an absent SHA", async () => {
+  for (const gitSha of [GIT_SHA, undefined]) {
+    const tuple = await loadOxideManifestTuple({
       manifestUrl: MANIFEST_URL,
       portal: PORTAL,
       network: Network.MAINNET,
       expectedGitSha: "0".repeat(40),
-      fetchImpl: jsonFetch(manifest()),
-    }),
-    /gitSha/,
-  )
+      fetchImpl: jsonFetch(manifest({ gitSha })),
+    })
+
+    assert.equal(tuple.gitSha, gitSha ?? "")
+    assert.equal(tuple.portal, PORTAL)
+  }
 })
 
 test("loadOxideManifestTuple reports the URL and status for an HTTP failure", async () => {
