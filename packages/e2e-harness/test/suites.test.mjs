@@ -377,3 +377,18 @@ test("smoke without a map keeps selecting by changed specs", () => {
     { name: "smoke", mode: "canary", specs: "", suites: "" },
   ])
 })
+
+test("smoke runs the full inventory when a guard fails the selection open, and reruns failures", () => {
+  const changed = plan(["a.ts"], { affectedPackages: [] })
+  const stale = coverageMap({ "payments-send": ["a.ts"] })
+  stale.captured = "2026-10-01T00:00:00Z"
+  const full = ciMatrix("shared")
+  assert.deepEqual(ciMatrix("smoke", changed, coverageSelection(changed, stale, now)), full)
+  const flags = plan(["packages/web-wallet/src/config/features.ts"])
+  assert.deepEqual(ciMatrix("smoke", flags, coverageSelection(flags, stale, now)), full)
+
+  const map = coverageMap({ "payments-send": ["a.ts"] })
+  const previousResults = [{ id: "bridge-withdraw", status: "failed", finished: 1 }]
+  const selection = coverageSelection(changed, map, now, { previousResults })
+  assert.ok(ciMatrix("smoke", changed, selection)[0].suites.split(" ").includes("bridge-withdraw"))
+})
