@@ -1,5 +1,6 @@
 // The v5 source generation. Built inside a checkout of the pinned v5 wallet commit (see
 // scripts/build.mjs), so every import below resolves to that commit's packages.
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -55,6 +56,7 @@ import {
   syncSourcePxe,
   TokenService,
   WebAuthnAlphaAuthProvider,
+  type FrozenEscrow,
   type ObsidionAccount,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts"
@@ -217,6 +219,68 @@ function session(o: {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
     new OxidePortalContract(client as unknown as ViemClient, tuple.portal as Address)
+  // After a freeze, only an L1 refund changes what a frozen source can refund. So the session reads
+  // each owner's frozen notes from the PXE once and checks their refund nullifiers on L1 at each read.
+  const frozenAnchors = new Map<string, Promise<void>>()
+  const frozenNotes = new Map<string, ReturnType<typeof readRefundableFrozenNotes>>()
+  const discovered = new Map<string, Promise<FrozenEscrow[]>>()
+  /** Brings the PXE past a frozen portal's freeze once. Every later anchor reads the same notes. */
+  const atFrozenAnchor = (tuple: OxideEnvTuple) =>
+    memo(frozenAnchors, tuple.portal.toLowerCase(), async () => {
+      const portal = portalOf(tuple)
+      const [rollupVersion, archive] = await Promise.all([
+        portal.getRollupVersion(),
+        portal.getFreezeArchive(),
+      ])
+      const freezeEnd = await wallet.node.getBlockData({ archive })
+      if (!freezeEnd) throw new Error("The source freeze archive has no block")
+      const synced = await wallet.pxe.getSyncedBlockHeader().catch(() => undefined)
+      if (
+        synced &&
+        synced.globalVariables.version.toBigInt() === rollupVersion &&
+        synced.globalVariables.blockNumber >= freezeEnd.header.globalVariables.blockNumber
+      )
+        return
+      await syncSourcePxe({ node: wallet.node, pxe: wallet.pxe, rollupVersion })
+    })
+  const readFrozenNotes = async (
+    tuple: OxideEnvTuple,
+    read: Parameters<typeof readRefundableFrozenNotes>[0],
+  ) => {
+    const notes = await memo(
+      frozenNotes,
+      `${read.portal.address}:${read.owner}`.toLowerCase(),
+      async () => {
+        await atFrozenAnchor(tuple)
+        const unrefunded = Object.assign(Object.create(read.portal), {
+          isRefundNullifierSpent: async () => false,
+        }) as OxidePortalContract
+        return readRefundableFrozenNotes({ ...read, portal: unrefunded })
+      },
+    )
+    const refunded = await Promise.all(
+      notes.map(({ id }) => read.portal.isRefundNullifierSpent(Fr.fromString(id))),
+    )
+    return notes.filter((_, i) => !refunded[i])
+  }
+  const readFrozenEscrowNotes = async (
+    tuple: OxideEnvTuple,
+    read: Parameters<typeof readRefundableEscrowNotes>[0],
+  ) =>
+    (
+      await Promise.all(
+        read.escrows.map(async (escrow) => {
+          const owner = escrow.owner.address
+          const notes = await readFrozenNotes(tuple, {
+            ...read,
+            owner,
+            resolveSpendMetadata: escrow.resolveSpendMetadata,
+            simulateOptions: { from: NO_FROM, additionalScopes: [owner] },
+          })
+          return notes.map((note) => ({ ...note, escrow }))
+        }),
+      )
+    ).flat()
   // Sponsored calls run with the deployment's ClaimFPC as msg_sender, so the notes they mint for
   // the account are tagged with it. A new PXE finds those notes only with the FPC as a sender.
   const registerClaimFpc = async (tuple: OxideEnvTuple) => {
@@ -237,25 +301,42 @@ function session(o: {
     await wallet.registerContract(instance, await getBroadcasterArtifact())
     return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
   }
-  // The account's payment link escrows on the source, found as v5's `sourceFrozenEscrows` finds them.
+  // The account's payment link escrows on a frozen source, found as v5's `sourceFrozenEscrows` finds
+  // them. The funding events end at the freeze, so a session finds them once for each set of hints,
+  // keyed by every field a hint carries.
   const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows) => {
-    const tokenService = await TokenService.create(
-      wallet,
-      account,
-      AztecAddress.fromStringUnsafe(tuple.l2Token),
-    )
-    const contractService = ContractService.getInstance()
-    return discoverFrozenEscrows({
-      paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
-      escrows: { wallet, contractService },
-      events: createTransferEventSource({
+    const hints = await creatorLinksFromRows((await paylinkRows()) as Transaction[])
+    const key = [
+      tuple.portal.toLowerCase(),
+      ...hints
+        .map((link) =>
+          Object.entries(link)
+            .map(([field, value]) => `${field}=${String(value)}`)
+            .sort()
+            .join(","),
+        )
+        .sort(),
+    ].join("|")
+    return memo(discovered, key, async () => {
+      await atFrozenAnchor(tuple)
+      const tokenService = await TokenService.create(
         wallet,
-        tokenAddress: tuple.l2Token,
-        accountAddress: account.getAddress().toString(),
-      }),
-      account: account.getAddress(),
-      masterSecret: o.masterSecret,
-      hints: await creatorLinksFromRows((await paylinkRows()) as Transaction[]),
+        account,
+        AztecAddress.fromStringUnsafe(tuple.l2Token),
+      )
+      const contractService = ContractService.getInstance()
+      return discoverFrozenEscrows({
+        paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
+        escrows: { wallet, contractService },
+        events: createTransferEventSource({
+          wallet,
+          tokenAddress: tuple.l2Token,
+          accountAddress: account.getAddress().toString(),
+        }),
+        account: account.getAddress(),
+        masterSecret: o.masterSecret,
+        hints,
+      })
     })
   }
   /**
@@ -274,11 +355,7 @@ function session(o: {
     )
     const portal = portalOf(tuple)
     if (!open.length || !(await portal.isFrozen())) return []
-    await syncSourcePxe({
-      node: wallet.node,
-      pxe: wallet.pxe,
-      rollupVersion: await portal.getRollupVersion(),
-    })
+    await atFrozenAnchor(tuple)
     const freezeEnd = await wallet.node.getBlockData({ archive: await portal.getFreezeArchive() })
     if (!freezeEnd) throw new Error("The source freeze archive has no block")
     const lastFrozenBlock = freezeEnd.header.globalVariables.blockNumber
@@ -306,7 +383,7 @@ function session(o: {
         hints: await creatorLinksFromRows([link]),
       })
       if (escrows.length !== 1) continue
-      const refundable = await readRefundableEscrowNotes({
+      const refundable = await readFrozenEscrowNotes(tuple, {
         portal,
         token,
         node: wallet.node,
@@ -608,11 +685,7 @@ function session(o: {
       await registerClaimFpc(tuple)
       const portal = portalOf(tuple)
       if (!(await portal.isFrozen())) return undefined
-      await syncSourcePxe({
-        node: wallet.node,
-        pxe: wallet.pxe,
-        rollupVersion: await portal.getRollupVersion(),
-      })
+      await atFrozenAnchor(tuple)
       const tokenService = await TokenService.create(
         wallet,
         account,
@@ -620,14 +693,14 @@ function session(o: {
       )
       const token = await tokenService.getTokenContract()
       const [notes, links, deposits] = await Promise.all([
-        readRefundableFrozenNotes({
+        readFrozenNotes(tuple, {
           portal,
           token,
           node: wallet.node,
           owner: account.getAddress(),
           resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         }),
-        readRefundableEscrowNotes({
+        readFrozenEscrowNotes(tuple, {
           portal,
           token,
           node: wallet.node,
@@ -686,17 +759,21 @@ function session(o: {
         ),
         portal.getInbox(),
       ])
+      const token = await tokenService.getTokenContract()
+      const owner = await passkeyRefundOwner(wallet, account)
+      const resolveSpendMetadata = await account.makeSpendMetadataResolver()
+      const read = { portal, token, node: wallet.node }
       return plainRuntime(
         new FrozenRefundMigrationRuntime({
           node: wallet.node,
           pxe: wallet.pxe,
-          token: await tokenService.getTokenContract(),
+          token,
           portal,
           inbox: new InboxContract(client as unknown as ViemClient, inbox),
           rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
           rollupVersion: BigInt(info.rollupVersion),
-          owner: await passkeyRefundOwner(wallet, account),
-          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+          owner,
+          resolveSpendMetadata,
           depositMetadata: await (
             await account.makeDepositSpendMetadataResolver()
           )(account.getAddress()),
@@ -709,9 +786,28 @@ function session(o: {
             : undefined,
           tipRecipient: EthAddress.fromString(tipRecipient),
         }),
+        {
+          notes: () =>
+            readFrozenNotes(tuple, { ...read, owner: owner.address, resolveSpendMetadata }),
+          escrowNotes: (escrows) => readFrozenEscrowNotes(tuple, { ...read, escrows }),
+        },
       )
     },
   }
+}
+
+/** `run`'s result under `key`, shared by concurrent and later callers; a failure is not kept. */
+function memo<T>(cache: Map<string, Promise<T>>, key: string, run: () => Promise<T>): Promise<T> {
+  let pending = cache.get(key)
+  if (!pending) {
+    pending = run()
+    cache.set(key, pending)
+    const kept = pending
+    kept.catch(() => {
+      if (cache.get(key) === kept) cache.delete(key)
+    })
+  }
+  return pending
 }
 
 // A copy of v5's unexported `depositInbox` in FrozenRefundMigrationRuntime.ts.
@@ -758,24 +854,35 @@ function v5ExecutorCall(call: SourceExecutorCall): V5ExecutorCall {
   }
 }
 
-function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntime {
+function plainRuntime(
+  runtime: FrozenRefundMigrationRuntime,
+  reads: {
+    notes(): ReturnType<typeof readRefundableFrozenNotes>
+    escrowNotes(escrows: FrozenEscrow[]): ReturnType<typeof readRefundableEscrowNotes>
+  },
+): SourceRefundRuntime {
   const plainCall = executorCallOf(runtime)
+  // The Inbox leaf of each deposit a read classified.
+  const leaves = new Map<string, string>()
+  // The runtime's memos live on `runtime`, so a call through any view keeps them.
+  const base: FrozenRefundMigrationRuntime = Object.create(runtime, {
+    notes: { value: () => reads.notes() },
+    escrowNotes: {
+      value: async (fresh = false) => reads.escrowNotes(await runtime["readEscrows"](fresh)),
+    },
+    deposits: {
+      value: async (fresh?: boolean) => {
+        const read = await runtime["deposits"](fresh)
+        for (const { id, descriptor } of read) leaves.set(id, descriptor.messageLeafIndex)
+        return read
+      },
+    },
+  })
   return {
     identity: runtime.identity,
     validate: (destinationAsset) => runtime.validate(destinationAsset as Address),
     candidates: async (opts) => {
-      // The deposits the read classified, so each deposit candidate names its Inbox leaf.
-      const leaves = new Map<string, string>()
-      const view: FrozenRefundMigrationRuntime = Object.create(runtime, {
-        deposits: {
-          value: async (fresh?: boolean) => {
-            const read = await runtime["deposits"](fresh)
-            for (const { id, descriptor } of read) leaves.set(id, descriptor.messageLeafIndex)
-            return read
-          },
-        },
-      })
-      const { waiting, maxBatchAmount, ...read } = await runtime.candidates.call(view, opts)
+      const { waiting, maxBatchAmount, ...read } = await runtime.candidates.call(base, opts)
       return {
         ...read,
         candidates: read.candidates.map((c) => {
@@ -796,7 +903,7 @@ function plainRuntime(runtime: FrozenRefundMigrationRuntime): SourceRefundRuntim
     },
     build: async (selection, executorCall) => {
       const call = v5ExecutorCall(executorCall)
-      const view: FrozenRefundMigrationRuntime = Object.create(runtime, {
+      const view: FrozenRefundMigrationRuntime = Object.create(base, {
         executorCall: { value: (() => call) satisfies ExecutorCallOf },
       })
       // The tip is in the host's user payload. The host checks that the amount covers it.
