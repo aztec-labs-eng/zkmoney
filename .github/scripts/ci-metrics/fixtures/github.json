@@ -1,0 +1,1719 @@
+{
+ "runs": [
+  {
+   "id": 40136770720,
+   "event": "pull_request",
+   "head_branch": "mv/zero-fee-upgrade-02-freeze-portal",
+   "head_sha": "71c316cb392e6c8b18f7c457f7d2cfba0459719c",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "created_at": "2026-10-24T22:01:35Z",
+   "run_started_at": "2026-10-25T01:11:10Z",
+   "updated_at": "2026-10-25T01:22:12Z",
+   "run_attempt": 3,
+   "pull_requests": []
+  },
+  {
+   "id": 40045086744,
+   "event": "pull_request",
+   "head_branch": "randyquaye/v6-savings-migration-discovery",
+   "head_sha": "2199bfd84d149dc51717585c9d31d90a18f68171",
+   "conclusion": "skipped",
+   "status": "completed",
+   "created_at": "2026-10-24T00:27:46Z",
+   "run_started_at": "2026-10-24T00:27:46Z",
+   "updated_at": "2026-10-24T00:27:55Z",
+   "run_attempt": 1,
+   "pull_requests": []
+  },
+  {
+   "id": 40150674492,
+   "event": "push",
+   "head_branch": "next",
+   "head_sha": "aeedab65e3716c119c9815f9713edcc3c5dbd39a",
+   "conclusion": "failure",
+   "status": "completed",
+   "created_at": "2026-10-25T01:27:07Z",
+   "run_started_at": "2026-10-25T01:27:07Z",
+   "updated_at": "2026-10-25T01:51:39Z",
+   "run_attempt": 1,
+   "pull_requests": []
+  },
+  {
+   "id": 40279599927,
+   "event": "push",
+   "head_branch": "next",
+   "head_sha": "27958b3ca3b201748a56e1958593a14019d37f5c",
+   "conclusion": "cancelled",
+   "status": "completed",
+   "created_at": "2026-10-26T06:24:08Z",
+   "run_started_at": "2026-10-26T06:24:08Z",
+   "updated_at": "2026-10-26T06:24:32Z",
+   "run_attempt": 1,
+   "pull_requests": []
+  }
+ ],
+ "jobs": {
+  "40136770720": {
+   "total_count": 84,
+   "jobs": [
+    {
+     "id": 120999818484,
+     "name": "Plan package tasks",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:36Z",
+     "started_at": "2026-10-24T22:01:38Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 120999891125,
+     "name": "Postgres Tests / Report submission (web wallet)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:02:03Z",
+     "completed_at": "2026-10-24T22:03:59Z"
+    },
+    {
+     "id": 120999891150,
+     "name": "Postgres Tests / account-service (Postgres stores + routes)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:06:08Z"
+    },
+    {
+     "id": 120999891159,
+     "name": "Postgres Tests / zkmoney-api (Postgres views)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:04:08Z"
+    },
+    {
+     "id": 120999891164,
+     "name": "Package Tasks / Declared package tasks",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:03:12Z",
+     "completed_at": "2026-10-24T22:21:27Z"
+    },
+    {
+     "id": 120999891177,
+     "name": "Sandbox Tests / Build Contracts",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:05:28Z",
+     "completed_at": "2026-10-24T22:14:17Z"
+    },
+    {
+     "id": 120999891216,
+     "name": "Sandbox Tests / E2E Suite Map",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:02:04Z"
+    },
+    {
+     "id": 120999891281,
+     "name": "Package Tasks / Repository invariants",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:55Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:03:28Z"
+    },
+    {
+     "id": 120999891818,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:01:56Z",
+     "started_at": "2026-10-24T22:01:56Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 120999892265,
+     "name": "Infra Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T22:01:56Z",
+     "started_at": "2026-10-24T22:01:56Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 121002573335,
+     "name": "Sandbox Tests / front-core (anvil)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:14:19Z",
+     "completed_at": "2026-10-24T22:18:12Z"
+    },
+    {
+     "id": 121002573382,
+     "name": "Sandbox Tests / Metadata Migration (frozen-source)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:18:31Z",
+     "completed_at": "2026-10-24T22:33:33Z"
+    },
+    {
+     "id": 121002573391,
+     "name": "Sandbox Tests / Metadata Migration (settlement)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:16:48Z",
+     "completed_at": "2026-10-24T22:26:59Z"
+    },
+    {
+     "id": 121002573400,
+     "name": "Sandbox Tests / Metadata Migration (v5-frozen)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:22:49Z",
+     "completed_at": "2026-10-24T22:32:50Z"
+    },
+    {
+     "id": 121002573406,
+     "name": "Sandbox Tests / Metadata Migration (bootstrap)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:21:34Z",
+     "completed_at": "2026-10-24T22:29:20Z"
+    },
+    {
+     "id": 121002573410,
+     "name": "Sandbox Tests / FPC (claim)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:14:48Z",
+     "completed_at": "2026-10-24T22:20:14Z"
+    },
+    {
+     "id": 121002573416,
+     "name": "Sandbox Tests / FPC (helpers + bench)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:14:56Z",
+     "completed_at": "2026-10-24T22:21:28Z"
+    },
+    {
+     "id": 121002573418,
+     "name": "Sandbox Tests / SDK Integration Tests (3/4)",
+     "run_attempt": 1,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:25:37Z",
+     "completed_at": "2026-10-24T22:35:02Z"
+    },
+    {
+     "id": 121002573421,
+     "name": "Sandbox Tests / Web Wallet E2E (expiry)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:48:39Z",
+     "completed_at": "2026-10-24T23:16:37Z"
+    },
+    {
+     "id": 121002573428,
+     "name": "Sandbox Tests / SDK Integration Tests (4/4)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:41:15Z",
+     "completed_at": "2026-10-24T22:49:15Z"
+    },
+    {
+     "id": 121002573446,
+     "name": "Sandbox Tests / SDK Integration Tests (2/4)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:29:33Z",
+     "completed_at": "2026-10-24T22:40:44Z"
+    },
+    {
+     "id": 121002573448,
+     "name": "Sandbox Tests / Web Wallet E2E (migration)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:50:57Z",
+     "completed_at": "2026-10-24T23:12:36Z"
+    },
+    {
+     "id": 121002573453,
+     "name": "Sandbox Tests / SDK Integration Tests (1/4)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:51:57Z",
+     "completed_at": "2026-10-24T23:02:15Z"
+    },
+    {
+     "id": 121002573459,
+     "name": "Sandbox Tests / Metadata Migration (two-rollup-frozen)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:41:35Z",
+     "completed_at": "2026-10-24T22:51:22Z"
+    },
+    {
+     "id": 121002573468,
+     "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:55:40Z",
+     "completed_at": "2026-10-24T23:25:00Z"
+    },
+    {
+     "id": 121002573469,
+     "name": "Sandbox Tests / Metadata Migration (live-source)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:53:38Z",
+     "completed_at": "2026-10-24T23:01:14Z"
+    },
+    {
+     "id": 121002573500,
+     "name": "Sandbox Tests / FPC (tee + refuel)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T22:14:17Z",
+     "started_at": "2026-10-24T22:15:48Z",
+     "completed_at": "2026-10-24T22:23:58Z"
+    },
+    {
+     "id": 121017411756,
+     "name": "gate",
+     "run_attempt": 1,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:25:00Z",
+     "started_at": "2026-10-24T23:25:02Z",
+     "completed_at": "2026-10-24T23:25:06Z"
+    },
+    {
+     "id": 121023589087,
+     "name": "Sandbox Tests / SDK Integration Tests (3/4)",
+     "run_attempt": 2,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T23:56:45Z",
+     "completed_at": "2026-10-25T00:08:17Z"
+    },
+    {
+     "id": 121023589254,
+     "name": "Plan package tasks",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:01:38Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 121023589640,
+     "name": "Infra Checks",
+     "run_attempt": 2,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T23:56:44Z",
+     "completed_at": "2026-10-24T23:56:43Z"
+    },
+    {
+     "id": 121023589716,
+     "name": "Package Tasks / Declared package tasks",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:03:12Z",
+     "completed_at": "2026-10-24T22:21:27Z"
+    },
+    {
+     "id": 121023589752,
+     "name": "Sandbox Tests / E2E Suite Map",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:02:04Z"
+    },
+    {
+     "id": 121023589802,
+     "name": "Postgres Tests / zkmoney-api (Postgres views)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:04:08Z"
+    },
+    {
+     "id": 121023589807,
+     "name": "Sandbox Tests / front-core (anvil)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:14:19Z",
+     "completed_at": "2026-10-24T22:18:12Z"
+    },
+    {
+     "id": 121023589814,
+     "name": "Sandbox Tests / Build Contracts",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:05:28Z",
+     "completed_at": "2026-10-24T22:14:17Z"
+    },
+    {
+     "id": 121023589828,
+     "name": "Sandbox Tests / Web Wallet E2E (migration)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:50:57Z",
+     "completed_at": "2026-10-24T23:12:36Z"
+    },
+    {
+     "id": 121023589879,
+     "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:55:40Z",
+     "completed_at": "2026-10-24T23:25:00Z"
+    },
+    {
+     "id": 121023589903,
+     "name": "Sandbox Tests / Metadata Migration (frozen-source)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:18:31Z",
+     "completed_at": "2026-10-24T22:33:33Z"
+    },
+    {
+     "id": 121023589917,
+     "name": "Sandbox Tests / Metadata Migration (bootstrap)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:21:34Z",
+     "completed_at": "2026-10-24T22:29:20Z"
+    },
+    {
+     "id": 121023589919,
+     "name": "Sandbox Tests / SDK Integration Tests (1/4)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:51:57Z",
+     "completed_at": "2026-10-24T23:02:15Z"
+    },
+    {
+     "id": 121023589969,
+     "name": "Sandbox Tests / FPC (helpers + bench)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:14:56Z",
+     "completed_at": "2026-10-24T22:21:28Z"
+    },
+    {
+     "id": 121023589970,
+     "name": "Postgres Tests / Report submission (web wallet)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:02:03Z",
+     "completed_at": "2026-10-24T22:03:59Z"
+    },
+    {
+     "id": 121023590019,
+     "name": "Sandbox Tests / Metadata Migration (settlement)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:16:48Z",
+     "completed_at": "2026-10-24T22:26:59Z"
+    },
+    {
+     "id": 121023590031,
+     "name": "Sandbox Tests / SDK Integration Tests (4/4)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:41:15Z",
+     "completed_at": "2026-10-24T22:49:15Z"
+    },
+    {
+     "id": 121023590044,
+     "name": "Sandbox Tests / Metadata Migration (live-source)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:53:38Z",
+     "completed_at": "2026-10-24T23:01:14Z"
+    },
+    {
+     "id": 121023590262,
+     "name": "Sandbox Tests / FPC (claim)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:14:48Z",
+     "completed_at": "2026-10-24T22:20:14Z"
+    },
+    {
+     "id": 121023590325,
+     "name": "Sandbox Tests / SDK Integration Tests (2/4)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:29:33Z",
+     "completed_at": "2026-10-24T22:40:44Z"
+    },
+    {
+     "id": 121023590329,
+     "name": "Sandbox Tests / Web Wallet E2E (expiry)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:48:39Z",
+     "completed_at": "2026-10-24T23:16:37Z"
+    },
+    {
+     "id": 121023590381,
+     "name": "Sandbox Tests / FPC (tee + refuel)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:15:48Z",
+     "completed_at": "2026-10-24T22:23:58Z"
+    },
+    {
+     "id": 121023590532,
+     "name": "Sandbox Tests / Metadata Migration (two-rollup-frozen)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:41:35Z",
+     "completed_at": "2026-10-24T22:51:22Z"
+    },
+    {
+     "id": 121023590540,
+     "name": "Sandbox Tests / Metadata Migration (v5-frozen)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-24T23:56:44Z",
+     "started_at": "2026-10-24T22:22:49Z",
+     "completed_at": "2026-10-24T22:32:50Z"
+    },
+    {
+     "id": 121023609661,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 2,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:50Z",
+     "started_at": "2026-10-24T23:56:50Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 121023616021,
+     "name": "Package Tasks / Repository invariants",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:53Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:03:28Z"
+    },
+    {
+     "id": 121023619399,
+     "name": "Postgres Tests / account-service (Postgres stores + routes)",
+     "run_attempt": 2,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T23:56:54Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:06:08Z"
+    },
+    {
+     "id": 121025875566,
+     "name": "gate",
+     "run_attempt": 2,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T00:08:17Z",
+     "started_at": "2026-10-25T00:08:20Z",
+     "completed_at": "2026-10-25T00:08:25Z"
+    },
+    {
+     "id": 121038228839,
+     "name": "Sandbox Tests / SDK Integration Tests (3/4)",
+     "run_attempt": 3,
+     "conclusion": "cancelled",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:12Z",
+     "started_at": "2026-10-25T01:11:46Z",
+     "completed_at": "2026-10-25T01:22:03Z"
+    },
+    {
+     "id": 121038229219,
+     "name": "Plan package tasks",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:12Z",
+     "started_at": "2026-10-24T22:01:38Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 121038229227,
+     "name": "Postgres Tests / zkmoney-api (Postgres views)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:04:08Z"
+    },
+    {
+     "id": 121038229362,
+     "name": "Sandbox Tests / E2E Suite Map",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:02:04Z"
+    },
+    {
+     "id": 121038229465,
+     "name": "Sandbox Tests / FPC (claim)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:14:48Z",
+     "completed_at": "2026-10-24T22:20:14Z"
+    },
+    {
+     "id": 121038229501,
+     "name": "Sandbox Tests / FPC (helpers + bench)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:14:56Z",
+     "completed_at": "2026-10-24T22:21:28Z"
+    },
+    {
+     "id": 121038229598,
+     "name": "Sandbox Tests / Metadata Migration (frozen-source)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:18:31Z",
+     "completed_at": "2026-10-24T22:33:33Z"
+    },
+    {
+     "id": 121038229609,
+     "name": "Sandbox Tests / SDK Integration Tests (4/4)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:41:15Z",
+     "completed_at": "2026-10-24T22:49:15Z"
+    },
+    {
+     "id": 121038229620,
+     "name": "Sandbox Tests / SDK Integration Tests (2/4)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:29:33Z",
+     "completed_at": "2026-10-24T22:40:44Z"
+    },
+    {
+     "id": 121038229652,
+     "name": "Sandbox Tests / FPC (tee + refuel)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:15:48Z",
+     "completed_at": "2026-10-24T22:23:58Z"
+    },
+    {
+     "id": 121038229658,
+     "name": "Sandbox Tests / Metadata Migration (settlement)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:16:48Z",
+     "completed_at": "2026-10-24T22:26:59Z"
+    },
+    {
+     "id": 121038229665,
+     "name": "Postgres Tests / account-service (Postgres stores + routes)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:06:08Z"
+    },
+    {
+     "id": 121038229686,
+     "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:55:40Z",
+     "completed_at": "2026-10-24T23:25:00Z"
+    },
+    {
+     "id": 121038229758,
+     "name": "Sandbox Tests / Web Wallet E2E (expiry)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:48:39Z",
+     "completed_at": "2026-10-24T23:16:37Z"
+    },
+    {
+     "id": 121038229840,
+     "name": "Sandbox Tests / Metadata Migration (v5-frozen)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:22:49Z",
+     "completed_at": "2026-10-24T22:32:50Z"
+    },
+    {
+     "id": 121038229843,
+     "name": "Sandbox Tests / front-core (anvil)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:14:19Z",
+     "completed_at": "2026-10-24T22:18:12Z"
+    },
+    {
+     "id": 121038229992,
+     "name": "Sandbox Tests / Web Wallet E2E (migration)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:50:57Z",
+     "completed_at": "2026-10-24T23:12:36Z"
+    },
+    {
+     "id": 121038230059,
+     "name": "Sandbox Tests / Metadata Migration (bootstrap)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:21:34Z",
+     "completed_at": "2026-10-24T22:29:20Z"
+    },
+    {
+     "id": 121038230118,
+     "name": "Sandbox Tests / SDK Integration Tests (1/4)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:51:57Z",
+     "completed_at": "2026-10-24T23:02:15Z"
+    },
+    {
+     "id": 121038230282,
+     "name": "Sandbox Tests / Metadata Migration (two-rollup-frozen)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:41:35Z",
+     "completed_at": "2026-10-24T22:51:22Z"
+    },
+    {
+     "id": 121038230370,
+     "name": "Sandbox Tests / Metadata Migration (live-source)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:13Z",
+     "started_at": "2026-10-24T22:53:38Z",
+     "completed_at": "2026-10-24T23:01:14Z"
+    },
+    {
+     "id": 121038245799,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 3,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:18Z",
+     "started_at": "2026-10-25T01:11:18Z",
+     "completed_at": "2026-10-24T22:01:55Z"
+    },
+    {
+     "id": 121038248181,
+     "name": "Infra Checks",
+     "run_attempt": 3,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-25T01:11:19Z",
+     "started_at": "2026-10-25T01:11:19Z",
+     "completed_at": "2026-10-25T01:11:12Z"
+    },
+    {
+     "id": 121038251538,
+     "name": "Sandbox Tests / Build Contracts",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:20Z",
+     "started_at": "2026-10-24T22:05:28Z",
+     "completed_at": "2026-10-24T22:14:17Z"
+    },
+    {
+     "id": 121038251631,
+     "name": "Postgres Tests / Report submission (web wallet)",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:20Z",
+     "started_at": "2026-10-24T22:02:03Z",
+     "completed_at": "2026-10-24T22:03:59Z"
+    },
+    {
+     "id": 121038257085,
+     "name": "Package Tasks / Repository invariants",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:11:21Z",
+     "started_at": "2026-10-24T22:01:57Z",
+     "completed_at": "2026-10-24T22:03:28Z"
+    },
+    {
+     "id": 121038260027,
+     "name": "Package Tasks / Declared package tasks",
+     "run_attempt": 3,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:11:22Z",
+     "started_at": "2026-10-24T22:03:12Z",
+     "completed_at": "2026-10-24T22:21:27Z"
+    },
+    {
+     "id": 121040412539,
+     "name": "gate",
+     "run_attempt": 3,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:22:03Z",
+     "started_at": "2026-10-25T01:22:06Z",
+     "completed_at": "2026-10-25T01:22:11Z"
+    }
+   ]
+  },
+  "40045086744": {
+   "total_count": 7,
+   "jobs": [
+    {
+     "id": 120724871890,
+     "name": "Infra Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T00:27:47Z",
+     "started_at": "2026-10-24T00:27:47Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    },
+    {
+     "id": 120724872135,
+     "name": "Sandbox Tests",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T00:27:47Z",
+     "started_at": "2026-10-24T00:27:47Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    },
+    {
+     "id": 120724872359,
+     "name": "Package Tasks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T00:27:47Z",
+     "started_at": "2026-10-24T00:27:47Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    },
+    {
+     "id": 120724872656,
+     "name": "gate",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T00:27:47Z",
+     "started_at": "2026-10-24T00:27:47Z",
+     "completed_at": "2026-10-24T00:27:47Z"
+    },
+    {
+     "id": 120724895984,
+     "name": "Postgres Tests",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-24T00:27:52Z",
+     "started_at": "2026-10-24T00:27:52Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    },
+    {
+     "id": 120724899656,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T00:27:53Z",
+     "started_at": "2026-10-24T00:27:53Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    },
+    {
+     "id": 120724912638,
+     "name": "Plan package tasks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-24T00:27:56Z",
+     "started_at": "2026-10-24T00:27:56Z",
+     "completed_at": "2026-10-24T00:27:46Z"
+    }
+   ]
+  },
+  "40150674492": {
+   "total_count": 18,
+   "jobs": [
+    {
+     "id": 121041406088,
+     "name": "Plan package tasks",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:08Z",
+     "started_at": "2026-10-25T01:27:10Z",
+     "completed_at": "2026-10-25T01:27:29Z"
+    },
+    {
+     "id": 121041472139,
+     "name": "Postgres Tests / zkmoney-api (Postgres views)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:30Z",
+     "completed_at": "2026-10-25T01:29:30Z"
+    },
+    {
+     "id": 121041472146,
+     "name": "Postgres Tests / Report submission (web wallet)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:31Z",
+     "completed_at": "2026-10-25T01:29:19Z"
+    },
+    {
+     "id": 121041472158,
+     "name": "Sandbox Tests / Build Contracts",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:57Z",
+     "completed_at": "2026-10-25T01:28:13Z"
+    },
+    {
+     "id": 121041472170,
+     "name": "Sandbox Tests / E2E Suite Map",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:31Z",
+     "completed_at": "2026-10-25T01:27:38Z"
+    },
+    {
+     "id": 121041472171,
+     "name": "Postgres Tests / account-service (Postgres stores + routes)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:31Z",
+     "completed_at": "2026-10-25T01:31:00Z"
+    },
+    {
+     "id": 121041472211,
+     "name": "Package Tasks / Repository invariants",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:31Z",
+     "completed_at": "2026-10-25T01:28:40Z"
+    },
+    {
+     "id": 121041472343,
+     "name": "Package Tasks / Declared package tasks",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:28:59Z",
+     "completed_at": "2026-10-25T01:36:44Z"
+    },
+    {
+     "id": 121041473203,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:29Z",
+     "completed_at": "2026-10-25T01:27:29Z"
+    },
+    {
+     "id": 121041473482,
+     "name": "Infra Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-25T01:27:29Z",
+     "started_at": "2026-10-25T01:27:29Z",
+     "completed_at": "2026-10-25T01:27:29Z"
+    },
+    {
+     "id": 121041613877,
+     "name": "Sandbox Tests / Web Wallet E2E (expiry)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:29:20Z",
+     "completed_at": "2026-10-25T01:46:49Z"
+    },
+    {
+     "id": 121041613893,
+     "name": "Sandbox Tests / Web Wallet E2E (migration)",
+     "run_attempt": 1,
+     "conclusion": "success",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:30:21Z",
+     "completed_at": "2026-10-25T01:39:19Z"
+    },
+    {
+     "id": 121041613918,
+     "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+     "run_attempt": 1,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:29:46Z",
+     "completed_at": "2026-10-25T01:51:31Z"
+    },
+    {
+     "id": 121041614757,
+     "name": "Sandbox Tests / FPC (${{ matrix.group.name }})",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "gantry-aztec-8cpu"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:28:14Z",
+     "completed_at": "2026-10-25T01:28:13Z"
+    },
+    {
+     "id": 121041614827,
+     "name": "Sandbox Tests / Metadata Migration (${{ matrix.mode }})",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:28:14Z",
+     "completed_at": "2026-10-25T01:28:13Z"
+    },
+    {
+     "id": 121041614873,
+     "name": "Sandbox Tests / front-core (anvil)",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:28:14Z",
+     "completed_at": "2026-10-25T01:28:13Z"
+    },
+    {
+     "id": 121041615112,
+     "name": "Sandbox Tests / SDK Integration Tests (${{ matrix.index }}/4)",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [
+      "self-hosted",
+      "linux",
+      "x64",
+      "gantry-aztec-8cpu-ondemand"
+     ],
+     "created_at": "2026-10-25T01:28:14Z",
+     "started_at": "2026-10-25T01:28:14Z",
+     "completed_at": "2026-10-25T01:28:13Z"
+    },
+    {
+     "id": 121045999018,
+     "name": "gate",
+     "run_attempt": 1,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-25T01:51:31Z",
+     "started_at": "2026-10-25T01:51:33Z",
+     "completed_at": "2026-10-25T01:51:38Z"
+    }
+   ]
+  },
+  "40279599927": {
+   "total_count": 7,
+   "jobs": [
+    {
+     "id": 121429733871,
+     "name": "Plan package tasks",
+     "run_attempt": 1,
+     "conclusion": "cancelled",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-26T06:24:08Z",
+     "started_at": "2026-10-26T06:24:10Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    },
+    {
+     "id": 121429810222,
+     "name": "gate",
+     "run_attempt": 1,
+     "conclusion": "failure",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:26Z",
+     "completed_at": "2026-10-26T06:24:31Z"
+    },
+    {
+     "id": 121429810724,
+     "name": "Package Tasks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:24Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    },
+    {
+     "id": 121429811200,
+     "name": "Sandbox Tests",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:24Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    },
+    {
+     "id": 121429811645,
+     "name": "Desktop Launcher Checks",
+     "run_attempt": 1,
+     "conclusion": "cancelled",
+     "status": "completed",
+     "labels": [
+      "ubuntu-latest"
+     ],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:24Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    },
+    {
+     "id": 121429811711,
+     "name": "Postgres Tests",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:24Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    },
+    {
+     "id": 121429811826,
+     "name": "Infra Checks",
+     "run_attempt": 1,
+     "conclusion": "skipped",
+     "status": "completed",
+     "labels": [],
+     "created_at": "2026-10-26T06:24:24Z",
+     "started_at": "2026-10-26T06:24:24Z",
+     "completed_at": "2026-10-26T06:24:24Z"
+    }
+   ]
+  }
+ },
+ "log": "2026-10-27T18:48:29.6545701Z [WebServer]      │                         ╰─── Use of direct `eval` here.\n2026-10-27T18:48:29.6546100Z [WebServer]      │ \n2026-10-27T18:48:29.6547451Z [WebServer]      │ Help: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval\n2026-10-27T18:48:29.6548249Z [WebServer] ─────╯\n2026-10-27T18:48:32.9064720Z   ✓  1 [preflight] › e2e/preflight/deposit-navigation.spec.ts:7:3 › delayed deposit entry permits navigation home (disclaimer: true) (631ms)\n2026-10-27T18:48:33.3828671Z   ✓  2 [preflight] › e2e/preflight/deposit-navigation.spec.ts:7:3 › delayed deposit entry permits navigation home (disclaimer: false) (467ms)\n2026-10-27T18:48:33.8900471Z   ✓  3 [preflight] › e2e/preflight/webauthn.spec.ts:99:3 › a laptop virtual authenticator reports cross-platform, backup flags and PRF (457ms)\n2026-10-27T18:48:34.2663944Z   ✓  4 [preflight] › e2e/preflight/webauthn.spec.ts:99:3 › a phone virtual authenticator reports platform, backup flags and PRF (363ms)\n2026-10-27T18:48:34.6395614Z   ✓  5 [preflight] › e2e/preflight/webauthn.spec.ts:99:3 › a laptop-local virtual authenticator reports platform, backup flags and PRF (362ms)\n2026-10-27T18:48:35.0052466Z   ✓  6 [preflight] › e2e/preflight/webauthn.spec.ts:132:1 › the page freezes the browser's own passkey functions before any script, and they still work (356ms)\n2026-10-27T18:48:35.3856831Z   ✓  7 [preflight] › e2e/preflight/webauthn.spec.ts:176:1 › a usb virtual authenticator completes a hinted ceremony (370ms)\n2026-10-27T18:48:36.4092536Z   -  8 [wallet] › e2e/migration/detection.spec.ts:77:1 › portal roll A → B → C: Home offers A's residuals, Upgrade now moves the balance to C\n2026-10-27T18:48:36.4604829Z \n2026-10-27T18:48:36.4610881Z   1 skipped\n2026-10-27T18:48:36.4611451Z   7 passed (11.9s)"
+}

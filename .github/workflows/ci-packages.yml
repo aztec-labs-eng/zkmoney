@@ -156,5 +156,8 @@ jobs:
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs
 
+      - name: CI metrics tests
+        run: node --test .github/scripts/ci-metrics/ci-metrics.test.mjs
+
       - name: App-tier edge and proxy tests
         run: node --test "iac/modules/app-tier/**/*.test.mjs"

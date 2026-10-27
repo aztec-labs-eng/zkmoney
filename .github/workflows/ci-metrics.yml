@@ -1,0 +1,61 @@
+name: CI metrics
+
+# Weekly latency, cost, reliability, queue and growth report for the CI workflow. See docs/ci-metrics.md.
+
+on:
+  schedule:
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Window length in days, ending now
+        default: "7"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-metrics
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Collect and report
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OUT: ci-metrics-out
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Test-file growth reads the tree at the window's start.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: |
+          mkdir -p "$OUT"
+          node .github/scripts/ci-metrics/cli.mjs collect --days "$DAYS" --log-sample 10 \
+            --out "$OUT/snapshot.json"
+
+      - name: Report
+        run: |
+          node .github/scripts/ci-metrics/cli.mjs report --in "$OUT/snapshot.json" --git-dir . \
+            --json "$OUT/summary.json" --md "$OUT/report.md"
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-metrics-${{ github.run_id }}
+          path: ci-metrics-out
+          retention-days: 90
