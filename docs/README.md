@@ -59,6 +59,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the burn, and the signup, activation and recovery flows. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
+| `current` | [`messaging/recurring-requests.md`](messaging/recurring-requests.md) | Recurring payment requests: the series and its wire kinds, period ids and rows, payer subscription and reminders, Ethereum period links, and screens. |
 
 ## Protocol migration
 
@@ -112,6 +113,7 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/recurring-pulls.md`](proposals/recurring-pulls.md) | Why recurring requests stay payer-confirmed rather than authwit pulls, and a funded standing order as a possible automatic option. |
 
 ## Notion upstream and contribution rule
 
