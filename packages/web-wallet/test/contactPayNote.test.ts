@@ -3,16 +3,13 @@
  * the requests store, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
  * and the activity row the rail writes before proving and advances in place.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createActivity, type Activity } from "../../front-core/src/engine/activity"
-import { openDatabase } from "../../front-core/src/engine/database"
-import { memoryBackend } from "../../front-core/src/engine/memoryBackend"
-import { bestEffort, toFailure } from "../../front-core/src/engine/errors"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Activity } from "@obsidion/front-core"
 import type { WalletSendOptions } from "./support/submitBoundary"
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
-  requestAdd: vi.fn(async (_row: object) => {}),
+  requestAdd: undefined as unknown as MockInstance,
   activity: undefined as unknown as Activity,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
@@ -29,17 +26,17 @@ const h = vi.hoisted(() => ({
 }))
 
 // The operation record has its own tests; here it only has to run the flow.
-vi.mock("../src/features/operations/operations", async () => ({
+vi.mock("../src/features/operations/operations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/operations/operations")>()),
   isFlowCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled,
   runOperation: (input: { operationId: string }, run: (op: unknown) => Promise<unknown>) =>
     run({ operationId: input.operationId, leaveToChain() {} }),
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   RequestBroadcaster: class {
     announce = h.announce
   },
-  toFailure,
-  bestEffort,
   ContactStorage: {
     get: () => ({
       addEntry: h.addEntry,
@@ -59,7 +56,10 @@ vi.mock("@obsidion/front-core", () => ({
   }),
   TxInFlightError: h.TxInFlightError,
 }))
-vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  nextOperationId: () => "op",
+}))
 vi.mock("@obsidion/core/constants", async (original) => ({
   ...(await original<object>()),
   QueueStatus: {
@@ -95,17 +95,21 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
   resolveTagViaRegistry: async () => ({ status: "resolved" }),
 }))
-vi.mock("../src/platform/session", () => ({
-  session: () => ({ activity: h.activity, requests: { add: h.requestAdd } }),
-}))
-
 const { runContactPay, RecipientNotUpgradedError } = await import(
   "../src/features/contacts/contactPay"
 )
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+const { walletStorage } = await import("../src/platform/storage/walletStorage")
 
 beforeEach(() => {
-  h.activity = createActivity({ db: openDatabase(memoryBackend()), networkId: () => "0xrollup" })
+  const opened = openSession(activeAccount())
+  h.activity = opened.activity
   vi.spyOn(h.activity, "insertPending")
+  h.requestAdd = vi.spyOn(opened.requests, "add")
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  closeSession()
 })
 const inserted = () => vi.mocked(h.activity.insertPending).mock.calls[0]?.[0]
 
@@ -472,9 +476,8 @@ describe("contact send cancellation and failure identity", () => {
     expect(err).not.toBeInstanceOf(h.TxInFlightError)
     expect(node).not.toHaveBeenCalled()
     // The failure saves in the background; the rows show it once saved.
-    await vi.waitFor(async () =>
-      expect(await h.activity.all()).toEqual([expect.objectContaining({ status: "failed" })]),
-    )
+    await walletStorage.flush()
+    expect(await h.activity.all()).toEqual([expect.objectContaining({ status: "failed" })])
   })
 
   // ULT-876: the wallet emits the submit boundary before handing the tx to the node, so a

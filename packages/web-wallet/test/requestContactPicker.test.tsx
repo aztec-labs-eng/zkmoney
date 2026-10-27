@@ -7,18 +7,18 @@ const contacts = [
   { id: "1", name: "sam", tag: "sam", address: "0x1", addressKind: "aztec-l2" },
   { id: "2", name: "Bank", tag: "0xabc", address: "0xabc", addressKind: "ethereum-l1" },
 ]
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContactsDirectory: () => ({ contacts }),
-  useStore: (store: { get(): unknown }) => store.get(),
-  normalizeTag: (s: string) => s.trim().replace(/^@/, "").toLowerCase() || null,
 }))
-vi.mock("../src/platform/session", () => ({ useSession: () => ({ contactActivity: { get: () => ({}) } }) }))
 vi.mock("../src/features/contacts/recentPeople", () => ({ recentPeople: (c: unknown[]) => c }))
-vi.mock("../src/features/identity/walletIdentity", () => ({
+vi.mock("../src/features/identity/walletIdentity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/identity/walletIdentity")>()),
   loadWalletIdentity: () => ({ handle: "river" }),
 }))
 
 const { RequestContactPicker } = await import("../src/features/receive/RequestContactPicker")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 
 describe("RequestContactPicker", () => {
   let container: HTMLDivElement
@@ -36,6 +36,7 @@ describe("RequestContactPicker", () => {
     })
 
   beforeEach(async () => {
+    openSession(activeAccount())
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -46,6 +47,7 @@ describe("RequestContactPicker", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
   })
 
   it("offers zk.money contacts only", async () => {

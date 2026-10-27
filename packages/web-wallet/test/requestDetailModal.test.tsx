@@ -35,16 +35,13 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const findById = vi.fn()
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   formatDateLabel: () => "Today",
   formatTimeLabel: () => "14:32",
 }))
 
 const cancelRequestById = vi.fn(async (_id: string) => true)
-vi.mock("../src/platform/session", () => ({
-  useSession: () => ({ requests: { all: async () => [findById()].filter(Boolean) } }),
-}))
 vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),
 }))
@@ -61,6 +58,9 @@ vi.mock("../src/errors/errorModal", () => ({
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
 const { RequestDetailModal } = await import("../src/features/contacts/RequestDetailModal")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -76,19 +76,21 @@ const pendingRow = {
   status: "pending",
   createdAt: 1_700_000_000_000,
   note: "Pizza dinner",
-}
+} as const
+/** The request, paid before payments were read from the chain: it reads fulfilled. */
+const paidRow = { ...pendingRow, status: "paid", fulfillmentTxHash: "0xabcdef1234567890" } as const
 
 describe("RequestDetailModal", () => {
   let container: HTMLDivElement
   let root: Root
   const onClose = vi.fn()
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    findById.mockReturnValue(pendingRow)
+    await openSession(activeAccount()).requests.add(pendingRow)
   })
 
   afterEach(() => {
@@ -96,6 +98,7 @@ describe("RequestDetailModal", () => {
     container.remove()
     vi.clearAllMocks()
     vi.useRealTimers()
+    closeSession()
   })
 
   const button = (title: string) =>
@@ -153,11 +156,7 @@ describe("RequestDetailModal", () => {
   })
 
   it("links the fulfillment tx and drops the cancel button once fulfilled", async () => {
-    findById.mockReturnValue({
-      ...pendingRow,
-      status: "fulfilled",
-      fulfillmentTxHash: "0xabcdef1234567890",
-    })
+    await session().requests.add(paidRow)
     await render()
     expect(container.textContent).toContain("Completed")
     expect(button("Cancel request")).toBeUndefined()
@@ -186,11 +185,7 @@ describe("RequestDetailModal", () => {
     cancelRequestById.mockResolvedValueOnce(false)
     await render()
     await act(async () => button("Cancel request")?.click())
-    findById.mockReturnValue({
-      ...pendingRow,
-      status: "fulfilled",
-      fulfillmentTxHash: "0xabcdef1234567890",
-    })
+    await session().requests.add(paidRow)
     await act(async () => button("Cancel request")?.click())
     expect(container.textContent).not.toContain("Request cancelled")
     expect(container.textContent).toContain("Completed")
@@ -210,7 +205,7 @@ describe("RequestDetailModal", () => {
   })
 
   it("closes itself when the row no longer exists", async () => {
-    findById.mockReturnValue(undefined)
+    await session().requests.remove("req-1")
     await render()
     expect(onClose).toHaveBeenCalled()
   })
