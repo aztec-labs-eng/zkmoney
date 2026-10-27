@@ -10,7 +10,9 @@ import { RegistryTagResolver } from "../services/RegistryTagResolver"
 
 /**
  * The L2 address each tag's account held on `tuple`'s rollup when its portal froze, or at `head`
- * while it runs, once per tag. Undefined when the deployment names no registry or wire domain.
+ * while it runs, once per tag. A failed read gives null, so the transfer keeps its address: the
+ * source read fails on a throw and runs again in full. Undefined when the deployment names no
+ * registry or wire domain.
  */
 export function sourceTagResolver(
   client: PublicClient,
@@ -27,23 +29,20 @@ export function sourceTagResolver(
   })
   const rollupVersion = BigInt(tuple.rollupVersion)
   let snapshot: Promise<bigint> | undefined
-  const snapshotBlock = () => {
-    if (!snapshot) {
-      const read = deploymentScanRange(client, tuple, head)
-        .then((range) => readPortalFreezeBlock(client, tuple.portal as Address, range))
-        .then((frozenAt) => frozenAt ?? head)
-      read.catch(() => snapshot === read && (snapshot = undefined))
-      snapshot = read
-    }
-    return snapshot
-  }
   const resolved = new Map<string, Promise<string | null>>()
   return (tag) => {
     let run = resolved.get(tag)
     if (!run) {
-      run = snapshotBlock().then((block) => resolver.resolveTagAt(tag, rollupVersion, block))
+      snapshot ??= deploymentScanRange(client, tuple, head)
+        .then((range) => readPortalFreezeBlock(client, tuple.portal as Address, range))
+        .then((frozenAt) => frozenAt ?? head)
+      run = snapshot
+        .then((block) => resolver.resolveTagAt(tag, rollupVersion, block))
+        .catch((error) => {
+          console.warn(`[migration] tag check failed for ${tag}; keeping the address:`, error)
+          return null
+        })
       resolved.set(tag, run)
-      run.catch(() => resolved.delete(tag))
     }
     return run
   }
