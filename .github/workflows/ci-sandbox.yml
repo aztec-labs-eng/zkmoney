@@ -708,10 +708,12 @@ jobs:
           path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
-      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles four vendored L2
-      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
-      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
-      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # sandbox-up's @oxide/noir-contracts.js materialization compiles oxide's two test contracts, copies the token
+      # and Broadcaster from the contract artifacts downloaded above, and codegens all four contracts' bindings into
+      # artifacts/, src/, dest/ and codegenCache.json. Its stamp, dest/.vendor-sha, also covers the two copied
+      # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
+      # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
+      # deploy.
       # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
       # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.

@@ -8,7 +8,7 @@
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile the L2 contracts, codegen via the repo's @aztec-labs/builder,
+#      (compile oxide's test contracts, codegen via the repo's @aztec-labs/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
@@ -272,18 +272,35 @@ mkdir -p "$LOG_DIR"
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/Broadcaster THROUGH this
-# package, so a dest left over from an older pin silently deploys the old contract classes
-# even after a full sandbox wipe.
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which the deployer and the relayer and resolver
+# runtimes read too, so all of them deploy one class.
+BUILT_ARTIFACTS=(
+  "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"
+  "$REPO_ROOT/packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json"
+)
+for artifact in "${BUILT_ARTIFACTS[@]}"; do
+  [ -f "$artifact" ] || { echo "missing $artifact; run \`pnpm build-contracts\`"; exit 1; }
+done
+# Stamped by vendor SHA and those artifacts: deploySandboxOxide deploys the Broadcaster THROUGH this package, so a
+# dest left over from an older pin or build silently deploys the old contract class even after a full sandbox wipe.
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
-VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
-if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
+NC_KEY="$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD) $(cat "${BUILT_ARTIFACTS[@]}" | cksum)"
+if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$NC_KEY" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
-  (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract name_notification_test_contract \
-      broadcaster_contract) \
-    > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
-    echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
+  NOIR_PROJECTS="$REPO_ROOT/vendor/oxide/noir-projects"
+  for artifact in "${BUILT_ARTIFACTS[@]}"; do
+    pkg=$(basename "$(dirname "$artifact")")
+    mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
+  done
+  COMPILE_PIDS=()
+  for pkg in passkey_test_account_contract name_notification_test_contract; do
+    { PATH="$AZTEC_BIN_DIR:$PATH" "$NOIR_PROJECTS/bootstrap.sh" "$pkg" > "$LOG_DIR/noir-compile-$pkg.log" 2>&1 ||
+      { echo "oxide L2 compile of $pkg failed (see $LOG_DIR/noir-compile-$pkg.log)"; exit 1; }; } &
+    COMPILE_PIDS+=("$!")
+  done
+  compile_failed=0
+  for pid in "${COMPILE_PIDS[@]}"; do wait "$pid" || compile_failed=1; done
+  [ "$compile_failed" = 0 ] || exit 1
   # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
@@ -307,7 +324,7 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
     echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
-  echo "$VENDOR_SHA" > "$NC_STAMP"
+  echo "$NC_KEY" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
 
