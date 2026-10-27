@@ -16,6 +16,8 @@ import {
   listStores,
   storePoolDirectory,
 } from "@aztec-labs/kv-store/sqlite-opfs"
+import type { DatabaseBackend, RangeOptions } from "@obsidion/front-core"
+import { mapRange } from "./mapRange"
 import { openPooledStore } from "./openPooledStore"
 
 /** One write: a value, or `null` for a removal. */
@@ -26,6 +28,9 @@ export interface WalletDb {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
   get(key: string): Promise<string | undefined>
+  getMany(keys: readonly string[]): Promise<(string | undefined)[]>
+  /** `DatabaseBackend.range`, read as one transaction. */
+  range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
   /** Applies `ops` as one transaction. */
   apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
@@ -39,7 +44,7 @@ export interface WalletDbBackend {
 
 const DB_PREFIX = "wallet_"
 
-const opfsBackend: WalletDbBackend = {
+const opfsDatabases: WalletDbBackend = {
   async open(version, persistent) {
     const log = createLogger("web-wallet:wallet-store")
     const name = `${DB_PREFIX}${version}`
@@ -54,7 +59,10 @@ const opfsBackend: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
-      get: (key) => state.getAsync(key),
+      // A read outside a transaction would run inside one in flight and see its uncommitted writes.
+      get: (key) => store.transactionAsync(() => state.getAsync(key)),
+      getMany: (keys) => store.transactionAsync(() => state.getManyAsync([...keys])),
+      range: (prefix, opts) => store.transactionAsync(() => mapRange(state, prefix, opts)),
       apply(ops) {
         return store.transactionAsync(async () => {
           for (const [key, value] of ops) {
@@ -102,7 +110,7 @@ type StoreState = {
 /** One store per page, shared by every instance of this module. */
 const STORE_STATE = Symbol.for("zk.money/wallet-store")
 const store: StoreState = ((globalThis as { [STORE_STATE]?: StoreState })[STORE_STATE] ??= {
-  backend: opfsBackend,
+  backend: opfsDatabases,
   generation: 0,
   lifecycle: Promise.resolve(),
   lifecycleBusy: 0,
@@ -404,6 +412,17 @@ export const walletStorage = {
   },
 }
 
+/**
+ * The open wallet database as a `DatabaseBackend`. Its commits join the queue `walletStorage`
+ * writes through, so both land in call order.
+ */
+export const opfsBackend: DatabaseBackend = {
+  get: async (key) => openDb().get(key),
+  getMany: async (keys) => openDb().getMany(keys),
+  range: async (prefix, opts) => openDb().range(prefix, opts),
+  apply: async (ops) => enqueue(ops),
+}
+
 /** Reads of other databases in flight, by store generation and key. */
 const otherReads = new Map<string, Promise<string[]>>()
 /** Work on other databases runs one at a time, since each holds the databases it opens. */
@@ -673,5 +692,5 @@ async function applyTestSeed(): Promise<void> {
 }
 
 export function __setWalletDbBackendForTests(backend: WalletDbBackend | undefined): void {
-  store.backend = backend ?? opfsBackend
+  store.backend = backend ?? opfsDatabases
 }

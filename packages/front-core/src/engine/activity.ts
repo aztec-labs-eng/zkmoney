@@ -2,7 +2,8 @@ import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../xmtp/receiverTypes"
-import { decodeRecord, persistentStore, recordPrefix } from "./persistentStore"
+import { kvPersistentStore, recordPrefix } from "./kvPersistentStore"
+import { decodeRecord } from "./persistentStore"
 import type { Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import type { KvStore } from "./kv"
@@ -126,7 +127,7 @@ export function storedActivity(db: {
 }
 
 export function createActivity(deps: ActivityDeps): Activity {
-  const saved = persistentStore<Transaction>(deps.kv, {
+  const saved = kvPersistentStore<Transaction>(deps.kv, {
     ...STORE,
     version: 1,
     migrate: (from, saved, kv) => {

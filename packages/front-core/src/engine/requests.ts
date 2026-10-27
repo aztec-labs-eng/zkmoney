@@ -4,7 +4,7 @@ import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFu
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
-import { persistentStore } from "./persistentStore"
+import { kvPersistentStore } from "./kvPersistentStore"
 import { bestEffort } from "./errors"
 import type { KvStore } from "./kv"
 import { derived, type ReadonlyStore } from "./store"
@@ -208,7 +208,7 @@ function withUnlisted(
 }
 
 export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): Requests {
-  const saved = persistentStore<StoredRequest>(kv, {
+  const saved = kvPersistentStore<StoredRequest>(kv, {
     scope: "acct",
     name: "requests",
     version: 3,
