@@ -195,6 +195,7 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({
   useFreshAddressAvailable: () => state.fresh,
 }))
+vi.mock("../src/features/withdraw/CardTopUpRow", () => ({ CardTopUpRow: () => null }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   getWithdrawalStore: () => ({ list: () => [], onListChanged: () => () => {} }),
 }))

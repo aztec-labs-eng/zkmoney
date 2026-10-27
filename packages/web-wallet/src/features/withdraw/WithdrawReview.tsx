@@ -20,6 +20,7 @@ export function WithdrawReview({
   fee,
   total,
   speed,
+  arrival,
 }: {
   recipient: Address
   walletName?: string
@@ -31,6 +32,8 @@ export function WithdrawReview({
   total: string
   /** The speed choice, where the sheet offers one. */
   speed?: ReactNode
+  /** When the funds should land, where the sheet names it. */
+  arrival?: string
 }) {
   const token = withdrawalReceiveAsset(asset)
   return (
@@ -58,6 +61,11 @@ export function WithdrawReview({
           </DepositFact>
         )}
         {speed}
+        {arrival && (
+          <DepositFact label="Arrives">
+            <b>{arrival}</b>
+          </DepositFact>
+        )}
         <DepositFact label="Withdrawal fee">
           <b>{fee}</b>
         </DepositFact>

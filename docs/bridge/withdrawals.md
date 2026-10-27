@@ -167,6 +167,12 @@ The method step offers "Withdraw to ether.fi" wherever the manifest names the sw
 
 It then runs the balance withdrawal with the receive picker narrowed to USDC and USDT: ether.fi Cash credits only those two on Ethereum, and the card, the sheet and the amount step all say so. A saved ether.fi row picked from the existing-address sheet is narrowed the same way. The recipient screener still runs. Constants and the availability hook live in [`features/withdraw/etherfi.ts`](../../packages/web-wallet/src/features/withdraw/etherfi.ts).
 
+### Card top-up
+
+Once an ether.fi Cash address is saved and the route is offered, the Main account's home card shows a "Top up card" row. It opens the balance withdrawal to the saved address with the receive picker narrowed to USDC and USDT, on the asset the last top-up to that address paid out (USDC when there is none), under the title "Top up card". The amount step offers preset amounts ($25, $50, $100, $250). A preset opens the review at once, so it is enabled only once the recipient screening clears and the amount fits under the step's maximum. The review adds an Arrives row: the ETA of the chosen speed, "Checking…" while the first speed quote is out, and "Up to 40 min" without one. A "Change amount" link goes back to the amount step.
+
+The row then follows the latest burn to the address that is not failed, a paylink claim or a wallet intent. A burn on its way shows its quoted payout. One that landed in the last day shows what arrived. One whose swap cannot deliver says it needs attention and opens the activity. ether.fi offers no read of the Cash balance, so the low-balance reminder is one the user sets on the row: every week, two weeks or month, counted from the later of setting it and the last top-up. A due reminder outlines the row. The reminder lives in the wallet database. The record reading lives in [`features/withdraw/cardTopUp.ts`](../../packages/web-wallet/src/features/withdraw/cardTopUp.ts) and the row in [`CardTopUpRow.tsx`](../../packages/web-wallet/src/features/withdraw/CardTopUpRow.tsx).
+
 ## Enclave co-signature and Portal verification
 
 The user's account authorization and the enclave signature perform different checks. The user authorizes the L2 token burn. The enclave signs the withdrawal effects so the L1 Portal can reject a fabricated or altered release even if someone constructs arbitrary `withdraw` calldata.

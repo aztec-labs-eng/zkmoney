@@ -13,7 +13,13 @@ import {
   withdrawalMaxNet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  AmountChipRow,
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
@@ -40,6 +46,7 @@ import {
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
+import { etaLabel, FASTER_WITHDRAWAL_CHECKING } from "./WithdrawalSpeedPicker"
 import { recordBurnDuration } from "./burnTiming"
 import {
   BALANCE_TIP_BLOCKED_COPY,
@@ -75,6 +82,7 @@ export function WithdrawToWalletModal({
   receiveAssets,
   assetNote,
   recipientIsContract,
+  topUp,
   onClose,
   onDone,
 }: {
@@ -90,6 +98,8 @@ export function WithdrawToWalletModal({
   assetNote?: string
   /** The ETH route pays with a plain transfer, which a contract can reject. */
   recipientIsContract?: boolean
+  /** A card top-up: preset amounts that open the review at once, and the arrival on it. */
+  topUp?: { presets: readonly number[] }
   onClose: () => void
   onDone: () => void
 }) {
@@ -211,6 +221,15 @@ export function WithdrawToWalletModal({
     tipBlocked,
   )
   const { proverTip } = speedOutcome
+  const arrival = !topUp
+    ? undefined
+    : speed.offer
+    ? `${etaLabel(
+        proverTip > 0n ? speed.offer.tippedEtaSeconds : speed.offer.standardEtaSeconds,
+      )} once confirmed`
+    : speed.loading
+    ? FASTER_WITHDRAWAL_CHECKING
+    : "Up to 40 min"
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable =
     (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
@@ -268,6 +287,7 @@ export function WithdrawToWalletModal({
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
+        method: topUp ? "card" : undefined,
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
@@ -286,13 +306,15 @@ export function WithdrawToWalletModal({
     }
   }
 
+  const title = topUp ? "Top up card" : "Withdraw"
+
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
     <Modal
       variant="bare"
-      label="Withdraw"
+      label={title}
       className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
       onClose={dismiss}
     >
@@ -307,7 +329,7 @@ export function WithdrawToWalletModal({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            Withdraw
+            {title}
           </GradientText>
         </>
       )}
@@ -354,6 +376,22 @@ export function WithdrawToWalletModal({
                 />
               </span>
             </label>
+            {topUp && (
+              <AmountChipRow
+                values={[...topUp.presets]}
+                glass={false}
+                selectedValue={Number(amount)}
+                // A preset skips the Review gate, so it waits for what that gate checks.
+                disabledValues={topUp.presets.filter(
+                  (v) => !cleared || maxAmount === undefined || v > Number(maxAmount),
+                )}
+                onSelect={(v) => {
+                  setMaxed(false)
+                  setAmount(String(v))
+                  setPhase("confirm")
+                }}
+              />
+            )}
             {assetNote && <span className="ww-fund__label">{assetNote}</span>}
             <OperationLimits
               operation="withdrawal"
@@ -438,9 +476,24 @@ export function WithdrawToWalletModal({
               fee={feeFigure}
               total={total}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
+              arrival={arrival}
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {/* A preset skips the amount step, where this would otherwise show. */}
+            {topUp && !receiveOption.direct && quote.status === "unavailable" && (
+              <SwapFeeNote state={quote} />
+            )}
+            {topUp && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-withdraw__paste"
+                style={{ alignSelf: "center" }}
+                onClick={() => setPhase("amount")}
+              >
+                Change amount
+              </button>
+            )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <LocalPasskeyHint />

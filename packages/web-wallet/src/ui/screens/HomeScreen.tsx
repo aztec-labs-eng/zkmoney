@@ -61,6 +61,7 @@ import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
+import { CardTopUpRow } from "../../features/withdraw/CardTopUpRow"
 import { useCopy, useLinkSharing } from "../hooks"
 
 /**
@@ -565,6 +566,8 @@ export function HomeScreen() {
         )
       ) : (
         <>
+          {/* An upgrade in progress holds the balance, so nothing can leave it. */}
+          {!frozen && <CardTopUpRow />}
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
           {/* Until the account is upgraded, the upgrade still moves these funds. */}
           {hydrated && lock.state === "released" && (

@@ -394,8 +394,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
-  // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
-  method: enumOf("picker", "existing", "fresh", "etherfi"),
+  // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own); `card`
+  // is the home card's ether.fi top-up, which withdraw_submitted also names.
+  method: enumOf("picker", "existing", "fresh", "etherfi", "card"),
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
   more_keys: BOOL,

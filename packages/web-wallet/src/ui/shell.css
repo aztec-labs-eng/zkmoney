@@ -663,6 +663,13 @@
   border-radius: var(--radius-12);
   box-shadow: 0 0 0 1px #9c04ff;
 }
+.ww-card-top-up {
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-card-top-up[data-due] {
+  box-shadow: 0 0 0 1px #9c04ff;
+}
 .ww-home-txns__empty {
   padding: 16px 0;
   text-align: center;

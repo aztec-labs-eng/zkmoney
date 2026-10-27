@@ -64,6 +64,23 @@ vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
     reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  AmountChipRow: ({
+    values,
+    disabledValues = [],
+    onSelect,
+  }: {
+    values: number[]
+    disabledValues?: number[]
+    onSelect: (v: number) => void
+  }) => (
+    <>
+      {values.map((v) => (
+        <button key={v} disabled={disabledValues.includes(v)} onClick={() => onSelect(v)}>
+          ${v}
+        </button>
+      ))}
+    </>
+  ),
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
@@ -641,5 +658,74 @@ describe("WithdrawToWalletModal", () => {
     })
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  describe("card top-up", () => {
+    const renderTopUp = () =>
+      act(async () => {
+        root.render(
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawToWalletModal
+              key="top-up"
+              recipient={RECIPIENT}
+              walletName="ether.fi Cash"
+              receiveAsset="DAI"
+              topUp={{ presets: [1, 2, 5] }}
+              onClose={onClose}
+              onDone={onDone}
+            />
+          </ScreeningProvider>,
+        )
+      })
+
+    it("offers the presets the balance covers under its own title", async () => {
+      await renderTopUp()
+      expect(container.textContent).toContain("Top up card")
+      expect(button("$1").disabled).toBe(false)
+      expect(button("$2").disabled).toBe(false)
+      // 4.11 less the fee covers $4.01 at most.
+      expect(button("$5").disabled).toBe(true)
+    })
+
+    it("opens the review from a preset with the arrival, and names the top-up when it is sent", async () => {
+      submit.mockResolvedValue({ phase: "l2_mined", rawAmount: "0", tokenDecimals: 18 })
+      await renderTopUp()
+      await click("$2")
+      expect(row("Send")).toBe("$2")
+      expect(row("Arrives")).toBe("Up to 40 min")
+      await click("Change amount")
+      expect(input().value).toBe("2")
+      await click("Review")
+      await clickConfirm()
+      expect(submit.mock.calls[0][2]).toBe("2.1")
+      expect(fireEvent).toHaveBeenCalledWith(
+        "withdraw_submitted",
+        expect.objectContaining({ method: "card" }),
+      )
+    })
+
+    it("names the arrival of the chosen speed", async () => {
+      faster.offer = {
+        proverTip: parseUnits("0.5", 18),
+        standardEtaSeconds: 44 * 60,
+        tippedEtaSeconds: 12 * 60,
+        worstSpeedupSeconds: 30 * 60,
+        measured: true,
+      }
+      await renderTopUp()
+      await click("$2")
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50))
+      })
+      // 0.5 is a quarter of $2, so the choice opens on Standard.
+      expect(row("Arrives")).toBe("About 44 min once confirmed")
+    })
+
+    it("leaves the plain withdrawal without presets or an arrival row", async () => {
+      await type("2")
+      await click("Review")
+      expect(row("Arrives")).toBeUndefined()
+      expect(container.textContent).not.toContain("Change amount")
+    })
   })
 })
