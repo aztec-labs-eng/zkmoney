@@ -41,7 +41,6 @@ jobs:
                   '.github/workflows/ci-reorg-e2e.yml',
                   'packages/front-core/test/e2e/',
                   'packages/front-core/vitest.e2e.config.ts',
-                  'scripts/reorg-l1.mjs',
                 ],
               },
               {

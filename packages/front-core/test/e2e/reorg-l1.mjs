@@ -3,7 +3,7 @@
 // EthCheatCodes.reorg(): pause interval-mining + automine, anvil_rollback(depth), restore.
 // Zero deps on purpose — @aztec/* is not hoisted to the root node_modules.
 //
-// CLI: node scripts/reorg-l1.mjs <depth> [rpcUrl=http://localhost:8545]
+// CLI: node packages/front-core/test/e2e/reorg-l1.mjs <depth> [rpcUrl=http://localhost:8545]
 // Importable: reorgL1(rpcUrl, depth, { holdMining }) — holdMining keeps L1 mining paused
 // after the rollback (the sequencer cannot re-propose) until the returned resume() runs.
 
@@ -90,7 +90,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const depth = Number(process.argv[2])
   const rpcUrl = process.argv[3] ?? "http://localhost:8545"
   if (!Number.isInteger(depth) || depth < 1) {
-    console.error("usage: node scripts/reorg-l1.mjs <depth> [rpcUrl]")
+    console.error("usage: node packages/front-core/test/e2e/reorg-l1.mjs <depth> [rpcUrl]")
     process.exit(1)
   }
   const { tip, newTip } = await reorgL1(rpcUrl, depth)
