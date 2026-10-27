@@ -1,12 +1,13 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
- * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
+ * Routes one decoded payment-request message (`request`, `request-declined` and the recurring
+ * kinds) into `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `requestFulfillmentReconciler` joins it from the on-chain `Transfer.meta`. `process` never
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
 import { plainText } from "@obsidion/core/text"
+import type { RecurringStatus } from "@obsidion/sdk"
 import type { TokenTransaction } from "../types/transactions.js"
 import { hasAddress } from "./tagForwardResolver.js"
 import type {
@@ -15,7 +16,9 @@ import type {
   RequestSenderPolicy,
   RequestStoreWrites,
   RequestTagBindingResolver,
+  SeriesStatusChange,
   StoredRequestView,
+  StoredSeriesView,
 } from "./requestReceiverTypes.js"
 
 export type RequestReceiverLogger = {
@@ -107,6 +110,52 @@ export class RequestReceiver {
           ? { status: "accepted", kind: "request-declined" }
           : { status: "ignored", reason: "no-matching-request" }
       }
+      case "recurring-request": {
+        if (!this.store.addIncomingSeries)
+          return { status: "ignored", reason: "recurring-unsupported" }
+        if (!(await this.admits(content.requesterTag))) {
+          return { status: "ignored", reason: "sender-not-admitted" }
+        }
+        if (this.binding) {
+          const gate = await this.bindingGate(content.requesterTag, senderXmtpAddresses)
+          if (gate) return gate
+        }
+        const { inserted } = await this.store.addIncomingSeries({
+          seriesId: content.seriesId,
+          requesterTag: content.requesterTag,
+          amountAtomic: content.amountAtomic,
+          decimals: content.decimals,
+          tokenAddress: content.token,
+          tokenSymbol: content.tokenSymbol,
+          networkId: content.networkId,
+          note: content.note && plainText(content.note),
+          interval: content.interval,
+          startAt: content.startAt,
+          count: content.count,
+          endsAt: content.endsAt,
+        })
+        return inserted
+          ? { status: "accepted", kind: "recurring-request" }
+          : { status: "duplicate" }
+      }
+      case "recurring-status": {
+        const { findSeriesById, applySeriesStatus } = this.store
+        if (!findSeriesById || !applySeriesStatus) {
+          return { status: "ignored", reason: "recurring-unsupported" }
+        }
+        const series = await findSeriesById(content.seriesId)
+        if (!series) return { status: "ignored", reason: "no-matching-request" }
+        if (this.binding) {
+          const gate = await this.bindingGate(series.contactTag, senderXmtpAddresses)
+          if (gate) return gate
+        }
+        const next = seriesStatusFrom(series.direction, content.status)
+        if (!next) return { status: "ignored", reason: "status-not-allowed" }
+        const { applied } = await applySeriesStatus(content.seriesId, next)
+        return applied
+          ? { status: "accepted", kind: "recurring-status" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
     }
   }
 
@@ -159,6 +208,19 @@ export class RequestReceiver {
     }
     return null
   }
+}
+
+/** The payer answers an outgoing series; only the requester cancels an incoming one. */
+function seriesStatusFrom(
+  direction: StoredSeriesView["direction"],
+  status: RecurringStatus,
+): SeriesStatusChange | null {
+  if (direction === "outgoing") {
+    if (status === "subscribed") return "active"
+    if (status === "declined") return "declined"
+    return null
+  }
+  return status === "cancelled" ? "cancelled" : null
 }
 
 function describeCause(cause: unknown): string {

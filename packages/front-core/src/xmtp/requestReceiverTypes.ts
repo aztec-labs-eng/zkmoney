@@ -2,7 +2,7 @@
  * Types for the payment-request receiver. Pure ports — mounts inject store / binding / verification adapters.
  */
 
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent, RecurringInterval } from "@obsidion/sdk"
 
 /** Store writes the receiver needs. */
 export interface RequestStoreWrites {
@@ -16,6 +16,28 @@ export interface RequestStoreWrites {
   ): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
+  /** Insert an incoming recurring request; absent = recurring requests are ignored. */
+  addIncomingSeries?(input: IncomingRecurringInput): Promise<{ inserted: boolean }>
+  findSeriesById?(seriesId: string): Promise<StoredSeriesView | null>
+  applySeriesStatus?(seriesId: string, status: SeriesStatusChange): Promise<{ applied: boolean }>
+}
+
+/** Series fields the receiver reads to check who may change it. */
+export interface StoredSeriesView {
+  contactTag: string
+  direction: "outgoing" | "incoming"
+}
+
+export type SeriesStatusChange = "active" | "declined" | "cancelled"
+
+/** Fields for an incoming recurring request. */
+export interface IncomingRecurringInput
+  extends Omit<IncomingRequestInput, "requestId" | "expiresAt"> {
+  seriesId: string
+  interval: RecurringInterval
+  startAt: number
+  count?: number
+  endsAt?: number
 }
 
 /** Row fields the receiver reads for bind / verify. */
@@ -82,6 +104,10 @@ export type RequestIgnoreReason =
   | "sender-binding-mismatch"
   /** The sender policy refused the requester. */
   | "sender-not-admitted"
+  /** A recurring-request message with no series store wired. */
+  | "recurring-unsupported"
+  /** A series status the sender's side may not set, such as a payer cancelling. */
+  | "status-not-allowed"
 
 export type RequestDeferReason =
   | "store-write-failure"

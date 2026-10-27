@@ -51,6 +51,10 @@ export interface PaymentRequest {
   sipaPreimage?: SipaLinkPreimage
   /** When the requester last sent the payer a reminder (epoch ms). */
   remindedAt?: number
+  /** The recurring request this row is one period of; `createdAt` is then the period's due time. */
+  seriesId?: string
+  /** 0-based period index within `seriesId`. */
+  periodIndex?: number
 }
 
 interface StoredShape {

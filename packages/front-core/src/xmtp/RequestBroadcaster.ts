@@ -1,10 +1,9 @@
 /**
- * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
+ * Orchestrator for the payment-request lifecycle over XMTP: announce a one-off or recurring request
+ * to a contact, and signal the answers back. (Fulfillment rides the
  * on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
- * follows one pipeline: resolve `canMessage`, build the
+ * Each entry point follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
  * a status so callers pick their own UI policy. No retry, no persistence.
@@ -14,7 +13,14 @@
  * adapter; tests use a hand-rolled fake.
  */
 
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestDeclined,
+  buildRecurringRequest,
+  buildRecurringStatus,
+  type RecurringInterval,
+  type RecurringStatus,
+} from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -49,6 +55,24 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** Inputs to `announceRecurring`, sent by the requester to the payer. */
+export interface AnnounceRecurringInput
+  extends Omit<AnnounceRequestInput, "requestId" | "expiresAt"> {
+  seriesId: string
+  interval: RecurringInterval
+  startAt: number
+  count?: number
+  endsAt?: number
+}
+
+/** Inputs to `signalRecurringStatus`, sent by either side. */
+export interface SignalRecurringStatusInput {
+  recipientXmtpAddress: string | null | undefined
+  seriesId: string
+  networkId: string
+  status: RecurringStatus
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
@@ -73,6 +97,16 @@ export class RequestBroadcaster {
         networkId: input.networkId,
       }),
     )
+  }
+
+  async announceRecurring(input: AnnounceRecurringInput): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildRecurringRequest(args))
+  }
+
+  async signalRecurringStatus(input: SignalRecurringStatusInput): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildRecurringStatus(args))
   }
 
   /**

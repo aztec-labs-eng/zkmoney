@@ -44,3 +44,9 @@ export {
   CONTACT_ADDED_PRODUCER_ID,
   contactAddedNotificationInput,
 } from "./contactAddedNotification"
+export {
+  RECURRING_REQUEST_PRODUCER_ID,
+  recurringPeriodDueNotificationInput,
+  recurringRequestReceivedNotificationInput,
+  type RecurringRequestNotificationTarget,
+} from "./recurringRequestNotifications"

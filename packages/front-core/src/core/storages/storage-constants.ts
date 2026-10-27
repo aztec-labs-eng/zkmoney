@@ -6,6 +6,7 @@ export const PENDING_CONNECT_BACK_STORAGE_KEY = "obsidion_pending_connect_backs"
 export const NAME_CLAIM_STORAGE_KEY = "obsidion_name_claims"
 export const BACKUP_ROTATION_STORAGE_KEY = "obsidion_backup_rotation"
 export const REQUEST_STORAGE_KEY = "obsidion.payment-requests.v1"
+export const RECURRING_REQUEST_STORAGE_KEY = "obsidion.recurring-requests.v1"
 
 /**
  * Default local prune horizon (7 days). Bounds how long after minting a code a

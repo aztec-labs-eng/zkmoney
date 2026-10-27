@@ -116,3 +116,54 @@ describe("RequestBroadcaster.signalDeclined", () => {
     expect(fake.sendRequestCalls[0].content.kind).toBe("request-declined")
   })
 })
+
+describe("RequestBroadcaster recurring", () => {
+  it("announces a recurring request and signals its status", async () => {
+    const fake = new FakeXmtpSender()
+    const broadcaster = new RequestBroadcaster(fake)
+    const sent = await broadcaster.announceRecurring({
+      recipientXmtpAddress: PEER,
+      seriesId: REQ,
+      requesterTag: "alice",
+      amountAtomic: 1000000n,
+      token,
+      networkId: "aztec-sandbox",
+      interval: { unit: "month", every: 1 },
+      startAt: 1,
+      count: 3,
+    })
+    expect(sent.status).toBe("sent")
+    expect(fake.sendRequestCalls[0].content).toMatchObject({
+      kind: "recurring-request",
+      seriesId: REQ,
+      amountAtomic: "1000000",
+      count: 3,
+    })
+    await broadcaster.signalRecurringStatus({
+      recipientXmtpAddress: PEER,
+      seriesId: REQ,
+      networkId: "aztec-sandbox",
+      status: "subscribed",
+    })
+    expect(fake.sendRequestCalls[1].content).toEqual({
+      kind: "recurring-status",
+      seriesId: REQ,
+      networkId: "aztec-sandbox",
+      status: "subscribed",
+    })
+  })
+
+  it("reports a zero recurring amount as failed, not a throw", async () => {
+    const result = await new RequestBroadcaster(new FakeXmtpSender()).announceRecurring({
+      recipientXmtpAddress: PEER,
+      seriesId: REQ,
+      requesterTag: "alice",
+      amountAtomic: "0",
+      token,
+      networkId: "aztec-sandbox",
+      interval: { unit: "week", every: 1 },
+      startAt: 1,
+    })
+    expect(result.status).toBe("failed")
+  })
+})
