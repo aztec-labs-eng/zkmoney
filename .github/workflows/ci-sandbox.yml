@@ -685,11 +685,10 @@ jobs:
       # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
       # the tree restores the signal and the outputs together.
       #
-      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
-      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
-      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
-      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
-      # when the vendor pin moves.
+      # A cache only — on a miss, sandbox-up builds both under its deploys. This workflow cannot start them
+      # sooner: they need vendor/oxide/.../l1-contracts/src/abis, which `Build @obsidion dist chain`
+      # generates, and must finish before the launcher's own run.sh runs. A miss only happens when the
+      # vendor pin moves.
       # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
       # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
       # reuse it ("state database deployment mismatch").
@@ -714,10 +713,12 @@ jobs:
           path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
-      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles four vendored L2
-      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
-      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
-      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # sandbox-up's @oxide/noir-contracts.js materialization compiles oxide's two test contracts, copies the token
+      # and Broadcaster from the contract artifacts downloaded above, and codegens all four contracts' bindings into
+      # artifacts/, src/, dest/ and codegenCache.json. Its stamp, dest/.vendor-sha, also covers the two copied
+      # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
+      # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
+      # deploy.
       # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
       # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
