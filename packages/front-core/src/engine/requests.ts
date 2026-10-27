@@ -4,7 +4,7 @@ import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFu
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
-import { persistentStore } from "./persistentStore"
+import { encodeRecord, persistentStore } from "./persistentStore"
 import { bestEffort } from "./errors"
 import type { KvStore } from "./kv"
 import { derived, type ReadonlyStore } from "./store"
@@ -84,6 +84,12 @@ export interface Requests {
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   remove(id: string): Promise<void>
+  /** Saved rows the account's other installations do not hold as they are now. */
+  unsynced(): StoredRequest[]
+  /** Records that the account's other installations hold these rows as they are now. */
+  markSynced(rows: readonly StoredRequest[]): Promise<void>
+  /** Merges rows another installation of the account sent; each row saves with its sync mark. */
+  merge(rows: readonly StoredRequest[]): Promise<void>
 }
 
 type SipaEvidence = Pick<
@@ -140,6 +146,54 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  /** Another installation of the account sent its copy of the row. */
+  | { type: "sync"; row: StoredRequest }
+
+const STATUS_RANK: Record<StoredStatus, number> = { pending: 0, cancelled: 1, declined: 2, paid: 3 }
+
+/**
+ * The higher status, the later reminder and the set-once fields win; the rest stays. The result
+ * does not depend on the order copies arrive in, so every installation ends with the same row. A
+ * cancel on one device and a decline on another settle on declined.
+ */
+function syncedRow(row: StoredRequest, other: StoredRequest): StoredRequest {
+  let next = row
+  const lowerHash =
+    other.status === "paid" &&
+    row.status === "paid" &&
+    other.fulfillmentTxHash !== undefined &&
+    (row.fulfillmentTxHash === undefined || other.fulfillmentTxHash < row.fulfillmentTxHash)
+  if (STATUS_RANK[other.status] > STATUS_RANK[row.status] || lowerHash) {
+    const rest = { ...row }
+    delete rest.fulfillmentTxHash
+    next = { ...rest, status: other.status }
+    if (other.status === "paid" && other.fulfillmentTxHash) {
+      next.fulfillmentTxHash = other.fulfillmentTxHash
+    }
+  }
+  if ((other.remindedAt ?? -1) > (next.remindedAt ?? -1)) {
+    next = { ...next, remindedAt: other.remindedAt }
+  }
+  if (other.payerApproved && !next.payerApproved) next = { ...next, payerApproved: true }
+  if (other.unlisted && !next.unlisted) next = { ...next, unlisted: true }
+  if (other.shortLink && (!next.shortLink || other.shortLink < next.shortLink)) {
+    next = { ...next, shortLink: other.shortLink }
+  }
+  return next
+}
+
+/** Key-order-independent, so equal rows compare equal whatever wrote them. */
+function syncMark(row: StoredRequest): string {
+  const sorted = (value: unknown): unknown =>
+    value === null || typeof value !== "object" || Array.isArray(value)
+      ? value
+      : Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([k, v]) => [k, sorted(v)]),
+        )
+  return encodeRecord(sorted(row))
+}
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
@@ -152,6 +206,10 @@ export function requestTransition(
   event: RequestEvent,
   resolved: RequestStatus,
 ): StoredRequest | undefined {
+  if (event.type === "sync") {
+    const next = syncedRow(row, event.row)
+    return next === row ? undefined : next
+  }
   if (event.type === "shortLink") return { ...row, shortLink: event.shortLink }
   if (event.type === "payerApproved") {
     return resolved === "fulfilled" && !row.payerApproved
@@ -226,6 +284,8 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
       return { records: withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])) }
     },
   })
+  // What the account's other installations hold of each row, as its `syncMark`.
+  const synced = persistentStore<string>(kv, { scope: "acct", name: "requestsSynced", version: 1 })
   const { latest } = saved
   const list = derived([saved], (map) =>
     [...map.values()].sort((a, b) => a.createdAt - b.createdAt),
@@ -260,6 +320,23 @@ export function createRequests({ kv, payments, legacyUnlisted }: RequestsDeps): 
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     remove: (id) => kv.batch(() => saved.remove(id)),
+    unsynced: () =>
+      [...saved.get().values()].filter((row) => synced.get().get(row.id) !== syncMark(row)),
+    markSynced: (rows) => kv.batch(() => rows.forEach((row) => synced.put(row.id, syncMark(row)))),
+    async merge(rows) {
+      await Promise.all([saved.ready, synced.ready])
+      await kv.batch(() => {
+        for (const row of rows) {
+          const current = latest(row.id)
+          const next = current ? requestTransition(current, { type: "sync", row }, "pending") : row
+          if (next) saved.put(row.id, next)
+          // A row that kept state the copy lacks stays unsynced, so this installation sends it.
+          const mark = syncMark(row)
+          const stored = next ?? current
+          if (stored && syncMark(stored) === mark) synced.put(row.id, mark)
+        }
+      })
+    },
   }
 }
 

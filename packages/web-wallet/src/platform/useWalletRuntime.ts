@@ -10,6 +10,7 @@ import {
   createWalletSyncSource,
   getActiveNetworkId,
   oldVersionWithdrawalTask,
+  requestSyncTask,
   startRuntime,
   useAccountContext,
   useAssetContext,
@@ -36,6 +37,7 @@ import { oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
 import { useSession } from "./session"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
+import { getXmtpSender } from "./xmtp/xmtpLifecycle"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -48,15 +50,16 @@ const documentVisible: ReadonlyStore<boolean> = {
 /**
  * Runs the wallet's background tasks while the account is unlocked over a ready PXE: the transfer
  * scan, the rescan of Main's withdrawals (Savings' are rebuilt with its moves), the Savings lookup,
- * old-version withdrawals' refund checks and the one-shot import of the activity this browser kept
- * for the account on retired rollups. They stop on lock or teardown.
+ * old-version withdrawals' refund checks, the one-shot import of the activity this browser kept
+ * for the account on retired rollups, and the copy of payment requests to the account's other
+ * devices. They stop on lock or teardown.
  */
 export function useWalletRuntime(enabled: boolean): void {
   const { tokenService } = useAssetContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, kv } = useSession()
+  const { activity, kv, requests } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -146,6 +149,7 @@ export function useWalletRuntime(enabled: boolean): void {
           settle: (id) =>
             settleOldVersionWithdrawal(id, (hash) => broadcastState(obsidionWallet, hash)),
         }),
+        requestSyncTask({ requests, sender: getXmtpSender }),
       ],
       {
         kv,
@@ -166,5 +170,6 @@ export function useWalletRuntime(enabled: boolean): void {
     contractService,
     activity,
     kv,
+    requests,
   ])
 }

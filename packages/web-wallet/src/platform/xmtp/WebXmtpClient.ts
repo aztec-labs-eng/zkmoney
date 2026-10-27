@@ -26,6 +26,7 @@ import {
   type Conversation,
   type DecodedMessage,
   type Dm,
+  type Group,
   type Identifier,
   type Installation,
   type Signer,
@@ -42,8 +43,17 @@ import {
   type InboxMessage,
   type XmtpClientManagerLike,
 } from "@obsidion/front-core"
-import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
-import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
+import {
+  buildConnectBack,
+  type AztecPaymentRequestContent,
+  type RequestSyncContent,
+} from "@obsidion/sdk"
+import {
+  webConnectBackCodec,
+  webPaymentRequestCodec,
+  webRequestSyncCodec,
+  webXmtpCodecs,
+} from "./codecs"
 
 /** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -70,6 +80,9 @@ const XMTP_ABANDONED = "xmtp cold start abandoned"
 function revokedAtStorageKey(inboxId: string): string {
   return `xmtp.v2.revokedAt.${inboxId}`
 }
+
+/** Names the account's self-group, the one conversation that holds only its own inbox. */
+export const REQUEST_SYNC_GROUP_NAME = "zk.money request sync"
 
 // Driver's receive set: allowed + unknown, denied excluded.
 const RECEIVE_CONSENT_STATES = [ConsentState.Allowed, ConsentState.Unknown]
@@ -338,6 +351,10 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
     return this.client.installationId ?? null
   }
 
+  get inboxId(): string | null {
+    return this.client.inboxId ?? null
+  }
+
   async listConversations(): Promise<InboxConversation[]> {
     await this.client.conversations.sync()
     const list = await this.client.conversations.list()
@@ -432,6 +449,44 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
       buildConnectBack({ version: content.version, uuid: content.uuid, tag: content.tag }),
     )
     return { ok: true }
+  }
+
+  /** Post request records to the self-group, so the account's other installations receive them. */
+  async sendRequestSync(content: RequestSyncContent): Promise<string> {
+    const group = await this.requestSyncGroup()
+    const encoded = webRequestSyncCodec.encode(content)
+    return group.send(encoded as Parameters<typeof group.send>[0], {
+      shouldPush: webRequestSyncCodec.shouldPush(content),
+    })
+  }
+
+  private selfGroup: Promise<Group<unknown>> | null = null
+
+  /**
+   * The oldest named group whose only member is this inbox, created when none exists. Two devices
+   * that create one at the same time each end up posting to the older one after the next sync.
+   * Receivers read every conversation, so nothing posted to the newer group is lost.
+   */
+  private requestSyncGroup(): Promise<Group<unknown>> {
+    this.selfGroup ??= this.findOrCreateSelfGroup().catch((err) => {
+      this.selfGroup = null
+      throw err
+    })
+    return this.selfGroup
+  }
+
+  private async findOrCreateSelfGroup(): Promise<Group<unknown>> {
+    const own = this.client.inboxId
+    if (!own) throw new Error("xmtp client has no inbox id")
+    await this.client.conversations.sync()
+    const named = (await this.client.conversations.listGroups())
+      .filter((group) => group.name === REQUEST_SYNC_GROUP_NAME)
+      .sort((a, b) => ((a.createdAtNs ?? 0n) < (b.createdAtNs ?? 0n) ? -1 : 1))
+    for (const group of named) {
+      const members = await group.members()
+      if (members.length === 1 && members[0].inboxId === own) return group
+    }
+    return this.client.conversations.createGroup([], { groupName: REQUEST_SYNC_GROUP_NAME })
   }
 
   /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.
@@ -531,6 +586,7 @@ function wrapMessage(message: DecodedMessage<unknown>): InboxMessage {
     contentTypeId: `${t.authorityId}/${t.typeId}:${t.versionMajor}.${t.versionMinor}`,
     content: () => message.content,
     topic: message.conversationId,
+    senderInboxId: message.senderInboxId,
   }
 }
 

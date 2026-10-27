@@ -17,6 +17,7 @@ import {
   IssuedConnectStorage,
   PendingConnectBackStorage,
   RequestReceiver,
+  RequestSync,
   XmtpInboxReceiverDriver,
   createClaimedTagVerifier,
   flushPendingConnectBacks,
@@ -152,6 +153,8 @@ async function mountReceivePipeline(
     xmtp: client,
     connectBackReceiver,
     requestReceiver,
+    // Only this account's own installations write its requests.
+    requestSyncReceiver: new RequestSync(session().requests, () => client.inboxId, receiverLogger),
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()

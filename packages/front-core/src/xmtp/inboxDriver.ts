@@ -44,6 +44,7 @@ import { type AztecPaymentRequestContent } from "@obsidion/sdk"
 import type { IStorageAdapter } from "../core/storages/adapter"
 import type { ConnectBackStatus } from "./ConnectBackReceiver"
 import type { RequestReceiveStatus } from "./requestReceiverTypes"
+import type { RequestSyncReceiveInput, RequestSyncStatus } from "./RequestSync"
 import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 
 /**
@@ -70,6 +71,11 @@ export interface RequestReceiverLike {
     content: AztecPaymentRequestContent
     senderXmtpAddresses: string[]
   }): Promise<RequestReceiveStatus>
+}
+
+/** Structural surface the driver consumes from `RequestSync`. */
+export interface RequestSyncReceiverLike {
+  process(input: RequestSyncReceiveInput): Promise<RequestSyncStatus>
 }
 
 const POLL_INTERVAL_MS = 5_000
@@ -115,6 +121,8 @@ const CONNECT_BACK_TYPE_ID = "obsidion.xyz/connect-back:1.0"
 // Payment-request messages are cheap (a local storage write, no PXE call), so
 // they share the connect-back per-cycle budget.
 const PAYMENT_REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
+// Mirrors `RequestSyncContentTypeId` from `@obsidion/sdk`. Shares the same budget.
+const REQUEST_SYNC_TYPE_ID = "obsidion.xyz/request-sync:1.0"
 
 export interface CurrentAccountInfo {
   tag: string
@@ -155,6 +163,11 @@ export interface XmtpInboxReceiverDriverOptions {
    * processing).
    */
   requestReceiver?: RequestReceiverLike
+  /**
+   * Request-record sync between this account's installations. Optional — when omitted,
+   * request-sync messages are skipped like any other unhandled content.
+   */
+  requestSyncReceiver?: RequestSyncReceiverLike
   /**
    * This device's own XMTP (Ethereum-format) address, used to ignore
    * self-sent connect-backs. Optional; the receiver degrades gracefully when
@@ -1053,6 +1066,41 @@ export class XmtpInboxReceiverDriver {
         }
 
         // accepted | duplicate | ignored: terminal for this message; advance.
+        advancedTo = sentNs
+        continue
+      }
+
+      if (msg.contentTypeId === REQUEST_SYNC_TYPE_ID && this.opts.requestSyncReceiver) {
+        if (connectBackBudgetRemaining === 0) {
+          this.state.cursors[convId] = advancedTo
+          return { connectBackBudgetRemaining: 0, exhaustedMidConversation: true }
+        }
+        let syncContent: RequestSyncReceiveInput["content"] | undefined
+        try {
+          syncContent = msg.content() as RequestSyncReceiveInput["content"] | undefined
+        } catch (err) {
+          this.warn("decoding request-sync failed", { convId, msgId: msg.id, err })
+        }
+        if (!syncContent?.requests) {
+          advancedTo = sentNs
+          continue
+        }
+        connectBackBudgetRemaining -= 1
+        let syncResult: RequestSyncStatus
+        try {
+          syncResult = await this.opts.requestSyncReceiver.process({
+            content: syncContent,
+            senderInboxId: msg.senderInboxId,
+          })
+        } catch (err) {
+          this.warn("requestSyncReceiver.process threw", { convId, msgId: msg.id, err })
+          this.state.cursors[convId] = advancedTo
+          return { connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+        if (syncResult.status === "deferred") {
+          this.state.cursors[convId] = advancedTo
+          return { connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
         advancedTo = sentNs
         continue
       }

@@ -5,6 +5,7 @@ import {
   type ConnectBackReceiverLike,
   type CurrentAccountInfo,
   type RequestReceiverLike,
+  type RequestSyncReceiverLike,
 } from "../../src/xmtp/inboxDriver"
 import type { XmtpClientManagerLike } from "../../src/xmtp/types"
 import type { ConnectBackStatus } from "../../src/xmtp/ConnectBackReceiver"
@@ -14,6 +15,7 @@ import type { IStorageAdapter } from "../../src/core/storages/adapter"
 const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
+const REQUEST_SYNC_TYPE = "obsidion.xyz/request-sync:1.0"
 // The retired transfer lane's content type — now just another unknown content id.
 const LEGACY_TRANSFER_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 
@@ -38,6 +40,7 @@ interface FakeMessage {
   sentNs: number | bigint
   contentTypeId: string
   contentValue: any
+  senderInboxId?: string
 }
 
 interface FakeConversation {
@@ -187,6 +190,7 @@ function toSdkMessage(m: FakeMessage): any {
     sentNs: m.sentNs,
     contentTypeId: m.contentTypeId,
     content: () => m.contentValue,
+    senderInboxId: m.senderInboxId,
   }
 }
 
@@ -200,6 +204,7 @@ function buildDriver(opts: {
   xmtp: XmtpClientManagerLike
   requestReceiver?: RequestReceiverLike
   connectBackReceiver?: ConnectBackReceiverLike
+  requestSyncReceiver?: RequestSyncReceiverLike
   ownXmtpAddress?: string | null
   currentAccount?: () => Promise<CurrentAccountInfo | null>
   storage?: IStorageAdapter
@@ -210,6 +215,7 @@ function buildDriver(opts: {
     xmtp: opts.xmtp,
     requestReceiver: opts.requestReceiver,
     connectBackReceiver: opts.connectBackReceiver,
+    requestSyncReceiver: opts.requestSyncReceiver,
     ownXmtpAddress: opts.ownXmtpAddress,
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
     asyncStorage: opts.storage ?? new InMemoryStorage(),
@@ -1565,5 +1571,49 @@ describe("payment-request dispatch", () => {
     // cursor instead of re-hitting the message (not wedged).
     expect(processed).toBe(0)
     expect(warns.filter((w) => w.includes("undecodable payment-request content")).length).toBe(1)
+  })
+
+  describe("request-sync dispatch", () => {
+    const syncMsg = (id: string, sentNs: number): FakeMessage => ({
+      id,
+      sentNs,
+      contentTypeId: REQUEST_SYNC_TYPE,
+      contentValue: { version: 1, requests: [{ id }] },
+      senderInboxId: "inbox-self",
+    })
+
+    it("routes request-sync with the sender inbox and holds the cursor on deferred", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "self", messages: [syncMsg("s1", 100), syncMsg("s2", 200)] }],
+      })
+      const process = vi
+        .fn<RequestSyncReceiverLike["process"]>()
+        .mockResolvedValueOnce({ status: "accepted", merged: 1 })
+        .mockResolvedValueOnce({ status: "deferred", reason: "store-write-failure" })
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({ xmtp, requestSyncReceiver: { process }, storage })
+
+      await driver.pollOnce()
+
+      expect(process).toHaveBeenNthCalledWith(1, {
+        content: { version: 1, requests: [{ id: "s1" }] },
+        senderInboxId: "inbox-self",
+      })
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.self).toBe(100)
+    })
+
+    it("skips request-sync like unknown content when no receiver is wired", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "self", messages: [syncMsg("s1", 100)] }],
+      })
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({ xmtp, storage })
+
+      await driver.pollOnce()
+
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.self).toBe(100)
+    })
   })
 })

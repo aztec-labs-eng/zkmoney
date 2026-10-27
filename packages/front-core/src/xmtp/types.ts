@@ -56,6 +56,8 @@ export interface InboxMessage {
   contentTypeId: string
   content(): unknown
   topic?: string
+  /** The authenticated sender's inbox; absent when the transport cannot say. */
+  senderInboxId?: string
 }
 
 /**

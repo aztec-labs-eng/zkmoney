@@ -56,7 +56,8 @@ export const subscribeXmtpInboxState = inboxState.subscribe
 // local write (delivery is best-effort).
 
 /** The leader client's send surface: requests, plus the connect-back a /connect confirm sends. */
-export type LiveXmtpSender = IXmtpSender & Pick<WebXmtpClient, "sendConnectBack">
+export type LiveXmtpSender = IXmtpSender &
+  Pick<WebXmtpClient, "sendConnectBack" | "sendRequestSync">
 
 let xmtpSender: LiveXmtpSender | null = null
 

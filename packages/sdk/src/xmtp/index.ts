@@ -14,6 +14,15 @@ export {
 } from "./AztecPaymentRequestCodec.js"
 
 export {
+  RequestSyncCodec,
+  RequestSyncContentSchema,
+  RequestSyncContentTypeId,
+  REQUEST_SYNC_MAX_ROWS,
+  REQUEST_SYNC_VERSION,
+  type RequestSyncContent,
+} from "./RequestSyncCodec.js"
+
+export {
   CodecDecodeError,
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
