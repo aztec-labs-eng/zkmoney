@@ -84,6 +84,7 @@ import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
 } from "../src/features/backupPasskey/backupRotationStore"
+import { getRotationDriver } from "../src/features/backupPasskey/rotationDrive"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import {
   OWNER,
@@ -149,6 +150,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  getRotationDriver().stop()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -166,6 +168,12 @@ describe("the Passkeys modal with the backup flag off", () => {
 
   it("shows a funded rotation and keeps driving it, with no new entry", async () => {
     await getBackupRotationStore().put(FUNDED())
+    // The wallet's mount starts the session's driver whatever the flag; it does the driving.
+    getRotationDriver().start({
+      store: getBackupRotationStore(),
+      deps: async () => flow.deps,
+      owns: () => true,
+    })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
