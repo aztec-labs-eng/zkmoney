@@ -21,8 +21,17 @@ vi.mock("../src/config/env", () => ({
 
 const record = pendingRecord({ l1ChainId: 31337 })
 
-const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+// The session's watchers keep the withdrawals loaded: a stage is known once they land.
+let unwatch = () => {}
+beforeEach(async () => {
+  const { withdrawals } = openSession(activeAccount())
+  unwatch = withdrawals.list.subscribe(() => {})
+  await withdrawals.all()
+})
+afterEach(() => unwatch())
 afterEach(closeSession)
 
 beforeEach(async () => {
@@ -32,6 +41,17 @@ beforeEach(async () => {
 })
 
 describe("openRegistration", () => {
+  it("reads no stage owed until the withdrawals load: a ticket's burn may fund it", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record)
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    unwatch()
+    closeSession()
+    openSession(activeAccount())
+    expect(openRegistration()?.stage).toBeUndefined()
+    const burns = await session().withdrawals.all()
+    expect(openRegistration(burns)?.stage).toBe("reserved")
+  })
+
   it("speaks only for the tag the active wallet still presents as pending", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, record)
     expect(openRegistration()).toBeNull()
