@@ -67,14 +67,11 @@ import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
  * contacts and interleave two accounts' history. Scoped to the keys the wallet itself writes.
  */
-function resetWalletStorage(): void {
+async function resetWalletStorage(): Promise<void> {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
-  for (const key of walletStorage.keys()) {
-    if (key.startsWith(WEB_STORAGE_PREFIX) || key.startsWith("webwallet.")) {
-      walletStorage.removeItem(key)
-    }
-  }
+  await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
+  await walletStorage.commitRemoveUnder("webwallet.")
   // A hidden-balance pref left behind would blank the seeded figure.
   deviceStorage.removeItem("webwallet.hide-balances")
 }
@@ -217,7 +214,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
-  resetWalletStorage()
+  await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   openSession(activeAccount())

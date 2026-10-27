@@ -5,7 +5,7 @@ import {
   WebStorageAdapter,
   holdsAccountRecords,
 } from "../src/platform/storage/WebStorageAdapter"
-import { walletStorage } from "../src/platform/storage/walletStorage"
+import { opfsBackend, walletStorage } from "../src/platform/storage/walletStorage"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -42,6 +42,23 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem("b")).toBe("2")
     await adapter.clear()
     expect(await adapter.getItem("b")).toBeNull()
+  })
+
+  it("clear() removes a store record whose write was queued before it", async () => {
+    await bind("ab12")
+    const key = `${WEB_STORAGE_PREFIX}ab12.acct/requests/r1`
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => (land = resolve))
+    testWalletDbs().onApply = async (_version, ops) => {
+      if (ops.some(([k, value]) => k === key && value !== null)) await landed
+    }
+    const written = opfsBackend.apply([[key, "{}"]])
+    const cleared = adapter.clear()
+    // The clear has listed what it can before the write lands.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    land()
+    await Promise.all([written, cleared])
+    expect(await opfsBackend.get(key)).toBeUndefined()
   })
 
   it("namespaces its keys and clear() leaves foreign keys alone", async () => {
@@ -98,13 +115,13 @@ describe("WebStorageAdapter", () => {
     it("finds a key written under that account", async () => {
       await bind(ID)
       await adapter.setItem("obsidion_contacts", "A")
-      expect(holdsAccountRecords(ID)).toBe(true)
+      expect(await holdsAccountRecords(ID)).toBe(true)
     })
 
     it("ignores another account's keys", async () => {
       await bind("cd".repeat(32))
       await adapter.setItem("obsidion_contacts", "C")
-      expect(holdsAccountRecords(ID)).toBe(false)
+      expect(await holdsAccountRecords(ID)).toBe(false)
     })
 
     it("ignores shared keys and keys written with no account", async () => {
@@ -113,21 +130,39 @@ describe("WebStorageAdapter", () => {
       await adapter.setItem("obsidion_config:analyticsAsked", "true")
       await bind(null)
       await adapter.setItem("obsidion_withdrawals", "{}")
-      expect(holdsAccountRecords(ID)).toBe(false)
+      expect(await holdsAccountRecords(ID)).toBe(false)
     })
 
     it("ignores the same account's records under another rollup", async () => {
       testWalletDbs().db("other").state.set(`${WEB_STORAGE_PREFIX}${ID}.obsidion_contacts`, "A")
-      expect(holdsAccountRecords(ID)).toBe(false)
+      expect(await holdsAccountRecords(ID)).toBe(false)
     })
 
-    it("ignores an id that only starts the same way", () => {
+    it("finds a persistent store's record under that account", async () => {
+      await opfsBackend.apply([[`${WEB_STORAGE_PREFIX}${ID}.acct/requests/r1`, "{}"]])
+      expect(await holdsAccountRecords(ID)).toBe(true)
+    })
+
+    it("finds a store record whose write was queued before the check", async () => {
+      await bind(ID)
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async () => landed
+      const written = opfsBackend.apply([[`${WEB_STORAGE_PREFIX}${ID}.acct/requests/r1`, "{}"]])
+      const holds = holdsAccountRecords(ID)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      land()
+      await written
+      expect(await holds).toBe(true)
+    })
+
+    it("ignores an id that only starts the same way", async () => {
       walletStorage.setItem(`${WEB_STORAGE_PREFIX}${ID}0.obsidion_contacts`, "A")
-      expect(holdsAccountRecords(ID)).toBe(false)
+      expect(await holdsAccountRecords(ID)).toBe(false)
     })
 
-    it("answers no for empty storage", () => {
-      expect(holdsAccountRecords(ID)).toBe(false)
+    it("answers no for empty storage", async () => {
+      expect(await holdsAccountRecords(ID)).toBe(false)
     })
   })
 })

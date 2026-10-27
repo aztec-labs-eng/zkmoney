@@ -58,6 +58,24 @@ describe("opfsBackend", () => {
     expect(await opfsBackend.get("acct/x/1")).toBe("2")
   })
 
+  it("keeps the accounts' persistent stores out of walletStorage's copy", async () => {
+    const key = "obsidion.ab12.acct/withdrawals/1"
+    await closeWalletStore()
+    testWalletDbs().stored.delete(VERSION)
+    await reopen()
+    await opfsBackend.apply([
+      [key, "w"],
+      ["obsidion.acct/requests/1", "r"],
+    ])
+    await walletStorage.commitItem("obsidion.ab12.contacts", "c")
+    expect(walletStorage.getItem(key)).toBeNull()
+    expect(walletStorage.keys()).toEqual(["obsidion.ab12.contacts"])
+    await reopen()
+    expect(walletStorage.getItem(key)).toBeNull()
+    expect(walletStorage.keys()).toEqual(["obsidion.ab12.contacts"])
+    expect(await opfsBackend.get(key)).toBe("w")
+  })
+
   it("rejects while the wallet database is closed", async () => {
     await closeWalletStore()
     await expect(opfsBackend.get("a")).rejects.toThrow(/closed/)

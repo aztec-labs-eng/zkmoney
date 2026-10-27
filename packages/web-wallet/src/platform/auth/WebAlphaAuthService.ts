@@ -1340,7 +1340,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
       const held = getActiveStorageId()
       const replaced = readSessionTuple()
       // Read before anything is written under the new account, which the sign-in does right after.
-      const leavesStale = held !== storageId && (held !== null || holdsAccountRecords(storageId))
+      const leavesStale =
+        held !== storageId && (held !== null || (await holdsAccountRecords(storageId)))
       // Pointers and cache as one transaction: a rejection leaves the stored session as it was.
       // Restores stand down until this settles, cleanup included.
       this.sessionWrites++
