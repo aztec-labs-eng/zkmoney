@@ -50,6 +50,7 @@ it("makes the loaded Savings position available to the upgrade dialog", async ()
     TransferScannerMount: Empty,
     SipaDepositsMount: Empty,
     WebSavingsProvider: Savings,
+    WebSwapsProvider: Wrapper,
     Outlet: Empty,
     MigrationDetectionMount: Upgrade,
     CutoverLogoutMount: Empty,

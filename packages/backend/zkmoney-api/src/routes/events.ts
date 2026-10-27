@@ -246,6 +246,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "reregister_check",
     // A Savings move's burn, from the Move sheet.
     "savings:move",
+    // A swap's burn, from the Swap sheet.
+    "swap",
     "unlock_access",
     // Opening the upgrade dialog.
     "upgrade:open",

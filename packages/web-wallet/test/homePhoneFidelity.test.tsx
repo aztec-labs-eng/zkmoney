@@ -139,6 +139,9 @@ vi.mock("../src/features/invite/useInvite", () => ({
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
+// The Swap sheet has its own suite; Home here runs on a deployment without swaps.
+vi.mock("../src/features/swaps/SwapsProvider", () => ({ useSwaps: () => null }))
+vi.mock("../src/features/swaps/SwapSheet", () => ({ SwapSheet: () => null }))
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({
   MoveFundsSheet: () => <div data-testid="move-sheet" />,
 }))
