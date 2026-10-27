@@ -32,6 +32,12 @@ describe("stringifyScrubbed", () => {
     expect(JSON.parse(line).body).toContain("rpc.example")
   })
 
+  test("writes a bigint as its decimal string", () => {
+    expect(JSON.parse(stringifyScrubbed({ amountAtomic: 1_500_000n }))).toEqual({
+      amountAtomic: "1500000",
+    })
+  })
+
   test("leaves non-string leaves alone", () => {
     expect(JSON.parse(stringifyScrubbed({ n: 1, b: true, nil: null }))).toEqual({
       n: 1,

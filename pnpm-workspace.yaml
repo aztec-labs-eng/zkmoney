@@ -25,6 +25,7 @@ packages:
   - packages/desktop-download-web
   - packages/design-system
   - packages/e2e-harness
+  - packages/lint-config
   # Operator and developer tooling: the contract deployer and the local sandbox environment.
   - packages/tooling/*
   # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state

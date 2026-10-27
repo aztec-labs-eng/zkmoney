@@ -41,9 +41,10 @@ import { usdFigure } from "../format"
 import { useL2TxUrl } from "../useL2TxUrl"
 import {
   creatorLinkAction,
+  getActiveNetworkId,
   isOtherRollupLink,
   type CreatorLinkAction,
-} from "../../features/paylink/creatorLinkActions"
+} from "@obsidion/front-core"
 import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -152,7 +153,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
-        retired: isOtherRollupLink(row.paylinkRow),
+        retired: isOtherRollupLink(row.paylinkRow, getActiveNetworkId()),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined

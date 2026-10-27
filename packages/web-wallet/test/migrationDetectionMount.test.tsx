@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import { startTabBoundOperation } from "./support/operations"
@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
-  balance: { walletBalance: "0.00", balanceKnown: true },
+  balance: { main: 0n, known: true },
   savings: { position: null as { value: bigint } | null },
   registrations: [] as { l2Address: string }[],
   demo: false,
@@ -35,30 +36,72 @@ const h = vi.hoisted(() => ({
   keyFor: undefined as undefined | ((portal: string) => string),
 }))
 
-// A real notification store on memory, so a dismiss and the next scan's upsert meet as they would.
+// A real notification store on memory, so a dismiss and the next scan's report meet as they would.
+// `store` reads an entry with its words; `upsert` sees every report the mount makes, worded.
+type Row = { id: string; title: string; description: string; dismissedAt?: number }
 const notes = vi.hoisted(() => ({
-  store: undefined as unknown as import("@obsidion/front-core").AppNotificationStore,
+  store: undefined as unknown as {
+    get(id: string): (Row & Record<string, unknown>) | null
+    upsert(row: Row): void
+    remove(id: string): void
+    dismiss(id: string): void
+  },
+  bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
+vi.mock("../src/platform/session", async () => {
+  const core = await import("@obsidion/front-core")
+  const { notificationText } = await import("../src/ui/notificationText")
+  const bell = core.createNotifications(core.createMemoryKv())
+  const none = { records: [], hydrated: true }
+  const sources = {
+    rows: [],
+    oldVersionWithdrawals: [],
+    deposits: none,
+    withdrawals: none,
+    upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    processing: new Map(),
+    registrations: [],
+    operations: { ended: [], running: [] },
+    loaded: true,
+  }
+  const get = (id: string) => {
+    const entry = core
+      .deriveNotifications(sources, bell.events.get(), Date.now())
+      .find((e) => e.id === id)
+    if (!entry) return null
+    const dismissedAt = bell.state.get().get(id)?.dismissedAt
+    return { ...entry, ...notificationText(entry), dismissedAt }
+  }
+  const { report, retract } = bell
+  notes.store = {
+    get,
+    upsert: () => {},
+    remove: (id) => void retract(id),
+    dismiss(id) {
+      void bell.observe([{ id }], [], Date.now(), true)
+      void bell.dismiss([id])
+    },
+  }
+  bell.report = (event) => {
+    const saved = report(event)
+    notes.store.upsert(get(event.id)!)
+    return saved
+  }
+  bell.retract = async (id) => notes.store.remove(id)
+  notes.bell = bell
+  return { useSession: () => ({ notifications: bell }) }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
-  const memory = new Map<string, string>()
-  notes.store = new real.AppNotificationStore({
-    getItem: async (k: string) => memory.get(k) ?? null,
-    setItem: async (k: string, v: string) => void memory.set(k, v),
-    removeItem: async (k: string) => void memory.delete(k),
-    clear: async () => memory.clear(),
-  } as never)
   return {
     ...real,
     useAztecContext: () => h.aztec,
     useAccountContext: () => h.account,
-    useAssetContext: () => h.asset.current,
-    useBalance: () => h.balance,
+    useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
     bootPriority: { whenReady: async () => {} },
     checkSpentViaPaylinkService: () => async () => new Map(),
-    AppNotificationStore: { get: () => notes.store },
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
     // One sUSDS is worth 1.2 DAI.
@@ -178,6 +221,7 @@ const { showReportableError } = await import("../src/errors/errorModal")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../src/platform/storage/walletStorage")
 const { getOperationStore } = await import("../src/features/operations/operations")
+await import("../src/features/notifications/notifications")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -497,23 +541,23 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       service: registrationService(),
     })
     probed()
-    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    h.balance = { main: 0n, known: false }
     try {
       await render()
       expect(upgradeButton()!.disabled).toBe(true)
 
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       await render()
       expect(upgradeButton()!.disabled).toBe(false)
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
     }
   })
 
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     const dust: HistoricResidualSummary = {
       ...incomplete,
       tuple: { ...incomplete.tuple, portal: "0x" + "03".repeat(20) } as never,
@@ -548,7 +592,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
 
       expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       walletStorage.removeItem("webwallet.identity")
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await BalanceStorage.get(webStorage).updateBalance(
@@ -1960,6 +2004,18 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     expect(listModal()).toBeNull()
   })
 
+  it("reports a residual change too small to show, so a dismissed row returns", async () => {
+    probe({ inTransitDeposits: 1, inTransitAmount: 1n })
+    await render({ request: false })
+    const before = residualsRow()?.description
+    await notes.store.dismiss("migration:residuals")
+    probe({ inTransitDeposits: 1, inTransitAmount: 2n })
+    await act(async () => openMigrationDialog())
+    await act(async () => button("Try again")!.click())
+    expect(residualsRow()?.description).toBe(before)
+    expect(residualsRow()?.dismissedAt).toBeUndefined()
+  })
+
   it("lists payment links it could not judge against the chain clock", async () => {
     h.probe.mockResolvedValue({
       current,
@@ -2632,11 +2688,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       expect(header()).toBe("$20.00")
 
       // The old version's record still holds the funds until the next check reads it.
-      h.balance = { walletBalance: "20.00", balanceKnown: true }
+      h.balance = { main: 20n * 10n ** 18n, known: true }
       await render({ request: false })
       expect(header()).toBe("$20.00")
     } finally {
-      h.balance = { walletBalance: "0.00", balanceKnown: true }
+      h.balance = { main: 0n, known: true }
       walletStorage.removeItem("webwallet.identity")
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await BalanceStorage.get(webStorage).updateBalance(
@@ -4329,17 +4385,11 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
   })
 
   it("keeps the residuals row while the wallet is locked, which reads nothing", async () => {
-    await notes.store.upsert({
+    notes.bell.report({
       id: "migration:residuals",
-      sourceId: "migration:residuals",
-      producer: "migration",
-      domain: "migration",
-      title: "Funds on an old version",
-      description: "1 deposit(s) in transit",
-      timestampMs: Date.now(),
-      systemIcon: "clock.arrow.circlepath",
-      severity: "info",
-      target: { type: "migration.residuals" },
+      at: Date.now(),
+      kind: "migrationResiduals",
+      data: { items: [{ kind: "transit", count: 1 }] },
     })
     vi.clearAllMocks()
     h.probe.mockResolvedValue(null)
@@ -4547,7 +4597,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     h.railPending = false
   })
   afterEach(async () => {
-    h.balance = { walletBalance: "0.00", balanceKnown: true }
+    h.balance = { main: 0n, known: true }
     await webStorage.removeItem("metadata-migration/runs")
     await webStorage.removeItem(run)
   })
@@ -4557,7 +4607,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     if (alreadyCurrent)
       walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     await BalanceStorage.get(webStorage).updateBalance(
       oldVersionScope(source.tuple.portal, "0xabc"),
       source.tuple.l2Token,
@@ -4615,7 +4665,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       if (alreadyCurrent)
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markOldHoldingsRead("0xabc")
-      h.balance = { walletBalance: "2.00", balanceKnown: true }
+      h.balance = { main: 2n * 10n ** 18n, known: true }
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(source.tuple.portal, "0xabc"),
         source.tuple.l2Token,
@@ -4682,7 +4732,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   it("starts only once the figure it holds is known", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
-    h.balance = { walletBalance: "0.00", balanceKnown: false }
+    h.balance = { main: 0n, known: false }
     withTokenService()
     session()
     h.probe.mockResolvedValue({
@@ -4698,7 +4748,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     expect(h.runMetadata).not.toHaveBeenCalled()
     expect(lock()).toEqual({ state: "pending" })
 
-    h.balance = { walletBalance: "2.00", balanceKnown: true }
+    h.balance = { main: 2n * 10n ** 18n, known: true }
     await render()
     await startUpgrade()
     expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
