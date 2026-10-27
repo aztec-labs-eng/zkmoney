@@ -323,6 +323,9 @@ curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' 
   -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}' | grep -q '"result"' \
   || { echo "could not remove anvil's block timestamp interval on 8545"; exit 1; }
 
+# Anvil mines on submit; aztec's L1 tx monitor waits this long (default 1s) after each missed receipt check.
+export L1_TX_MONITOR_CHECK_INTERVAL_MS="${L1_TX_MONITOR_CHECK_INTERVAL_MS:-100}"
+
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
