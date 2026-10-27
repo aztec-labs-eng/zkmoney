@@ -101,6 +101,7 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
+const { openDepositSheet } = await import("../../support/depositFlow")
 const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
@@ -130,7 +131,7 @@ describe("DepositScreen with the address sheet", () => {
         </MemoryRouter>,
       )
     })
-  const openCoin = (symbol: string) => act(async () => byTestId(`deposit-coin-${symbol}`)!.click())
+  const openCoin = openDepositSheet
   const openDrawer = () =>
     act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
@@ -153,7 +154,6 @@ describe("DepositScreen with the address sheet", () => {
     localStorage.clear()
     ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
     observe = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -165,6 +165,30 @@ describe("DepositScreen with the address sheet", () => {
     vi.useRealTimers()
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("lands on the address banner, then asks for privacy and the coin before any address", async () => {
+    await render()
+    expect(byTestId("deposit-show-address")!.textContent).toContain("DAI, USDC and USDT")
+    await act(async () => byTestId("deposit-show-address")!.click())
+    const agree = byTestId("deposit-privacy-continue") as HTMLButtonElement
+    expect(agree.disabled).toBe(true)
+    await act(async () => byTestId("deposit-privacy-agree")!.click())
+    await act(async () => agree.click())
+    await act(async () => byTestId("deposit-coin-select")!.click())
+    const rows = [...document.querySelectorAll("[data-testid^='picker-']")]
+    expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual([
+      "picker-DAI",
+      "picker-USDC",
+      "picker-USDT",
+    ])
+    expect(sheet()).toBeNull()
+    // The open reads the pool only; nothing derives until a coin row is pressed.
+    expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+      onStage: expect.any(Function),
+      publishingLimit: 0,
+    })
   })
 
   it("colors the coin's ring like the bell: gold while this page runs an operation, green otherwise", async () => {
@@ -378,7 +402,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(navigate).toHaveBeenCalledWith("/activity")
   })
 
-  it("on a phone the card is the fact card: Network, the address on one row shortened in the middle, Status", async () => {
+  it("on a phone the card is the fact card: Chain, the address on one row shortened in the middle, Status", async () => {
     layout.phone = true
     let land: (next: {
       address: string
@@ -399,7 +423,7 @@ describe("DepositScreen with the address sheet", () => {
     const rows = [...sheet()!.querySelectorAll(".ww-sheet__fact > span:first-child")].map(
       (n) => n.textContent,
     )
-    expect(rows).toEqual(["Network", "Address", "Status"])
+    expect(rows).toEqual(["Chain", "Address", "Status"])
     // An unpublished address reads as any other until funds wait on its broadcast.
     expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
     expect(byTestId("broadcast-status")).toBeNull()

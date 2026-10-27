@@ -168,6 +168,7 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
+const { openDepositSheet } = await import("../../support/depositFlow")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
@@ -216,13 +217,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     root = createRoot(container)
     await render()
   }
-  const openSheet = async () => {
+  const openSheet = async (address = FIRST) => {
+    await openAddress()
     await act(async () => buttonContaining("deposit from your browser")!.click())
-    expect(byTestId("fund-sheet")!.dataset.address).toBe(FIRST)
+    expect(byTestId("fund-sheet")!.dataset.address).toBe(address)
   }
   const addressSheet = () => document.querySelector("dialog[aria-label='Deposit address']")
   /** Opens the address sheet for the one coin the sandbox lists. */
-  const openAddress = () => act(async () => byTestId("deposit-coin-TEST")!.click())
+  const openAddress = () => openDepositSheet("TEST")
   const closeAddress = () =>
     act(async () =>
       addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
@@ -289,14 +291,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(notice.textContent).toContain("Waiting for your browser wallet")
     expect(notice.textContent).toContain("may still be sent")
     expect(byTestId("fund-sheet")).toBeNull()
-    expect(buttonContaining("deposit from your browser")).toBeUndefined()
+    expect(byTestId("deposit-show-address")).toBeNull()
     // The old address is never shown again, and no new one is taken from the pool.
     expect(byTestId("deposit-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
 
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(buttonContaining("deposit from your browser")).toBeUndefined()
+    expect(byTestId("deposit-show-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
   })
 
@@ -308,9 +310,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await sendUnresolved()
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(container.querySelector(".ww-deposit__stealth > span")!.textContent).toBe(
-      "Deposit funds",
-    )
+    expect(container.querySelector(".ww-move-landing > h1")!.textContent).toBe("Deposit")
     expect(addressSheet()).toBeNull()
 
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
@@ -330,6 +330,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     for (let i = 0; i < 3; i++) await act(async () => {})
 
     expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
+    )
     await openAddress()
     expect(addressSheet()!.textContent).toContain("Send TEST to this address")
     expect(byTestId("deposit-address")!.title).toBe(SECOND)
@@ -477,7 +480,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     const notice = byTestId("deposit-send-unresolved")!
     expect(notice.textContent).toContain("Deposit state unavailable")
-    expect(buttonContaining("deposit from your browser")).toBeUndefined()
+    expect(byTestId("deposit-show-address")).toBeNull()
     expect(gateway.depositAddress).not.toHaveBeenCalled()
 
     await walletStorage.commitRemove(await markerKey())
@@ -522,8 +525,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       onShown: () => {},
     }
     await render()
-    await act(async () => buttonContaining("deposit from your browser")!.click())
-    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
+    await openSheet(SECOND)
     await click("sent")
     expect(sentFacts.at(-1)).toMatchObject({ sweepFeeAtomic: fee })
   })
@@ -531,7 +533,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   it("reloads the fee when a send stops on a changed fee", async () => {
     await render()
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(1)
-    await act(async () => buttonContaining("deposit from your browser")!.click())
+    await openSheet()
     await act(async () => buttonContaining("fee-changed")!.click())
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(2)

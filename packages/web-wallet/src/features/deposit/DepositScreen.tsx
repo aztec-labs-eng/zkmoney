@@ -71,10 +71,10 @@ import { useL1Wallet } from "./l1Wallet"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
-import {
-  DepositPrivacyDisclaimer,
-  isDepositPrivacyDisclaimerHidden,
-} from "./DepositPrivacyDisclaimer"
+import { DepositPrivacyDisclaimer } from "./DepositPrivacyDisclaimer"
+import { MethodOption } from "../../ui/MethodOption"
+import { IconStack } from "../../ui/ChainIcon"
+import { tokenName } from "../withdraw/withdrawAssets"
 import {
   CoinIcon,
   DepositAddressSheet,
@@ -108,9 +108,11 @@ const COPIED_MS = 2_000
 /** The smallest deposit the relayer sweeps, as the limits drawer states it. */
 const MINIMUM_DEPOSIT = "$1"
 
-/** The coin row's subtitle. */
-const COIN_NAMES: Record<string, string> = { USDT: "Tether" }
-const coinName = (token: DepositTokenOption) => COIN_NAMES[token.symbol] ?? token.symbol
+const coinName = (token: DepositTokenOption) => tokenName(token.symbol)
+
+/** "USDC, USDT and DAI". */
+const listed = (symbols: string[]) =>
+  symbols.length < 2 ? symbols.join("") : `${symbols.slice(0, -1).join(", ")} and ${symbols.at(-1)}`
 
 const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
   {
@@ -297,7 +299,11 @@ function DepositScreenBody({
     () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
   )
   const settlement = settlementOf(tokens, token)
-  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
+  // Over Home the flow opens at once; on the page a card opens it. A registration skips the privacy step.
+  const [flow, setFlow] = useState<"closed" | "privacy" | "coin">(
+    !onClose ? "closed" : owed ? "coin" : "privacy",
+  )
+  const closeFlow = () => (onClose ? onClose() : setFlow("closed"))
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)
@@ -558,64 +564,72 @@ function DepositScreenBody({
     : askLeft === undefined
     ? QUOTE_PENDING
     : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
+  const minimumRow = (
+    <LimitsRow
+      label="Minimum deposit"
+      value={depositMinimum}
+      testId="deposit-minimum"
+      info={<InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />}
+    />
+  )
+  const limitRow = (label: string) => (
+    <LimitsRow
+      label={label}
+      value={
+        capacityKnown
+          ? `${limitNow} incl. fees`
+          : capacityEligibility.kind === "checking"
+          ? QUOTE_PENDING
+          : "Could not check"
+      }
+      testId="deposit-limit-now"
+      info={
+        <InfoButton
+          label="About network capacity"
+          testId="about-capacity-link"
+          onClick={() => setAboutLimits("capacity")}
+        />
+      }
+      action={
+        <CheckAgainPill
+          checking={capacityEligibility.kind === "checking"}
+          onClick={capacity.retry}
+          testId="funding-capacity-retry"
+        />
+      }
+    />
+  )
+  const feeRow = (
+    <LimitsRow
+      label="Fee"
+      value={
+        depositFee != null
+          ? tokenFigure(depositFee, settlement.symbol)
+          : quoteFailed
+          ? "Unavailable"
+          : QUOTE_PENDING
+      }
+      testId="deposit-fee"
+      info={<InfoButton label="About the deposit fee" onClick={() => setAboutLimits("limit")} />}
+      action={
+        quoteFailed && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__link"
+            data-testid="deposit-facts-retry"
+            onClick={reloadFacts}
+          >
+            Retry
+          </button>
+        )
+      }
+    />
+  )
   const limitsDrawer = (
     <>
-      <LimitsRow
-        label="Minimum deposit"
-        value={depositMinimum}
-        info={
-          <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
-        }
-      />
-      <LimitsRow
-        label="Limit right now"
-        value={
-          capacityKnown
-            ? `${limitNow} incl. fees`
-            : capacityEligibility.kind === "checking"
-            ? QUOTE_PENDING
-            : "Could not check"
-        }
-        testId="deposit-limit-now"
-        info={
-          <InfoButton
-            label="About network capacity"
-            testId="about-capacity-link"
-            onClick={() => setAboutLimits("capacity")}
-          />
-        }
-        action={
-          <CheckAgainPill
-            checking={capacityEligibility.kind === "checking"}
-            onClick={capacity.retry}
-            testId="funding-capacity-retry"
-          />
-        }
-      />
-      <LimitsRow
-        label="Fee"
-        value={
-          depositFee != null
-            ? tokenFigure(depositFee, settlement.symbol)
-            : quoteFailed
-            ? "Unavailable"
-            : QUOTE_PENDING
-        }
-        testId="deposit-fee"
-        info={<InfoButton label="About the deposit fee" onClick={() => setAboutLimits("limit")} />}
-        action={
-          quoteFailed && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-deposit__link"
-              data-testid="deposit-facts-retry"
-              onClick={reloadFacts}
-            >
-              Retry
-            </button>
-          )
-        }
-      />
+      {minimumRow}
+      {limitRow("Limit right now")}
+      {feeRow}
       <LimitsRow
         label="Deposit arrival time"
         value={arrivalMinutes === undefined ? "A few minutes" : `~${arrivalMinutes} minutes`}
@@ -744,6 +758,7 @@ function DepositScreenBody({
     if (sheetOpen && !shown && !generating && !capped) setSheetOpen(false)
   }, [sheetOpen, shown, generating])
 
+  const sheetCoin = useRef<string>(undefined)
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(waitTimer.current), [])
   // Copying is the hand-off: after the copied feedback the sheet waits for the funds. A refused
@@ -766,12 +781,14 @@ function DepositScreenBody({
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
-    // The same coin reopens where it was, waiting included; another coin starts at its address.
-    if (next.symbol !== token.symbol) {
+    // The coin the sheet last showed reopens where it was, waiting included; another coin starts
+    // at its address. The picker sets the coin before the sheet opens, so `token` cannot tell.
+    if (sheetCoin.current !== undefined && next.symbol !== sheetCoin.current) {
       showAddress()
       setBalance(0n)
       setLastReadAt(undefined)
     }
+    sheetCoin.current = next.symbol
     setToken(next)
     if (shown) return
     void resolveAddress()
@@ -986,8 +1003,7 @@ function DepositScreenBody({
             if (phase === "spotted") return onClose ? onClose() : navigate("/")
             // A copy's pending hand-off is dropped; a sheet already waiting keeps waiting.
             clearTimeout(waitTimer.current)
-            // Over Home there is no page behind the sheet.
-            onClose?.()
+            closeFlow()
           }}
         />
       )}
@@ -1067,57 +1083,84 @@ function DepositScreenBody({
     </>
   )
 
+  const symbols = listed(coins.map((coin) => coin.symbol))
+  const flowStep = !sheetOpen && !fundOpen && !sentRecord && !discovered ? flow : "closed"
+  const flowModals = (
+    <>
+      {flowStep === "privacy" && (
+        <DepositPrivacyDisclaimer
+          minimum={MINIMUM_DEPOSIT}
+          rows={
+            <>
+              {minimumRow}
+              {feeRow}
+              {limitRow("Deposit limit")}
+            </>
+          }
+          onContinue={() => setFlow("coin")}
+          onClose={closeFlow}
+        />
+      )}
+      {flowStep === "coin" && (
+        <DepositCoinModal
+          title={owed ? "Deposit to activate your account" : "Deposit funds"}
+          subtitle={owed ? undefined : `Pick the coin you are sending on ${chainName}.`}
+          coins={coins}
+          coinName={coinName}
+          chainName={chainName}
+          token={token}
+          onPick={setToken}
+          rows={
+            owed && (
+              <>
+                {feeRow}
+                {minimumRow}
+              </>
+            )
+          }
+          note={!owed && `Only ${symbols} on ${chainName}.`}
+          status={claimingBlock || holdBlock || undefined}
+          canContinue={shownCoin && !(busy && !shown)}
+          onContinue={() => openSheet(token)}
+          onClose={closeFlow}
+        />
+      )}
+    </>
+  )
+
   if (onClose)
     return (
       <>
         {registration && <OweRegistrationBroadcast record={registration} />}
-        {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
-          <DepositCoinModal
-            title={owed ? "Deposit to activate your account" : "Deposit funds"}
-            coins={coins}
-            coinName={coinName}
-            token={token}
-            onPick={setToken}
-            rows={
-              <>
-                <LimitsRow
-                  label="Fee"
-                  value={
-                    depositFee != null
-                      ? tokenFigure(depositFee, settlement.symbol)
-                      : quoteFailed
-                      ? "Unavailable"
-                      : QUOTE_PENDING
-                  }
-                  testId="deposit-fee"
-                  info={
-                    <InfoButton
-                      label="About the deposit fee"
-                      onClick={() => setAboutLimits("limit")}
-                    />
-                  }
-                />
-                <LimitsRow
-                  label="Minimum deposit"
-                  value={depositMinimum}
-                  testId="deposit-minimum"
-                  info={
-                    <InfoButton
-                      label="About the deposit limit"
-                      onClick={() => setAboutLimits("limit")}
-                    />
-                  }
-                />
-              </>
-            }
-            status={claimingBlock || holdBlock || undefined}
-            canContinue={shownCoin && !(busy && !shown)}
-            onContinue={() => openSheet(token)}
-            onClose={onClose}
-          />
-        )}
+        {flowModals}
         {sheets}
       </>
+    )
+
+  if (!owed)
+    return (
+      <div className="ww-move-landing">
+        <h1>Deposit</h1>
+        {claimingBlock || holdBlock || (
+          <div className="ww-method-banners">
+            <MethodOption
+              glow="purple"
+              title="Show deposit address"
+              body={`Get a one-time unique address to deposit ${symbols} on ${chainName}.`}
+              testId="deposit-show-address"
+              onOpen={() => setFlow("privacy")}
+            >
+              <IconStack>
+                {coins.map((coin) => (
+                  <CoinIcon key={coin.symbol} token={coin} size={26} badge={false} />
+                ))}
+              </IconStack>
+            </MethodOption>
+          </div>
+        )}
+        {flowModals}
+        {sheets}
+      </div>
     )
 
   return (
@@ -1212,11 +1255,6 @@ function DepositScreenBody({
       {sheets}
       {choosingName && handle && (
         <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
-      )}
-
-      {/* The fresh-address model applies to deposits, not the registration address. */}
-      {disclaimer && !owed && (
-        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
       )}
     </div>
   )

@@ -53,6 +53,7 @@ const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
 )
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { tokenFigure } = await import("../../../src/ui/format")
+const { openDepositSheet } = await import("../../support/depositFlow")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const FACTS = {
@@ -80,9 +81,7 @@ describe("DepositScreen — deposit quote", () => {
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-copy']")
   /** Opens the sheet for the one coin the sandbox lists, and its limits drawer, where the fee is. */
   const openDrawer = async () => {
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")!.click(),
-    )
+    await openDepositSheet("TEST")
     await act(async () =>
       container.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
     )
@@ -139,10 +138,10 @@ describe("DepositScreen — deposit quote", () => {
     await render()
 
     const connect = () =>
-      container.querySelector<HTMLButtonElement>("[data-testid='deposit-connect-link']")!
+      container.querySelector<HTMLButtonElement>("[data-testid='deposit-pay-with-wallet']")!
     const note = () => container.querySelector("[data-testid='deposit-fee-unavailable']")
-    expect(connect().disabled).toBe(true)
     await openDrawer()
+    expect(connect().disabled).toBe(true)
     expect(gateway.depositAddress).toHaveBeenCalledOnce()
     expect(copyButton()?.disabled).toBe(true)
     expect(note()?.textContent).toBe(FEE_UNAVAILABLE_NOTE)
@@ -175,9 +174,9 @@ describe("DepositScreen — deposit quote", () => {
     await render()
 
     const connect = () =>
-      container.querySelector<HTMLButtonElement>("[data-testid='deposit-connect-link']")!
-    expect(connect().disabled).toBe(true)
+      container.querySelector<HTMLButtonElement>("[data-testid='deposit-pay-with-wallet']")!
     await openDrawer()
+    expect(connect().disabled).toBe(true)
     expect(copyButton()?.disabled).toBe(true)
     // Nothing has failed, so the row says pending and carries no note.
     expect(container.querySelector("[data-testid='deposit-fee-unavailable']")).toBeNull()

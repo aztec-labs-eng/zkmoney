@@ -1,65 +1,60 @@
-import { useState } from "react"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { useState, type ReactNode } from "react"
+import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
-import { deviceStorage } from "../../platform/storage/rollupStorage"
-import questionMark from "../../assets/deposit/question-mark.svg"
 
-const HIDE_KEY = "webwallet.hide-deposit-privacy-disclaimer"
-
-export function isDepositPrivacyDisclaimerHidden(): boolean {
-  return deviceStorage.getItem(HIDE_KEY) === "true"
-}
-
-/** Explains the fresh-address-per-deposit model on arrival at the deposit screen. */
+/** The one rule of a private deposit, agreed to before an address is handed out. */
 export function DepositPrivacyDisclaimer({
-  handle,
+  minimum,
+  rows,
+  onContinue,
   onClose,
 }: {
-  handle?: string
+  minimum: string
+  /** The minimum, fee and limit rows. */
+  rows: ReactNode
+  onContinue: () => void
   onClose: () => void
 }) {
-  const [dontShowAgain, setDontShowAgain] = useState(true)
-
+  const [agreed, setAgreed] = useState(false)
   return (
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-deposit-disclaimer"
-      label="How do private deposits work?"
+      label="Deposit privately"
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
-        <img src={questionMark} alt="" width={32} height={32} />
-      </span>
       <div className="ww-deposit-sheet__head">
-        <GradientText size={24} weight={700} style={{ maxWidth: 288 }}>
-          How do private deposits work?
+        <span className="ww-deposit-coin__icon ww-deposit-disclaimer__icon" aria-hidden>
+          i
+        </span>
+        <GradientText size={24} weight={700}>
+          Deposit privately
         </GradientText>
         <p className="ww-deposit-disclaimer__body">
-          You get a <b>fresh address</b> for each deposit. Nothing links it to{" "}
-          {handle ? `@${handle}.zk.money` : "your @tag"}, or to your other deposits.
+          One rule keeps this deposit private: Use this address once and don&apos;t save it for
+          later.
         </p>
       </div>
-      <label className="ww-deposit-warning__again">
+      <div className="ww-deposit-coin__rows">{rows}</div>
+      <label className="ww-deposit-warning__again ww-deposit-disclaimer__agree">
         <input
           type="checkbox"
-          checked={dontShowAgain}
-          onChange={(e) => setDontShowAgain(e.target.checked)}
+          checked={agreed}
+          data-testid="deposit-privacy-agree"
+          onChange={(e) => setAgreed(e.target.checked)}
         />
-        Don't show this again
+        I understand that I will only send to this address once, at least {minimum} USD.
       </label>
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-        onClick={() => {
-          if (dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
-          onClose()
-        }}
-      >
-        Got it!
-      </button>
+      <PrimaryGradientButton
+        title="Continue"
+        testId="deposit-privacy-continue"
+        isDisabled={!agreed}
+        onClick={onContinue}
+        className="ww-deposit-sheet__cta"
+      />
     </Modal>
   )
 }
