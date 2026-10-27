@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import {
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
@@ -14,7 +14,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
-import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { ContactRow, GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
@@ -28,6 +28,7 @@ import {
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../ui/format"
+import { groupedCents } from "../../ui/groupedCents"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -69,7 +70,10 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
 import { DepositPrivacyDisclaimer } from "./DepositPrivacyDisclaimer"
 import { MethodOption } from "../../ui/MethodOption"
-import { IconStack } from "../../ui/ChainIcon"
+import { ChainIcon, IconStack } from "../../ui/ChainIcon"
+import { BridgeInModal, SwitchAccountModal } from "./BridgeInModal"
+import { bridgeInProvider, profileBridge } from "./bridgeChains"
+import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { tokenName } from "../withdraw/withdrawAssets"
 import {
   CoinIcon,
@@ -238,7 +242,15 @@ function DepositScreenBody({
   const [fundOpen, setFundOpen] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
-  const [fundOnConnect, setFundOnConnect] = useState(false)
+  const [onConnect, setOnConnect] = useState<
+    { kind: "fund" } | { kind: "bridge"; saved?: SavedL1Wallet }
+  >()
+  const bridge = profileBridge()
+  const bridgeIn = bridgeInProvider()
+  const savedWallets = useSavedL1Wallets(2)
+  const [bridging, setBridging] = useState<{ saved?: SavedL1Wallet }>()
+  const [switching, setSwitching] = useState<SavedL1Wallet>()
+  const resolvedAddress = useRef<Address>(undefined)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
   const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
@@ -391,6 +403,7 @@ function DepositScreenBody({
             fresh: false,
           })
         const { publish, owe, source } = next
+        resolvedAddress.current = next.address as Address
         setDeposit({ address: next.address, name: next.name, owe, source, publishing: !!publish })
         if (publish) {
           const publishLap = lapTimer()
@@ -482,15 +495,38 @@ function DepositScreenBody({
   // closes without a wallet takes the click with it, so a wallet connecting on its own later does
   // not find it waiting. A successful pick cannot close the picker ahead of its account: wagmi
   // stores the connection before RainbowKit reacts to it.
+  /** Bridge in from the connected wallet; a saved one must be the account the wallet has selected. */
+  const beginBridge = useCallback(
+    (saved?: SavedL1Wallet) => {
+      if (!l1.account) {
+        setOnConnect({ kind: "bridge", saved })
+        return void l1.connect()
+      }
+      const permitted =
+        saved && l1.accounts.find((a) => a.toLowerCase() === saved.address.toLowerCase())
+      if (saved && !permitted) return setSwitching(saved)
+      if (permitted) l1.selectAccount(permitted)
+      setBridging({ saved })
+    },
+    [l1],
+  )
   useEffect(() => {
-    if (!fundOnConnect) return
-    if (canFund) {
-      setFundOnConnect(false)
-      beginFunding()
+    if (!onConnect) return
+    if (onConnect.kind === "fund" ? canFund : !!l1.account) {
+      setOnConnect(undefined)
+      if (onConnect.kind === "fund") beginFunding()
+      else beginBridge(onConnect.saved)
     } else if (!l1.pickerOpen) {
-      setFundOnConnect(false)
+      setOnConnect(undefined)
     }
-  }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
+  }, [onConnect, canFund, l1.account, l1.pickerOpen, beginFunding, beginBridge])
+  // Switching to the saved account in the wallet carries on into the bridge.
+  useEffect(() => {
+    if (switching && l1.accounts.some((a) => a.toLowerCase() === switching.address.toLowerCase())) {
+      setSwitching(undefined)
+      beginBridge(switching)
+    }
+  }, [switching, l1.accounts, beginBridge])
 
   // A target's sweep takes its own fee, not the plain deposit fee. Priced in the settlement token,
   // which a stablecoin matches one to one.
@@ -829,6 +865,20 @@ function DepositScreenBody({
           token.symbol,
         )
       : undefined
+  const bridgeArriving = (coin: DepositTokenOption, amount: bigint) =>
+    depositFee == null
+      ? undefined
+      : {
+          amount:
+            groupedCents(
+              String(Math.max(0, Number(formatUnits(amount, coin.decimals)) - Number(depositFee))),
+            ) ?? "0",
+          symbol: settlementOf(tokens, coin).symbol,
+        }
+  const bridgeRecipient = async () =>
+    (shown?.address as Address | undefined) ??
+    ((await resolveAddress()) ? resolvedAddress.current : undefined)
+  const canBridge = !!bridge && !!bridgeIn && !owed
   const tagLabel = handle ? `@${handle}` : "your @tag"
   const walletLabel = l1.account
     ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortL1Addr(l1.account)}`
@@ -845,7 +895,7 @@ function DepositScreenBody({
         disabled={fee == null || (claiming && !target) || (owed && !tagConfirmed)}
         onClick={() => {
           if (!canFund) {
-            setFundOnConnect(true)
+            setOnConnect({ kind: "fund" })
             return void l1.connect()
           }
           beginFunding()
@@ -973,14 +1023,18 @@ function DepositScreenBody({
           limits={limitsDrawer}
           capacityNote={capacityNote}
           arrivalMinutes={arrivalMinutes}
-          onPayWithWallet={() => {
-            setSheetOpen(false)
-            if (!canFund) {
-              setFundOnConnect(true)
-              return void l1.connect()
-            }
-            beginFunding()
-          }}
+          onPayWithWallet={
+            canBridge
+              ? undefined
+              : () => {
+                  setSheetOpen(false)
+                  if (!canFund) {
+                    setOnConnect({ kind: "fund" })
+                    return void l1.connect()
+                  }
+                  beginFunding()
+                }
+          }
           walletLabel={walletLabel}
           readError={readError}
           problem={spottedProblem}
@@ -1077,6 +1131,43 @@ function DepositScreenBody({
   const flowStep = !sheetOpen && !fundOpen && !sentRecord && !discovered ? flow : "closed"
   const flowModals = (
     <>
+      {bridging && bridge && bridgeIn && l1.account && (
+        <BridgeInModal
+          bridge={bridge}
+          provider={bridgeIn}
+          account={l1.account}
+          walletName={bridging.saved?.name ?? l1.walletName ?? "Wallet"}
+          savedWallet={!!bridging.saved}
+          handle={handle}
+          l1ChainId={l1ChainId}
+          l1ChainName={chainName}
+          coins={coins}
+          arriving={bridgeArriving}
+          recipient={bridgeRecipient}
+          onSent={dropAddress}
+          onEthereum={() => {
+            setBridging(undefined)
+            beginFunding()
+          }}
+          onAddressInstead={() => {
+            setBridging(undefined)
+            setFlow("privacy")
+          }}
+          onClose={() => setBridging(undefined)}
+        />
+      )}
+      {switching && l1.account && (
+        <SwitchAccountModal
+          walletName={l1.walletName ?? switching.name}
+          saved={switching.address}
+          connected={l1.account}
+          onUseConnected={() => {
+            setSwitching(undefined)
+            setBridging({})
+          }}
+          onClose={() => setSwitching(undefined)}
+        />
+      )}
       {flowStep === "privacy" && (
         <DepositPrivacyDisclaimer
           minimum={MINIMUM_DEPOSIT}
@@ -1108,7 +1199,45 @@ function DepositScreenBody({
               </>
             )
           }
-          note={!owed && `Only ${symbols} on ${chainName}.`}
+          note={
+            !owed && (
+              <>
+                Only {symbols} on {chainName}.
+                {canBridge && (
+                  <>
+                    {" "}
+                    For any other chain, use{" "}
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-deposit__link"
+                      onClick={() => {
+                        setFlow("closed")
+                        beginBridge()
+                      }}
+                    >
+                      Bridge in
+                    </button>
+                    .
+                  </>
+                )}
+              </>
+            )
+          }
+          footer={
+            canBridge && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                data-testid="deposit-bridge-link"
+                onClick={() => {
+                  setFlow("closed")
+                  beginBridge()
+                }}
+              >
+                Or connect a wallet to bridge in
+              </button>
+            )
+          }
           status={claimingBlock || holdBlock || undefined}
           canContinue={shownCoin && !(busy && !shown)}
           onContinue={() => openSheet(token)}
@@ -1133,6 +1262,27 @@ function DepositScreenBody({
         <h1>Deposit</h1>
         {claimingBlock || holdBlock || (
           <div className="ww-method-banners">
+            {canBridge && (
+              <MethodOption
+                glow="blue"
+                title="Bridge in privately"
+                body="Connect your wallet and bridge funds from available chains into your private balance."
+                testId="deposit-bridge-in"
+                onOpen={() => beginBridge()}
+              >
+                <IconStack>
+                  <ChainIcon chainId={l1ChainId} name={chainName} size={26} />
+                  {bridge!.chains.map((chain) => (
+                    <ChainIcon
+                      key={chain.chainId}
+                      chainId={chain.chainId}
+                      name={chain.name}
+                      size={26}
+                    />
+                  ))}
+                </IconStack>
+              </MethodOption>
+            )}
             <MethodOption
               glow="purple"
               title="Show deposit address"
@@ -1147,6 +1297,32 @@ function DepositScreenBody({
               </IconStack>
             </MethodOption>
           </div>
+        )}
+        {canBridge && savedWallets.length > 0 && (
+          <section className="ww-move-landing__wallets">
+            <div className="ww-move-landing__wallets-head">
+              <span>Your wallets</span>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-move-landing__all"
+                onClick={() => navigate("/contacts")}
+              >
+                View all
+                <Icon name="chevron-right" size={12} />
+              </button>
+            </div>
+            <div className="ww-move-landing__list">
+              {savedWallets.map((wallet) => (
+                <ContactRow
+                  key={wallet.address}
+                  name={wallet.name}
+                  tag={shortL1Addr(wallet.address)}
+                  isL1
+                  onClick={() => beginBridge(wallet)}
+                />
+              ))}
+            </div>
+          </section>
         )}
         {flowModals}
         {sheets}

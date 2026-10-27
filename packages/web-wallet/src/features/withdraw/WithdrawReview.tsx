@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { tokenAmount } from "../../ui/format"
-import { DepositFact } from "../../ui/screens/DepositFact"
+import { MoveReview } from "../../ui/MoveReview"
 import type { SwapEstimate } from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -34,49 +34,29 @@ export function WithdrawReview({
 }) {
   const token = withdrawalReceiveAsset(asset)
   return (
-    <>
-      <div className="ww-sheet__facts">
-        <div className={`ww-sheet__fact${walletName ? " ww-fresh__fact--tall" : ""}`}>
-          <span>To</span>
-          <b className="ww-fresh__to">
-            {walletName && <span>{walletName}</span>}
-            <small>{recipient}</small>
-          </b>
-        </div>
-        <DepositFact label="Token">
-          <b>
-            <img src={token.icon} alt="" width={16} height={16} />
-            {token.symbol}
-          </b>
-        </DepositFact>
-        <DepositFact label="Send">
-          <b>{send}</b>
-        </DepositFact>
-        {gas && (
-          <DepositFact label="Arrives as gas">
-            <b>{gas}</b>
-          </DepositFact>
-        )}
-        {speed}
-        <DepositFact label="Withdrawal fee">
-          <b>{fee}</b>
-        </DepositFact>
-        <hr className="ww-divider" />
-        <DepositFact label="Sending total">
-          <b>{total}</b>
-        </DepositFact>
-      </div>
-      <div className="ww-deposit__input ww-sheet__fact">
-        <span>Network</span>
-        <b style={{ fontSize: 14 }}>
+    <MoveReview
+      to={walletName ?? <small>{recipient}</small>}
+      toDetail={walletName && recipient}
+      token={
+        <>
+          <img src={token.icon} alt="" width={16} height={16} />
+          {token.symbol}
+        </>
+      }
+      send={send}
+      gas={gas}
+      speed={speed}
+      feeLabel="Withdrawal fee"
+      fee={fee}
+      totalLabel="Sending total"
+      total={total}
+      network={
+        <>
           <img src={ethIcon} alt="" width={16} height={16} />
           Ethereum · 1 withdrawal
-        </b>
-      </div>
-      <p className="ww-sheet__note">
-        Releasing to Ethereum can take up to 40 minutes. Once signed, the withdrawal runs in the
-        background and the bell tracks it.
-      </p>
-    </>
+        </>
+      }
+      note="Releasing to Ethereum can take up to 40 minutes. Once signed, the withdrawal runs in the background and the bell tracks it."
+    />
   )
 }
