@@ -128,6 +128,17 @@ describe("PerpsScreen", () => {
     expect(button("Fund from zk.money").disabled).toBe(false)
   })
 
+  it("shows the account key only after its risk is acknowledged", async () => {
+    g.access = { version: 1, acceptedAt: 1 }
+    await render()
+    await click(button("Trade on Hyperliquid"))
+
+    expect(text()).toContain("anyone with this key can withdraw everything")
+    expect(button("Show the key").disabled).toBe(true)
+    await click(container.querySelector("input[type=checkbox]")!)
+    expect(button("Show the key").disabled).toBe(false)
+  })
+
   it("opens on the account once declared", async () => {
     g.access = { version: 1, acceptedAt: 1 }
     await render()

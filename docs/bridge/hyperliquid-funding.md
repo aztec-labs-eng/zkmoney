@@ -4,7 +4,7 @@ title: Hyperliquid funding
 
 # Hyperliquid funding
 
-The wallet funds a separate Hyperliquid trading account from the private DAI balance, and returns USDC from that account to the private balance. It has no trading screen. The user trades on Hyperliquid with the account's key. The build turns the route on with `VITE_PERPS=true`, and the withdraw method step offers it where the manifest names a `cctpBridgeEscrowFactory`, the operation executor, the withdrawal subsidy and the account factory.
+The wallet funds a separate Hyperliquid trading account from the private DAI balance, and returns USDC from that account to the private balance. It has no trading screen. The user trades on Hyperliquid with the account's key. The build turns the route on with `VITE_PERPS=true`, and mainnet also needs `VITE_PERPS_MAINNET=true`. The withdraw method step offers it where the manifest names a `cctpBridgeEscrowFactory`, the operation executor, the withdrawal subsidy and the account factory.
 
 ## Privacy promise
 
@@ -12,7 +12,7 @@ The route gives separation, not invisibility. Nothing on chain links the Hyperli
 
 ## The Hyperliquid account
 
-The account is an EVM key that the wallet derives from its master secret: `keccak256(msk ‖ "zkmoney:hyperliquid-account:<index>") mod n`, with index 0 (front-core `deriveHyperliquidKey`). It is not the account's L1 key or any other key the wallet holds. A wallet restored from its passkey derives the same key, so Hyperliquid funds survive a lost device. The screen shows the key on request, for import into a wallet that trades on Hyperliquid. That key controls only the Hyperliquid account.
+The account is an EVM key that the wallet derives from its master secret: `keccak256(msk ‖ "zkmoney:hyperliquid-account:<index>") mod n`, with index 0 (front-core `deriveHyperliquidKey`). It is not the account's L1 key or any other key the wallet holds. A wallet restored from its passkey derives the same key, so Hyperliquid funds survive a lost device. The screen shows the key on request, for import into a wallet that trades on Hyperliquid, after the user ticks that anyone with the key can withdraw everything in the account. That key controls only the Hyperliquid account. A Hyperliquid agent key with no withdrawal rights would be safer, but Hyperliquid's own app does not sign in with one, so it serves only API trading.
 
 ## Funding
 

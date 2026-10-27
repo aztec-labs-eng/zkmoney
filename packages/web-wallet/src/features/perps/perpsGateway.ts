@@ -61,6 +61,17 @@ import {
 /** The route ships dark: a build turns it on with `VITE_PERPS=true`. */
 export const PERPS_ENABLED = import.meta.env.VITE_PERPS === "true"
 
+/** Mainnet also needs `VITE_PERPS_MAINNET=true`: its launch is a separate decision from the route's. */
+export const PERPS_MAINNET_ENABLED = import.meta.env.VITE_PERPS_MAINNET === "true"
+
+/** Whether the build offers the route on `network`. */
+export function perpsEnabledOn(
+  network: Network,
+  flags = { enabled: PERPS_ENABLED, mainnet: PERPS_MAINNET_ENABLED },
+): boolean {
+  return flags.enabled && (network !== Network.MAINNET || flags.mainnet)
+}
+
 /** The wallet keeps one Hyperliquid account per secret. */
 export const HYPERLIQUID_ACCOUNT_INDEX = 0
 

@@ -153,6 +153,7 @@ export function PerpsScreen() {
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
   const [secret, setSecret] = useState<string>()
+  const [keyRiskAccepted, setKeyRiskAccepted] = useState(false)
 
   useEffect(() => {
     if (owner) setGranted(perpsAccessGranted(readPerpsAccess(owner)))
@@ -428,7 +429,19 @@ export function PerpsScreen() {
         {secret ? (
           <code className="ww-perps__key">{secret}</code>
         ) : (
+          <label className="ww-deposit-warning__again">
+            <input
+              type="checkbox"
+              checked={keyRiskAccepted}
+              onChange={(e) => setKeyRiskAccepted(e.target.checked)}
+            />
+            I understand that anyone with this key can withdraw everything in this Hyperliquid
+            account.
+          </label>
+        )}
+        {!secret && (
           <PrimaryGradientButton
+            isDisabled={!keyRiskAccepted || !!busy}
             onClick={() =>
               void run("Unlocking", async () => {
                 const { privateKey } = await exportHyperliquidKey()
@@ -442,7 +455,11 @@ export function PerpsScreen() {
         <button
           type="button"
           className="zkm-btn-reset"
-          onClick={() => (setSecret(undefined), open("account"))}
+          onClick={() => {
+            setSecret(undefined)
+            setKeyRiskAccepted(false)
+            open("account")
+          }}
         >
           Back
         </button>

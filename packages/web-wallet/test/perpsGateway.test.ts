@@ -60,6 +60,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 const {
   fundHyperliquid,
   perpsDeployment,
+  perpsEnabledOn,
   perpsFarSide,
   perpsHyperliquidApi,
   PerpsQuoteChangedError,
@@ -118,6 +119,15 @@ describe("perpsDeployment", () => {
     ).toBeUndefined()
     expect(perpsDeployment({ ...TUPLE, accountFactory: " " } as never)).toBeUndefined()
     expect(perpsDeployment(null)).toBeUndefined()
+  })
+})
+
+describe("perpsEnabledOn", () => {
+  it("needs the route flag everywhere, and the mainnet flag on mainnet", () => {
+    expect(perpsEnabledOn(Network.SANDBOX, { enabled: true, mainnet: false })).toBe(true)
+    expect(perpsEnabledOn(Network.TESTNET, { enabled: false, mainnet: true })).toBe(false)
+    expect(perpsEnabledOn(Network.MAINNET, { enabled: true, mainnet: false })).toBe(false)
+    expect(perpsEnabledOn(Network.MAINNET, { enabled: true, mainnet: true })).toBe(true)
   })
 })
 
