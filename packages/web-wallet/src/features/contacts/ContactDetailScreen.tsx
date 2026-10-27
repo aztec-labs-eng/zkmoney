@@ -35,7 +35,7 @@ import { useBack } from "../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../ui/keyboardInset"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { findRequest, getRequests } from "../../platform/storage/requests"
+import { useSession } from "../../platform/session"
 import { wallClock } from "../../lib/clock"
 import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
@@ -81,6 +81,7 @@ export function ContactDetailScreen() {
 }
 
 function ContactDetail() {
+  const session = useSession()
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
@@ -315,7 +316,7 @@ function ContactDetail() {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
-      await getRequests().add(row)
+      await session.requests.add(row)
       fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
@@ -345,7 +346,7 @@ function ContactDetail() {
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    const row = findRequest(m.id)
+    const row = session.requests.view.get().find((r) => r.id === m.id)
     if (!row) return
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {

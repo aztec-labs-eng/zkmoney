@@ -3,7 +3,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import type { PaylinkTransaction, Transaction } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import { getActivity } from "../../../src/platform/storage/activity"
+import { session } from "../../../src/platform/session"
 import { TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
@@ -14,7 +14,7 @@ let fixtureSequence = 0
 
 /** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
-  const store = getActivity()
+  const store = session().activity
   const rows = store.rows.get()
   const base = kind === "paylink-create" ? 0x78410000n : 0x78420000n
   for (;;) {
@@ -40,7 +40,7 @@ function requireRow(matched: boolean, operation: string): void {
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const rows = getActivity().rows.get()
+  const rows = session().activity.rows.get()
   return rows.filter((row) => row.operationId?.startsWith("capture-paylink-")).map((tx) => {
     const row = tx as PaylinkTransaction
     return { operationId: row.operationId, kind: row.kind, status: row.status, txHash: row.txHash, amount: row.token?.amount, paylink: row.paylink, secret: row.payToEmailSecret }

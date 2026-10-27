@@ -31,9 +31,8 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { getNotifications } from "../../features/notifications/notifications"
 import { getAuthService } from "../auth/useAuthenticator"
-import { getRequests } from "../storage/requests"
+import { session } from "../session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -123,7 +122,7 @@ async function mountReceivePipeline(
         const address = contact.address.toLowerCase()
         void bestEffort(
           "unknown",
-          getNotifications().record({
+          session().notifications.record({
             id: `contact:added:${address}`,
             at: Date.now(),
             kind: "contactAdded",
@@ -143,7 +142,7 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(getRequests()),
+    createRequestStoreWrites(session().requests),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contactStorage, allowNonContactRequests),

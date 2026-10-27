@@ -332,18 +332,6 @@ export function loadConfig(
 }
 
 let cached: WebWalletConfig | undefined
-let markBooted!: () => void
-const booted = new Promise<void>((resolve) => (markBooted = resolve))
-
-/** Calls `listener` once `resolveBootConfig` has first seeded the config; returns the stop. */
-export function onConfigBooted(listener: () => void): () => void {
-  let live = true
-  void booted.then(() => live && listener())
-  return () => {
-    live = false
-  }
-}
-
 type LiveProfileRequest = Pick<
   ResolveWalletProfileInput,
   "profileUrl" | "expectedProfileId" | "expectedZkJwtVkeyHash"
@@ -639,7 +627,6 @@ function seed(
   boot: WebBootConfig,
 ): WebBootConfig {
   cached = boot.config
-  markBooted()
   liveProfileRequest = request
   liveProfileFetchImpl = fetchImpl
   return boot

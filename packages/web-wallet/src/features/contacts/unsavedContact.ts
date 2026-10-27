@@ -6,7 +6,7 @@ import {
   type Contact,
   type Transaction,
 } from "@obsidion/front-core"
-import { getActivity } from "../../platform/storage/activity"
+import { session } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
@@ -53,7 +53,7 @@ export async function lookUpUnsavedContact(idOrTag: string): Promise<Contact | n
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const activity = getActivity()
+    const { activity } = session()
     await activity.ready
     return unsavedContact(tag, pastAddressOf(tag, activity.rows.get()) ?? "")
   } catch (e) {

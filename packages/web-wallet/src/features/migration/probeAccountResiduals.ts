@@ -36,8 +36,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { getActivity } from "../../platform/storage/activity"
-import { getNotifications } from "../notifications/notifications"
+import { session } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -54,12 +53,12 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const activity = getActivity()
+  const { activity, notifications } = session()
   return {
     activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
-      notifications: getNotifications(),
+      notifications,
       accountTransactions: async () => activity.rows.get(),
       checkSpent,
       ownsStorage: () => getActiveStorageId() === storageId,

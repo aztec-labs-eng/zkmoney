@@ -246,11 +246,6 @@ export function walletStoreIsPersistent(): boolean {
   return store.db?.persistent ?? false
 }
 
-/** Changes whenever the store closes, so a reader can tell a reopened store from the one it read. */
-export function walletStoreGeneration(): number {
-  return store.generation
-}
-
 function view(): Map<string, string | null> {
   const merged = new Map<string, string | null>(store.committed)
   for (const { ops } of store.pending) for (const [key, value] of ops) merged.set(key, value)

@@ -34,7 +34,7 @@ import {
 } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { getRequests } from "../../platform/storage/requests"
+import { session } from "../../platform/session"
 import type { ReceiveCode } from "../receive/receiveCode"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
@@ -193,7 +193,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
         changed()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
-          .then(() => getRequests().setShortLink(requestId, shortRequestUrl(current.key.seed)))
+          .then(() => session().requests.setShortLink(requestId, shortRequestUrl(current.key.seed)))
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {

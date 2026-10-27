@@ -7,7 +7,7 @@ import {
   type PaymentRequest,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
-import { requestsView } from "../../platform/storage/requests"
+import { useSession } from "../../platform/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(): {
@@ -19,7 +19,7 @@ export function useNonContactRequests(): {
 } {
   const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
   const { contacts, hydrated, failed } = useContactsDirectory()
-  const all = useStore(requestsView)
+  const all = useStore(useSession().requests.view)
   const now = useStore(wallClock)
   // Without a current read of the contacts a requester can be classified wrongly.
   const current = hydrated && !failed

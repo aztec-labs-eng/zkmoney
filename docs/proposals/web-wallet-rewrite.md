@@ -715,13 +715,19 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 
 ## 12. Debt
 
-What the code holds today against the target. Each row is deleted by the change that reaches its target.
+What the code still holds that the design above does not. A change that resolves a row deletes it.
 
-| Today | Target |
+| Debt | Resolved by |
 |---|---|
-| Account stores rebuilt behind getters (`getRequests()`, `getActivity()`, `getNotifications()`), followed with `switched` | `openSession(account)` once per page after sign-in, handed down by one context. `switched` and the getters are deleted. |
-| `legacyStore`, `legacyRecords`: adapters over stores not yet converted | One name, `legacyStore`. Each use is deleted when its source becomes a persistent store: SIPA deposits, withdrawals, Savings moves, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key. |
-| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Gone when those stores convert. |
-| `useAsset`: `useState(() => memoryStore(...))`, React creating engine state | Built in `openSession`. |
-| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | Only the coordinator writes balances. |
-| `MigrationDetectionMount`, 2.4k lines | Detection derived from records; see §4.2. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, withdrawals, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
+| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
+| `useAsset`: the token service and its decimals repair retry on timers in React. They need the PXE wallet and the unlocked account, which are `AztecProvider` and `AccountProvider` state written from effects, with no store; the token service also serves `/link` and the ticket-funded `/claim` | A token-service task in a session-owned runtime, once the PXE wallet and the account enter the session as stores. |
+| Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
+| Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
+| Older test suites that mock `platform/session` | Converting them to the real `openSession`. |
+| The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
+| A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
+| A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed | The burn record moves into the account's persistent stores, saved in one `kv.batch` with the row. |
+| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
+| `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
