@@ -138,6 +138,17 @@ export async function probeAccountResiduals(
   chainTimeUnknown: boolean
 } | null> {
   const config = getConfig()
+  // A previous generation whose profile boot could not read is missing from the config, so its
+  // sources would read as no history too. Only a reload reads its profile again.
+  const unread = config.sourceRollupIssues ?? []
+  if (unread.length)
+    throw new ManifestUnavailableError(
+      new Error(
+        `previous-generation profile unread: ${unread
+          .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
+          .join(", ")}`,
+      ),
+    )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
   const storageId = getActiveStorageId()
