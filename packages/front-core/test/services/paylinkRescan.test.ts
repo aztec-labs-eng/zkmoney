@@ -6,6 +6,8 @@ import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { deriveNotifications } from "../../src/engine/notificationFeed"
+import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
 import { diskKv } from "../engine/diskKv"
 import { seededActivity } from "../utils/activityFixture"
 
@@ -56,7 +58,7 @@ function makeDeps(
     recoverPaylinkFromTransfer: vi.fn(async (e: ScannedTransferEvent) =>
       e.to === "0xescrow" ? params(e.txHash) : null,
     ),
-    isPaylinkClaimed: vi.fn(async () => false),
+    paylinkClaimBlock: vi.fn(async (): Promise<number | undefined> => undefined),
     sync_note: vi.fn(async () => ({
       claimableFrom: 100,
       claimableUntil: 200,
@@ -70,7 +72,9 @@ function makeDeps(
       source: {
         headBlock: vi.fn(async () => 40),
         listIncoming: vi.fn(async () => events),
-        blockTimestampMs: vi.fn(async (b: number) => (b === 10 ? 1_000 : undefined)),
+        blockTimestampMs: vi.fn(async (b: number) =>
+          b === 10 ? 1_000 : b === 12 ? 5_000 : undefined,
+        ),
       },
       accountAddress: ME.toUpperCase(),
       masterSecret: MASTER_SECRET,
@@ -140,10 +144,17 @@ describe("rebuildPaylinks", () => {
     expect(vi.mocked(store.addRecoveredPaylink)).not.toHaveBeenCalled()
   })
 
-  const CLAIMED = { isClaimed: true }
+  // Claimed at the claim's block, whose time the source reads as 5_000.
+  const CLAIMED = { isClaimed: true, claimedAt: 5_000, claimedBy: "self" }
   const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout" }
   it.each([
-    ["no payout: someone else claimed it", {}, undefined, CLAIMED, undefined],
+    [
+      "no payout: someone else claimed it",
+      {},
+      undefined,
+      { ...CLAIMED, claimedBy: "chain" },
+      undefined,
+    ],
     [
       "an empty payout carrying the verified lane: a self-claim",
       { memo: undefined },
@@ -192,7 +203,7 @@ describe("rebuildPaylinks", () => {
       ...payoutMeta,
     })
     const { deps, store, paylinkService } = makeDeps(payoutMeta ? [funding, payout] : [funding], {
-      isPaylinkClaimed: vi.fn(async () => true),
+      paylinkClaimBlock: vi.fn(async () => 12),
     })
 
     await rebuildPaylinks(deps)
@@ -201,6 +212,7 @@ describe("rebuildPaylinks", () => {
     const written = vi.mocked(store.addRecoveredPaylink).mock.calls[0]![0]
     expect(written).toMatchObject({ txHash: "0x1", untilClaimable: undefined, ...row })
     if (!("isRefunded" in row)) expect(written).not.toHaveProperty("isRefunded")
+    if (!("isClaimed" in row)) expect(written).not.toHaveProperty("claimedAt")
     if (payoutAction) {
       expect(store.addRecoveredPayout).toHaveBeenCalledWith(
         expect.objectContaining({ action: payoutAction, txHash: "0xpayout", blockNumber: 12 }),
@@ -352,7 +364,7 @@ describe("paylink rescan ownership", () => {
       paylinkCreated: undefined,
       memo: undefined,
     })
-    const { deps } = makeDeps([event({}), payout], { isPaylinkClaimed: vi.fn(async () => true) })
+    const { deps } = makeDeps([event({}), payout], { paylinkClaimBlock: vi.fn(async () => 12) })
     const storage = seededActivity()
     const token = { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 }
     const row = {
@@ -405,7 +417,7 @@ describe("paylink rescan ownership", () => {
       paylinkCreated: undefined,
       memo: undefined,
     })
-    const { deps } = makeDeps([funding], { isPaylinkClaimed: vi.fn(async () => true) })
+    const { deps } = makeDeps([funding], { paylinkClaimBlock: vi.fn(async () => 12) })
     const storage = seededActivity()
 
     // The funding event is decrypted before the payout: the link reads claimed by someone else.
@@ -473,4 +485,60 @@ describe("paylink rescan ownership", () => {
       expect(vi.mocked(store.addRecoveredPaylink)).not.toHaveBeenCalled()
     },
   )
+})
+
+describe("a rebuilt claim in the bell", () => {
+  // The link was funded at 1_000 and claimed at 5_000: a day after the claim, its creation is old.
+  const now = 5_000 + NOTIFICATION_WINDOW_MS - 1
+  async function rebuiltClaim(...passes: ScannedTransferEvent[][]) {
+    const storage = seededActivity()
+    for (const events of passes) {
+      const { deps } = makeDeps(events, { paylinkClaimBlock: vi.fn(async () => 12) })
+      await rebuildPaylinks({ ...deps, store: storage })
+    }
+    const sources = {
+      rows: storage.rows.get(),
+      oldVersionWithdrawals: [],
+      deposits: { records: [], hydrated: true },
+      withdrawals: { records: [], hydrated: true },
+      upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+      processing: new Map(),
+      registrations: [],
+      operations: { ended: [], running: [] },
+      loaded: true,
+    }
+    return deriveNotifications(sources, new Map(), now).filter((e) => e.id.startsWith("paylink:"))
+  }
+
+  it("rings for a link another account claimed within the window, whenever it was made", async () => {
+    const [entry] = await rebuiltClaim([event({})])
+    expect(entry).toMatchObject({ timestampMs: 5_000, settledAt: 5_000 })
+    expect(isOld(entry!, () => false, now)).toBe(false)
+  })
+
+  it("stays quiet for a link this account claimed itself", async () => {
+    const payout = event({
+      txHash: "0xpayout",
+      from: "0xescrow",
+      to: ME,
+      blockNumber: 12,
+      paylinkCreated: undefined,
+      paylinkPayout: lane,
+      memo: undefined,
+    })
+    expect(await rebuiltClaim([event({}), payout])).toEqual([])
+  })
+
+  it("stays quiet once its payout to this account turns up in a later pass", async () => {
+    const payout = event({
+      txHash: "0xpayout",
+      from: "0xescrow",
+      to: ME,
+      blockNumber: 12,
+      paylinkCreated: undefined,
+      paylinkPayout: lane,
+      memo: undefined,
+    })
+    expect(await rebuiltClaim([event({})], [event({}), payout])).toEqual([])
+  })
 })

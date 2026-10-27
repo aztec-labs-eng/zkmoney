@@ -11,18 +11,18 @@
 
 import { useEffect } from "react"
 import {
-  AppNotificationStore,
+  bestEffort,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
   RequestReceiver,
   XmtpInboxReceiverDriver,
-  contactAddedNotificationInput,
   createClaimedTagVerifier,
   flushPendingConnectBacks,
   getActiveNetworkId,
   importHistory,
+  navigateIdFor,
   startArchivePublisher,
   startHistoryImporter,
   useBootReady,
@@ -31,6 +31,7 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { getNotifications } from "../../features/notifications/notifications"
 import { getAuthService } from "../auth/useAuthenticator"
 import { getRequests } from "../storage/requests"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
@@ -112,18 +113,27 @@ async function mountReceivePipeline(
   const warnLog = { log: (message: string, ...args: unknown[]) => console.warn(message, ...args) }
 
   const contactStorage = ContactStorage.get()
-  const notifications = AppNotificationStore.get(storage)
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
     {
       addOrMergeContact: async (entry) => {
         const contact = await contactStorage.addOrMergeContact(entry)
         // The add is silent otherwise — nothing else tells the sharer their link was redeemed.
-        // A mint failure must never surface as an add throw: the receiver reads that as a
-        // terminal no-add.
-        await notifications
-          .createIfAbsent(contactAddedNotificationInput(contact, Date.now()))
-          .catch((err) => console.warn("[XmtpMount] contact-added notification failed", err))
+        // Keyed on the XMTP address: a tag-less connect-back is stored handle-only.
+        const address = contact.address.toLowerCase()
+        void bestEffort(
+          "unknown",
+          getNotifications().record({
+            id: `contact:added:${address}`,
+            at: Date.now(),
+            kind: "contactAdded",
+            data: {
+              address,
+              contactId: navigateIdFor(contact),
+              ...(contact.tag && { tag: contact.tag }),
+            },
+          }),
+        )
         return contact
       },
     },

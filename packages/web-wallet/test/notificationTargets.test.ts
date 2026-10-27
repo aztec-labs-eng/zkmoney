@@ -3,7 +3,7 @@
  * Bridge targets carry the producer's lowercased SIPA address; records keep it checksummed.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { ActivityItem, AppNotificationEntry } from "@obsidion/front-core"
+import type { ActivityItem, NotificationEntry } from "@obsidion/front-core"
 
 vi.mock("@obsidion/web-ds", () => ({
   ActivityListRow: () => null,
@@ -27,19 +27,21 @@ const { detailNoticeFor } = await import("../src/ui/activity/ActivityDetailHost"
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
-function entry(target: AppNotificationEntry["target"]): AppNotificationEntry {
+function entry(target: NotificationEntry["target"]): NotificationEntry {
   return {
     id: "x",
-    producer: "bridge",
-    domain: "bridge",
-    sourceId: "x",
-    title: "",
-    description: "",
+    about: {
+      kind: "event",
+      event: { id: "x", at: 0, kind: "claimReversed", data: { txHash: "0x" } },
+    },
     timestampMs: 0,
-    systemIcon: "",
+    icon: "",
     severity: "info",
+    pending: false,
+    read: false,
+    firstSeenAt: 0,
     target,
-  } as AppNotificationEntry
+  }
 }
 
 const items = [
@@ -74,7 +76,7 @@ describe("notification target -> activity detail", () => {
   })
 
   it("outdates a reorg failure notice once its row confirms; a confirmation notice never", () => {
-    const reorg = { type: "reorg.txDetail", txHash: "0xt" }
+    const reorg = { type: "reorg.txDetail", txHash: "0xt" } as const
     expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({
       openTxHash: "0xt",
       noticeStaleOn: "success",
@@ -99,7 +101,7 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }))).toEqual({
       to: "/contacts/bob",
     })
-    expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
+    expect(notificationRoute(entry({ type: "contact.added" } as NotificationEntry["target"]))).toBeNull()
   })
 
   it("opens the migration dialog, in place, for funds left on an old version", () => {
@@ -123,7 +125,7 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
       to: "/claim/alice",
     })
-    expect(notificationRoute(entry({ type: "registration.pending" }))).toBeNull()
+    expect(notificationRoute(entry({ type: "registration.pending" } as NotificationEntry["target"]))).toBeNull()
   })
 
   it("opens Home and the link's review for a registration a payment link funds", () => {

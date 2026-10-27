@@ -8,7 +8,6 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
-  AppNotificationStore,
   bootPriority,
   type CheckSpent,
   deploymentScanRange,
@@ -38,6 +37,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { getActivity } from "../../platform/storage/activity"
+import { getNotifications } from "../notifications/notifications"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -59,7 +59,7 @@ function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent
     activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
-      notificationStore: AppNotificationStore.get(webStorage),
+      notifications: getNotifications(),
       accountTransactions: async () => activity.rows.get(),
       checkSpent,
       ownsStorage: () => getActiveStorageId() === storageId,

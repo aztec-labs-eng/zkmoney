@@ -17,7 +17,6 @@ import {
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
 import { derived } from "../../src/engine/store"
-import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
@@ -74,7 +73,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     transactions = createActivity({
       kv: createMemoryKv(),
       networkId: () => undefined,
-      onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
     })
     requests = createRequests({
       kv: createMemoryKv(),

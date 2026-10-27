@@ -68,6 +68,8 @@ export const BOOT_ORDER = {
   historicActivity: "history",
   /** A frozen source's links its refunds paid out on L1: escrow note reads, after the import. */
   refundedLinks: "history",
+  /** The bell's starting point: an entry the replayed history lists before it never toasts. */
+  notifications: "history",
 } as const satisfies Record<string, BootStage>
 
 export type BootReader = keyof typeof BOOT_ORDER

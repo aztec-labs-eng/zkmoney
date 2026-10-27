@@ -29,6 +29,7 @@ import {
   assertionCount,
   forwardBrowserProblems,
   raceErrorModal,
+  bellEntries,
   readAccountStorage,
   readActivityRows,
   unlockIfLocked,
@@ -534,11 +535,11 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(
         async () => {
           const row = await residualsRow(page)
-          return row && { description: row.description, dismissed: row.dismissedAt !== undefined }
+          return row?.description
         },
         { timeout: 300_000 },
       )
-      .toEqual({ description: tinyLine, dismissed: false })
+      .toBe(tinyLine)
     stamp("the tiny deposit's row opens the list and survives a reload")
 
     // OX-2061: the empty account lands on rollup 2 still signed in and sees the funded sheet. Its upgrade
@@ -642,19 +643,9 @@ function watchAnalyticsPrompt(page: Page, seen: Page[]): () => void {
   return () => clearInterval(timer)
 }
 
-/** The "Funds on an old version" notification, as the store keeps it. */
-async function residualsRow(page: Page): Promise<Record<string, unknown> | undefined> {
-  const find = (value: unknown): Record<string, unknown> | undefined => {
-    if (!value || typeof value !== "object") return undefined
-    const record = value as Record<string, unknown>
-    if (record.id === "migration:residuals") return record
-    for (const child of Object.values(record)) {
-      const found = find(child)
-      if (found) return found
-    }
-    return undefined
-  }
-  return find(await readAccountStorage(page, "@obsidion/app-notifications/records"))
+/** The "Funds on an old version" entry, as the bell lists it; a dismissed entry is not listed. */
+async function residualsRow(page: Page): Promise<{ title: string; description: string } | undefined> {
+  return (await bellEntries(page)).find((entry) => entry.title === "Funds on an old version")
 }
 
 interface RunRecord {

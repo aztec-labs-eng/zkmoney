@@ -17,7 +17,6 @@ import {
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { createMemoryKv } from "../../src/engine/kv"
 import { derived } from "../../src/engine/store"
-import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import type { TokenTransaction } from "../../src/types/transactions"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 
@@ -81,7 +80,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     transactions = createActivity({
       kv,
       networkId: () => undefined,
-      onIncoming: (tx) => globalEventEmitter.emitIncomingTransfer(tx),
     })
     requests = createRequests({
       kv: createMemoryKv(),

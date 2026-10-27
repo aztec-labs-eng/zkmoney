@@ -26,7 +26,7 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
-// `source: "withdrawal"` marks a withdrawal record's burn; its own producer reports the failure and the corrective says so.
+// `source: "withdrawal"` marks a withdrawal record's burn; its record reports the failure and the corrective says so.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
   | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number; source?: "withdrawal" }
