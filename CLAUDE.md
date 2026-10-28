@@ -5,7 +5,9 @@ version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The n
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
-Remind the user that CloudFront Functions are lightweight edge functions with a strict size limit and are not meant to hold large bundles of business logic.
+## Workflow rule: keep CloudFront Functions small
+
+CloudFront Functions (`iac/**/function/`) are lightweight edge functions with a strict size limit. Keep them to request routing and headers; business logic belongs elsewhere.
 
 ## Workflow rule: don't copy oxide/aztec logic to work around a boundary
 
