@@ -28,14 +28,14 @@ import {
   type ContractName,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { PaylinkService, type RecoveredPaylink } from "../../src/services/PaylinkService.js"
+import { PaylinkService, type RecoveredPaylink } from "../../src/services/paylink/PaylinkService.js"
 import { epochDay } from "../../src/utils/helper.js"
 import {
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 

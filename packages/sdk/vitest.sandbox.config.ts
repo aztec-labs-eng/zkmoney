@@ -12,13 +12,9 @@ export default defineConfig({
     globals: true,
     environment: "node",
     reporters: ["verbose"],
-    include: ["test/**/*.sandbox.test.ts", "scripts/**/*.sandbox.test.ts", "**/*.live.test.ts"],
+    include: ["test/**/*.sandbox.test.ts", "**/*.live.test.ts"],
     exclude: [
       ...configDefaults.exclude,
-      // Never run in CI before the suffix existed, so not known green. Promote after one green run.
-      "test/handshake/nonInteractiveHandshake.sandbox.test.ts",
-      "scripts/getPXEAndNodeData.sandbox.test.ts",
-      "scripts/tokenDecimals.sandbox.test.ts",
       // Its first sandbox run loses the initial L1→L2 deposit before store_deposit; keep the
       // environment classification, but do not make an unrelated CI cleanup claim it is green.
       "test/oxide/goldenTicketRegistration.sandbox.test.ts",

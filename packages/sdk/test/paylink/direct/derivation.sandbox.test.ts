@@ -7,7 +7,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
@@ -21,8 +20,7 @@ import {
   type PaylinkKeyMaterial,
 } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { epochDay } from "../../../src/utils/helper.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -30,7 +28,7 @@ import {
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -168,7 +166,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       parsedPaylinkParams,
-      {} as any,
+      {},
     )
     await claimResult.txHash
     await claimResult.txPromise

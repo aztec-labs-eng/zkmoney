@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process"
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SIMD_PROBE, WASM_SIMD } from "../../src/browserSupport"
-import { NO_SIMD, OLD_BROWSER } from "../../src/ui/UnsupportedBrowser"
+import { SIMD_PROBE } from "../../src/browserSupport"
 
 const h = vi.hoisted(() => ({ walletBootLoaded: vi.fn() }))
 vi.mock("../../src/walletBoot", () => {
   h.walletBootLoaded()
-  return { default: () => <div>WalletBoot</div> }
+  return { default: () => <div>Wallet boot</div> }
 })
 
 const FEATURES: [string, object, string, string, string][] = [
@@ -48,7 +47,9 @@ describe("the wallet start", () => {
       history.replaceState(null, "", url)
       await start()
       const alert = root().querySelector('[role="alert"]')
-      expect(alert?.textContent).toContain(OLD_BROWSER.advice)
+      expect(alert?.textContent).toMatch(
+        /Browser not supported.*Update the browser or the operating system/,
+      )
       expect(alert?.textContent).toContain(feature)
       expect(root().querySelector("button")).toBeNull()
       expect(h.walletBootLoaded).not.toHaveBeenCalled()
@@ -61,8 +62,8 @@ describe("the wallet start", () => {
     vi.spyOn(WebAssembly, "validate").mockReturnValue(false)
     await start()
     const alert = root().querySelector('[role="alert"]')
-    expect(alert?.textContent).toContain(NO_SIMD.advice)
-    expect(alert?.textContent).not.toContain(OLD_BROWSER.advice)
+    expect(alert?.textContent).toMatch(/Device not supported.*WebAssembly SIMD/)
+    expect(alert?.textContent).not.toContain("too old")
     expect(root().querySelector("button")).toBeNull()
     expect(h.walletBootLoaded).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
@@ -71,7 +72,7 @@ describe("the wallet start", () => {
   it("refuses a browser without WebAssembly", async () => {
     vi.stubGlobal("WebAssembly", undefined)
     await start()
-    expect(root().querySelector('[role="alert"]')?.textContent).toContain(WASM_SIMD)
+    expect(root().querySelector('[role="alert"]')?.textContent).toContain("WebAssembly SIMD")
     expect(h.walletBootLoaded).not.toHaveBeenCalled()
   })
 
@@ -79,10 +80,9 @@ describe("the wallet start", () => {
     remove(Promise, "withResolvers")
     vi.spyOn(WebAssembly, "validate").mockReturnValue(false)
     await start()
-    const alert = root().querySelector('[role="alert"]')?.textContent
-    expect(alert).toContain(OLD_BROWSER.advice)
-    expect(alert).toContain("Promise.withResolvers")
-    expect(alert).toContain(WASM_SIMD)
+    expect(root().querySelector('[role="alert"]')?.textContent).toMatch(
+      /Browser not supported.*too old.*Missing: Promise\.withResolvers, WebAssembly SIMD/,
+    )
   })
 
   it.runIf(process.arch === "x64")("uses a probe that an engine without SIMD rejects", () => {
@@ -104,6 +104,6 @@ describe("the wallet start", () => {
 
   it("loads the wallet in a browser with every feature", async () => {
     await start()
-    expect(root().textContent).toContain("WalletBoot")
+    expect(root().textContent).toContain("Wallet boot")
   })
 })

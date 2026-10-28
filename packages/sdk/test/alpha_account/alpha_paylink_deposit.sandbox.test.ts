@@ -1,18 +1,17 @@
 /**
- * Alpha Account + PaylinkEmail Deposit test.
+ * Alpha Account + PaylinkDirect Deposit test.
  *
  * Replicates the wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
  *   - OxideToken as the token
- *   - PaylinkEmail.deposit as the deposit method (with authwit)
+ *   - PaylinkDirect.deposit as the deposit method (with authwit)
  *
- * This isolates the PaylinkEmail deposit + alpha account authwit interaction
+ * This isolates the PaylinkDirect deposit + alpha account authwit interaction
  * in Node.js (WASM ACVM).
  *
  * Uses `setupOxideTokenSandbox` to provision the L1 portal + TEE
- * registration + oxide-token contract (same fixture as paylink/email
- * happy-path / failures), then creates an ObsidionAccount on the same wallet
- * and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
+ * registration + oxide-token contract (same fixture as the paylink suites),
+ * then creates an ObsidionAccount on the same wallet and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
  * deposit tx itself runs as the alpha account's first tx, exercising
  * ObsidionAccountEntrypoint end-to-end.
  *
@@ -20,44 +19,30 @@
  *   pnpm test:sandbox test/alpha_account/alpha_paylink_deposit.sandbox.test.ts
  */
 
-import { beforeAll, afterAll, it, describe, expect } from "vitest"
+import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { parseUnits } from "viem"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { TIMEOUT } from "../utils/index.js"
-import {
-  setupJwtMocking,
-  restoreFetch,
-  createJwtPayload,
-  GOOGLE_CLIENT_ID,
-  DEFAULT_ACCOUNT_INDEX,
-  getChainTimestamp,
-} from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
+import { TIMEOUT, DEFAULT_ACCOUNT_INDEX, getChainTimestamp } from "../utils/index.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
-describe("Alpha Account + PaylinkEmail deposit", () => {
+describe("Alpha Account + PaylinkDirect deposit", () => {
   let wallet: ObsidionWalletTest
-  let deployerAccount: BaseAccount
   let contractService: ContractService
   let alphaAccount: ObsidionAccount
   let tokenService: TokenService
   let paylinkService: PaylinkService
   let token: AztecAddress
-  let oidcKeyRegistryAddress: AztecAddress
   let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
@@ -72,7 +57,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     wallet = sandbox.wallet
     contractService = sandbox.contractService
     teeSigner = sandbox.teeSigner
-    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     token = sandbox.tokenContract.address
 
     // 2. Create alpha account (K256).
@@ -83,45 +67,26 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
     // 3. Fund the alpha's private balance via an L1 deposit recorded on L2 as a lazy-claim deposit.
     //    The store simulation runs as the registered (not-yet-deployed) alpha, so it owns funds
-    //    before being initialized on-chain; deployerAccount only advances blocks for the message.
+    //    before being initialized on-chain.
     await sandbox.fundPrivateBalance({
       amount: parseUnits("100", sandbox.tokenDecimals),
       recipient: alphaAccount.getAddress(),
     })
 
-    // 4. Deploy email registry (deployer = Schnorr account 0).
-    const jwtPayload = createJwtPayload("test@example.com", "testnonce")
-    setupJwtMocking(jwtPayload)
-
-    const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
-      deployerAccount,
-      networkID.toString(),
-      contractService,
-    )
-    const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
-      GOOGLE_CLIENT_ID,
-    )
-    oidcKeyRegistryAddress = registryContract.address
-
-    await registryServer.syncProviderJwksToContract()
-
-    // 5. Reload the committed PaylinkEmail artifact into the contract service.
+    // 4. Reload the committed PaylinkDirect artifact into the contract service.
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+      "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
     )
-    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
+    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkDirect, freshArtifact)
 
-    // 6. Switch wallet to the alpha account as the sender.
+    // 5. Switch wallet to the alpha account as the sender.
     await wallet.setAccounts([alphaAccount])
 
-    // 7. Bind a TokenService + PaylinkService to the alpha account, wired
+    // 6. Bind a TokenService + PaylinkService to the alpha account, wired
     //    with the sandbox's teeSigner so `getTeeSigner()` is satisfied.
     tokenService = await TokenService.create(wallet, alphaAccount, token, teeSigner)
 
@@ -130,26 +95,18 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       alphaAccount,
       tokenService,
       contractService,
-      oidcKeyRegistryAddress,
+      undefined,
       teeSigner,
     )
   }, TIMEOUT)
 
-  afterAll(() => {
-    restoreFetch()
-  })
-
   it(
-    "should deposit via PaylinkEmail using alpha account with authwit (entrypoint_with_intent)",
+    "should deposit via PaylinkDirect using alpha account with authwit (entrypoint_with_intent)",
     async () => {
-      const commitment = await paylinkService.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        { email: "recipient@example.com" },
-      )
+      const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
       console.log("[Test] Creating paylink contract with alpha account...")
       console.log("[Test] Token:", token.toString())
-      console.log("[Test] OidcKeyRegistry:", oidcKeyRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner
@@ -163,8 +120,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           amount: 1000000n, // 1 token (6 decimals)
           hash: commitment,
           token: token,
-          registry_address: oidcKeyRegistryAddress,
-          vkey_hash: fixtureVkeyHash(loadZkJwtFixture()),
           window: {
             fromClaimable: 0n,
             untilClaimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
@@ -172,7 +127,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           },
           masterSecret: Fr.random(),
         },
-        DEFAULT_CONTRACTS.paylinkEmail,
+        DEFAULT_CONTRACTS.paylinkDirect,
         { resolveSpendMetadata },
       )
 

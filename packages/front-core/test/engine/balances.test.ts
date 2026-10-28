@@ -146,7 +146,7 @@ describe("exceedsBalance", () => {
 
 describe("selectHomeMain", () => {
   const open = { checked: true, held: false }
-  const args = { arriving: 3n, lock: open, oldVersionsPending: false, upgradesLoaded: true }
+  const args = { arriving: 3n, lock: open, upgradesLoaded: true }
 
   it("adds funds on their way to Main's balance", () => {
     expect(selectHomeMain(live(10n), args)).toEqual({ shown: 13n, known: true })
@@ -161,12 +161,15 @@ describe("selectHomeMain", () => {
     })
   })
 
-  it.each([
-    { lock: { checked: false, held: false } },
-    { oldVersionsPending: true },
-    { upgradesLoaded: false },
-  ])("waits on %o", (over) => {
-    expect(selectHomeMain(live(10n), { ...args, ...over }).known).toBe(false)
+  it.each([{ lock: { checked: false, held: false } }, { upgradesLoaded: false }])(
+    "waits on %o",
+    (over) => {
+      expect(selectHomeMain(live(10n), { ...args, ...over }).known).toBe(false)
+    },
+  )
+
+  it("does not wait on the old versions' reads", () => {
+    expect(selectHomeMain(live(10n, { syncing: true }), args)).toEqual({ shown: 13n, known: true })
   })
 })
 

@@ -16,6 +16,10 @@ it("freezes the v5 build only", () => {
   expect(freezesBuild({ "@aztec-labs/aztec.js": "v6.0.0" }, false)).toBe(false)
 })
 
+it("freezes 30 minutes before the v6 payload", () => {
+  expect(new Date(FREEZE_AT).toISOString()).toBe("2026-10-26T07:30:00.000Z")
+})
+
 it("reloads an open tab once the freeze passes", () => {
   vi.useFakeTimers()
   let now = FREEZE_AT - 1

@@ -43,7 +43,7 @@ import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAd
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
-} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
+} from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import { deployCanonicalEntryPoint } from "../../../../sdk/src/sandbox/entryPoint.js"
 
 export const METADATA_DOMAIN_KEY = `0x${"22".repeat(32)}` as Hex

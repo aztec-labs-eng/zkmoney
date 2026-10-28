@@ -5,7 +5,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
-import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 

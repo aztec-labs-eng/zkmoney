@@ -9,7 +9,7 @@ import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/co
 import { TokenService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
   let wallet: ObsidionWalletTest

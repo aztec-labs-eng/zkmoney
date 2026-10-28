@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
   recordStale: vi.fn(),
+  oldVersionsRead: vi.fn(),
   event: vi.fn(),
   /** A saved run's storage key by source portal; one key for every source when absent. */
   keyFor: undefined as undefined | ((portal: string) => string),
@@ -102,7 +103,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
-    bootPriority: { whenReady: async () => {} },
+    bootPriority: {
+      whenReady: async () => {},
+      oldVersionsRead: h.oldVersionsRead,
+      oldVersionProgress: () => {},
+    },
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
@@ -235,7 +240,7 @@ const residualsWrites = () =>
   [...upsert.mock.calls.map(([row]) => row.id), ...remove.mock.calls.map(([id]) => id)].filter(
     (id) => id === "migration:residuals",
   )
-const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
+const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS } = await import(
   "../../../src/features/migration/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
@@ -244,7 +249,6 @@ const { openMigrationDialog, useUpgradeStatus } = await import(
 const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
-const { RECORD_CHECK_WAIT_MS } = await import("../../../src/features/migration/upgradeFirst")
 const { BalanceStorage } = await import("@obsidion/front-core")
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
 const { acquireUpgradeLock, upgradeLock } = await import(
@@ -2498,11 +2502,13 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     await renderWithHome()
     expect(await recorded(drained)).toBe(0n)
     expect(pending()).toBe(true)
+    expect(h.oldVersionsRead).not.toHaveBeenCalled()
 
     act(() => root.unmount())
     root = createRoot(container)
     await renderWithHome()
     expect(pending()).toBe(false)
+    expect(h.oldVersionsRead).toHaveBeenCalled()
   })
 
   it("says the check failed when storage refuses a source's record", async () => {
@@ -2573,29 +2579,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     expect(pending()).toBe(false)
   })
 
-  it("releases the v6 sync only from the probe that runs, through StrictMode's effect replay", async () => {
-    const { upgradeFirst } = await import("../../../src/features/migration/upgradeFirst")
-    const released = vi.spyOn(upgradeFirst, "probeAnswered")
-    let answer: (value: unknown) => void = () => {}
-    h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await act(async () => {
-      root.render(
-        <React.StrictMode>
-          <QueryClientProvider client={client}>
-            <MemoryRouter>
-              <MigrationDetectionMount />
-            </MemoryRouter>
-          </QueryClientProvider>
-        </React.StrictMode>,
-      )
-    })
-    expect(released).not.toHaveBeenCalled()
-
-    await act(async () => answer(null))
-
-    expect(released).toHaveBeenCalledOnce()
-  })
-
   describe("1 Choose while the check runs", () => {
     const choose = () => document.querySelector('[data-testid="cutover-choose"]')
     const splash = () => !!container.textContent?.includes("Loading zk.money")
@@ -2611,7 +2594,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     async function reboot() {
       act(() => root.unmount())
       root = createRoot(container)
-      let answer: (value: unknown) => void = () => {}
+      let answer = (_: unknown) => {}
       h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
       await render({ request: false })
       return answer
@@ -2622,7 +2605,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
-      let stale: (value: boolean) => void = () => {}
+      let stale = (_: boolean) => {}
       h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       await reboot()
 
@@ -2634,7 +2617,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("keeps the boot screen up through a failed check until the record answers", async () => {
-      let stale: (value: boolean) => void = () => {}
+      let stale = (_: boolean) => {}
       h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       act(() => root.unmount())
       root = createRoot(container)

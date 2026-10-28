@@ -24,11 +24,10 @@ const h = vi.hoisted(() => ({
   readPortal: vi.fn(),
   reload: vi.fn(async () => {}),
 }))
-const WALLET = "WalletReady"
 vi.mock("../../src/App", () => ({
   App: (props: unknown) => {
     h.app(props)
-    return <div>{WALLET}</div>
+    return <div>Wallet ready</div>
   },
 }))
 vi.mock("../../src/platform/storage/createPxeStore", () => ({
@@ -178,7 +177,7 @@ describe("BootGate", () => {
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => finish())
     await flush()
-    expect(container.textContent).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet ready")
     expect(cleanup).toHaveBeenCalledTimes(1)
     expect(h.createPxeStore).toHaveBeenCalledTimes(1)
     expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", undefined)
@@ -213,14 +212,14 @@ describe("BootGate", () => {
     await act(async () => button("Use this tab")!.click())
     await flush()
     expect(await otherTab).toMatchObject({ name: "AbortError" })
-    expect(container.textContent).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet ready")
     expect(h.createPxeStore).toHaveBeenCalledTimes(1)
   })
 
   it("takes an inbound name grant out of the URL while another tab is active", async () => {
     const fake = new FakeLocks()
     stubLocks(fake)
-    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch((e: unknown) => e)
+    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
     history.replaceState(null, "", "/claim/alice?grant=secret&entry=passkey")
     await render()
     expect(container.textContent).toContain("zk.money is open in another tab")
@@ -237,29 +236,29 @@ describe("BootGate", () => {
     const open = dbs.open.bind(dbs)
     vi.spyOn(dbs, "open").mockImplementation(async (version, persistent) => {
       const db = await open(version, persistent)
-      events.push("walletOpen")
+      events.push("wallet open")
       return {
         ...db,
         close: async () => {
-          events.push("walletClose")
+          events.push("wallet close")
           await db.close()
         },
       }
     })
     h.createPxeStore
       .mockImplementationOnce(async () => {
-        events.push("pxeBusy")
+        events.push("pxe busy")
         throw busyError()
       })
       .mockImplementationOnce(async () => {
-        events.push("pxeOpen")
+        events.push("pxe open")
         return h.store
       })
     await render()
-    await act(() => vi.waitFor(() => expect(events).toContain("pxeOpen")))
+    await act(() => vi.waitFor(() => expect(events).toContain("pxe open")))
     await flush()
-    expect(events).toEqual(["walletOpen", "pxeBusy", "walletClose", "walletOpen", "pxeOpen"])
-    expect(container.textContent).toContain(WALLET)
+    expect(events).toEqual(["wallet open", "pxe busy", "wallet close", "wallet open", "pxe open"])
+    expect(container.textContent).toContain("Wallet ready")
     // The identity is checked once per page, not once per open.
     expect(h.readPortal).toHaveBeenCalledTimes(1)
   })
@@ -271,17 +270,17 @@ describe("BootGate", () => {
     const dbs = testWalletDbs()
     const open = dbs.open.bind(dbs)
     vi.spyOn(dbs, "open").mockImplementation(async (version, persistent) => {
-      events.push("walletOpen")
+      events.push("wallet open")
       return open(version, persistent)
     })
     const read = h.readPortal.getMockImplementation()!
     h.readPortal.mockImplementation((...args: unknown[]) => {
-      events.push("l1Read")
+      events.push("l1 read")
       return read(...args)
     })
     await render()
-    await act(() => vi.waitFor(() => expect(container.textContent).toContain(WALLET)))
-    expect(events).toEqual(["l1Read", "walletOpen"])
+    await act(() => vi.waitFor(() => expect(container.textContent).toContain("Wallet ready")))
+    expect(events).toEqual(["l1 read", "wallet open"])
   })
 
   describe("old wallet keys in localStorage", () => {
@@ -307,7 +306,7 @@ describe("BootGate", () => {
         })
         .mockImplementationOnce(async () => h.store)
       await render()
-      await act(() => vi.waitFor(() => expect(container.textContent).toContain(WALLET)))
+      await act(() => vi.waitFor(() => expect(container.textContent).toContain("Wallet ready")))
       expect(whileBusy).toEqual(oldKeys())
       expect(present()).toEqual([])
       expect(localStorage.getItem("zkm_bid")).toBe("device")
@@ -333,7 +332,7 @@ describe("BootGate", () => {
         remove.call(this, key)
       })
       await render()
-      expect(container.textContent).toContain(WALLET)
+      expect(container.textContent).toContain("Wallet ready")
     })
   })
 
@@ -353,7 +352,7 @@ describe("BootGate", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true })
     const fake = new FakeLocks()
     stubLocks(fake)
-    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch((e: unknown) => e)
+    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
     h.createPxeStore.mockRejectedValue(busyError())
     await render()
     await act(async () => button("Use this tab")!.click())
@@ -368,7 +367,7 @@ describe("BootGate", () => {
     const fake = new FakeLocks()
     stubLocks(fake)
     await render()
-    expect(container.textContent).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet ready")
     let closeStore!: () => void
     h.store.close.mockImplementationOnce(
       () => new Promise<void>((resolve) => (closeStore = resolve)),
@@ -376,7 +375,7 @@ describe("BootGate", () => {
     void fake.request(ACTIVE_TAB_LOCK, { steal: true }, () => new Promise(() => {}))
     await flush()
     expect(container.textContent).toContain("zk.money is open in another tab")
-    expect(container.textContent).not.toContain(WALLET)
+    expect(container.textContent).not.toContain("Wallet ready")
     expect(button("Use this tab")).toBeUndefined()
     expect(h.reload).not.toHaveBeenCalled()
     await act(async () => closeStore())
@@ -387,10 +386,11 @@ describe("BootGate", () => {
   it("shows a boot failure with a retry instead of the wallet", async () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
-    const failure = new Error("Cannot clear incompatible state")
-    vi.spyOn(await identityMap(), "discardOtherRps").mockRejectedValueOnce(failure)
+    vi.spyOn(await identityMap(), "discardOtherRps").mockRejectedValueOnce(
+      new Error("Cannot clear incompatible state"),
+    )
     await render()
-    expect(container.textContent).toContain(failure.message)
+    expect(container.textContent).toContain("Cannot clear incompatible state")
     expect(button("Retry")).toBeDefined()
     expect(h.store.close).toHaveBeenCalled()
     expect(h.app).not.toHaveBeenCalled()
@@ -411,7 +411,7 @@ describe("BootGate", () => {
   it("relays Google's OAuth callback without taking the active tab from its opener", async () => {
     const fake = new FakeLocks()
     stubLocks(fake)
-    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch((e: unknown) => e)
+    void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
     const request = vi.spyOn(fake, "request")
     vi.spyOn(window, "close").mockImplementation(() => {})
     history.replaceState(null, "", `${GOOGLE_CALLBACK_PATH}#state=s&id_token=t`)
@@ -461,7 +461,7 @@ describe("BootGate", () => {
     stubLocks(new FakeLocks())
     h.nodeDigest = "0123456789abcdef0123456789abcdef"
     await render()
-    expect(container.textContent).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet ready")
     expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", h.nodeDigest)
   })
 
@@ -493,17 +493,16 @@ describe("BootGate", () => {
 
   it("retries a configuration failure", async () => {
     stubLocks(new FakeLocks())
-    const failure = new Error("profile unreachable")
     const resolveBoot = vi
       .fn<() => Promise<WebBootConfig>>()
-      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(new Error("profile unreachable"))
       .mockResolvedValueOnce(boot)
     await render(resolveBoot)
-    expect(container.textContent).toContain(failure.message)
+    expect(container.textContent).toContain("profile unreachable")
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => container.querySelector<HTMLButtonElement>("button")!.click())
     await flush()
     expect(resolveBoot).toHaveBeenCalledTimes(2)
-    expect(container.textContent).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet ready")
   })
 })

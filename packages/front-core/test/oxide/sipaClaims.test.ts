@@ -44,7 +44,7 @@ vi.mock("@obsidion/sdk", async () => ({
     const domain = keccak256(toHex("oxide.direct-migration"))
     return (c: `0x${string}`) => keccak256(concat([domain, c]))
   })(),
-  isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/depositReceipt.js"))
+  isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/token/depositReceipt.js"))
     .isAlreadyClaimedDepositError,
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSipaDepositsConsumed: mocks.readSipaDepositsConsumed,

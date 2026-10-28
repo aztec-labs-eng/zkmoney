@@ -43,7 +43,7 @@ import {
   GOOGLE_CLIENT_ID,
   advanceChain,
 } from "../utils/index.js"
-import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   setupClaimFPC,
@@ -53,18 +53,18 @@ import {
   TEST_RAIL_REGISTERED,
   makeNameClaimWitness,
   nameClaimGate,
-} from "../utils/claimFpcFixture.js"
-import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
-import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
-import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { liveSwapSandbox } from "../utils/relayer/liveSwapSandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url))
 const EMAIL = "johnny@obsidion.xyz"
