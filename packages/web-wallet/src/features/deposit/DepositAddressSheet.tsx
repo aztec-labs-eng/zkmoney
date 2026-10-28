@@ -25,13 +25,23 @@ export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
 export type DepositSpottedProblem = "limit" | "capacity"
 
 /** The coin with its Ethereum badge, on the coin rows and the sheet header. */
-export function CoinIcon({ token, size = 44 }: { token: DepositTokenOption; size?: number }) {
+export function CoinIcon({
+  token,
+  size = 44,
+  badge = true,
+}: {
+  token: Pick<DepositTokenOption, "icon">
+  size?: number
+  badge?: boolean
+}) {
   return (
     <span className="ww-deposit-sheet__coin" style={{ width: size, height: size }}>
       <img src={token.icon} alt="" width={size} height={size} />
-      <span className="ww-deposit-sheet__coin-badge">
-        <img src={ethBadge} alt="" width={10} height={10} />
-      </span>
+      {badge && (
+        <span className="ww-deposit-sheet__coin-badge">
+          <img src={ethBadge} alt="" width={10} height={10} />
+        </span>
+      )}
     </span>
   )
 }
@@ -194,14 +204,26 @@ export function DepositAddressSheet({
     )
   /**
    * The address card; while waiting it also carries the live status, one card for one address. A
-   * phone has no code, so its card is the sheets' fact card: Network, the address on one row
+   * phone has no code, so its card is the sheets' fact card: Chain, the address on one row
    * shortened in the middle, and the broadcast as a Status row. Desktop keeps the compact card with
    * the code and the full address under it.
    */
+  // Funding from a wallet stays open while the copied address waits.
+  const payWithWallet = onPayWithWallet && (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-deposit-sheet__wallet"
+      disabled={!canCopy}
+      onClick={onPayWithWallet}
+      data-testid="deposit-pay-with-wallet"
+    >
+      {walletLabel}
+    </button>
+  )
   const card = (live?: ReactNode) =>
     phone ? (
       <div className="ww-sheet__facts ww-deposit-sheet__rows">
-        <DepositFact label="Network">
+        <DepositFact label="Chain">
           <b>{chainName}</b>
         </DepositFact>
         <DepositFact label="Address">
@@ -219,10 +241,6 @@ export function DepositAddressSheet({
       </div>
     ) : (
       <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
-        <span className="ww-deposit-sheet__pill">
-          <span>Network</span>
-          <b>{chainName}</b>
-        </span>
         {phase === "creating" ? (
           <div className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse" aria-hidden="true" />
         ) : (
@@ -247,6 +265,10 @@ export function DepositAddressSheet({
             </div>
           )
         )}
+        <span className="ww-deposit-sheet__pill">
+          <span>Chain</span>
+          <b>{chainName}</b>
+        </span>
         {copyButton(
           "zkm-btn-reset ww-deposit-sheet__addr",
           address && <L1AddressText address={address} />,
@@ -375,17 +397,7 @@ export function DepositAddressSheet({
                 className="ww-deposit-sheet__cta"
                 testId="deposit-copy"
               />
-              {onPayWithWallet && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit-sheet__wallet"
-                  disabled={!canCopy}
-                  onClick={onPayWithWallet}
-                  data-testid="deposit-pay-with-wallet"
-                >
-                  {walletLabel}
-                </button>
-              )}
+              {payWithWallet}
             </>
           ) : (
             <>
@@ -396,6 +408,7 @@ export function DepositAddressSheet({
               >
                 {copied ? "Address copied!" : "Copy address again"}
               </button>
+              {payWithWallet}
             </>
           )}
           {phase !== "waiting" && limits && (

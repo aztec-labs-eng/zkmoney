@@ -72,6 +72,48 @@
       },
       "vkeys": {
         "zkJwtVkeyHash": "0x26e5b9a1fb1eda2dfcc52fb4cc48da0c6f2996a08aa51c0fc3105ff32ecc7150"
+      },
+      "bridge": {
+        "provider": "across",
+        "apiUrl": "https://testnet.across.to/api",
+        "chains": [
+          {
+            "chainId": 84532,
+            "name": "Base Sepolia",
+            "etaMinutes": 7,
+            "rpcUrl": "https://sepolia.base.org",
+            "in": [
+              {
+                "symbol": "USDC",
+                "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+              }
+            ],
+            "out": [
+              {
+                "symbol": "USDC",
+                "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+              }
+            ]
+          },
+          {
+            "chainId": 421614,
+            "name": "Arbitrum Sepolia",
+            "etaMinutes": 7,
+            "rpcUrl": "https://sepolia-rollup.arbitrum.io/rpc",
+            "in": [
+              {
+                "symbol": "USDC",
+                "address": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d"
+              }
+            ],
+            "out": [
+              {
+                "symbol": "USDC",
+                "address": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d"
+              }
+            ]
+          }
+        ]
       }
     }
   }

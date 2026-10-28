@@ -1,0 +1,23 @@
+{
+  "inputAmount": "5025000",
+  "expectedOutputAmount": "5000000",
+  "fees": {
+    "total": {
+      "amount": "25013"
+    }
+  },
+  "expectedFillTime": 10,
+  "quoteExpiryTimestamp": 1793125716,
+  "approvalTxns": [
+    {
+      "chainId": 84532,
+      "to": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "data": "0x095ea7b300000000000000000000000082b564983ae7274c86695917bbf8c99ecb6f0f8fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ],
+  "swapTx": {
+    "chainId": 84532,
+    "to": "0x82B564983aE7274c86695917BBf8C99ECb6F0F8F",
+    "data": "0xad5425c6000000000000000000000000000000000000000000000000000000000000dead"
+  }
+}

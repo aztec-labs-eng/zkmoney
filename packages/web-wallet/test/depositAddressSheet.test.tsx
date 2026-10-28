@@ -132,6 +132,7 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { getConfig } = await import("../src/config/env")
 const { seedBootConfig } = await import("./seedBootConfig")
 const { provideFakeDepositRail } = await import("./fakeDepositRail")
+const { openDepositSheet } = await import("./support/depositFlow")
 const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
@@ -162,7 +163,7 @@ describe("DepositScreen with the address sheet", () => {
         </MemoryRouter>,
       )
     })
-  const openCoin = (symbol: string) => act(async () => byTestId(`deposit-coin-${symbol}`)!.click())
+  const openCoin = openDepositSheet
   const openDrawer = () =>
     act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
@@ -185,7 +186,6 @@ describe("DepositScreen with the address sheet", () => {
     localStorage.clear()
     ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
     observe = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -199,17 +199,21 @@ describe("DepositScreen with the address sheet", () => {
     container.remove()
   })
 
-  it("lists the coins in order, with the network row and the two information points", async () => {
+  it("lands on the address banner, then asks for privacy and the coin before any address", async () => {
     await render()
-    expect(container.textContent).toContain("Deposit funds")
-    expect(container.textContent).toContain("Which token are you sending?")
-    const rows = [...container.querySelectorAll("[data-testid^='deposit-coin-']")]
-    expect(rows.map((r) => r.textContent)).toEqual(["DAIDAI", "USDCUSDC", "USDTTether"])
-    const network = container.querySelector(".ww-deposit__network")!
-    expect(network.textContent).toBe(`Network${getConfig().l1Chain.name}`)
-    for (const point of ["Risk of loss", "Each deposit gets a new address"]) {
-      expect(container.textContent).toContain(point)
-    }
+    expect(byTestId("deposit-show-address")!.textContent).toContain("DAI, USDC and USDT")
+    await act(async () => byTestId("deposit-show-address")!.click())
+    const agree = byTestId("deposit-privacy-continue") as HTMLButtonElement
+    expect(agree.disabled).toBe(true)
+    await act(async () => byTestId("deposit-privacy-agree")!.click())
+    await act(async () => agree.click())
+    await act(async () => byTestId("deposit-coin-select")!.click())
+    const rows = [...document.querySelectorAll("[data-testid^='picker-']")]
+    expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual([
+      "picker-DAI",
+      "picker-USDC",
+      "picker-USDT",
+    ])
     expect(sheet()).toBeNull()
     // The open reads the pool only; nothing derives until a coin row is pressed.
     expect(depositAddress).toHaveBeenCalledTimes(1)
@@ -589,7 +593,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(button("Open Activity")).toBeUndefined()
   })
 
-  it("on a phone the card is the fact card: Network, the address on one row shortened in the middle, Status", async () => {
+  it("on a phone the card is the fact card: Chain, the address on one row shortened in the middle, Status", async () => {
     layout.phone = true
     let land: (next: {
       address: string
@@ -610,7 +614,7 @@ describe("DepositScreen with the address sheet", () => {
     const rows = [...sheet()!.querySelectorAll(".ww-sheet__fact > span:first-child")].map(
       (n) => n.textContent,
     )
-    expect(rows).toEqual(["Network", "Address", "Status"])
+    expect(rows).toEqual(["Chain", "Address", "Status"])
     // An unpublished address reads as any other until funds wait on its broadcast.
     expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
     expect(byTestId("broadcast-status")).toBeNull()
@@ -678,13 +682,5 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Send USDT to this address")
     expect(byTestId("deposit-address")!.title).toBe(ADDRESS)
     expect(depositAddress).toHaveBeenCalledOnce()
-  })
-
-  it("keeps the small connect link on the screen", async () => {
-    await render()
-    const link = container.querySelector<HTMLButtonElement>("[data-testid='deposit-connect-link']")
-    expect(link?.textContent).toBe("Or connect a wallet to fund")
-    expect(link?.disabled).toBe(false)
-    expect(container.textContent).not.toContain("Connect your wallet")
   })
 })

@@ -29,25 +29,31 @@ export async function navigateTo(page: Page, label: string) {
 }
 
 /**
- * Wait through the registration gate and the upgrade check, dismiss the optional first-deposit
- * introduction, then open the address sheet for the one coin the sandbox lists. Returns the address
- * element with the sheet still open; the sheet is modal, so nothing behind it is clickable until it
- * closes.
+ * Wait through the registration gate and the upgrade check, then walk the page's address banner and
+ * the privacy step to the coin step; over Home the flow opens past the banner on its own. Returns
+ * the coin step's dialog.
+ */
+export async function openDepositCoinStep(page: Page): Promise<Locator> {
+  const show = page.getByTestId("deposit-show-address")
+  const agree = page.getByTestId("deposit-privacy-agree")
+  const select = page.getByTestId("deposit-coin-select")
+  await expect(show.or(agree).or(select).first()).toBeVisible({ timeout: 60_000 })
+  if (await show.isVisible()) await show.click()
+  if (!(await select.isVisible())) {
+    await agree.check({ timeout: 15_000 })
+    await page.getByTestId("deposit-privacy-continue").click()
+  }
+  await expect(select).toBeVisible({ timeout: 60_000 })
+  return page.getByRole("dialog").filter({ has: select })
+}
+
+/**
+ * Open the address sheet for the coin the coin step offers first. Returns the address element with
+ * the sheet still open; the sheet is modal, so nothing behind it is clickable until it closes.
  */
 export async function openDepositSheet(page: Page, addressTimeout = 60_000): Promise<Locator> {
-  const coin = page.locator(".ww-deposit__coin").first()
-  await expect(coin).toBeVisible({ timeout: 60_000 })
-  // The coin list and disclaimer mount together. Include the closed dialog while its passive
-  // effect is still pending; click waits for showModal instead of skipping it as invisible.
-  const disclaimer = page.getByRole("dialog", {
-    name: "How do private deposits work?",
-    includeHidden: true,
-  })
-  if (await disclaimer.count()) {
-    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
-    await expect(disclaimer).toHaveCount(0)
-  }
-  await coin.click()
+  const coin = await openDepositCoinStep(page)
+  await coin.getByTestId("deposit-coin-continue").click({ timeout: addressTimeout })
   const address = page.getByTestId("deposit-address")
   await expect(address).toBeVisible({ timeout: addressTimeout })
   return address

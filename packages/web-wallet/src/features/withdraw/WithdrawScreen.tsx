@@ -47,8 +47,9 @@ export interface SavedL1Wallet {
 export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
   const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
   useEffect(() => {
-    ContactStorage.get()
-      .getEntries()
+    // Before the storage is opened `get` throws; the list stays empty like any failed read.
+    Promise.resolve()
+      .then(() => ContactStorage.get().getEntries())
       .then((entries) => {
         const rows = entries
           .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)

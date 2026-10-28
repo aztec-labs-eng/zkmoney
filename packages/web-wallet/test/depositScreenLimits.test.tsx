@@ -143,6 +143,7 @@ const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/D
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
+const { openDepositSheet, toDepositCoinStep } = await import("./support/depositFlow")
 import { seedBootConfig } from "./seedBootConfig"
 import { ROW_USDC } from "./support/depositTokens"
 import * as copy from "../src/features/limits/limitsCopy"
@@ -172,8 +173,7 @@ describe("DepositScreen limits in the address sheet", () => {
   const warningDialog = () =>
     document.querySelector("dialog[aria-label='One-time deposit address']")
   /** Opens the sheet for the one coin the sandbox lists, or the named one in the demo. */
-  const openSheet = (symbol = "TEST") =>
-    act(async () => byTestId(`deposit-coin-${symbol}`)!.click())
+  const openSheet = (symbol = "TEST") => openDepositSheet(symbol)
   const openDrawer = () =>
     act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
@@ -233,7 +233,6 @@ describe("DepositScreen limits in the address sheet", () => {
     demo.failed = false
     capacity.rowTokens = []
     localStorage.clear()
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -478,9 +477,10 @@ describe("DepositScreen limits in the address sheet", () => {
       loadDepositFacts()
       await render()
 
-      expect(byTestId("deposit-coin-DAI")).not.toBeNull()
-      expect(byTestId("deposit-coin-sUSDS")).toBeNull()
       expect(container.textContent).not.toContain("sUSDS")
+      await toDepositCoinStep()
+      await act(async () => byTestId("deposit-coin-select")!.click())
+      expect(byTestId("picker-sUSDS")).toBeNull()
       await openSheet("DAI")
       await openDrawer()
       const details = await openLimit()
@@ -492,6 +492,7 @@ describe("DepositScreen limits in the address sheet", () => {
       demo.pinnedSavings = true
       loadDepositFacts()
       await renderOverHome()
+      await toDepositCoinStep()
       expect(byTestId("deposit-coin-select")?.textContent).toContain("DAI")
       expect(container.ownerDocument.body.textContent).not.toContain("sUSDS")
     })
