@@ -25,7 +25,9 @@ import path from 'node:path';
 import {
   closure, compilablePackages as noirPackages, compileFlags, packageType, repoRoot, sourceDigest,
 } from '../../packages/contracts/scripts/noir-source.mjs';
-import { extract, readPins, sourceKey } from '../../packages/contracts/scripts/pinned-contracts.mjs';
+import {
+  extract, readPins, sourceKey, toolchainDrift,
+} from '../../packages/contracts/scripts/pinned-contracts.mjs';
 
 const KEY_SCHEMA = 'v2';
 
@@ -81,6 +83,7 @@ function emit(name, value) {
 
 function restore(store) {
   process.stdout.write(`extracted pinned ${extract().join(', ')}\n`);
+  for (const note of toolchainDrift()) process.stdout.write(`notice: ${note}\n`);
   const items = inventory();
   const hits = [];
   const misses = [];
