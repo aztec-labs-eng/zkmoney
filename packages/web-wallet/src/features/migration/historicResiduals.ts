@@ -142,8 +142,6 @@ export interface HistoricResidualDeps {
    * left unclassified (still recorded as candidates) rather than judged by the wall clock.
    */
   nowSec: number | null
-  /** Opens a token's service; the sdk's by default. */
-  createTokenService?: typeof TokenService.create
 }
 
 /** Rows attributable to a historic deployment: tokenAddress match, or (legacy rows without one)
@@ -220,8 +218,7 @@ export async function probeHistoricResiduals(
       if (live) {
         try {
           // Explicit-address pin — a service created without one captures the live registry slot.
-          const create = deps.createTokenService ?? TokenService.create.bind(TokenService)
-          const tokenService = await create(
+          const tokenService = await TokenService.create(
             deps.wallet,
             deps.account,
             AztecAddress.fromStringUnsafe(tuple.l2Token),

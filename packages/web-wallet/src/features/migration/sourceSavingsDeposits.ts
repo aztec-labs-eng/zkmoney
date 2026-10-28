@@ -10,28 +10,16 @@ import type { Address, PublicClient } from "viem"
 import { portalContract } from "../token/oxideToken"
 import type { SourceChain } from "./historicTokenContext"
 
-const savingsDepositReads = () => ({
-  deploymentScanRange,
-  refundableSavingsDeposits,
-  createWithdrawEventSource,
-  readWithdrawalExecutor,
-  portalDomain: (publicClient: PublicClient, portal: Address) =>
-    portalContract(publicClient, portal).getPortalDomain(),
-})
-
 /** Recover the deposits of Savings moves between the retired rollup's tokens. */
-export async function sourceSavingsDeposits(
-  o: {
-    chain: SourceChain
-    tuple: OxideEnvTuple
-    sourceTuples: readonly OxideEnvTuple[]
-    publicClient: PublicClient
-    masterSecret: FieldLike
-    scanHead: bigint
-    onUnverified?: (move: SourceSavingsMove) => void
-  },
-  reads = savingsDepositReads(),
-) {
+export async function sourceSavingsDeposits(o: {
+  chain: SourceChain
+  tuple: OxideEnvTuple
+  sourceTuples: readonly OxideEnvTuple[]
+  publicClient: PublicClient
+  masterSecret: FieldLike
+  scanHead: bigint
+  onUnverified?: (move: SourceSavingsMove) => void
+}) {
   const moves: SourceSavingsMove[] = []
   for (const tuple of o.sourceTuples) {
     if (tuple.rollupVersion !== o.tuple.rollupVersion) continue
@@ -40,12 +28,12 @@ export async function sourceSavingsDeposits(
     } else {
       if (!tuple.plainWithdrawalExecutor)
         throw new Error("The source deployment has no withdrawal executor")
-      const source = reads.createWithdrawEventSource({
+      const source = createWithdrawEventSource({
         wallet: o.chain.wallet,
-        portal: await reads.portalDomain(o.publicClient, tuple.portal as Address),
+        portal: await portalContract(o.publicClient, tuple.portal as Address).getPortalDomain(),
         accountAddress: o.chain.account.getAddress().toString(),
         readExecutor: (address) =>
-          reads.readWithdrawalExecutor(
+          readWithdrawalExecutor(
             o.publicClient,
             address,
             o.sourceTuples.some((source) =>
@@ -76,8 +64,8 @@ export async function sourceSavingsDeposits(
       )
     }
   }
-  const range = await reads.deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
-  return reads.refundableSavingsDeposits({
+  const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
+  return refundableSavingsDeposits({
     publicClient: o.publicClient,
     portal: o.tuple.portal as Address,
     recipient:

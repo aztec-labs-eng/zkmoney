@@ -54,7 +54,6 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
     /** How long a pass waits before it observes again. */
     pollMs?: number
     beforeApproval?: (approved: number, total: number) => Promise<void>
-    run?: typeof runMetadataMigration
   },
 ) {
   const prepare = options.prepare ?? ((pass) => pass())
@@ -75,15 +74,13 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     beforeApproval?: (approved: number, total: number) => Promise<void>
-    run?: typeof runMetadataMigration
   },
 ): Promise<boolean> {
-  const run = options.run ?? runMetadataMigration
   for (const approvalsOnly of [true, false]) {
     for (const job of jobs) {
       const unsubscribe = options.onActive(job)
       try {
-        const record = await run(job.controller, {
+        const record = await runMetadataMigration(job.controller, {
           signal: options.signal,
           prepareOnly: true,
           approvalsOnly,
@@ -116,14 +113,12 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
     onArriving(job: T): void
     exclusive?: MigrationQueueSend
     pollMs?: number
-    run?: typeof runMetadataMigration
   },
 ): Promise<boolean> {
-  const run = options.run ?? runMetadataMigration
   for (const job of jobs) {
     const unsubscribe = options.onActive(job)
     try {
-      const record = await run(job.controller, {
+      const record = await runMetadataMigration(job.controller, {
         signal: options.signal,
         retry: true,
         prompts: false,

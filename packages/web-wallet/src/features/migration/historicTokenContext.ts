@@ -38,40 +38,22 @@ export type SourceChain =
   | ({ kind: "pxe" } & SourceRollupWallet)
   | { kind: "generation"; session: SourceGenerationSession }
 
-/** The nodes and openers that reach a retired tuple's rollup. */
-export interface SourceChainDeps {
-  sourceRollupNodes: () => ReadonlyMap<string, string> | undefined
-  isOtherGeneration: typeof isOtherGeneration
-  openSourceGenerationSession: typeof openSourceGenerationSession
-  openSourceRollupWallet: (nodeUrl: string, account: ObsidionAccount) => Promise<SourceRollupWallet>
-  isFrozen: (portal: Address) => Promise<boolean>
-}
-
-const sourceChainDeps: SourceChainDeps = {
-  sourceRollupNodes: () => getConfig().sourceRollupNodes,
-  isOtherGeneration: (nodeUrl) => isOtherGeneration(nodeUrl),
-  openSourceGenerationSession: (nodeUrl, account) => openSourceGenerationSession(nodeUrl, account),
-  openSourceRollupWallet: (nodeUrl, account) => openSourceRollupWallet(nodeUrl, account),
-  isFrozen: (portal) => portalContract(l1PublicClient(getConfig()), portal).isFrozen(),
-}
-
 /** The account on a retired tuple's rollup; the active wallet when the tuple is on this rollup. */
 export async function sourceChain(
   active: SourceRollupWallet,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  deps = sourceChainDeps,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
-  const nodeUrl = deps.sourceRollupNodes()?.get(historic.portal.toLowerCase())
+  const nodeUrl = getConfig().sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl)
     throw new Error(`No node is configured for the network of portal ${historic.portal}`)
-  if (await deps.isOtherGeneration(nodeUrl))
+  if (await isOtherGeneration(nodeUrl))
     return {
       kind: "generation",
-      session: await deps.openSourceGenerationSession(nodeUrl, active.account),
+      session: await openSourceGenerationSession(nodeUrl, active.account),
     }
-  return { kind: "pxe", ...(await deps.openSourceRollupWallet(nodeUrl, active.account)) }
+  return { kind: "pxe", ...(await openSourceRollupWallet(nodeUrl, active.account)) }
 }
 
 /**
@@ -81,12 +63,11 @@ export async function sourceChain(
 export async function isReadableSource(
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  deps = sourceChainDeps,
 ): Promise<boolean> {
   if (historic.rollupVersion === current.rollupVersion) return true
-  const nodeUrl = deps.sourceRollupNodes()?.get(historic.portal.toLowerCase())
-  if (!nodeUrl || !(await deps.isOtherGeneration(nodeUrl))) return true
-  return deps.isFrozen(historic.portal as Address)
+  const nodeUrl = getConfig().sourceRollupNodes?.get(historic.portal.toLowerCase())
+  if (!nodeUrl || !(await isOtherGeneration(nodeUrl))) return true
+  return portalContract(l1PublicClient(getConfig()), historic.portal as Address).isFrozen()
 }
 
 /** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */

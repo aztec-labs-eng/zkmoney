@@ -5,8 +5,7 @@ import {
   UpgradeFirst,
 } from "../../../../src/features/migration/upgradeFirst"
 
-// The probe's boot stage waits on the v6 balance, which these tests never reach.
-const newGate = () => new UpgradeFirst(() => new Promise(() => {}))
+const newGate = () => new UpgradeFirst()
 
 /** Whether `promise` has settled once pending callbacks run. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
