@@ -4,7 +4,7 @@ An Electron launcher that lets a user run the zk.money web wallet entirely on th
 with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. The user-facing docs live with the
-download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
+download site, in `packages/desktop-download-web/content/run-locally/`: `desktop.md` is the user guide
 (published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
 (published at `/docs/how-it-works`). Edits there go live on the next page deploy.
 
@@ -262,8 +262,8 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file,
-electron-updater's `latest*.yml` metadata, and the docs site's own `content/desktop.md` and
-`content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
+electron-updater's `latest*.yml` metadata, and the docs site's own `content/run-locally/desktop.md` and
+`content/run-locally/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
 pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
 down with the rest of zk.money.
 Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
