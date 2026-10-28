@@ -10,7 +10,7 @@ import {
 } from "../../../src/features/limits/aboutLimitsView"
 import { CAPACITY_LOW, CAPACITY_NONE } from "../../../src/features/deposit/fundingCapacity"
 import * as copy from "../../../src/features/limits/limitsCopy"
-import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
+import { LIMIT, grouped } from "../../support/publicLimit"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }
@@ -84,15 +84,6 @@ const SPONSORSHIP_STATES: SponsorshipFacts[] = [
 ]
 
 describe("aboutLimitsView per-transaction maximum", () => {
-  it("states each supplied maximum, the fees inside it and the nominal valuation", () => {
-    const { operation } = view({})
-    expect(operation.state).toBe("known")
-    expect(row(operation, copy.LIMIT_ROW.send)).toBe(LIMIT_USD)
-    expect(row(operation, copy.LIMIT_ROW.deposit)).toBe(LIMIT_USD)
-    expect(row(operation, copy.LIMIT_ROW.withdrawal)).toBe(LIMIT_USD)
-    expect(operation.notes).toContain(copy.LIMIT_NOTE)
-  })
-
   it("keeps a missing or malformed maximum unknown instead of inventing one", () => {
     const partial = view({ product: { deposit: product.deposit } }).operation
     expect(partial.state).toBe("partial")

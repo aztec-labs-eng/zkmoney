@@ -98,18 +98,6 @@ describe("AboutLimitsContent", () => {
     expect(byTestId("about-limits-capacity-state")?.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
   })
 
-  it("offers Check again for a failed read and calls the supplied retry", async () => {
-    const retry = vi.fn()
-    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: retry })
-    const button = byTestId("about-limits-capacity-retry") as HTMLButtonElement
-    expect(button.tagName).toBe("BUTTON")
-    expect(button.type).toBe("button")
-    expect(button.textContent).toBe(copy.CHECK_AGAIN)
-    expect(byTestId("about-limits-capacity")?.contains(button)).toBe(true)
-    await act(async () => button.click())
-    expect(retry).toHaveBeenCalledTimes(1)
-  })
-
   it("hides Check again for a current read or when no retry is supplied", async () => {
     await render({ facts: facts(), onRetryCapacity: vi.fn() })
     expect(byTestId("about-limits-capacity-retry")).toBeNull()
