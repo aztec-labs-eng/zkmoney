@@ -81,7 +81,10 @@ export type BootReader = keyof typeof BOOT_ORDER
 export interface BalanceSync {
   /** A fresh device's first balance may still be short of deposits the replay has not claimed. */
   syncing: boolean
-  /** Share of the boot replay checked, 0–1; null until its total is known. */
+  /**
+   * Share of the replays checked, SIPA items and old-version sources alike, 0–1; null until a total
+   * is known.
+   */
   progress: number | null
 }
 
@@ -112,6 +115,10 @@ export class BootPriority {
   readonly balanceSync: ReadonlyStore<BalanceSync> = this.sync.readonly
   private endCatchUp: (() => void) | null = null
   private readonly waitMs: number
+  private depositUnits = { done: 0, total: 0 }
+  /** Old-version sources read; unreported, they count as one unit not done. */
+  private oldUnits: { done: number; total: number } | null = null
+  private oldRead = false
 
   constructor(
     opts: {
@@ -130,7 +137,7 @@ export class BootPriority {
     const onCatchUp = () => {
       if (!catchUp.status.get() || this.syncing || this.syncClosed) return
       this.endCatchUp = catchUp.begin()
-      this.sync.set({ syncing: true, progress: null })
+      this.sync.set({ syncing: true, progress: this.progress() })
       // A sync whose notes wait gave up has no replay to wait for.
       void this.whenStage("settled").then(() => {
         if (!this.notesReached) this.closeSync()
@@ -138,7 +145,8 @@ export class BootPriority {
     }
     let notesAt = 0
     void Promise.all([this.sipa.promise, this.moves.promise]).then(this.deposits.resolve)
-    void Promise.all([this.deposits.promise, this.oldVersions.promise]).then(() =>
+    // Not `deposits`, whose reader timeout must not end the sync.
+    void Promise.all([this.sipa.promise, this.moves.promise, this.oldVersions.promise]).then(() =>
       this.endReplays(),
     )
     void this.notes.promise.then(() => {
@@ -196,12 +204,15 @@ export class BootPriority {
 
   /** The first SIPA pass's items checked so far; ignored unless the boot sync is open. */
   depositProgress(done: number, total: number): void {
-    if (!this.syncing || total === 0) return
-    this.sync.set({ syncing: true, progress: done / total })
+    if (!this.syncing) return
+    this.depositUnits = { done, total }
+    this.publishProgress()
   }
 
   /** The first SIPA pass ended, claims included. */
   depositsReplayed(): void {
+    this.depositUnits = { ...this.depositUnits, done: this.depositUnits.total }
+    this.publishProgress()
     this.sipa.resolve()
   }
 
@@ -210,9 +221,32 @@ export class BootPriority {
     this.moves.resolve()
   }
 
+  /** Old-version sources read so far, of those the first read walks. */
+  oldVersionProgress(done: number, total: number): void {
+    if (this.oldRead) return
+    this.oldUnits = { done, total }
+    this.publishProgress()
+  }
+
   /** What old versions hold was read, or there is nothing to read. */
   oldVersionsRead(): void {
+    this.oldRead = true
+    const total = this.oldUnits?.total ?? 0
+    this.oldUnits = { done: total, total }
+    this.publishProgress()
     this.oldVersions.resolve()
+  }
+
+  private progress(): number | null {
+    const deposits = this.depositUnits
+    const old = this.oldUnits ?? { done: 0, total: 1 }
+    if (deposits.total === 0 && !this.oldUnits?.total) return null
+    return (deposits.done + old.done) / (deposits.total + old.total)
+  }
+
+  /** Ignored unless the boot sync is open. */
+  private publishProgress(): void {
+    if (this.syncing) this.sync.set({ syncing: true, progress: this.progress() })
   }
 
   /** Resolves when `reader` may start: its stage was reached, or each stage's wait gave up. */

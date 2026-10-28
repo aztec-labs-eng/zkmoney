@@ -681,7 +681,8 @@ export function MigrationDetectionMount() {
           Number(destinationOf(b) === current) - Number(destinationOf(a) === current) ||
           Number(b.portal === resumeSource?.portal) - Number(a.portal === resumeSource?.portal),
       )
-      for (const tuple of quoteOrder) {
+      for (const [read, tuple] of quoteOrder.entries()) {
+        if (!cancelled) bootPriority.oldVersionProgress(read, quoteOrder.length)
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)

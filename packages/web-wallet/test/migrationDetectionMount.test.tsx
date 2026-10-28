@@ -103,7 +103,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
-    bootPriority: { whenReady: async () => {}, oldVersionsRead: h.oldVersionsRead },
+    bootPriority: {
+      whenReady: async () => {},
+      oldVersionsRead: h.oldVersionsRead,
+      oldVersionProgress: () => {},
+    },
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

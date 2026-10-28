@@ -188,6 +188,7 @@ describe("BootPriority", () => {
     let balance = false
     void boot.whenReady("paylinkRescan").then(() => (balance = true))
     boot.notesSynced()
+    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(1_000)
     expect(balance).toBe(true)
     expect(boot.balanceSync.get().syncing).toBe(true)
@@ -195,7 +196,6 @@ describe("BootPriority", () => {
 
     boot.depositsReplayed()
     boot.movesReplayed()
-    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSync.get().syncing).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
@@ -248,6 +248,7 @@ describe("BootPriority", () => {
   it("reports replay progress only while the boot sync is open", async () => {
     const catchUp = catchUpSource()
     const boot = new BootPriority({ catchUp })
+    boot.oldVersionsRead()
     boot.depositProgress(1, 4)
     expect(boot.balanceSync.get().progress).toBeNull() // no sync open yet
     catchUp.set(true)
@@ -257,11 +258,25 @@ describe("BootPriority", () => {
     boot.notesSynced()
     boot.depositsReplayed()
     boot.movesReplayed()
-    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSync.get().progress).toBeNull()
     boot.depositProgress(3, 4)
     expect(boot.balanceSync.get().progress).toBeNull()
+  })
+
+  it("counts each old-version source in the progress, below 1 until all are read", () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ catchUp })
+    const progress = () => boot.balanceSync.get().progress
+    catchUp.set(true)
+    boot.depositProgress(1, 2)
+    expect(progress()).toBe(1 / 3) // an unreported read counts as one unit
+    boot.depositsReplayed()
+    expect(progress()).toBe(2 / 3)
+    boot.oldVersionProgress(1, 2)
+    expect(progress()).toBe(3 / 4)
+    boot.oldVersionsRead()
+    expect(progress()).toBe(1)
   })
 
   it("never holds a warm start whose catch-up begins after settle", async () => {
