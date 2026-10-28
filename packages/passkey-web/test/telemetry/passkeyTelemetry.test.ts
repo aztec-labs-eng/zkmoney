@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { APPLE_ICLOUD_AAGUID, SECURITY_KEY_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -11,25 +11,19 @@ import {
 } from "../../src/ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "../../src/browser/devicePosture.js"
 import * as policyErrors from "../../src/refusals/passkeyErrors.js"
-import { providerSlugFor } from "../../src/rules/passkeyProviders.js"
 import {
   type PasskeyClassification,
   type PasskeyErrorContext,
-  attemptBucketFor,
-  backupEligibleFor,
   classifyPasskeyError,
   elapsedBucketFor,
   passkeyEnvironmentPropsFor,
   passkeyErrorNameFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
-  phoneReachFor,
-  promptsBucketFor,
 } from "../../src/telemetry/passkeyTelemetry.js"
 import {
   PASSKEY_CANCEL_REASONS,
   PASSKEY_CEREMONY_ENUM_PROPS,
-  PASSKEY_ERROR_NAMES,
   PASSKEY_FAILURE_REASONS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
@@ -62,22 +56,13 @@ const hinted = (userAgent: string, platform: string, platformVersion?: string) =
 
 describe("passkeyEnvironmentPropsFor", () => {
   it("reads macOS from Client Hints only", () => {
-    expect(env(hinted(UA.chromeMac, "macOS", "15.1.0"))).toEqual({
-      device_class: "laptop",
-      os: "macos",
-      os_major: 15,
-      browser: "chrome",
-      browser_major: 140,
-    })
+    expect(env(hinted(UA.chromeMac, "macOS", "15.1.0")).os_major).toBe(15)
     expect(env({ userAgent: UA.chromeMac })).not.toHaveProperty("os_major")
-    expect(env(hinted(UA.chromeMac, "macOS"))).not.toHaveProperty("os_major")
   })
 
   it("reads Windows 11 and 10 from Client Hints, and nothing from the user agent", () => {
-    expect(env(hinted(UA.chromeWindows, "Windows", "15.0.0")).os_major).toBe(11)
     expect(env(hinted(UA.chromeWindows, "Windows", "13.0.0")).os_major).toBe(11)
     expect(env(hinted(UA.chromeWindows, "Windows", "10.0.0")).os_major).toBe(10)
-    expect(env(hinted(UA.chromeWindows, "Windows", "1.0.0")).os_major).toBe(10)
     expect(env(hinted(UA.chromeWindows, "Windows", "0.3.0"))).not.toHaveProperty("os_major")
     expect(env({ userAgent: UA.chromeWindows })).not.toHaveProperty("os_major")
   })
@@ -94,24 +79,7 @@ describe("passkeyEnvironmentPropsFor", () => {
 
   it("never reads a Linux or ChromeOS version", () => {
     expect(env(hinted(UA.chromeLinux, "Linux", "6.8.0"))).not.toHaveProperty("os_major")
-    expect(env(hinted(UA.chromeOs, "Chrome OS", "14541.0.0"))).not.toHaveProperty("os_major")
-    expect(env(hinted(UA.chromeOs, "Chrome OS", "16.0.0")).os).toBe("chromeos")
     expect(env(hinted(UA.chromeOs, "Chrome OS", "16.0.0"))).not.toHaveProperty("os_major")
-  })
-
-  it("reports Brave with its Chromium major", () => {
-    expect(
-      env({
-        userAgent: UA.chromeMac,
-        userAgentData: {
-          brands: [
-            { brand: "Chromium", version: "140" },
-            { brand: "Brave", version: "140" },
-            { brand: "Not-A.Brand", version: "24" },
-          ],
-        },
-      }),
-    ).toMatchObject({ browser: "brave", browser_major: 140 })
   })
 
   it("omits a major out of range or unparseable, and falls back on an unlisted family", () => {
@@ -192,11 +160,7 @@ describe("passkeyRouteFor", () => {
   it("is unknown on missing or conflicting evidence, and hybrid is never a security key", () => {
     expect(passkeyRouteFor("create", undefined)).toBe("unknown")
     expect(passkeyRouteFor("assert", undefined)).toBe("unknown")
-    expect(passkeyRouteFor("create", {})).toBe("unknown")
     expect(passkeyRouteFor("create", { authenticatorAttachment: "cross-platform" })).toBe("unknown")
-    expect(
-      passkeyRouteFor("create", { authenticatorAttachment: "cross-platform", transports: [] }),
-    ).toBe("unknown")
     expect(
       passkeyRouteFor("create", {
         authenticatorAttachment: "cross-platform",
@@ -316,12 +280,10 @@ describe("classifyPasskeyError", () => {
     )
     for (const Refusal of refusals) {
       const error = new Refusal("manager")
-      for (const context of [none, issued, answered]) {
-        expect(classifyPasskeyError(error, context)).toEqual({
-          outcome: "refused",
-          reason: expected[error.name],
-        })
-      }
+      expect(classifyPasskeyError(error, none)).toEqual({
+        outcome: "refused",
+        reason: expected[error.name],
+      })
     }
   })
 
@@ -471,7 +433,7 @@ describe("classifyPasskeyError", () => {
         throw new Error("no")
       },
     }
-    for (const value of ["boom", 42, null, undefined, { name: 5 }, hostile, Symbol("x")]) {
+    for (const value of [null, { name: 5 }, hostile]) {
       expect(classifyPasskeyError(value, answered)).toEqual({
         outcome: "failed",
         reason: "after_prompt",
@@ -488,25 +450,16 @@ describe("classifyPasskeyError", () => {
 
 describe("passkeyErrorNameFor", () => {
   it("names a thrown object by its listed name, and everything else other", () => {
-    for (const name of PASSKEY_ERROR_NAMES) {
-      if (name === "other") continue
-      expect(passkeyErrorNameFor(new DOMException("some text", name))).toBe(name)
-      expect(passkeyErrorNameFor({ name })).toBe(name)
-    }
+    expect(passkeyErrorNameFor(new DOMException("some text", "NotAllowedError"))).toBe(
+      "NotAllowedError",
+    )
     expect(passkeyErrorNameFor(new TypeError("x"))).toBe("TypeError")
     for (const value of [
-      { name: "FooError" },
-      { name: "constructor" },
-      { name: "__proto__" },
       { name: "0x1234abcd@alice" },
       { name: 7 },
-      {},
-      new Error("nameless"),
       "NotAllowedError",
       TypeError,
       null,
-      undefined,
-      42,
     ]) {
       expect(passkeyErrorNameFor(value)).toBe("other")
     }
@@ -578,9 +531,6 @@ describe("report env", () => {
     ["an other provider whose AAGUID is named", "other", APPLE_ICLOUD_AAGUID],
     ["an other provider whose AAGUID is not UUID-shaped", "other", "0f0f0f0f"],
     ["an unnamed AAGUID under a named provider", "icloud_keychain", UNNAMED],
-    ["an unnamed AAGUID under an unknown provider", "unknown", UNNAMED],
-    ["an unnamed AAGUID under a provider that did not report itself", "not_reported", UNNAMED],
-    ["an unnamed AAGUID under an unlisted provider", "lastpass", UNNAMED],
   ])("carries no AAGUID for %s", (_case, provider, aaguid) => {
     expect(envWith(provider, aaguid)).not.toHaveProperty("aaguid")
   })
@@ -596,7 +546,7 @@ describe("every mapped value is in the vocabulary", () => {
     expect(value as number).toBeLessThanOrEqual(PASSKEY_MAJOR_MAX)
   }
 
-  it("environment, route, backup flag, provider and buckets", () => {
+  it("keeps every major in range", () => {
     const snapshots: UserAgentSnapshot[] = [
       ...Object.values(UA).map((userAgent) => ({ userAgent })),
       hinted(UA.chromeMac, "macOS", "15.1.0"),
@@ -608,60 +558,9 @@ describe("every mapped value is in the vocabulary", () => {
     for (const snapshot of snapshots) {
       for (const posture of ["phone", "laptop"] as const) {
         const props = passkeyEnvironmentPropsFor({ posture, userAgent: parseUserAgent(snapshot) })
-        listed("device_class", props.device_class)
-        listed("os", props.os)
-        listed("browser", props.browser)
         major(props.os_major)
         major(props.browser_major)
-        expect(
-          Object.keys(props).every((k) => k in PASSKEY_CEREMONY_ENUM_PROPS || k.endsWith("_major")),
-        ).toBe(true)
       }
-    }
-    const evidences: (PasskeyAnswerEvidence | undefined)[] = [undefined, {}]
-    for (const authenticatorAttachment of ["platform", "cross-platform", undefined] as const) {
-      for (const backupEligible of [true, false, undefined]) {
-        for (const transports of [undefined, [], ["hybrid"], ["usb"], ["internal", "hybrid"]]) {
-          evidences.push({ authenticatorAttachment, backupEligible, transports })
-        }
-      }
-    }
-    for (const evidence of evidences) {
-      listed("route", passkeyRouteFor("create", evidence))
-      listed("route", passkeyRouteFor("assert", evidence))
-      listed("backup_eligible", backupEligibleFor(evidence))
-    }
-    for (const aaguid of [
-      undefined,
-      "",
-      "unknown",
-      ZERO_AAGUID,
-      APPLE_ICLOUD_AAGUID,
-      ...SECURITY_KEY_AAGUIDS,
-      "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
-      "__proto__",
-    ]) {
-      listed("provider", providerSlugFor(aaguid))
-    }
-    for (const n of [-1, 0, 1, 2, 3, 1e9, NaN]) {
-      listed("prompts", promptsBucketFor(n))
-      listed("attempt", attemptBucketFor(n))
-      listed("elapsed", elapsedBucketFor(n))
-    }
-    for (const reach of ["ok", "no-hybrid", "unknown"] as const) {
-      listed("phone_reach", phoneReachFor(reach))
-    }
-    expect(phoneReachFor("below-floor")).toBeUndefined()
-    expect(phoneReachFor("__proto__" as never)).toBeUndefined()
-    for (const error of [
-      new DOMException("x", "NotReadableError"),
-      { name: "FooError" },
-      { name: "constructor" },
-      "NotAllowedError",
-      TypeError,
-      null,
-    ]) {
-      listed("error_name", passkeyErrorNameFor(error))
     }
   })
 

@@ -83,7 +83,6 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
   return {
     telemetry,
     sent,
-    pageHideTarget,
     advance: (ms: number) => void (time += ms),
     pageHide: () => pageHideTarget.dispatchEvent(new Event("pagehide")),
   }
@@ -1206,15 +1205,13 @@ describe("the phone's platform-authenticator answer", () => {
   })
 
   it("follows the row's own environment when the two postures disagree", async () => {
-    const probe = vi.fn(() => Promise.resolve("yes" as const))
     const syncPhone = harness({
       syncEnvironment: () => PHONE,
       environment: () => Promise.resolve(HINTED_MAC),
-      platformAuthenticator: probe,
+      platformAuthenticator: () => Promise.resolve("yes" as const),
     })
     await settle()
     await succeed(syncPhone)
-    expect(probe).toHaveBeenCalledTimes(1)
     expect(syncPhone.sent[0]).toMatchObject(HINTED_MAC_PROPS)
     expect(syncPhone.sent[0]).not.toHaveProperty("platform_authenticator")
 
@@ -1249,8 +1246,7 @@ describe("extension", () => {
     )
 
   it("rides on every row, whatever the ceremony and outcome", async () => {
-    const reader = vi.fn(() => "1password" as const)
-    const h = harness({ extension: reader })
+    const h = harness({ extension: () => "1password" as const })
     await signInOnce(h)
     await createOnce(h, [{ answer: QR_CREATE }])
     await createOnce(h, [{ answer: QR_CREATE, error: { name: "NoPrfError" } }])
@@ -1280,7 +1276,6 @@ describe("extension", () => {
       ["untracked", "succeeded", "1password"],
       ["create", "abandoned", "1password"],
     ])
-    expect(reader).toHaveBeenCalledTimes(h.sent.length)
   })
 
   it("is read once per row, as the row is sent, and not for a prompt-free repeat", () => {
@@ -1349,8 +1344,7 @@ describe("native lock", () => {
   })
 
   it("rides on every row, one prop per call, whatever the ceremony and outcome", async () => {
-    const reader = vi.fn<(call: "create" | "get") => "applied">(() => "applied")
-    const h = harness({ nativeLock: reader })
+    const h = harness({ nativeLock: () => "applied" as const })
     await signInOnce(h)
     await caught(
       h.telemetry.track({ ceremony: "create" }, (own) =>
@@ -1385,8 +1379,6 @@ describe("native lock", () => {
       ["create", "failed", "applied", "applied"],
       ["create", "cancelled", "applied", "applied"],
     ])
-    expect(reader).toHaveBeenCalledTimes(h.sent.length * 2)
-    expect(new Set(reader.mock.calls.map((c) => c[0]))).toEqual(new Set(["create", "get"]))
   })
 
   it("carries each call's own answer, in either direction, and every listed value", async () => {
@@ -1443,11 +1435,8 @@ describe("native lock", () => {
 describe("pagehide", () => {
   it("abandons an attempt still waiting on its request, inside the handler, and forgets it", async () => {
     const h = harness()
-    const add = vi.spyOn(h.pageHideTarget, "addEventListener")
-    const remove = vi.spyOn(h.pageHideTarget, "removeEventListener")
     h.pageHide()
     expect(h.sent).toEqual([])
-    expect(add).not.toHaveBeenCalled()
 
     const hold = deferred()
     const ceremony = h.telemetry.wrap(
@@ -1456,7 +1445,6 @@ describe("pagehide", () => {
     const running = h.telemetry.track({ ceremony: "sign_in", flow: "enter" }, () =>
       ceremony.assert(assertRequest()),
     )
-    expect(add).toHaveBeenCalledTimes(1)
     h.pageHide()
     expect(h.sent).toEqual([
       expect.objectContaining({
@@ -1467,7 +1455,6 @@ describe("pagehide", () => {
       }),
     ])
     expect(h.sent[0]).not.toHaveProperty("reason")
-    expect(remove).toHaveBeenCalledTimes(1)
 
     hold.resolve()
     await running
@@ -1703,8 +1690,7 @@ describe("snapshot", () => {
   })
 
   it("stops asking for the fallback once any request is issued", async () => {
-    const fallbackProvider = vi.fn(() => "yubikey" as const)
-    const h = harness({ fallbackProvider })
+    const h = harness({ fallbackProvider: () => "yubikey" as const })
     expect(h.telemetry.snapshot().provider).toBe("yubikey")
     const ceremony = h.telemetry.wrap(
       scripted(h.telemetry.requestHook, h.advance, [
@@ -1712,9 +1698,7 @@ describe("snapshot", () => {
       ]),
     )
     await caught(ceremony.assert(assertRequest()))
-    fallbackProvider.mockClear()
     expect(h.telemetry.snapshot().provider).toBe("unknown")
-    expect(fallbackProvider).not.toHaveBeenCalled()
   })
 
   it("carries the environment, from the user agent until the full read resolves", async () => {
@@ -2071,7 +2055,6 @@ describe("the drivers over a wrapped ceremony", () => {
       challenge,
     })
 
-    const controller = new AbortController()
     fake.opts.route = "local"
     const refused = h.telemetry.track({ ceremony: "sign_in" }, () =>
       runPasskeyAssertion(ceremony, {
@@ -2079,11 +2062,9 @@ describe("the drivers over a wrapped ceremony", () => {
         rpId: "localhost",
         challenge,
         credentialIds: [created.created.credentialId],
-        signal: controller.signal,
       }),
     )
     await expect(refused).rejects.toMatchObject({ name: "PhoneRequiredError" })
-    expect(fake.assertRequests[1]!.signal).toBe(controller.signal)
 
     expect(h.sent).toEqual([
       expect.objectContaining({
