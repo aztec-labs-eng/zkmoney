@@ -15,7 +15,12 @@ export interface BackupSignInFacts {
   aaguid?: string
 }
 
+/** Facts already reported. One facts object stands for one sign-in, so its first end wins. */
+const reported = new WeakSet<BackupSignInFacts>()
+
 export function noteBackupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void {
+  if (reported.has(facts)) return
+  reported.add(facts)
   reportBackupPasskeySignIn(
     outcome,
     backupSignInFacts({ backupEligible: facts.backupEligible }, { aaguid: facts.aaguid }),

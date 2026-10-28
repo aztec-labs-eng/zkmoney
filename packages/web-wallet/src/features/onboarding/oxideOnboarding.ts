@@ -99,7 +99,7 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
+import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
@@ -113,7 +113,8 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { noteBackupSignIn } from "./backupSignIn"
+import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
+import { type BackupSignInFacts, noteBackupSignIn } from "./backupSignIn"
 import { bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "./generationAddresses"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
@@ -1323,6 +1324,30 @@ export async function enterWithPasskey(
     own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
+  // Set once a backup passkey's envelope opened: every end after that is this backup sign-in's.
+  const backup: { facts?: BackupSignInFacts } = {}
+  try {
+    const result = await enterOnce(wallet, config, handle, options, backup)
+    if (backup.facts && !result.entered && result.reason === "unknown") {
+      noteBackupSignIn("failed", backup.facts)
+    }
+    return result
+  } catch (err) {
+    if (backup.facts) {
+      const outcome = isGateCancelled(err) ? "cancelled" : backupPasskeyOutcomeFor(err)
+      noteBackupSignIn(outcome, backup.facts)
+    }
+    throw err
+  }
+}
+
+async function enterOnce(
+  wallet: ObsidionWallet,
+  config: WebWalletConfig,
+  handle: string | undefined,
+  options: Parameters<typeof enterWithPasskey>[3],
+  backup: { facts?: BackupSignInFacts },
+): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
@@ -1357,6 +1382,7 @@ export async function enterWithPasskey(
     throwIfEnded()
   }
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  backup.facts = recovered.backupFacts
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
   const addressesFor = generationAddresses(config, recovered.pubkey)
@@ -1433,6 +1459,8 @@ export async function enterWithPasskey(
   // name the registry holds for it now is the claim's, confirmed below when it is not the tag.
   const pinned = options.hints && isAccountHints(options.hints) ? options.hints.account : undefined
   if (pinned && (!identity || identity.account.toLowerCase() !== pinned.toLowerCase())) {
+    // Refused, like a key the tag does not list.
+    if (recovered.backupFacts) noteBackupSignIn("refused", recovered.backupFacts)
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
   const adopt = async () => {

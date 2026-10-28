@@ -899,7 +899,7 @@ describe("POST /events", () => {
       }
     })
 
-    it("forwards every outcome, provider and refusal reason a backup event sends", async () => {
+    it("forwards every outcome, provider, refusal reason and Windows release a backup event sends", async () => {
       const outcomes = ["succeeded", "cancelled", "refused", "failed"]
       const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
       const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
@@ -907,11 +907,21 @@ describe("POST /events", () => {
         ...outcomes.map((outcome) => ({ outcome })),
         ...providers.map((provider) => ({ provider })),
         ...reasons.map((reason) => ({ reason })),
+        ...["10", "11"].map((windows_release) => ({ windows_release })),
       ]
       for (const props of sent) {
         capture.mockClear()
         await postBackup({ event: "backup_passkey_add", session_id: sid, props })
         expect(capture.mock.calls[0]![0].properties).toEqual(props)
+      }
+    })
+
+    it("never forwards a Windows version finer than its release", async () => {
+      for (const windows_release of ["15.0.0", "10.0.26100", "12"]) {
+        capture.mockClear()
+        const props = { outcome: "refused", windows_release }
+        await postBackup({ event: "backup_passkey_add", session_id: sid, props })
+        expect(capture.mock.calls[0]![0].properties).toEqual({ outcome: "refused" })
       }
     })
 

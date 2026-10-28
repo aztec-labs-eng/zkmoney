@@ -33,9 +33,14 @@ const h = vi.hoisted(() => ({
   storageIdFromSecret: vi.fn(),
   /** The registered L2 address of the account the identity read resolves. */
   readUserRecord: vi.fn(async () => ({ l2Address: ADDR, rollupVersion: 1n })),
+  reportBackupPasskeySignIn: vi.fn(),
 }))
 
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
+vi.mock("../../../src/lib/backupPasskeyTelemetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/backupPasskeyTelemetry")>()),
+  reportBackupPasskeySignIn: h.reportBackupPasskeySignIn,
+}))
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
@@ -1520,6 +1525,69 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     expect(getActiveStorageId()).toBe(before.storageId)
     expect(getActiveCredentialId()).toBe(before.credentialId)
     expect(readCachedMsk()).toEqual(before.cache)
+  })
+})
+
+describe("the backup sign-in event, once the envelope opened", () => {
+  /** A backup of `a`'s account answering the tag's sheet. */
+  async function backupAnswers() {
+    const { service, ceremony } = phone()
+    const a = await service.createPasskey("@alice")
+    const b = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, b, a)
+    ceremony.opts.assertOverride = () => b.credentialId
+    return { service, a, hints: hint(a, [rootKey(a), backupKey(b, envelope)]) }
+  }
+  const enter = (wallet: never, hints: ReturnType<typeof hint>, signal?: AbortSignal) =>
+    enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints,
+      signal,
+    })
+  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([outcome]) => outcome)
+
+  it("a session change after the commit leaves the one success standing", async () => {
+    const { service, a, hints } = await backupAnswers()
+    h.addWebauthnAccount.mockImplementationOnce(async () => service.lockOut())
+    await expect(enter(walletFor(a.secretKey), hints)).rejects.toBeInstanceOf(SessionChangedError)
+    expect(outcomes()).toEqual(["succeeded"])
+  })
+
+  it("a tag whose account the registry no longer names is refused", async () => {
+    const { a, hints } = await backupAnswers()
+    // The envelope is sealed to the tag's account, so a backup cannot open another one.
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    const result = await enter(walletFor(a.secretKey), hints)
+    expect(result).toMatchObject({ entered: false, reason: "unknown" })
+    expect(outcomes()).toEqual(["refused"])
+  })
+
+  it("a cancel during the session switch is cancelled, with nothing committed", async () => {
+    const { service, a, hints } = await backupAnswers()
+    const cancel = new AbortController()
+    const commit = service.commitSecret.bind(service)
+    vi.spyOn(service, "commitSecret").mockImplementationOnce((input, owns) => {
+      cancel.abort()
+      return commit(input, owns)
+    })
+    await expect(enter(walletFor(a.secretKey), hints, cancel.signal)).rejects.toSatisfy(
+      isGateCancelled,
+    )
+    expect(service.isUnlocked()).toBe(false)
+    expect(outcomes()).toEqual(["cancelled"])
+  })
+
+  it("any other error before the commit is failed", async () => {
+    const { a, hints } = await backupAnswers()
+    const wallet = walletFor(a.secretKey, {
+      deriveAccountAddress: async () => {
+        throw new Error("no PXE")
+      },
+    })
+    await expect(enter(wallet, hints)).rejects.toThrow("no PXE")
+    expect(outcomes()).toEqual(["failed"])
   })
 })
 
