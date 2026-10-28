@@ -96,7 +96,10 @@ export async function createWebMetadataMigration(params: {
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
-  const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
+  // A withdrawal from this build's own frozen portal reads it as a source on this rollup.
+  const hasSource =
+    !!params.withdrawal ||
+    params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
     ? await sourceChain(
         { wallet: params.wallet, account: params.account },

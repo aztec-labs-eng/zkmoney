@@ -36,6 +36,7 @@ const ready: State = {
   demo: false,
   oldWithdrawable: false,
   moving: false,
+  frozen: false,
 }
 const ACTIONS: Action[] = [
   "send",
@@ -108,6 +109,20 @@ describe("whether an action may start", () => {
     expect(actionVerdict("send", { ...ready, oldWithdrawable: true, upgrade: "offered" })).toBe(
       "upgrade",
     )
+  })
+
+  it("closes every action but withdraw on a frozen wallet, whatever else waits", () => {
+    const frozen = {
+      ...ready,
+      frozen: true,
+      named: false,
+      claimPending: true,
+      upgrade: "offered" as const,
+    }
+    for (const action of ACTIONS.filter((a) => a !== "withdraw"))
+      expect(actionVerdict(action, frozen)).toBe("frozen")
+    expect(actionVerdict("withdraw", frozen)).toBe("checking")
+    expect(actionVerdict("withdraw", { ...frozen, oldWithdrawable: true })).toBe("refund")
   })
 
   it("sends a pending tag claim home, except a deposit the registration owes", () => {

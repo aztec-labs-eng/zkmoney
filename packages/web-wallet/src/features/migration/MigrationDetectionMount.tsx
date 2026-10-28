@@ -59,7 +59,8 @@ import {
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { useWalletFrozen, walletFrozenTuple, watchWalletFrozen } from "../withdraw/portalFrozen"
 import { showReportableError } from "../../errors/errorModal"
 import { BootSplash } from "../../ui/PxeBoot"
 import { fireEvent } from "../../lib/analytics"
@@ -862,7 +863,47 @@ export function MigrationDetectionMount() {
       destinationOf,
     ],
   )
-  useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let stop: (() => void) | undefined
+    let live = true
+    void getOxideTuple(getConfig()).then((tuple) => {
+      if (live) stop = watchWalletFrozen(tuple, () => webAccountRecordStale(obsidionAccount))
+    })
+    return () => {
+      live = false
+      stop?.()
+    }
+  }, [obsidionAccount])
+  const walletFrozen = useWalletFrozen()
+  // A frozen pinned portal refunds the account's own funds, with no destination to upgrade into.
+  const ownWithdrawable = useMemo(() => {
+    const own = walletFrozen ? walletFrozenTuple() : null
+    if (!own || !obsidionWallet || !obsidionAccount || !tokenService || !contractService) return []
+    const open = (withdrawal: boolean, tipRecipient?: Address) =>
+      createWebMetadataMigration({
+        wallet: obsidionWallet,
+        account: obsidionAccount,
+        contractService,
+        toTokenService: tokenService,
+        historic: own,
+        current: own,
+        withdrawal,
+        tipRecipient,
+      })
+    return [
+      {
+        source: own,
+        savings: false,
+        open: (tipRecipient?: Address) => open(true, tipRecipient),
+        registration: () => open(false),
+      },
+    ]
+  }, [walletFrozen, obsidionWallet, obsidionAccount, tokenService, contractService])
+  useEffect(
+    () => setWithdrawableSources([...ownWithdrawable, ...withdrawable]),
+    [ownWithdrawable, withdrawable],
+  )
   useEffect(() => () => setWithdrawableSources([]), [])
   const withdrawn = useOldVersionWithdrawals()
   useEffect(() => {

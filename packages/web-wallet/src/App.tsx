@@ -372,6 +372,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
     case "refund":
       return <OldVersionWithdrawScreen />
     case "home":
+    case "frozen":
       return <Navigate to="/" replace />
     case "moving":
       return <BalanceMovingScreen />
@@ -404,6 +405,8 @@ export function ContactRoute() {
     return <NameRequiredScreen pending={verdict === "registering"} />
   }
   if (pay && verdict === "moving") return <BalanceMovingScreen />
+  if (pay && verdict === "frozen")
+    return <Navigate to={location.pathname.replace(/\/send\/?$/, "")} replace />
   return (
     <>
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}

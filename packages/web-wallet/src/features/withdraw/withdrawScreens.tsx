@@ -80,6 +80,8 @@ export function WithdrawChoice(props: {
   /** Called with the route shown, which a low balance or a wait makes the wallet's. */
   onContinue: (route: WithdrawRoute) => void
   onUpgrade: () => void
+  /** This version's portal is frozen: only the user's own wallet exits, and there is no upgrade. */
+  walletOnly?: boolean
   overlay?: ReactNode
 }) {
   const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
@@ -88,8 +90,8 @@ export function WithdrawChoice(props: {
   const walletFee = props.walletFee === undefined ? "gas" : `~${usd(props.walletFee)}`
   const low =
     props.total !== undefined && props.zkMoneyFee !== undefined && props.zkMoneyFee >= props.total
-  const { waiting } = props
-  const route = low || waiting ? "wallet" : props.route
+  const { waiting, walletOnly } = props
+  const route = low || waiting || walletOnly ? "wallet" : props.route
   return (
     <>
       <CutoverPage
@@ -103,13 +105,15 @@ export function WithdrawChoice(props: {
               testId="cutover-continue"
               onClick={() => props.onContinue(route)}
             />
-            <TextButton
-              disabled={!!waiting}
-              testId="cutover-upgrade-instead"
-              onClick={props.onUpgrade}
-            >
-              {choiceCopy.upgrade}
-            </TextButton>
+            {!walletOnly && (
+              <TextButton
+                disabled={!!waiting}
+                testId="cutover-upgrade-instead"
+                onClick={props.onUpgrade}
+              >
+                {choiceCopy.upgrade}
+              </TextButton>
+            )}
           </div>
         }
       >
@@ -120,34 +124,36 @@ export function WithdrawChoice(props: {
           <Lead>{low ? choiceCopy.lowBody(balance, fee) : choiceCopy.body}</Lead>
         </div>
         <div role="radiogroup" aria-label={choiceCopy.title} className="ww-cutover__actions">
-          <Option
-            testId="cutover-route-zk-money"
-            selected={route === "zk-money"}
-            disabled={low || !!waiting}
-            title={choiceCopy.zkMoney.title}
-            body={
-              waiting
-                ? choiceCopy.zkMoney.waitingBody(waiting.until)
-                : low
-                ? choiceCopy.zkMoney.lowBody(fee)
-                : choiceCopy.zkMoney.body(fee)
-            }
-            value={
-              waiting
-                ? choiceCopy.zkMoney.waiting
-                : low
-                ? choiceCopy.zkMoney.low(fee, balance)
-                : props.zkMoneyFeeFailed
-                ? choiceCopy.zkMoney.feeFailed
-                : choiceCopy.zkMoney.value(
-                    props.zkMoneyMoving === undefined || props.zkMoneyFee === undefined
-                      ? "…"
-                      : usdAtomicFloor(props.zkMoneyMoving - props.zkMoneyFee),
-                  )
-            }
-            active
-            onSelect={() => props.onRoute("zk-money")}
-          />
+          {!walletOnly && (
+            <Option
+              testId="cutover-route-zk-money"
+              selected={route === "zk-money"}
+              disabled={low || !!waiting}
+              title={choiceCopy.zkMoney.title}
+              body={
+                waiting
+                  ? choiceCopy.zkMoney.waitingBody(waiting.until)
+                  : low
+                  ? choiceCopy.zkMoney.lowBody(fee)
+                  : choiceCopy.zkMoney.body(fee)
+              }
+              value={
+                waiting
+                  ? choiceCopy.zkMoney.waiting
+                  : low
+                  ? choiceCopy.zkMoney.low(fee, balance)
+                  : props.zkMoneyFeeFailed
+                  ? choiceCopy.zkMoney.feeFailed
+                  : choiceCopy.zkMoney.value(
+                      props.zkMoneyMoving === undefined || props.zkMoneyFee === undefined
+                        ? "…"
+                        : usdAtomicFloor(props.zkMoneyMoving - props.zkMoneyFee),
+                    )
+              }
+              active
+              onSelect={() => props.onRoute("zk-money")}
+            />
+          )}
           <Option
             testId="cutover-route-wallet"
             selected={route === "wallet"}
@@ -158,14 +164,15 @@ export function WithdrawChoice(props: {
                 : choiceCopy.wallet.body(walletFee)
             }
             value={choiceCopy.wallet.value(balance)}
-            active={low || !!waiting}
+            active={low || !!waiting || walletOnly}
             onSelect={() => props.onRoute("wallet")}
           />
         </div>
         {waiting ? (
           <Fact>{choiceCopy.free}</Fact>
         ) : (
-          !low && (
+          !low &&
+          !walletOnly && (
             <p className="ww-cutover__why">
               <Icon name="info-circle" size={12} />
               <span>{choiceCopy.why}</span>

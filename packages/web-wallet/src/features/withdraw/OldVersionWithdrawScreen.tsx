@@ -42,6 +42,7 @@ import { useNetworkReady } from "../cutover/networkReady"
 import { notifyIfArmed } from "../cutover/notify"
 import { TextButton } from "../cutover/parts"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
+import { useWalletFrozen } from "./portalFrozen"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
@@ -126,6 +127,7 @@ export function OldVersionWithdrawScreen() {
     source.savings ? shareUsd(amount) : amount
   const home = () => navigate("/")
   const networkReady = useNetworkReady()
+  const walletOnly = useWalletFrozen()
   const funds = scanned?.funds
 
   useEffect(() => {
@@ -441,8 +443,9 @@ export function OldVersionWithdrawScreen() {
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
       zkMoneyMoving={moving}
+      walletOnly={walletOnly}
       waiting={
-        networkReady
+        networkReady || walletOnly
           ? undefined
           : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
       }

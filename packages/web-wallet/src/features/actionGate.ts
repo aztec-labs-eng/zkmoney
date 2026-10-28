@@ -4,7 +4,8 @@
  * then a backup passkey's balance move, then the sponsored rail. A new link also waits while a
  * backup passkey add has yet to switch the account. A deposit stays open to the registration that
  * owes it. Withdraw refunds an old version's funds to L1 before anything else, since that needs none
- * of them.
+ * of them. A frozen portal the account has not migrated off closes every action except Withdraw,
+ * which becomes its refund exit.
  */
 import { useCallback, useEffect, useRef } from "react"
 import { isDemoMode } from "../dev/demoFlag"
@@ -21,6 +22,7 @@ import {
 import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
 import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
+import { useWalletFrozen } from "./withdraw/portalFrozen"
 
 export type WalletAction =
   | "send"
@@ -42,6 +44,7 @@ export type WalletAction =
  * - `registering`: the account's registration has yet to reach the rollup.
  * - `refund`: withdraw refunds an old version's funds to L1.
  * - `backup`: a backup passkey add has yet to switch the account; a link made now stays the old one's.
+ * - `frozen`: the wallet is frozen, so the action is closed.
  */
 export type ActionVerdict =
   | "open"
@@ -54,6 +57,7 @@ export type ActionVerdict =
   | "registering"
   | "refund"
   | "backup"
+  | "frozen"
 
 export interface ActionState {
   /** No identity reads as named. */
@@ -75,6 +79,8 @@ export interface ActionState {
   oldWithdrawable: boolean
   /** A backup passkey rotation on this device moves the account's balance. */
   moving: boolean
+  /** `useWalletFrozen`. */
+  frozen: boolean
 }
 
 /**
@@ -94,6 +100,7 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true; spon
 
 export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdict {
   const needs = NEEDS[action]
+  if (s.frozen) return action !== "withdraw" ? "frozen" : s.oldWithdrawable ? "refund" : "checking"
   if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
@@ -150,11 +157,17 @@ export function useActionState(): ActionState {
     demo: isDemoMode(),
     oldWithdrawable: useWithdrawableSources().length > 0,
     moving: useBalanceMoving(identity?.address),
+    frozen: useWalletFrozen(),
   }
 }
 
 export function useActionVerdict(action: WalletAction): ActionVerdict {
   return actionVerdict(action, useActionState())
+}
+
+export const FROZEN_COPY = {
+  title: "zk.money is down for its upgrade",
+  message: "Your funds are safe. You can still withdraw with your own wallet.",
 }
 
 /**
@@ -175,7 +188,8 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
   }, [])
   return useCallback((action, run) => {
     const verdict = actionVerdict(action, state.current)
-    if (verdict === "upgrade") openMigrationDialog({ action })
+    if (verdict === "frozen") showErrorModal(FROZEN_COPY)
+    else if (verdict === "upgrade") openMigrationDialog({ action })
     else if (verdict === "holding")
       openMigrationDialog({ action, then: () => mounted.current && run() })
     else if (verdict === "moving") showErrorModal(balanceMovingCopy)
