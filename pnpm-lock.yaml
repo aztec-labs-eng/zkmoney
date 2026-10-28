@@ -92,6 +92,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../../oxide-build
@@ -107,6 +110,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.20.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       vitest:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
