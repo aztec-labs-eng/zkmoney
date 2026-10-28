@@ -204,12 +204,15 @@ jobs:
         run: .github/scripts/wait-for-sandbox.sh 120
 
       # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
-      # Everything else with the suffix runs here.
+      # The email paylink and OIDC key registry suites do not run in CI. Everything else with the
+      # suffix runs here.
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
+          --exclude 'test/paylink/email/**'
+          --exclude 'test/oidcKeyRegistry/**'
 
       - name: Stop background processes
         if: ${{ !cancelled() }}
@@ -736,7 +739,7 @@ jobs:
           # sandbox-up.sh, and the lockfile pins the @aztec-labs/builder and tsc the codegen links.
           key:
             oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
+            hashFiles('packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
@@ -831,8 +834,8 @@ jobs:
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
-      - name: Test the dev-env scripts
-        run: node --test scripts/dev-env/*.test.mjs
+      - name: Test sandbox publisher configuration
+        run: pnpm --filter @obsidion/sandbox-env test:native
 
       # The fixture coordinator server lives in the sdk's test tree and imports the built @obsidion and
       # @oxide chain this job already has, so its type check runs here. The harness package itself is

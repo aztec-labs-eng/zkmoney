@@ -284,82 +284,12 @@ locals {
     }
   } : {}
 
-  scheduler_alarms = var.enable_oidc_jwk_cron ? {
-    oidc-jwk-invocation-dropped = {
-      description         = "EventBridge Scheduler abandoned an OIDC JWK cron invocation."
-      namespace           = "AWS/Scheduler"
-      metric_name         = "InvocationDroppedCount"
-      dimensions          = { ScheduleGroup = "default" }
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "critical"
-      service             = "oidc-jwk-cron"
-    }
-    oidc-jwk-target-errors = {
-      description         = "EventBridge Scheduler could not invoke the OIDC JWK cron target."
-      namespace           = "AWS/Scheduler"
-      metric_name         = "TargetErrorCount"
-      dimensions          = { ScheduleGroup = "default" }
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "warning"
-      service             = "oidc-jwk-cron"
-    }
-  } : {}
-
-  oidc_cron_alarms = var.enable_oidc_jwk_cron ? {
-    oidc-jwk-cron-errors = {
-      description         = "The OIDC JWK cron logged an error."
-      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
-      metric_name         = "OidcJwkCronErrors"
-      dimensions          = {}
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "warning"
-      service             = "oidc-jwk-cron"
-    }
-    # Hour-aligned buckets: three of them absorb the current partial hour and one failed run, so this
-    # pages on the second consecutive miss, whatever stopped the sync (not scheduled, crashed, or hung).
-    oidc-jwk-sync-stale = {
-      description         = "No OIDC JWK sync succeeded in the last two hours; the on-chain key set is going stale."
-      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
-      metric_name         = "OidcJwkSyncSucceeded"
-      dimensions          = {}
-      statistic           = "Sum"
-      comparison_operator = "LessThanThreshold"
-      threshold           = 1
-      period              = 3600
-      evaluation_periods  = 3
-      datapoints_to_alarm = 3
-      treat_missing_data  = "breaching"
-      severity            = "critical"
-      service             = "oidc-jwk-cron"
-    }
-  } : {}
-
   backend_alarms = merge(
     local.ecs_service_alarms,
     local.alb_alarms,
     local.database_alarms,
     local.web_wallet_alarms,
     local.posthog_alarms,
-    local.scheduler_alarms,
-    local.oidc_cron_alarms,
   )
 
   backend_edge_metrics = concat([for key, distribution_id in local.api_edge_distributions : [
@@ -503,21 +433,7 @@ locals {
           ]
         }
       },
-      ] : widget if var.enable_web_wallet && var.waf_enabled], [for widget in [
-      {
-        type = "metric", width = 24, height = 7,
-        properties = {
-          title = "OIDC JWK schedule", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
-          metrics = [
-            ["AWS/Scheduler", "InvocationAttemptCount", "ScheduleGroup", "default", { label = "Attempts", stat = "Sum" }],
-            ["AWS/Scheduler", "TargetErrorCount", "ScheduleGroup", "default", { label = "Target errors", stat = "Sum" }],
-            ["AWS/Scheduler", "InvocationDroppedCount", "ScheduleGroup", "default", { label = "Dropped", stat = "Sum" }],
-            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "OidcJwkSyncSucceeded", { label = "Syncs succeeded", stat = "Sum" }],
-            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "OidcJwkCronErrors", { label = "Cron errors", stat = "Sum" }],
-          ]
-        }
-      },
-  ] : widget if var.enable_oidc_jwk_cron])
+  ] : widget if var.enable_web_wallet && var.waf_enabled])
 }
 
 module "observability" {
@@ -540,20 +456,6 @@ module "observability" {
         metric_name    = "PosthogForwardDropped"
         value          = "$.count"
         unit           = "Count"
-      }
-    } : {},
-    var.enable_oidc_jwk_cron ? {
-      oidc-jwk-cron-errors = {
-        log_group_name = module.oidc_jwk_cron[0].log_group_name
-        pattern        = "{ $.level = \"error\" }"
-        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
-        metric_name    = "OidcJwkCronErrors"
-      }
-      oidc-jwk-sync-succeeded = {
-        log_group_name = module.oidc_jwk_cron[0].log_group_name
-        pattern        = "{ $.event = \"scheduled_job.completed\" && $.outcome = \"succeeded\" }"
-        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
-        metric_name    = "OidcJwkSyncSucceeded"
       }
     } : {},
   )

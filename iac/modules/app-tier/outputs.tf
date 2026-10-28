@@ -41,7 +41,6 @@ output "backend_services" {
   value = sort(compact([
     "account-service",
     var.enable_zkmoney_api ? "zkmoney-api" : "",
-    var.enable_oidc_jwk_cron ? "oidc-jwk-cron" : "",
   ]))
 }
 
@@ -124,11 +123,6 @@ output "domain_owner_key_arn" {
 
 output "domain_owner_alias" {
   value = one(module.account_service_domain_owner[*].alias)
-}
-
-output "oidc_jwk_cron_log_group" {
-  description = "CloudWatch log group for the JWK cron worker."
-  value       = one(module.oidc_jwk_cron[*].log_group_name)
 }
 
 output "config_service_bucket" {

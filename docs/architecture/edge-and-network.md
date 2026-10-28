@@ -112,7 +112,7 @@ flowchart TB
       nat["NAT gateway<br/>1 on dev and staging, 2 on prod"]
     end
     subgraph priv["Private subnets 10.0.10.0/24, 10.0.11.0/24"]
-      tasks["ECS tasks<br/>account-service, zkmoney-api, oidc-jwk-cron"]
+      tasks["ECS tasks<br/>account-service, zkmoney-api"]
       proxy["svc proxy Lambda"]
       rds[("RDS Postgres 16")]
       bastion["Bastion<br/>SSM only, no ingress"]

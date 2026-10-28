@@ -4,9 +4,9 @@ import DurationShardSequencer from "./test/setup/durationShards.js"
 // Environment-backed sdk tests. `.sandbox.test.ts` needs the Aztec sandbox on :8080 and anvil on
 // :8545; `.live.test.ts` reads a live network. CI splits the sandbox inventory across runners with
 // `--shard`, balanced by the measured seconds in test/setup/sandbox-durations.json, and uses
-// `--exclude` for what runs elsewhere: test/fpc (the FPC job) and every `.live` file (manual
-// only). Files run one at a time here; CI runs them side by side under
-// vitest.sandbox.parallel.config.ts.
+// `--exclude` for what runs elsewhere or not at all: test/fpc (the FPC job), every `.live` file
+// (manual only), and the email paylink and OIDC key registry suites (not run in CI). Files run
+// one at a time here; CI runs them side by side under vitest.sandbox.parallel.config.ts.
 export default defineConfig({
   test: {
     globals: true,
