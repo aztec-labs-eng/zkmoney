@@ -22,7 +22,7 @@
     "deps": ["https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"],
     "artifacts": {
       "obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json": {
-        "sha256": "2cffacbff9a908e1b7865ebffa43304f6646e4c5cac644aa4cc8b15ffaf4b08d",
+        "sha256": "922b98d3aa1832ff7325464d7418904d9d4d4fc625b6e47c7e0d62528aaebb89",
         "classId": "0x29c56900953c2ac3651ae6412ad57d0cdae17ad724dc9e78e55c3cda4526ae01"
       }
     }
@@ -37,7 +37,7 @@
     ],
     "artifacts": {
       "obsidion_alpha_account_test-ObsidionAccountAlphaTest.json": {
-        "sha256": "ac6288768223fabf80cc1b6e9cff08257062fc86cab995aaa474596a3a7799b4",
+        "sha256": "7820d3bcce9bcc48d2359b0994a42709074c87ccbcb6b645e97a4cbea426c717",
         "classId": "0x04abb9c3fdb9f8ebff0813bd5ee2dab0b09f9f3423e7cf9e0740bfebc9714568"
       }
     }
@@ -92,7 +92,7 @@
     ],
     "artifacts": {
       "deposit_contract-Deposit.json": {
-        "sha256": "220a64595a32d75d47e04589df3deaa96d716464f2a66bc6466baec4ebebd21b",
+        "sha256": "ecec843ee8f1420fbdeea126ca0eb3d0b186a66ea651830208bb0fc853946972",
         "classId": "0x07bfc51ed9641ffb711b05d955c55e9344d4fb495d14e2e34adf77e53f6e5a8e"
       }
     }
@@ -107,7 +107,7 @@
     ],
     "artifacts": {
       "eligibility.json": {
-        "sha256": "e0ba85826c6df03fb3a9d92e5858efac0bf9313982233fad5d44cd7101ba48c6"
+        "sha256": "0bdf77b8a736c7ad864a94ed55f0ae32195bd64b030a74d1cda3c99f6d172f9e"
       }
     }
   },
@@ -126,7 +126,7 @@
     ],
     "artifacts": {
       "golden_ticket.json": {
-        "sha256": "097070ce16aca1145ab2925c138ccdd755b4085a6a8dd2db57c9e0acc6a9fc0a"
+        "sha256": "cc32b618f67f6faf019ed37033d3cad708794a44ffe4aef1949037a6de41bc52"
       }
     }
   },
@@ -262,7 +262,7 @@
     ],
     "artifacts": {
       "test_token-TestToken.json": {
-        "sha256": "1605b4d5d77b34be159fd7263bf104f270604f63bb8fd09956c7840811780f97",
+        "sha256": "6187288fc1966e35d55852400db2e4e15c5cb9a445266ec4a84910f5a5ef4b94",
         "classId": "0x0b385ade1e9ad629aca1c3b58fdb6182006c8b02c808a7e71125889018af2726"
       }
     }
@@ -282,7 +282,7 @@
     ],
     "artifacts": {
       "zkJWT.json": {
-        "sha256": "e7564e3bb2c83f3875cfab64f5880abaad4f1ef047eb8aa27bd1850db407d953"
+        "sha256": "4abff10ba80be973afb4667185dfa892512ec633c86287934c3038eaae7c5a11"
       }
     }
   }
