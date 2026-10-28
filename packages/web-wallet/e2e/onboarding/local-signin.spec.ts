@@ -42,9 +42,15 @@ async function logOut(page: Page): Promise<void> {
 
 /**
  * A hundred remembered accounts newer than the real one, so its row sits well beyond the fifth:
- * copies of the real record under fresh ids and tags, which the screen lists but no passkey holds.
+ * copies of the real record under fresh ids, tags and wallets, which the screen lists but no passkey
+ * holds. Each needs its own wallet: the screen lists one row per wallet.
  */
-type RememberedEntry = { credentialId: string; usertag?: string; createdAt: number }
+type RememberedEntry = {
+  credentialId: string
+  usertag?: string
+  l2Address: string
+  createdAt: number
+}
 
 async function readIdentityMap(page: Page) {
   return JSON.parse((await readWalletKey(page, IDENTITY_MAP_KEY))!) as {
@@ -62,6 +68,7 @@ async function rememberManyNewer(page: Page, handle: string): Promise<void> {
       ...real,
       credentialId,
       usertag: `seed${i}`,
+      l2Address: `0x${i.toString(16).padStart(64, "0")}`,
       createdAt: real.createdAt + i,
     }
   }
