@@ -286,14 +286,16 @@ describe("task runtime", () => {
     aborted.abort()
     let fail!: (e: Error) => void
     const work = new Promise<never>((_, reject) => (fail = reject))
-    await expect(within(work, "read", { signal: aborted.signal })).rejects.toThrow("read aborted")
+    await expect(within(work, "read", { signal: aborted.signal })).rejects.toMatchObject({
+      code: "aborted",
+    })
     // Unobserved, this rejection would fail the run as unhandled.
     fail(new Error("late"))
     await flush()
     const live = new AbortController()
     const waiting = within(new Promise(() => {}), "read", { ms: 1_000, signal: live.signal })
     live.abort()
-    await expect(waiting).rejects.toThrow("read aborted")
+    await expect(waiting).rejects.toMatchObject({ code: "aborted" })
   })
 
   it("aborts the run in flight on stop, settles its wakers and runs nothing more", async () => {

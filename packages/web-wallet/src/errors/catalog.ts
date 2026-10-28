@@ -3,7 +3,9 @@ import copy from "./catalog.copy"
 
 const words: Partial<Record<ErrorCode, string>> = copy
 
-/** The words for a `WalletError`'s code; undefined for any other error and for a code with none. */
+/** A `WalletError`'s words, its data filled in; undefined for any other error and a code with none. */
 export function errorCopy(e: unknown): string | undefined {
-  return e instanceof WalletError ? words[e.code] : undefined
+  if (!(e instanceof WalletError)) return undefined
+  const data = e.data ?? {}
+  return words[e.code]?.replace(/\{(\w+)\}/g, (slot, name: string) => data[name] ?? slot)
 }

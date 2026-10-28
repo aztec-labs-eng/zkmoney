@@ -17,6 +17,7 @@ import {
   type RegistrationStage,
   useResource,
 } from "@obsidion/front-core"
+import { errorCopy } from "../../errors/catalog"
 import { useRegistrationStage } from "./openRegistration"
 import { useSipaRecord } from "./useDepositWatch"
 import {
@@ -493,7 +494,10 @@ export function ManualSweepAction({
         setRefusal({ name: err.name, message: err.message })
         return
       }
-      setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
+      setError(
+        errorCopy(err) ??
+          (err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+      )
     } finally {
       prompt.settle(request)
     }

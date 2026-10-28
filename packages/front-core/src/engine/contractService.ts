@@ -1,4 +1,3 @@
-import { assert } from "ts-essentials"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -8,6 +7,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
+import { WalletError } from "./errors"
 import { resource, type Backoff, type Resource } from "./resource"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
@@ -41,12 +41,14 @@ export function contractServiceResource(
     const { network, options } = deps
     logger.log("initializing contract service: ", network)
     if (options.source === "profile") {
-      assert(options.config, 'The contract service requires a config snapshot for source "profile"')
-      assert(
-        options.config.network === network,
-        `Config snapshot is for network "${options.config.network}" but the wallet is on ` +
-          `"${network}"`,
-      )
+      if (!options.config)
+        throw new WalletError("invariant", 'contract service: source "profile" without a snapshot')
+      if (options.config.network !== network)
+        throw new WalletError(
+          "invariant",
+          `Config snapshot is for network "${options.config.network}" but the wallet is on ` +
+            `"${network}"`,
+        )
     }
     const service = singleton.getInstance(deps.storage, wallet.node, wallet.pxe, network, options)
     logger.log("contract service created: ", service.getNetwork())

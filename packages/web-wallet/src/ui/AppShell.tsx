@@ -25,7 +25,13 @@ import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
-import { ContactStorage, nameL1ContactsByEns, useStore, useResource } from "@obsidion/front-core"
+import {
+  ContactStorage,
+  nameL1ContactsByEns,
+  useStore,
+  useResource,
+  WalletError,
+} from "@obsidion/front-core"
 import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
@@ -132,7 +138,7 @@ const ShellActionsContext = createContext<ShellActions | null>(null)
 /** Page headers use the same menu, Receive and Scan entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
-  if (!actions) throw new Error("Shell actions require SidebarLayout")
+  if (!actions) throw new WalletError("invariant", "Shell actions require SidebarLayout")
   return actions
 }
 

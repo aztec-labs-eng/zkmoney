@@ -1602,7 +1602,7 @@ export function MigrationDetectionMount() {
           },
           async () => {
             const stopped = (record: MetadataMigrationRecord | null) => {
-              if (run.signal.aborted) throw new Error("Cancelled")
+              run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
                 throw new UpgradeStopped(record.error)

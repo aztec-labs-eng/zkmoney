@@ -193,7 +193,10 @@ describe("activity: rows by hash", () => {
     await activity.record(scanned({ action: "send", txHash: "0x01" }))
     await activity.record(scanned({ txHash: "0x02" }))
     const created = await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })
-    expect(created).toMatchObject({ inserted: true, tx: { id: "0x01", action: "Pay To Email" } })
+    expect(created).toMatchObject({
+      inserted: true,
+      tx: { id: "0x01", action: PaylinkActionEnum.PAY },
+    })
     expect((await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })).inserted).toBe(
       false,
     )

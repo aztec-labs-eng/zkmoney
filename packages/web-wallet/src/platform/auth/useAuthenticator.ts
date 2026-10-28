@@ -4,6 +4,7 @@ import {
   valueOf,
   type Resource,
   type WebAuthnData,
+  WalletError,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import {
@@ -59,7 +60,8 @@ export function getAuthService(): WebAlphaAuthService {
     // as it does for the other build flags that relax a check.
     const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
     if (virtualAuthenticators && config.network === Network.MAINNET) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
       )
     }

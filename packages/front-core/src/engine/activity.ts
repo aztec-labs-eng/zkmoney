@@ -13,7 +13,7 @@ import {
   type IndexRange,
   type RecordSet,
 } from "./persistentStore"
-import type { Failure } from "./errors"
+import { WalletError, type Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import { legacyRow, legacyRows } from "./activityLegacy"
 import { memoryStore, type ReadonlyStore } from "./store"
@@ -182,7 +182,7 @@ export function storedActivity(db: {
 /** Imports the legacy blob's rows on the first open; rows saved under the store already win. */
 async function migrate(from: number | undefined, w: Write): Promise<void> {
   if (from === 1 || from === 2) return
-  if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
+  if (from !== undefined) throw new WalletError("invariant", `activity: unknown version ${from}`)
   const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
   const legacy = new Map<string, string | undefined>([
     [TRANSACTIONS_STORAGE_KEY, own],

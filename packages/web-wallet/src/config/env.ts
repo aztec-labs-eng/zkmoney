@@ -165,7 +165,8 @@ function resolveAccountServiceTestMode(
   const raw = env.VITE_ACCOUNT_SERVICE_TEST_MODE
   const testMode = raw === undefined ? network === Network.SANDBOX : raw === "true"
   if (testMode && network === Network.MAINNET) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet",
     )
   }
@@ -202,7 +203,8 @@ function resolvePredicateConfig(
   // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
   if (env.VITE_PREDICATE_DISABLED === "true") {
     if (network === Network.MAINNET) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet",
       )
     }
@@ -213,13 +215,15 @@ function resolvePredicateConfig(
   const chain = env.VITE_PREDICATE_CHAIN
   if (!verificationHash) {
     if (network === Network.MAINNET) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "Mainnet requires L1 address screening — set VITE_PREDICATE_VERIFICATION_HASH and " +
           "VITE_PREDICATE_CHAIN (plus VITE_PREDICATE_API_KEY when no key-injecting proxy fronts the API)",
       )
     }
     if (apiKey) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "Partial Predicate config — VITE_PREDICATE_API_KEY is set without " +
           "VITE_PREDICATE_VERIFICATION_HASH",
       )
@@ -227,7 +231,8 @@ function resolvePredicateConfig(
     return undefined
   }
   if (!chain) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "Partial Predicate config — VITE_PREDICATE_VERIFICATION_HASH requires VITE_PREDICATE_CHAIN",
     )
   }
@@ -347,7 +352,8 @@ let liveProfileFetchImpl: typeof fetch | undefined
  */
 export function getConfig(): WebWalletConfig {
   if (!cached) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "getConfig() before resolveBootConfig() — the wallet boots from a config profile, and no " +
         "config exists until it has resolved.",
     )
@@ -529,7 +535,8 @@ export async function resolveBootConfig(
   // URL serve this build's profile rather than some other one.
   const profileUrl = runtime.configProfileUrl || env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
         "other address source.",
     )
@@ -643,7 +650,8 @@ function seed(
 
 export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<string> {
   if (!liveProfileRequest) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "fetchLiveProfilePortal() before resolveBootConfig() — no profile request exists until the " +
         "wallet has booted from one.",
     )

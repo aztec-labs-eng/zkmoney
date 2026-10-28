@@ -1111,7 +1111,7 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     backend.failing.commits = true
     const submission = trackWithdrawalSubmission(store, "w1", "op")
     try {
-      await expect(submission.stamp(L2TX_1)).rejects.toThrow("commit failed")
+      await expect(submission.stamp(L2TX_1)).rejects.toMatchObject({ code: "unknown" })
       expect(await submission.recover({ getTxReceipt: vi.fn() } as never)).toBeNull()
     } finally {
       submission.stop()

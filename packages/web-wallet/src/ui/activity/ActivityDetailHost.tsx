@@ -49,6 +49,7 @@ import {
   type RecordSet,
   type Transaction,
   useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../features/actionGate"
 import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
@@ -176,7 +177,7 @@ const HostContext = createContext<ActivityHost | null>(null)
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
-  if (!host) throw new Error("useActivityHost needs an ActivityDetailHost")
+  if (!host) throw new WalletError("invariant", "useActivityHost needs an ActivityDetailHost")
   return host
 }
 

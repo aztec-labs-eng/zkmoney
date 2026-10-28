@@ -18,6 +18,7 @@ import {
   type SIPADepositRecord,
   type SipaFundingToken,
   useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -265,13 +266,10 @@ export function DepositExitModal({
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
     // while the sheet is open, and a stale record would sign a doomed sweep.
     const runRegistrationSweep = async () => {
-      if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
+      if (!obsidionWallet) throw new WalletError("wallet.notReady")
       const reg = registrationRecordForSipa(record.sipaAddress)
-      if (!reg || !canManualRegistrationSweep(reg)) {
-        throw new Error(
-          "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
-        )
-      }
+      if (!reg || !canManualRegistrationSweep(reg))
+        throw new WalletError("deposit.registrationMoved")
       op.current?.abort()
       op.current = new AbortController()
       const signal = op.current.signal

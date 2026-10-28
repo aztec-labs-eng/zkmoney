@@ -8,7 +8,7 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { LocalConfigStore } from "@obsidion/front-core"
+import { LocalConfigStore, WalletError } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "./App"
@@ -259,7 +259,10 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
       return <BootFailure error={state.error} />
     default: {
       const unhandled: never = state
-      throw new Error(`ActiveTabWallet: unhandled state ${(unhandled as { kind: string }).kind}`)
+      throw new WalletError(
+        "invariant",
+        `ActiveTabWallet: unhandled state ${(unhandled as { kind: string }).kind}`,
+      )
     }
   }
 }

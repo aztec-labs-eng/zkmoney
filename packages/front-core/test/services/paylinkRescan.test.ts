@@ -272,7 +272,7 @@ describe("paylink rescan cursor", () => {
     const { deps, store, backend } = makeDeps([event({ txHash: "0x1", blockNumber: 10 })])
     await store.ready
     backend.failing.commits = true
-    await expect(rebuildPaylinks(deps)).rejects.toThrow("commit failed")
+    await expect(rebuildPaylinks(deps)).rejects.toMatchObject({ code: "unknown" })
     expect(await store.hasTxHash("0x1")).toBe(false)
     expect(backend.entries.get(KEY)).toBeUndefined()
     backend.failing.commits = false

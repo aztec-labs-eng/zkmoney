@@ -19,6 +19,20 @@ export type ErrorCode =
   | "wallet.notReady"
   | "wallet.missing"
   | "contact.unavailable"
+  | "contact.unregistered"
+  | "contact.requestMismatch"
+  | "contact.cannotReceive"
+  | "request.undelivered"
+  | "messaging.anotherTab"
+  | "messaging.unsupported"
+  | "messaging.failed"
+  | "messaging.starting"
+  | "passkey.unasked"
+  | "deposit.registrationMoved"
+  | "savings.feeUnsettled"
+  | "config.invalid"
+  | "timeout"
+  | "aborted"
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
@@ -30,9 +44,16 @@ export interface Failure {
 }
 
 export class WalletError extends Error {
-  constructor(readonly code: ErrorCode, readonly detail?: string, options?: { cause?: unknown }) {
+  /** Values for the `{name}` placeholders in the code's copy. */
+  readonly data?: Readonly<Record<string, string>>
+  constructor(
+    readonly code: ErrorCode,
+    readonly detail?: string,
+    options?: { cause?: unknown; data?: Record<string, string> },
+  ) {
     super(detail ?? code, options)
     this.name = "WalletError"
+    this.data = options?.data
   }
 }
 

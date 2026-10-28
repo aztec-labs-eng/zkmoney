@@ -122,11 +122,14 @@ export function within<T>(
       signal?.removeEventListener("abort", aborted)
       settle()
     }
-    const aborted = () => end(() => reject(new Error(`${label} aborted`)))
+    const aborted = () => end(() => reject(new WalletError("aborted", `${label} aborted`)))
     const timer =
       ms === undefined
         ? undefined
-        : setTimeout(() => end(() => reject(new Error(`${label} timed out after ${ms}ms`))), ms)
+        : setTimeout(
+            () => end(() => reject(new WalletError("timeout", `${label} timed out after ${ms}ms`))),
+            ms,
+          )
     // Observed even when abandoned, so its late rejection is never unhandled.
     work.then(
       (value) => end(() => resolve(value)),

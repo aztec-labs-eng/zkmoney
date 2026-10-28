@@ -80,7 +80,7 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbo
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpSender: () => ({}),
   getXmtpUiState: () => ({}),
-  xmtpUnavailableMessage: () => "unavailable",
+  xmtpUnavailableCode: () => "messaging.starting",
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
 vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({

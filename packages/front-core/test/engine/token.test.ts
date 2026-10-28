@@ -111,9 +111,7 @@ describe("teeSignerResource", () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(tee.get()).toMatchObject({
       status: "failed",
-      error: expect.objectContaining({
-        message: expect.stringContaining("timed out after 60000ms"),
-      }),
+      error: expect.objectContaining({ code: "timeout" }),
     })
     await vi.advanceTimersByTimeAsync(4_000)
     expect(valueOf(tee)).toBe(SIGNER)
