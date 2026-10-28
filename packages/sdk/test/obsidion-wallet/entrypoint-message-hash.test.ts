@@ -17,7 +17,7 @@ import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseid
 import { DomainSeparator } from "@aztec-labs/constants"
 import { CAPSULE_SLOT } from "../../src/utils/constants.js"
 import { ObsidionAccountEntrypoint } from "../../src/obsidion/alpha/account/ObsidionAccountEntrypoint.js"
-import { stubGasSettingsFallback } from "../utils/obsidionWalletStubs.js"
+import { stubGasSettingsFallback } from "../utils/wallet/obsidionWalletStubs.js"
 
 /** `SIGNED_MESSAGE_VECTOR` in `contracts/alpha/lib/src/utils.nr`: address 0x1234, chain 31337, version 1, inner 0xabc. */
 const VECTOR = "0x2ca23d1f9e552b59f588bd5d060d0208869f813ca982298eadbc462930218933"

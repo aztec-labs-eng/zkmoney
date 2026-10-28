@@ -33,7 +33,7 @@ import {
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
 } from "../utils/index.js"
-import { STATIC_APPLE_JWKS } from "../utils/appleJwtGenerator.js"
+import { STATIC_APPLE_JWKS } from "../utils/jwt/appleJwtGenerator.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService.js"
 import {

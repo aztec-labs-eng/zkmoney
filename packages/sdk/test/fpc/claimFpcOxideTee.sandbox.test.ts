@@ -43,8 +43,8 @@ import {
   plainUserPayload,
   type PlainWithdrawalContext,
 } from "../../src/index.js"
-import { readEscrowL1Claim, readL1Claim } from "../utils/paylinkL1Claim.js"
-import { escrowTerms } from "../utils/escrowTerms.js"
+import { readEscrowL1Claim, readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { escrowTerms } from "../utils/paylink/escrowTerms.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -86,11 +86,11 @@ import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
@@ -103,9 +103,9 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_MAX_FEE_PER_GAS,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
 import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   broadcastL1Operation,

@@ -8,8 +8,8 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
-import { stubSimulateTx } from "../utils/stubSimulateTx.js"
+import { stubNodeInfo } from "../utils/wallet/obsidionWalletStubs.js"
+import { stubSimulateTx } from "../utils/wallet/stubSimulateTx.js"
 
 import {
   InMemoryPendingTxStore,

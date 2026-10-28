@@ -3,7 +3,7 @@ import {
   type SwapOnWithdrawSimulator,
   type SwapSimulation,
   type SwapSimulationArgs,
-} from "../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+} from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 
 const RETAINED_SWAP_AMOUNT = 20n * 10n ** 18n
 const MAX_QUOTE_ATTEMPTS = 3

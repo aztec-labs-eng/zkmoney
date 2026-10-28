@@ -1,7 +1,7 @@
 import { GasFees } from "@aztec-labs/stdlib/gas"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { describe, expect, it, vi } from "vitest"
-import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
+import { stubNodeInfo } from "../utils/wallet/obsidionWalletStubs.js"
 
 vi.mock("../../src/feePaymentMethod/sponsored_fpc.js", () => ({
   getSponsoredFeePaymentMethod: vi.fn(async () => ({ _stub: "sponsored" })),

@@ -28,7 +28,7 @@ import {
   waitForPaylinkDepositMined,
   advanceChain,
 } from "../utils/index.js"
-import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -37,10 +37,10 @@ import {
   TEST_RAIL_REGISTERED,
   makeNameClaimWitness,
   nameClaimGate,
-} from "../utils/claimFpcFixture.js"
-import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
-import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
-import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { liveSwapSandbox } from "../utils/relayer/liveSwapSandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 it("account holder claims a direct paylink as USDC through the running relayer", async () => {

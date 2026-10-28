@@ -18,8 +18,8 @@ import type {
   Operation,
   SpendMetadataResolver,
 } from "../../src/oxide/index.js"
-import type { OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { profileExecutionPayload } from "../utils/profiler.js"
+import type { OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { profileExecutionPayload } from "../utils/bench/profiler.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 export type OxideTokenTeeTestContext = {

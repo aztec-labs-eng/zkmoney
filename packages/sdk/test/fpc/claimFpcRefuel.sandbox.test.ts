@@ -42,8 +42,8 @@ import {
   makeTestClaimFpcConfig,
   openRailSpec,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest

@@ -16,7 +16,7 @@ import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySe
 import { passkeyRefundOwner } from "../../src/services/FrozenRefundMigrationRuntime.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 
 /** The production account class over the sandbox wallet's PXE; a refund is authorized with a P-256 key. */
 class PasskeyAccountWallet extends ObsidionWalletTest {

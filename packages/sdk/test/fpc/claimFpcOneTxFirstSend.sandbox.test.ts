@@ -33,7 +33,7 @@ import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -44,7 +44,7 @@ import {
   openRailSpec,
   TEST_RAIL_REGISTERED,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex

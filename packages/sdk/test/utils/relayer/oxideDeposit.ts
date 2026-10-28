@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
-import type { SandboxDepositParams } from "../../src/sandbox/depositRail.js"
+import type { SandboxDepositParams } from "../../../src/sandbox/depositRail.js"
 
 /**
  * Store params for an L1 portal deposit: the recipient redeems them in a free utility sim and the
@@ -31,7 +31,7 @@ export async function fundOxideDeposit(
     "pnpm",
     ["exec", "tsx", "scripts/fundSandboxOxideDeposit.ts", l2Address, amount.toString()],
     {
-      cwd: fileURLToPath(new URL("../../../tooling/sandbox-env/", import.meta.url)),
+      cwd: fileURLToPath(new URL("../../../../tooling/sandbox-env/", import.meta.url)),
       timeout: 240_000,
       maxBuffer: 16 * 1024 * 1024,
     },

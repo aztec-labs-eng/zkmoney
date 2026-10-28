@@ -32,11 +32,11 @@ import {
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
-import { waitForBridgeMessage } from "./helper.js"
-import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
-import { L1_CHAIN_ID } from "../../src/utils/constants.js"
+import { waitForBridgeMessage } from "../helper.js"
+import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
+import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
 import {
   ANVIL_TEST_MNEMONIC,
   CLAIM_FPC_MAX_BATCH_DA_GAS,
@@ -59,12 +59,12 @@ import {
   gateSelector,
   padClaimFpcRails,
   railByName,
-} from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { bootstrapKeyProof } from "../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
+} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
-} from "../../src/services/registrationMessage.js"
+} from "../../../src/services/registrationMessage.js"
 
 /** The sandbox anvil, overridable like `oxideTokenSandbox`. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL
@@ -510,7 +510,7 @@ export function voucherRailSpec(opts?: { name?: string; maxFeePerGas?: bigint })
  */
 export async function getClaimFPCArtifact(): Promise<ContractArtifact> {
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
+    "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

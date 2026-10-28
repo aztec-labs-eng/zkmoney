@@ -26,7 +26,7 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
-import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
 import type { Address, Hex, PublicClient, WalletClient } from "viem"
@@ -44,17 +44,17 @@ import {
   Network,
   TokenService,
   readOxideTokenImmutables,
-} from "../../src/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+} from "../../../src/index.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
   awaitTeeRegistrationMessage,
   registerTeeSigner,
   type TeeRegistration,
-} from "./tee/registerTeeSigner.js"
-import { LocalEnclave } from "./tee/local_enclave.js"
-import { setupTest } from "./helper.js"
-import { computeStealthRecipientHash } from "../../src/oxide/token/contentHash.js"
+} from "../tee/registerTeeSigner.js"
+import { LocalEnclave } from "../tee/local_enclave.js"
+import { setupTest } from "../helper.js"
+import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHash.js"
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
@@ -62,7 +62,7 @@ import {
   type PortalCapsOpts,
   type PublishL2Token,
   type RegistrationDeployOpts,
-} from "./tee/oxidePortalHarness.js"
+} from "../tee/oxidePortalHarness.js"
 
 /** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =

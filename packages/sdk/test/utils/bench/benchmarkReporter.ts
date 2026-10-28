@@ -22,7 +22,7 @@ export interface BenchmarkEntry {
   txInspection?: TxInspection
 }
 
-const OUTPUT_DIR = resolve(__dirname, "../../benchmark")
+const OUTPUT_DIR = resolve(__dirname, "../../../benchmark")
 
 /**
  * Collect profile steps from a service into BenchmarkEntry fields.

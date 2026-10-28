@@ -63,13 +63,13 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../utils/zkJwtFixtureHelpers.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
 import { plainUserPayload } from "../../src/services/plainWithdrawal.js"
@@ -85,10 +85,10 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readEscrowL1Claim } from "../utils/paylinkL1Claim.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { readEscrowL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n

@@ -29,19 +29,19 @@ import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { execSync } from "child_process"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { computeNonce, prepareJwtFromProvider, type JwtInput } from "../../src/email/utils.js"
-import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
+import { computeNonce, prepareJwtFromProvider, type JwtInput } from "../../../src/email/utils.js"
+import { PublicKeyRegistry } from "../../../src/email/PublicKeyRegistry.js"
 import { createJwtPayload, setupJwtMocking } from "./email.js"
 import { writeZkJwtProverToml } from "./zkjwtProverToml.js"
 import type { ZkJwtFixture } from "./zkJwtFixtureHelpers.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const SDK_ROOT = resolve(__dirname, "../..")
+const SDK_ROOT = resolve(__dirname, "../../..")
 const CIRCUIT_DIR = resolve(SDK_ROOT, "../contracts/circuits/zkJWT")
 const PROVER_TOML = resolve(CIRCUIT_DIR, "Prover.toml")
 const TARGET_PROOF_DIR = resolve(CIRCUIT_DIR, "target/proof")
 const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
-const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
+const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
 const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
 /** Proving writes fixed paths under CIRCUIT_DIR, so files running side by side take turns. */

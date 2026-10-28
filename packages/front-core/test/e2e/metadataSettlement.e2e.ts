@@ -60,9 +60,9 @@ import {
   resolveMigrationDeposit,
 } from "../../../sdk/src/services/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
-import { SoftwareWebauthnKey } from "../../../sdk/test/utils/softwareWebauthn.js"
+import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
-import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import {
   byAnyEntry,
   fixtureRail,
@@ -72,7 +72,7 @@ import {
   openRailSpec,
   setupClaimFPC,
   TEST_RAIL_REGISTRATION_BROADCAST,
-} from "../../../sdk/test/utils/claimFpcFixture.js"
+} from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { MigrationFundingStore } from "../../src/core/migration/MigrationFundingStore"
 import {

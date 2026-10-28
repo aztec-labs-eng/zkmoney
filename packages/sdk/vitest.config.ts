@@ -21,7 +21,6 @@ export default defineConfig({
       "**/*.relayer.test.ts",
       "test/testnet/**",
       // Quarantined: each fails for a reason unrelated to any environment. Fix or retire, then remove.
-      "test/utils/customizableFetchInterceptorExample.test.ts", // log-capture assertion fails
     ],
     setupFiles: ["test/setup/noNetwork.ts"],
     hookTimeout: 10_000,

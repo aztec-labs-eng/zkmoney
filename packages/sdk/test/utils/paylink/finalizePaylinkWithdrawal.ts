@@ -9,10 +9,10 @@ import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
   buildWithdrawFinalizationCall,
   WithdrawFinalizationError,
-} from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
-import { sendEmptyTx } from "../../src/utils/helper.js"
-import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
-import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "./tee/oxidePortalHarness.js"
+} from "../../../src/oxide/withdrawal/withdrawFinalizationCall.js"
+import { sendEmptyTx } from "../../../src/utils/helper.js"
+import { type OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
+import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "../tee/oxidePortalHarness.js"
 
 /** The executor a burn named, and the fee it pays its beneficiary. */
 export interface ReleaseExecutor {

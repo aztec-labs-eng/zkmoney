@@ -12,11 +12,11 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractService } from "../../src/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { ContractService } from "../../../src/index.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 
-const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
+const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
 
 export interface ZkJwtFixture {
   proof: string[]

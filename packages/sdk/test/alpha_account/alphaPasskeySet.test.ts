@@ -25,7 +25,7 @@ import {
   WITNESS_MAX_CLIENT_DATA_JSON_LEN,
 } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import { MAX_WITNESS_LEN, PASSKEY_SET_INDEX } from "../../src/utils/constants.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 
 // `keys.nr` vectors: key 1 is x[i] = i + 1, y[i] = 0xff - i; key 2 swaps them. Hash 2 sorts first.
 const ASCENDING = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("hex")

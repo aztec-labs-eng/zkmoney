@@ -24,7 +24,7 @@ import {
   linkSandboxTeeSigner,
   publishThrough,
   tryDeploySandboxTeePortalStack,
-} from "../utils/oxideTokenSandbox.js"
+} from "../utils/oxide/oxideTokenSandbox.js"
 import { awaitTeeRegistrationMessage } from "../utils/tee/registerTeeSigner.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { createFreshAccount, ensureHandshakeRegistryPublished, TxTally } from "./helpers.js"

@@ -12,7 +12,7 @@ import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { GasFees } from "@aztec-labs/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import { describe, expect, it, vi } from "vitest"
-import { stubGasSettingsFallback } from "../utils/obsidionWalletStubs.js"
+import { stubGasSettingsFallback } from "../utils/wallet/obsidionWalletStubs.js"
 import { ObsidionAccountEntrypoint } from "../../src/obsidion/alpha/account/ObsidionAccountEntrypoint.js"
 
 describe("ObsidionAccountEntrypoint — sign boundary", () => {

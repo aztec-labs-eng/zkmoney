@@ -135,7 +135,7 @@ export const setupJwtMocking = (
 ): JwtMockingResult => {
   const keyFilePath = fixturesDir
     ? path.join(fixturesDir, "jwks.json")
-    : path.join(__dirname, "../fixtures/jwks.json")
+    : path.join(__dirname, "../../fixtures/jwks.json")
 
   const keyPairs = loadKeyPairs(keyFilePath)
   const jwks = generateJwks(keyPairs)

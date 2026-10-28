@@ -36,8 +36,8 @@ import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -90,10 +90,10 @@ import {
   TEST_RAIL_VOUCHER,
   type TestRegistrant,
   voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
-import { escrowTerms } from "../../utils/escrowTerms.js"
+} from "../../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
+import { escrowTerms } from "../../utils/paylink/escrowTerms.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   BOOTSTRAP_PK,

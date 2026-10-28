@@ -13,7 +13,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { ExecutionPayload, SimulationOverrides } from "@aztec-labs/stdlib/tx"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { stubGasSettingsFallback, stubNodeInfo } from "../utils/obsidionWalletStubs.js"
+import { stubGasSettingsFallback, stubNodeInfo } from "../utils/wallet/obsidionWalletStubs.js"
 
 import { ObsidionWallet, type WalletChainInfo } from "../../src/obsidion/ObsidionWallet.js"
 import { ObsidionAccountContractManager } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"

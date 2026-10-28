@@ -30,11 +30,11 @@ import {
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { planWithdrawal, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { shouldProfile } from "../utils/testFlags.js"
-import { inspectTransaction } from "../utils/txInspector.js"
+import { shouldProfile } from "../utils/bench/testFlags.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const profile = shouldProfile()

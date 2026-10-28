@@ -103,8 +103,8 @@ import {
 } from "../../src/services/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
-import { readSweepEvents } from "../utils/sipaSweeps.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import {
   HARNESS_WITHDRAWAL_FEE,
   aztecL1WiringFromNodeInfo,
@@ -112,7 +112,7 @@ import {
   mintTestTokens,
   type DeploymentResultWithNitro,
 } from "../utils/tee/oxidePortalHarness.js"
-import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/userOpSignature.js"
+import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
 const TIP = USER_OP_SWEEP_FEE

@@ -10,7 +10,7 @@ import {
 import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { KIND_BY_ANY, buildClaimFpcPolicy } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
-import { stubSimulateTx } from "../utils/stubSimulateTx.js"
+import { stubSimulateTx } from "../utils/wallet/stubSimulateTx.js"
 
 const byAny = { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n }
 const sponsored = claimFpcSponsoredFee(await buildClaimFpcPolicy([byAny]), [])

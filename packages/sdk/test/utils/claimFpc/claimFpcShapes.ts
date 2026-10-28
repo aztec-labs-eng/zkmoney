@@ -9,8 +9,8 @@ import { PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
 import {
   claimFpcSponsoredFee,
   type SponsorableCall,
-} from "../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
-import type { ClaimFpcPolicy } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+} from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import type { ClaimFpcPolicy } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 
 /** The calls a flavor key carries, as `claimFpcCallGas` keys them. An email claim gets the
  * arg-count shape the inventory disambiguates the flavors by. */

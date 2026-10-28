@@ -28,8 +28,8 @@ import {
   publishThrough,
   tryDeploySandboxTeePortalStack,
   type OxideTokenSandbox,
-} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
-import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
+} from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
+import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
 
 /** The rollup a source portal lives on, reached through its own test wallet. */
 export type SourceChain = Pick<

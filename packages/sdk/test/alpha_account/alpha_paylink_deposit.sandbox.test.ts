@@ -45,9 +45,9 @@ import {
   DEFAULT_ACCOUNT_INDEX,
   getChainTimestamp,
 } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
+import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/jwt/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
   let wallet: ObsidionWalletTest

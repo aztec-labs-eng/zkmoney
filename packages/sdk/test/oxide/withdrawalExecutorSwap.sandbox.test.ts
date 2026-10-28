@@ -21,8 +21,8 @@ import { readWithdrawalExecutor } from "../../src/oxide/withdrawal/withdrawalExe
 import { createWithdrawEventSource } from "../../src/services/withdrawEventSource.js"
 import type { WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 import { TIMEOUT } from "../utils/index.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
 const SWAPPED_FEE = 2n * HARNESS_WITHDRAWAL_FEE

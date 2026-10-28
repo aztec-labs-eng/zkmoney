@@ -6,7 +6,7 @@
 import { decodeEventLog, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OxidePortalEventsAbi, SIPAAbi } from "@oxide/l1-contracts"
-import { chunkedContractEvents } from "../../src/services/l1Logs.js"
+import { chunkedContractEvents } from "../../../src/services/l1Logs.js"
 
 export interface SipaSweepEvent {
   /** L1→L2 inbox leaf index: the claim's `inbox_index`. */

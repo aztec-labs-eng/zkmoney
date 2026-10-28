@@ -63,8 +63,8 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
-import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/userOpSignature.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
+import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const OWNER = addr("a0")

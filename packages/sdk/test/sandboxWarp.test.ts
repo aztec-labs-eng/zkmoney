@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@aztec-labs/aztec.js/messaging", () => ({ isL1ToL2MessageReady: h.ready }))
 vi.mock("@aztec-labs/stdlib/interfaces/client", () => ({ createAztecNodeDebugClient: h.debug }))
 
-const { waitForSandboxL1ToL2Message, warpSandboxTimeTo } = await import("../../src/utils/helper.js")
+const { waitForSandboxL1ToL2Message, warpSandboxTimeTo } = await import("../src/utils/helper.js")
 
 const node = { getBlockData: h.blockData } as unknown as AztecNode
 const wait = (timeoutSeconds = 5) => waitForSandboxL1ToL2Message(node, Fr.ZERO, { timeoutSeconds })

@@ -3,7 +3,7 @@ import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { readPublicImmutable } from "../../src/utils/publicImmutable.js"
+import { readPublicImmutable } from "../src/utils/publicImmutable.js"
 
 const SLOT = new Fr(7n)
 

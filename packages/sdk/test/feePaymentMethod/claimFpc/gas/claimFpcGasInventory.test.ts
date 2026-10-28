@@ -49,7 +49,7 @@ import {
   KIND_BY_ANY,
   buildClaimFpcPolicy,
 } from "../../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { flavorCalls } from "../../../utils/claimFpcShapes.js"
+import { flavorCalls } from "../../../utils/claimFpc/claimFpcShapes.js"
 
 const OXIDE_TOKEN_MAIN = join(
   dirname(fileURLToPath(import.meta.url)),

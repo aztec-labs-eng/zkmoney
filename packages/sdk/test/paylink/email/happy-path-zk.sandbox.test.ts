@@ -35,7 +35,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -43,8 +43,8 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
+import { ensureZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { PaylinkService } from "../../../src/services/PaylinkService.js"
 import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService.js"

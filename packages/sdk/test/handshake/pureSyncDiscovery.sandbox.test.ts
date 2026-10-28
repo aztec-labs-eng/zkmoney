@@ -23,7 +23,7 @@ import { setupAdditionalPXE } from "../utils/helper.js"
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
-} from "../utils/oxideTokenSandbox.js"
+} from "../utils/oxide/oxideTokenSandbox.js"
 import { createFreshAccount, findIncomingTransfers } from "./helpers.js"
 
 const SEND_HUMAN = "25"

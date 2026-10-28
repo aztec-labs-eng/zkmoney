@@ -29,8 +29,8 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_MAX_FEE_PER_GAS,
   type ClaimFPCFixture,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 /** Every tier the wallet broadcasts, each sent by its own sandbox account under its own name. */
 const TIERS = [

@@ -20,12 +20,12 @@ import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
-import { recoverBurnWithdrawals } from "../../src/oxide/withdrawal/burnWithdrawals.js"
-import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
-import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
-import { registerEscrow } from "../../src/services/paylink/paylinkVoucher.js"
-import type { TokenService } from "../../src/services/TokenService.js"
-import type { OxideTokenSandbox } from "./oxideTokenSandbox.js"
+import { recoverBurnWithdrawals } from "../../../src/oxide/withdrawal/burnWithdrawals.js"
+import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { PaylinkService, PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { registerEscrow } from "../../../src/services/paylink/paylinkVoucher.js"
+import type { TokenService } from "../../../src/services/TokenService.js"
+import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
 
 export type L1ClaimTips = { proverTip: bigint }
 export const ZERO_TIPS: L1ClaimTips = { proverTip: 0n }

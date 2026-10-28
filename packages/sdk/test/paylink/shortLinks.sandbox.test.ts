@@ -58,9 +58,9 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpcGasRecorder.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x3333333333333333333333333333333333333333")
 const PAYLINK_AMOUNT = 10n ** 18n

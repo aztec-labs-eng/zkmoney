@@ -13,7 +13,7 @@
  * Or: npx tsx scripts/jwt/generate-malformed-jwt-fixtures.mjs
  */
 
-import { generateAllMalformedJwtFixtures } from "../test/utils/malformedJwtGenerator.ts"
+import { generateAllMalformedJwtFixtures } from "../../test/utils/jwt/malformedJwtGenerator.ts"
 
 console.log("Generating malformed JWT test fixtures...")
 console.log("=" .repeat(60))
