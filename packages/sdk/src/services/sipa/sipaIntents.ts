@@ -398,6 +398,14 @@ export interface SubsidySweepTarget {
   sipa: Address
 }
 
+/** The chain shows the subsidy's deploy-and-sweep would not take this SIPA. A failed read is not this. */
+export class SubsidyWouldNotSweepError extends Error {
+  constructor(depositSubsidy: Address, sipa: Address, readonly reason: string) {
+    super(`Deposit subsidy ${depositSubsidy} would not sweep SIPA ${sipa}: ${reason}`)
+    this.name = "SubsidyWouldNotSweepError"
+  }
+}
+
 /**
  * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and rollup version and
  * the broadcast's table, and sweeps only into its own portal. Refuse to publish unless every route's subsidy deploys
@@ -452,9 +460,7 @@ async function assertOneSubsidySweepsSipa(
     }),
   ])
   const refuse = (reason: string) => {
-    throw new Error(
-      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
-    )
+    throw new SubsidyWouldNotSweepError(depositSubsidy, params.sipa, reason)
   }
   if (!sameAddress(portal, params.portal))
     refuse(`it serves portal ${portal}, not ${params.portal}`)

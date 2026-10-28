@@ -23,6 +23,7 @@ export * from "./oxide/tip/tipQuote.js"
 export {
   assertBackupSweepProfitable,
   quoteBackupSweep,
+  RevertingSweepError,
   UnprofitableSweepError,
   type BackupSweepQuote,
 } from "./oxide/tip/l1OperationQuote.js"

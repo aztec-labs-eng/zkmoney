@@ -33,7 +33,9 @@ import {
   readRotationFundability,
   readSpendShape,
   readTokenBalanceAt,
+  RevertingSweepError,
   RotationRouteNotLiveError,
+  SubsidyWouldNotSweepError,
   UnprofitableSweepError,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
@@ -120,6 +122,16 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
   const held = depositedAmount(live, saved === undefined ? live.amount : BigInt(saved))
   return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
 }
+
+/**
+ * Whether the chain refuses the rotation's sweep as it stands, which parks the attempt on its route
+ * until a check finds it paying again. A read that did not complete is no answer, so it throws.
+ */
+const sweepRefused = (err: unknown) =>
+  err instanceof RotationRouteNotLiveError ||
+  err instanceof SubsidyWouldNotSweepError ||
+  err instanceof RevertingSweepError ||
+  err instanceof UnprofitableSweepError
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
@@ -395,34 +407,28 @@ export async function buildBackupFlowDeps(input: {
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
     // against the route's charges read live.
     route: async (rotation) => {
-      let live: FundingAmount
       try {
-        live = await liveFunding()
-      } catch (err) {
-        if (err instanceof RotationRouteNotLiveError) return "route"
-        throw err
-      }
-      const funding = sweepFunding(live, (await store.get(owner))?.plan?.fundingAmount)
-      if (funding === undefined) return "route"
-      const operation = await buildBackupSweep(
-        client,
-        await rotationIntent(rotation),
-        rotation.signature,
-        tuple,
-      )
-      const quote = await quoteSweep(client, tuple, {
-        operation,
-        owner,
-        sipa: rotation.sipa,
-        funding,
-      })
-      try {
+        const live = await liveFunding()
+        const funding = sweepFunding(live, (await store.get(owner))?.plan?.fundingAmount)
+        if (funding === undefined) return "route"
+        const operation = await buildBackupSweep(
+          client,
+          await rotationIntent(rotation),
+          rotation.signature,
+          tuple,
+        )
+        const quote = await quoteSweep(client, tuple, {
+          operation,
+          owner,
+          sipa: rotation.sipa,
+          funding,
+        })
         assertBackupSweepProfitable(quote)
+        return "ok"
       } catch (err) {
-        if (err instanceof UnprofitableSweepError) return "route"
+        if (sweepRefused(err)) return "route"
         throw err
       }
-      return "ok"
     },
 
     l1: {

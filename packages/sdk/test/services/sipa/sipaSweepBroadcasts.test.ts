@@ -14,6 +14,7 @@ import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   splitIntentHash,
+  SubsidyWouldNotSweepError,
 } from "../../../src/services/sipa/sipaIntents.js"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as Address
@@ -264,7 +265,18 @@ describe("assertSubsidySweepsSipa", () => {
     ["another implementation", { implementationFor: address("dd") }, "implementation is"],
     ["another address", { predictSIPA: address("ee") }, "would deploy"],
   ])("refuses a subsidy with %s", async (_, chain, reason) => {
-    await expect(assertSubsidySweepsSipa(l1(chain).client, target)).rejects.toThrow(reason)
+    const refusal = assertSubsidySweepsSipa(l1(chain).client, target)
+    await expect(refusal).rejects.toThrow(reason)
+    await expect(refusal).rejects.toBeInstanceOf(SubsidyWouldNotSweepError)
+  })
+
+  it("lets a read that fails through as itself, not as a refusal", async () => {
+    const readContract = async () => {
+      throw new Error("fetch failed")
+    }
+    const read = assertSubsidySweepsSipa({ readContract } as unknown as PublicClient, target)
+    await expect(read).rejects.toThrow("fetch failed")
+    await expect(read).rejects.not.toBeInstanceOf(SubsidyWouldNotSweepError)
   })
 
   it("checks every row's subsidy against that row's portal", async () => {

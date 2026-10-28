@@ -1,13 +1,20 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { BackupRotationStore, deriveBootstrapKey } from "@obsidion/front-core"
+import { BackupRotationStore, deriveBootstrapKey, persistedRotation } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
   runBackupPasskeyCreation,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
-import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  ContractService,
+  RevertingSweepError,
+  RotationRouteNotLiveError,
+  SubsidyWouldNotSweepError,
+  type FundingAmount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
@@ -35,6 +42,9 @@ const fakes = vi.hoisted(() => ({
   readStrandedToken: vi.fn(),
   envFactory: `0x${"af".repeat(20)}`,
   generations: vi.fn(),
+  fundingAmount: vi.fn(),
+  buildBackupSweep: vi.fn(),
+  quoteBackupSweep: vi.fn(),
 }))
 
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
@@ -106,6 +116,9 @@ vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn()
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => fakes.tuple,
+  fundingAmount: fakes.fundingAmount,
+  buildBackupSweep: fakes.buildBackupSweep,
+  quoteBackupSweep: fakes.quoteBackupSweep,
 }))
 
 const {
@@ -218,6 +231,75 @@ describe("sweepFunding", () => {
     expect(sweepFunding(live({ withdrawalFee: 70n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ minCredited: 200n }), "175")).toBeUndefined()
     expect(sweepFunding(live({ sweepTip: 60n }), "175")).toBeUndefined()
+  })
+})
+
+describe("the route check", () => {
+  const rotation = persistedRotation(storedRotation())
+  const fee = { withdrawalFee: 1n, proverTip: 0n, relayerTip: 1n, sweepTip: 1n, beneficiaryFee: 1n }
+  const live: FundingAmount = {
+    amount: 2n * 10n ** 18n,
+    credited: 10n ** 18n,
+    breakdown: { ...fee, minCredited: 1n, margin: 0n },
+  }
+
+  const setup = async () => {
+    const store = new BackupRotationStore(new MemoryStorage())
+    await store.put(signedRecord({ phase: "published" }))
+    const root = storedRotation().expectedKeys[0]!.key
+    fakes.store = store
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: {},
+      authProvider: {},
+    }
+    fakes.client = { readContract: async () => word(0x55) }
+    fakes.tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
+    fakes.fundingAmount.mockReset().mockResolvedValue(live)
+    fakes.buildBackupSweep.mockReset().mockResolvedValue({})
+    fakes.quoteBackupSweep.mockReset().mockResolvedValue({ payout: 2n, floor: 1n })
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    const wallet = {
+      deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
+    } as unknown as ObsidionWallet
+    return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+  }
+
+  it("passes a sweep that pays the relayer", async () => {
+    const deps = await setup()
+    expect(await deps.route(rotation)).toBe("ok")
+    expect(fakes.quoteBackupSweep).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["a dead route", "fundingAmount", new RotationRouteNotLiveError("no row")],
+    [
+      "a subsidy that would not deploy the address",
+      "buildBackupSweep",
+      new SubsidyWouldNotSweepError(addr(0x5b), SIPA, "the factory's implementation is 0x…"),
+    ],
+    [
+      "a sweep that reverts",
+      "quoteBackupSweep",
+      new RevertingSweepError("does not run", new Error("SIPA__SweepBelowCharges")),
+    ],
+  ] as const)("parks on the route for %s", async (_, step, refusal) => {
+    const deps = await setup()
+    fakes[step].mockRejectedValueOnce(refusal)
+    expect(await deps.route(rotation)).toBe("route")
+  })
+
+  it("parks on the route for a sweep that pays less than the relayer's floor", async () => {
+    const deps = await setup()
+    fakes.quoteBackupSweep.mockResolvedValueOnce({ payout: 1n, floor: 2n })
+    expect(await deps.route(rotation)).toBe("route")
+  })
+
+  it("throws a read that did not complete, so the check is tried again", async () => {
+    const deps = await setup()
+    fakes.quoteBackupSweep.mockRejectedValueOnce(new Error("fetch failed"))
+    await expect(deps.route(rotation)).rejects.toThrow("fetch failed")
   })
 })
 

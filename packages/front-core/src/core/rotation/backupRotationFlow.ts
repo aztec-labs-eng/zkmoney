@@ -418,11 +418,12 @@ export async function signRotation(
 }
 
 /**
- * The checks before anything is published or funded: the route and the quote, then the
- * fundability read. Answers the phase the record goes to instead, or nothing to proceed. A change
- * the factory no longer clones restarts the attempt at `created`, since a funding of it would
- * strand; money there that could be the funding strands it instead. Every answer is written over
- * the record as read here, so a record that moved during the reads declines it.
+ * The checks before anything is published or funded: the fundability read, then the route and the
+ * quote. Only a change that can still run asks the route, since the sweep of any other fails its
+ * quote. Answers the phase the record goes to instead, or nothing to proceed. A change the factory
+ * no longer clones restarts the attempt at `created`, since a funding of it would strand; money
+ * there that could be the funding strands it instead. Every answer is written over the record as
+ * read here, so a record that moved during the reads declines it.
  */
 async function preconditions(
   deps: RotationFlowDeps,
@@ -433,8 +434,11 @@ async function preconditions(
     (patch: Patch): Patch =>
     (c) =>
       unmoved(c, record) ? patch(c) : null
-  if ((await deps.route(rotation)) !== "ok") return { patch: fenced((c) => attention(c, "route")) }
   switch (await readFundability(deps, rotation)) {
+    case "fundable":
+      return (await deps.route(rotation)) === "ok"
+        ? undefined
+        : { patch: fenced((c) => attention(c, "route")) }
     case "conflict":
       return { patch: fenced(() => CONFLICT) }
     case "applied":
@@ -445,8 +449,6 @@ async function preconditions(
       const held = (await readDeposit(deps, rotation.sipa, fundingFloor(record.plan))).held
       return { patch: fenced((c) => (held ? attention(c, "stranded") : RESTART)) }
     }
-    default:
-      return undefined
   }
 }
 
