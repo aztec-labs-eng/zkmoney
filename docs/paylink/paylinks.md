@@ -312,16 +312,17 @@ Per-flavour claim orchestration lives in
 
 ## 8. Key files
 
-| Area                  | Path                                                                      |
-| --------------------- | ------------------------------------------------------------------------- |
-| Service               | `packages/sdk/src/services/paylink/PaylinkService.ts`                             |
-| Processor factory     | `packages/sdk/src/services/paylink/create/PaylinkProcessorFactory.ts`            |
-| Processors            | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`       |
-| Claim services        | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |
-| Deposit/claim submit  | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`       |
-| Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
+| Area                  | Path                                                                            |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Service               | `packages/sdk/src/services/paylink/PaylinkService.ts`                           |
+| Processor factory     | `packages/sdk/src/services/paylink/create/PaylinkProcessorFactory.ts`           |
+| Processors            | `packages/sdk/src/services/paylink/create/processors/*PaylinkProcessor.ts`      |
+| Claim services        | `packages/sdk/src/services/paylink/claim/claimServices/Paylink*ClaimService.ts` |
+| Deposit submit        | `packages/sdk/src/services/paylink/create/paylinkDepositSubmit.ts`              |
+| Claim submit          | `packages/sdk/src/services/paylink/claim/paylinkClaimSubmit.ts`                 |
+| Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`                   |
 | Voucher + bearer exit | `packages/sdk/src/services/paylink/claim/paylinkVoucher.ts`                     |
-| Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |
+| Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                       |
 
 ## Withdrawal source
 
