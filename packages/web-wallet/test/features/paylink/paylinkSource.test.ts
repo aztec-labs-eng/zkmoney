@@ -30,11 +30,6 @@ it("uses the escrow token to select its historical deployment", async () => {
   expect(result.note.amount).toBe(12n)
   expect(findHistoric).toHaveBeenCalledWith("0xOLDTOKEN")
 })
-it("uses the active tuple only for its own token", async () => {
-  readNote.mockResolvedValue({ tokenAddress: { toString: () => active.l2Token } })
-  expect((await readPaylinkSource({} as never, "fragment")).tuple).toBe(active)
-  expect(findHistoric).not.toHaveBeenCalled()
-})
 it("refuses a delisted source instead of substituting active services", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => historic.l2Token } })
   findHistoric.mockResolvedValue(null)

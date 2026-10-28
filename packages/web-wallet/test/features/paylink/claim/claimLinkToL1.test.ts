@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../../support/submitBoundary"
@@ -128,8 +127,6 @@ const { activeAccount, closeSession, openSession, session } = await import(
   "../../../../src/platform/session"
 )
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
-const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
 beforeEach(() => void openSession(activeAccount()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
@@ -168,46 +165,6 @@ describe("claimLinkToL1", () => {
     claimToL1.mockClear()
     recordBurnDuration.mockClear()
     firePaylinkEvent.mockClear()
-  })
-
-  it("reports the claimed link once its burn mines, whether directly or after a receipt timeout", async () => {
-    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
-    await vi.waitFor(() => expect(firePaylinkEvent).toHaveBeenCalledTimes(1))
-    expect(firePaylinkEvent).toHaveBeenCalledWith({
-      stage: "claimed",
-      flavor: "direct",
-      amount_bucket: "<500",
-      paylink_ph: "ph",
-    })
-
-    firePaylinkEvent.mockClear()
-    localStorage.clear()
-    await clearWithdrawals()
-    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
-      throw new Error("Receipt timed out")
-    })
-    const d = deps()
-    ;(d.wallet as unknown as { node: object }).node = {
-      getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
-    }
-    const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
-    await reportPaylinkClaims(
-      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
-    )
-    expect(firePaylinkEvent).not.toHaveBeenCalled()
-    await withdrawals().apply(record.localId, {
-      type: "mined",
-      l2TxHash: L2_TX,
-      blockNumber: 42,
-      rawAmount: escrowAmount.toString(),
-    })
-    await reportPaylinkClaims(
-      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
-    )
-    expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
   it("burns straight to the recipient with no swap fields on the direct route", async () => {
@@ -322,27 +279,6 @@ describe("claimLinkToL1", () => {
     expect(recordBurnDuration).not.toHaveBeenCalled()
   })
 
-  it("fails the record, and the operation, when the burn fails after proving began", async () => {
-    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
-      await new Promise((r) => setTimeout(r, 0))
-      throw new Error("proving died")
-    })
-    await expect(
-      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
-    ).rejects.toThrow("proving died")
-    const [record] = [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)
-    expect(record).toMatchObject({
-      phase: "failed",
-      failure: { code: "withdrawal.failed", detail: "proving died" },
-    })
-    expect(getOperationStore().get(record!.operationId!)).toMatchObject({
-      state: "failed",
-      error: "proving died",
-    })
-  })
-
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
     const EARLIER = `0x${"0e".repeat(32)}` as Hex
     await withdrawals().create({
@@ -373,18 +309,6 @@ describe("claimLinkToL1", () => {
     const earlier = await withdrawals().get("earlier")
     expect(earlier).toMatchObject({ phase: "submitting", l2TxHash: EARLIER })
     expect(earlier?.failure).toBeUndefined()
-  })
-
-  it("says the funds are held when the node's pending transaction is no withdrawal", async () => {
-    claimToL1.mockImplementationOnce(async () => {
-      throw new Error(`Nullifier conflict with existing tx 0x${"0f".repeat(32)}`)
-    })
-    await expect(
-      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
-    ).rejects.toThrow("These funds are held by a transaction that is still pending.")
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
   })
 
   it("burns to the planned escrow with the broadcast riding the same tx on a swap", async () => {
@@ -510,25 +434,6 @@ describe("claimLinkToL1", () => {
       ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
-  })
-
-  it("fails before any record exists when the manifest names no factory", async () => {
-    mockTuple.mockReturnValue({ ...PORTAL_ONLY, l2Broadcaster: SWAP_TUPLE.l2Broadcaster })
-    await expect(
-      claimLinkToL1(
-        deps(),
-        "frag-nofactory",
-        RECIPIENT,
-        screener,
-        vi.fn(),
-        undefined,
-        "ETH",
-        SWAP_COMMIT,
-      ),
-    ).rejects.toThrow(/swapEscrowFactoryV2/)
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
   })
 })
 

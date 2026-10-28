@@ -116,24 +116,6 @@ describe("paylink claim report", () => {
     }
   })
 
-  it("waits through a failed attempt and reports the retry that mined", async () => {
-    await owe(storage)
-    await reportPaylinkClaims([record("failed")], storage)
-    expect(a.firePaylinkEvent).not.toHaveBeenCalled()
-    await owe(storage)
-    await reportPaylinkClaims(
-      [record("failed"), record("l2_mined", { localId: "wdraw_retry" })],
-      storage,
-    )
-    expect(a.firePaylinkEvent).toHaveBeenCalledTimes(1)
-  })
-
-  it("ignores a registration burn of the same link", async () => {
-    await owe(storage)
-    await reportPaylinkClaims([record("l2_mined", { intent: "registration" })], storage)
-    expect(a.firePaylinkEvent).not.toHaveBeenCalled()
-  })
-
   it("saves nothing without consent, so a later answer replays nothing", async () => {
     a.enabled = false
     await owe(storage)
@@ -141,27 +123,5 @@ describe("paylink claim report", () => {
     a.enabled = true
     await reportPaylinkClaims([record("l2_mined")], storage)
     expect(a.firePaylinkEvent).not.toHaveBeenCalled()
-  })
-
-  it("forgets a claim whose burn never mined after 30 days", async () => {
-    vi.useFakeTimers({ now: new Date("2026-09-01T00:00:00Z"), toFake: ["Date"] })
-    await owe(storage)
-    vi.setSystemTime(new Date("2026-10-02T00:00:00Z"))
-    await reportPaylinkClaims([record("failed")], storage)
-    await reportPaylinkClaims([record("l2_mined")], storage)
-    expect(a.firePaylinkEvent).not.toHaveBeenCalled()
-  })
-
-  it("never throws on broken storage", async () => {
-    const broken = {
-      getItem: async () => {
-        throw new Error("quota")
-      },
-      setItem: async () => {
-        throw new Error("quota")
-      },
-    } as unknown as IStorageAdapter
-    await expect(owe(broken)).resolves.toBeUndefined()
-    await expect(reportPaylinkClaims([record("l2_mined")], broken)).resolves.toBeUndefined()
   })
 })

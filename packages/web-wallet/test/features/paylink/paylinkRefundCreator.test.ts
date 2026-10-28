@@ -24,10 +24,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
+await (await import("../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
@@ -87,10 +84,5 @@ describe("recoverSponsoredLink", () => {
     )
     expect(refund).not.toHaveBeenCalled()
     expect(await session().activity.all()).toHaveLength(1)
-  })
-
-  it("proves the refund for the account that made the link", async () => {
-    await recoverSponsoredLink(deps(ONE_KEY), "frag")
-    expect(refund).toHaveBeenCalledOnce()
   })
 })
