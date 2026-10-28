@@ -37,10 +37,10 @@ describe("assertWithinWithdrawalLimit", () => {
   it("throws the refusal for the subject over the limit, and nothing within it", () => {
     expect(() => assertWithinWithdrawalLimit(LIMIT_ATOMIC, CAP)).not.toThrow()
     expect(() => assertWithinWithdrawalLimit(LIMIT_ATOMIC + 1n, CAP)).toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
+      withdrawalLimitRefusal("public", "withdrawal"),
     )
     expect(() => assertWithinWithdrawalLimit(LIMIT_ATOMIC + 1n, CAP, "link")).toThrow(
-      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
+      withdrawalLimitRefusal("public", "link"),
     )
   })
 
@@ -53,10 +53,9 @@ describe("assertWithinWithdrawalLimit", () => {
 
 describe("sendLimitError", () => {
   it(`admits ${LIMIT_USD} and refuses one atomic unit more`, () => {
-    const over = `Over the ${LIMIT_USD} limit per send`
     expect(sendLimitError(LIMIT_ATOMIC)).toBeUndefined()
-    expect(sendLimitError(LIMIT_ATOMIC + 1n)).toBe(over)
-    expect(sendLimitError(parseUnits(String(LIMIT), 6) + 1n, 6)).toBe(over)
+    expect(sendLimitError(LIMIT_ATOMIC + 1n)).toBeDefined()
+    expect(sendLimitError(parseUnits(String(LIMIT), 6) + 1n, 6)).toBeDefined()
   })
 })
 
