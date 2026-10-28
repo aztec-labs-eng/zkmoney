@@ -328,7 +328,7 @@ const { VoucherReadError } = (await import(
 )) as unknown as {
   VoucherReadError: new (message: string) => Error
 }
-const { EmailMismatchError } = await import("@obsidion/sdk")
+const { EmailMismatchError, NeedsUserTap } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
@@ -855,6 +855,7 @@ describe("useClaimLinkFlow", () => {
       "frag",
       expect.any(Function),
       "proof",
+      { origin: "tap" },
     )
     expect(showReportableError).toHaveBeenCalledWith(failure, "paylink:claim", {
       title: "Claim failed",
@@ -875,6 +876,7 @@ describe("useClaimLinkFlow", () => {
       "frag",
       expect.any(Function),
       "proof",
+      { origin: "tap" },
     )
     expect(clearClaimStash).toHaveBeenCalledWith("frag")
     expect(onDone).toHaveBeenCalledOnce()
@@ -996,7 +998,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "tap" },
       )
     })
 
@@ -1016,7 +1018,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "tap" },
       )
     })
 
@@ -1107,6 +1109,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
+        { origin: "tap" },
       )
     })
   })
@@ -1169,7 +1172,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "background" },
       )
       expect(onDone).toHaveBeenCalledOnce()
       await settle()
@@ -1410,7 +1413,36 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
-        { fundRegistration: true },
+        { fundRegistration: true, origin: "tap" },
+      )
+    })
+
+    it("never asks for the passkey on its own: a claim that needs it waits for the review's Claim", async () => {
+      entered()
+      claimSponsoredLink.mockRejectedValueOnce(new NeedsUserTap())
+      await render()
+      await settle()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(claimSponsoredLink).toHaveBeenLastCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true, origin: "background" },
+      )
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      expect(showReportableError).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+      expect(takeClaimPromptRequest()).toBe("frag")
+
+      await remount()
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).toHaveBeenLastCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true, origin: "tap" },
       )
     })
 
@@ -1904,6 +1936,7 @@ describe("useClaimLinkFlow", () => {
         "frag",
         expect.any(Function),
         undefined,
+        { origin: "tap" },
       )
     })
   })

@@ -78,6 +78,7 @@ const contractEntry = z.union([l1ContractEntry, l2ContractEntry])
 export const PER_INSTANCE_CONTRACTS = [
   "paylinkDirect",
   "paylinkEmail",
+  "paylinkSplit",
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",

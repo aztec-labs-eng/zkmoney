@@ -261,6 +261,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     DEFAULT_CONTRACTS.paylinkDirect,
     DEFAULT_CONTRACTS.paylinkEmail,
+    DEFAULT_CONTRACTS.paylinkSplit,
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     DEFAULT_CONTRACTS.linkLocator,
   ] as const

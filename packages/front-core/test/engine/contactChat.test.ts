@@ -97,6 +97,24 @@ function chat(
 describe("selectContactChat", () => {
   const ada = { tag: "ada", address: ADA, addressKind: "aztec-l2" as const }
 
+  it("keeps a joined pot invite as a joined bubble on both sides", () => {
+    const joined = (id: string, direction: "incoming" | "outgoing"): StoredRequest => ({
+      id,
+      contactTag: "ada",
+      amount: 0,
+      asset: "DAI",
+      direction,
+      status: "accepted",
+      createdAt: NOW - 1000,
+      kind: "contact",
+      invite: "split-pot",
+    })
+    expect(chat({}, [joined("out", "outgoing"), joined("in", "incoming")], ada)).toEqual([
+      ["out", "request-accepted-out", undefined],
+      ["in", "request-accepted-in", undefined],
+    ])
+  })
+
   it("lists the transfers with the contact and the requests exchanged, oldest first", () => {
     const rows = [
       tx({ action: "send", to: ADA, txHash: "0xs", timestamp: 3 }),

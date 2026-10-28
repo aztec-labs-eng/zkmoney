@@ -1,0 +1,98 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=contacts",
+  "splitLinks": true,
+  "path": "/pots",
+  "viewport": "1280x832",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "New pot",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "label": "What it's for",
+      "value": "Sam's 30th gift"
+    },
+    {
+      "action": "fill",
+      "label": "Goal",
+      "value": "600"
+    },
+    {
+      "action": "fill",
+      "label": "Date",
+      "value": "2026-11-12"
+    },
+    {
+      "action": "click",
+      "text": "Who can add",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "placeholder": "Search @tag to invite",
+      "value": "maya"
+    },
+    {
+      "action": "click",
+      "selector": ".ww-picker__results .ww-picker__row",
+      "first": true
+    },
+    {
+      "action": "fill",
+      "placeholder": "Search @tag to invite",
+      "value": "ada"
+    },
+    {
+      "action": "click",
+      "selector": ".ww-picker__results .ww-picker__row",
+      "first": true
+    },
+    {
+      "action": "click",
+      "text": "Who can add",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Moving money needs",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Just me",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "NewStandalonePotDesk.png",
+      "state": "New standalone pot on desktop, filled"
+    }
+  ]
+}

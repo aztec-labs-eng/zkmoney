@@ -19,6 +19,7 @@ import type {
 } from "@obsidion/core/types"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
+import type { PotKeyRecord } from "./potKeyDirectory"
 
 /** Produces the platform attestation assertion over a base64 clientDataHash. */
 export interface AssertionProvider {
@@ -457,6 +458,22 @@ export class AccountServiceClient {
   /** GET /domain/info — open route. */
   async domainInfo(): Promise<DomainInfoResponse> {
     return this.get("/domain/info")
+  }
+
+  /** POST /domain/pot-key — publish this account's pot key. The record signs itself. */
+  async publishPotKey(record: PotKeyRecord): Promise<void> {
+    if (this.readOnly) throw new ReadOnlyClientError("/domain/pot-key")
+    await this.post("/domain/pot-key", record)
+  }
+
+  /** GET /domain/pot-key/:bootstrap — the stored record, unverified, or null when none is. */
+  async potKey(bootstrap: string): Promise<unknown | null> {
+    try {
+      return await this.get(`/domain/pot-key/${bootstrap.toLowerCase()}`)
+    } catch (err) {
+      if (err instanceof AccountServiceError && err.status === 404) return null
+      throw err
+    }
   }
 
   /**

@@ -1,0 +1,74 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Propose",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Pay out and close",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Pay someone in the group",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "@maya",
+      "exact": true,
+      "first": true
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "600"
+    },
+    {
+      "action": "fill",
+      "label": "What for",
+      "value": "Booking flights on Friday"
+    },
+    {
+      "action": "waitFor",
+      "text": "$0.20",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "$1,240 in the pot",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "SaveProposalPhone.png",
+      "state": "Pay @maya $600 from the pot"
+    }
+  ]
+}

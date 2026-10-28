@@ -143,6 +143,29 @@ with_retry() {
   done
 }
 
+# One `aztec compile` attempt for the contract in the current directory. bb writes the transpiled
+# artifact before it derives the VKs, and `aztec compile` skips both nargo and bb when target/ holds
+# a transpiled artifact newer than the sources. So an attempt after a bb abort would exit 0 with no
+# VKs: each attempt starts from an empty target/, and fails unless every private function has a VK.
+compile_contract() {
+  rm -rf ./target
+  env VERSION="$VERSION" aztec compile "$@" || return 1
+  node -e '
+    const fs = require("fs")
+    const missing = []
+    for (const f of fs.readdirSync("target").filter((n) => n.endsWith(".json"))) {
+      const artifact = JSON.parse(fs.readFileSync(`target/${f}`, "utf8"))
+      for (const fn of artifact.functions ?? []) {
+        if (fn.custom_attributes?.includes("abi_private") && !fn.verification_key) missing.push(`${f}:${fn.name}`)
+      }
+    }
+    if (missing.length) {
+      console.error(`ERROR: private functions without a verification key: ${missing.join(", ")}`)
+      process.exit(1)
+    }
+  '
+}
+
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
@@ -277,7 +300,7 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       # Retry to absorb transient github.com 5xx during nargo's git fetch of
       # Aztec / Noir dependencies (see `with_retry` header above).
       # shellcheck disable=SC2046
-      with_retry env VERSION=$VERSION aztec compile $(compile_args "$CONTRACT_NAME")
+      with_retry compile_contract $(compile_args "$CONTRACT_NAME")
     fi
 
     # Postprocess the Noir contract, generates the VKEYS

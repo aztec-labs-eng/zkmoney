@@ -58,6 +58,17 @@ import { drawnOfferTag, subscribeDrawnOffer } from "./features/onboarding/nameGr
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
+import { LEGACY_POT_PATHS, LegacyRedirect } from "./ui/legacyRoutes"
+import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
+import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
+import { GroupChatRedirect, GroupScreen } from "./features/group/GroupScreen"
+import { GroupSettleScreen } from "./features/group/GroupSettleScreen"
+import { GroupPotNewScreen } from "./features/group/GroupPotNewScreen"
+import { GroupSetupScreen } from "./features/group/GroupSetupScreen"
+import { GroupSyncMount } from "./features/group/GroupSyncMount"
+import { NewGroupScreen } from "./features/group/NewGroupScreen"
+import { PendingPotScreen } from "./features/paylink/PendingPotScreen"
+import { PotJoinScreen } from "./features/paylink/PotJoinScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen"
@@ -79,6 +90,9 @@ import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
+import { BrowserNotificationsMount } from "./features/notifications/BrowserNotificationsMount"
+import { PotStatusMount } from "./features/paylink/PotStatusMount"
+import { PotKeyPublishMount } from "./features/contacts/PotKeyPublishMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
@@ -121,6 +135,7 @@ const ProfilePanel =
     : null
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
+import { PotsScreen } from "./ui/screens/PotsScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
@@ -328,8 +343,13 @@ function WalletGate() {
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
       <ReorgMonitorMount />
+      <BrowserNotificationsMount />
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
+      {!isDemoMode() && <PotStatusMount />}
+      {!isDemoMode() && <PotKeyPublishMount />}
+      {/* Group rosters ride the invite rail; this keeps the local group index in step with it. */}
+      {!isDemoMode() && <GroupSyncMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <PreviousAccountWatchMount />
@@ -501,6 +521,12 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                               />
                             }
                           >
+                            {/* `/links…` URLs forward to the Groups and pots surface with their fragment
+                                intact. Outside every gate: forwarding a URL needs no PXE. */}
+                            {Object.entries(LEGACY_POT_PATHS).map(([from, to]) => (
+                              <Route key={from} path={from} element={<LegacyRedirect to={to} />} />
+                            ))}
+                            <Route path="links/*" element={<LegacyRedirect to="/pots" />} />
                             {/* The pay page, and the older request-link entry. It sits outside
                       AccountGate so the SIPA pay-QR paints before PXE is up; the accountless right
                       pane nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
@@ -547,7 +573,17 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     <Route
                                       element={
                                         <SidebarLayout
-                                          mobilePageHeaderPaths={["/contacts", "/connect"]}
+                                          mobilePageHeaderPaths={[
+                                            "/contacts",
+                                            "/connect",
+                                            "/pots",
+                                            "/pots/new-group",
+                                            "/pots/new-pot",
+                                            "/pots/pot",
+                                            "/pots/invite",
+                                            "/groups/pot",
+                                            "/groups/setup",
+                                          ]}
                                           enablePhoneScan
                                         />
                                       }
@@ -591,8 +627,47 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         <Route element={<ActionGate action="deposit" />}>
                                           <Route path="deposit" element={<DepositScreen />} />
                                         </Route>
+                                        <Route element={<ClaimPendingGate />}>
+                                          <Route path="pots" element={<PotsScreen />} />
+                                        </Route>
                                         <Route element={<ActionGate action="link" />}>
-                                          <Route path="links/new" element={<NewLinkScreen />} />
+                                          <Route path="pots/new-link" element={<NewLinkScreen />} />
+                                          <Route
+                                            path="pots/new-pot"
+                                            element={<NewSplitLinkScreen />}
+                                          />
+                                          <Route
+                                            path="pots/new-group"
+                                            element={<NewGroupScreen />}
+                                          />
+                                          {/* In-app pot view; the shared /link#… URL serves the same
+                                            component in the onboarding card. */}
+                                          <Route path="pots/pot" element={<SplitPotScreen />} />
+                                          {/* A group is a shared ledger, not a link: the fragment is its id
+                                            (or the roster announcement that materialises it). */}
+                                          <Route path="groups" element={<GroupScreen />} />
+                                          <Route
+                                            path="groups/setup"
+                                            element={<GroupSetupScreen />}
+                                          />
+                                          <Route
+                                            path="groups/chat"
+                                            element={<GroupChatRedirect />}
+                                          />
+                                          <Route
+                                            path="groups/settle"
+                                            element={<GroupSettleScreen />}
+                                          />
+                                          <Route
+                                            path="groups/pot"
+                                            element={<GroupPotNewScreen />}
+                                          />
+                                          {/* A pot that has been invited but not yet created. */}
+                                          <Route
+                                            path="pots/invite"
+                                            element={<PendingPotScreen />}
+                                          />
+                                          <Route path="join" element={<PotJoinScreen />} />
                                         </Route>
                                         <Route element={<ActionGate action="withdraw" />}>
                                           <Route path="withdraw">

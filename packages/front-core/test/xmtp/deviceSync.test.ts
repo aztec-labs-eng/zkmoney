@@ -26,7 +26,7 @@ const log = { warn: () => undefined }
 describe("importHistory", () => {
   it("syncs the sync group, imports the newest archive, then requests a live sync", async () => {
     const { port, calls } = fakePort()
-    await importHistory(port, log)
+    expect(await importHistory(port, log)).toEqual({ imported: true })
     expect(calls).toEqual(["syncGroups", "process", "request"])
   })
 
@@ -36,7 +36,7 @@ describe("importHistory", () => {
         throw new Error("no archive")
       },
     })
-    await importHistory(port, log)
+    expect(await importHistory(port, log)).toEqual({ imported: false })
     expect(calls).toEqual(["syncGroups", "request"])
   })
 
@@ -49,7 +49,58 @@ describe("importHistory", () => {
       processSyncArchive: boom,
       sendSyncRequest: boom,
     })
-    await expect(importHistory(port, log)).resolves.toBeUndefined()
+    await expect(importHistory(port, log)).resolves.toEqual({ imported: false })
+  })
+})
+
+describe("startHistoryImporter without an archive listing", () => {
+  it("polls the pin-less import until it first succeeds, replays once, then stops", async () => {
+    vi.useFakeTimers()
+    try {
+      let replies = 0
+      const { port, calls } = fakePort({
+        processSyncArchive: async () => {
+          calls.push("process")
+          if (replies++ < 2) throw new Error("no payload")
+        },
+      })
+      const onImported = vi.fn()
+      const stop = startHistoryImporter(port, log, onImported, 1_000)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onImported).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(onImported).toHaveBeenCalledTimes(1)
+      expect(calls.filter((c) => c === "process")).toHaveLength(3)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(calls.filter((c) => c === "process")).toHaveLength(3)
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("imports by pin when the port can list archives", async () => {
+    vi.useFakeTimers()
+    try {
+      const pins = ["wallet:other:2", "wallet:other:1"]
+      const processed: (string | undefined)[] = []
+      const { port } = fakePort({
+        processSyncArchive: async (pin?: string) => void processed.push(pin),
+      })
+      const listing = { ...port, installationId: "me", listSyncArchivePins: async () => pins }
+      const onImported = vi.fn()
+      const stop = startHistoryImporter(listing, log, onImported, 1_000)
+      await vi.advanceTimersByTimeAsync(0)
+      // Newest only on the first pass; the older one is treated as already handled.
+      expect(processed).toEqual(["wallet:other:2"])
+      expect(onImported).toHaveBeenCalledTimes(1)
+      pins.unshift("wallet:other:3")
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(processed).toEqual(["wallet:other:2", "wallet:other:3"])
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

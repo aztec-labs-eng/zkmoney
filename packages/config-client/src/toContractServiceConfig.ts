@@ -30,6 +30,7 @@ const KNOWN: ReadonlySet<string> = new Set<string>([
   "obsidionAccountAlphaTest",
   "paylinkEmail",
   "paylinkDirect",
+  "paylinkSplit",
   "passwordFPC",
   "linkLocator",
 ])

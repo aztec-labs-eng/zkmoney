@@ -10,6 +10,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { NeedsUserTap } from "@obsidion/sdk"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { createExternalState } from "../../lib/externalState"
@@ -30,9 +31,16 @@ export type OperationFlow =
   | "migration-arrival"
   | "savings"
 
-/** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
+/**
+ * The flow stopped before anything was sent: a closed passkey prompt, a cancel, or background work
+ * that reached a signature and now waits for the user's tap.
+ */
 export function isFlowCancelled(err: unknown): boolean {
-  return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
+  return (
+    isPasskeyCancelled(err) ||
+    err instanceof NeedsUserTap ||
+    (err instanceof Error && err.message === "Cancelled")
+  )
 }
 
 export function getOperationStore(): OperationStore {

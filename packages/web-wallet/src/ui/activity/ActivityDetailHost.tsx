@@ -77,6 +77,7 @@ import { wallClock } from "../../lib/clock"
 import { writeClipboard } from "../hooks"
 import { usdFigure } from "../format"
 import { DepositDetailModal, TagPurchaseModal } from "../screens/DepositDetailModal"
+import { potPath } from "../screens/activityView"
 import { FreshWithdrawalDetailModal } from "../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../screens/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../screens/UpgradeBatchDetailModal"
@@ -557,6 +558,14 @@ export function ActivityDetailHost({
                 : undefined
             }
             notice={notice?.text}
+            onViewPot={
+              record.intent === "pot" && record.potFragment
+                ? () => {
+                    close()
+                    navigate(potPath(record.potFragment!))
+                  }
+                : undefined
+            }
             onBack={back}
             onClose={close}
           />

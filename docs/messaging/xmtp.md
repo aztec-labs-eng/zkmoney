@@ -6,7 +6,7 @@ title: XMTP Off-chain Messaging
 The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. The messaging system has three parts:
 
 1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry to the recipient's account, then reads that account's `bootstrapOwner()`. That address is the recipient's messaging address.
-2. **Payment requests** — XMTP carries `request` and `request-declined` lifecycle messages for requests sent to contacts; fulfilment is joined from the on-chain transfer `meta`.
+2. **Payment requests** — XMTP carries `request` and `request-declined` lifecycle messages for requests sent to contacts; fulfilment is joined from the on-chain transfer `meta`. Shared pots and group ledgers ride the same content type — see `docs/paylink/split-links.md` and `docs/paylink/groups.md`.
 3. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
 
 Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. The wallet checks tag claims against the Registry.
@@ -21,7 +21,7 @@ The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xm
 
 ## Client ownership and lifecycle
 
-The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
+The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client. The wallet keeps that client when its tab is hidden, since only the active tab runs the wallet, so pot and group messages still reach the bell and raise a system notification in the background.
 
 Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface.
 
@@ -36,6 +36,8 @@ On the recipient side, the client is created with the bootstrap EOA as its signe
 For forward discovery, `RegistryTagResolver` resolves the tag to the account and returns `bootstrapOwner()` as `xmtpAddress`. `canMessage` is false until the recipient's wallet has started once, and the sender then skips the notification (the on-chain event still delivers the transfer).
 
 Receivers prove a sender's tag by membership: the DM peer inbox's identities (`getDmPeerAddresses`) must include the bootstrap address the tag resolves to. A wallet inbox carries one identity, but XMTP lets an inbox hold several, so the check is on the list. A leaked bootstrap key can read the inbox; the key derives from the MSK, so this is the same compromise surface as the account itself.
+
+XMTP also delivers every message a wallet sends to the wallet's own other installations, and the sending installation reads it back too. Each message carries its sender inbox id (`InboxMessage.senderInboxId`), which libxmtp takes from the sender's MLS credential, not from the content. A message whose sender inbox is this wallet's own and whose claimed tag is this wallet's tag is the wallet's own message from another device. It skips the registry binding, since the DM peer is the other member, but a signed entry must still sit in this wallet's roster slot and carry a valid signature under this wallet's key. Everything else takes the peer check above, so a member forwarding the wallet's signed entry from their own inbox is still dropped. The stores dedupe by id, signature or slot, so the sending device reads its own copy as a duplicate.
 
 ## ConnectBack QR/link discovery
 
@@ -67,10 +69,13 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 
 `AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union discriminated by `kind` and joined by `requestId`:
 
-- `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
+- `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry. A pot or group invite is the same kind with `invite: "split-pot"` plus the pot's `potMode`, `potKind` and display-only `potName`.
 - `request-declined` carries the request id and network.
+- `request-accepted` is the tx-free join signal for an invite — joining moves no money, so there is nothing to fulfil. It carries the joiner's pot-signing pubkey and their own L2 address, plus `joinerTag` when the join came from an invite link rather than an announced invite.
+- `pot-signature` gossips one member's off-chain Schnorr approval of a pot payout, so any member can execute it. Detail in `docs/paylink/split-links.md`.
+- `group-expense`, `group-expense-void`, `group-settlement` and `group-settled` are the group ledger's signed entries. No money moves on any of them but the last, which reports a settling transfer's hash. Detail in `docs/paylink/groups.md`.
 
-`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
+A bill's `requestId` is a `0x`-hex BN254 field, so it fits the on-chain reference entry. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry. A pot or group invite, the created pot's own `link` message, their declines, and the group-ledger kinds mint a bounded dedupe string out of the draft id instead, since no transfer ever fulfils one.
 
 Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 

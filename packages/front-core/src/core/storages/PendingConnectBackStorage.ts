@@ -24,8 +24,8 @@ export interface PendingConnectBack {
   uuid: string
   /** The sharer's XMTP (Ethereum-format) address — the send target. */
   peerXmtp: string
-  /** The connect-back wire content (version + uuid + optional claimed tag). */
-  content: { version: number; uuid: string; tag?: string }
+  /** The connect-back wire content (version + uuid + optional claimed tag and pot-signing key). */
+  content: { version: number; uuid: string; tag?: string; potSigningPubkey?: string }
   /** How many send attempts have been made (capped by the flusher). */
   attempts: number
   /** Epoch ms at first enqueue; drives prune-on-load. */

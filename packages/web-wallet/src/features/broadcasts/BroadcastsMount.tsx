@@ -22,6 +22,7 @@ export function BroadcastsMount(): null {
       registration: registrationExecutor(obsidionWallet, getConfig()),
       rotation: rotationExecutor(obsidionWallet, getConfig()),
       slot: getSipaDepositGateway().slotExecutor(obsidionWallet),
+      pot: getSipaDepositGateway().potExecutor(obsidionWallet),
     })
   }, [booted, ready, obsidionWallet])
   return null

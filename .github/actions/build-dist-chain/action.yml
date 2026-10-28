@@ -17,9 +17,9 @@ description: >-
 # LOAD-BEARING KEY: `packages/contracts/dist/artifacts/target/` holds COPIES of the compiled
 # contract artifacts, so a hit serves whatever artifacts the cached dist was built from — not the
 # ones the run downloaded. The key must therefore name every input that can change an artifact: the
-# Noir sources and Nargo.tomls, aztec-version (the compiler), and oxide-sha (the vendored
-# contracts). Drop one and a stale artifact ships silently — a client encoding against an ABI the
-# deployed contract does not have.
+# Noir sources and Nargo.tomls, the build script that compiles them, aztec-version (the compiler),
+# and oxide-sha (the vendored contracts). Drop one and a stale artifact ships silently — a client
+# encoding against an ABI the deployed contract does not have.
 #
 # For the same reason the key names every tsconfig that compiles a cached `dist`, the root one each
 # package extends included: a hit skips the build, so a compiler-configuration change that isn't in
@@ -87,7 +87,7 @@ runs:
           'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'scripts/build_contracts.sh', 'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
           'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',
@@ -103,7 +103,7 @@ runs:
           'packages/contracts/src/**/*.ts',
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'scripts/build_contracts.sh', 'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
           'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',

@@ -1,4 +1,5 @@
 import * as actual from "@obsidion/front-core"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
@@ -12,9 +13,11 @@ const node = {
   getBlockData: async () => ({ header: { globalVariables: { blockNumber: 1, timestamp: Math.floor(Date.now() / 1000) } } }),
 }
 const wallet = new Proxy({ node }, { get: (target, key) => key === "node" ? target.node : key === "then" ? undefined : unavailable })
-const address = { toString: () => DEMO_L2_ADDRESS }
+// A real address: pot screens hash it into their per-member secrets.
+const address = AztecAddress.fromStringUnsafe(DEMO_L2_ADDRESS)
 const account = { address, getAddress: () => address }
 const tokenService = {
+  tokenAddress: AztecAddress.fromStringUnsafe(TOKEN_INFO.address),
   fetchTokenInformation: async () => (TOKEN_INFO),
 }
 // Only explicitly listed UI consumers receive these readiness values. WalletGate, provider setup,
@@ -34,4 +37,8 @@ export function useAssetContext() {
 export function useContractServiceContext() {
   const context = actual.useContractServiceContext()
   return fixtureState() ? { ...context, contractService: opaque } as unknown as typeof context : context
+}
+// No PXE boots in a capture, so the rollup id the invite legs stamp is the fixture's.
+export function getActiveNetworkId(): string | undefined {
+  return fixtureState() ? ROLLUP : actual.getActiveNetworkId()
 }

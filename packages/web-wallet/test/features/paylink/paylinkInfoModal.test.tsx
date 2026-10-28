@@ -96,17 +96,17 @@ describe("SendScreen paylink explainer", () => {
     expect(checkbox()!.checked).toBe(true)
     await act(async () => checkbox()!.click())
     await click("Got it!")
-    expect(navigate).toHaveBeenLastCalledWith("/links/new")
+    expect(navigate).toHaveBeenLastCalledWith("/pots/new-link")
 
     navigate.mockClear()
     await click("Send via paylink")
     expect(navigate).not.toHaveBeenCalled()
     await click("Got it!")
-    expect(navigate).toHaveBeenLastCalledWith("/links/new")
+    expect(navigate).toHaveBeenLastCalledWith("/pots/new-link")
 
     navigate.mockClear()
     await click("Send via paylink")
-    expect(navigate).toHaveBeenLastCalledWith("/links/new")
+    expect(navigate).toHaveBeenLastCalledWith("/pots/new-link")
   })
 
   it("opens from the Open button without the checkbox", async () => {

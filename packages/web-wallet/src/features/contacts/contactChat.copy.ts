@@ -9,6 +9,12 @@ export default {
     pending: "Pending",
     cancelled: "Cancelled",
     failed: "Failed",
+    joined: "Joined",
+  },
+  pot: {
+    pot: "Pot",
+    group: "Group",
+    joined: "Joined",
   },
   time: {
     proving: "Proving",

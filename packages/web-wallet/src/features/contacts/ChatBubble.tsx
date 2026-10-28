@@ -1,10 +1,14 @@
-import { bubbleViewOf, type ChatMessage } from "./contactChat"
+import { bubbleViewOf, potBubbleLabel, type ChatMessage } from "./contactChat"
 import copy from "./contactChat.copy"
 import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
+import { splitModeInviteLine } from "../paylink/potDraft"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
- *  sit beside it as siblings, never inside it. */
+ *  sit beside it as siblings, never inside it. Pot messages (`invite`/`link`) ride the same
+ *  rail with a honey-pot face; their Join/Decline/Open buttons come in via `actions`. A joined
+ *  invite stays as a settled "Joined" bubble on both sides. Group messages ride the same rail with
+ *  their own wording. */
 export function ChatBubble({
   message,
   leftName,
@@ -30,6 +34,8 @@ export function ChatBubble({
   const view = bubbleViewOf(message.role)
   const right = view.side === "right"
   const avatarName = right ? rightName : leftName
+  const isPot = !!message.invite || !!message.link
+  const label = potBubbleLabel(message, { outgoing: right, contactName: leftName }) ?? view.label
   return (
     <div className="ww-chat__row" data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
@@ -52,17 +58,26 @@ export function ChatBubble({
             data-gold={view.request || undefined}
             data-settled={view.settled || undefined}
           >
-            {view.label}
+            {label}
             <Icon name={view.icon} size={12} color="currentColor" />
           </span>
           <span
             className="ww-bubble__amount"
             style={{ textDecoration: view.struck ? "line-through" : undefined }}
           >
-            {view.request || view.settled ? message.amount.replace(/^[+-]/, "") : message.amount}
+            {isPot
+              ? "🍯"
+              : view.request || view.settled
+              ? message.amount.replace(/^[+-]/, "")
+              : message.amount}
           </span>
           {message.memo && <span className="ww-bubble__memo">{message.memo}</span>}
-          {!view.request && (
+          {message.invite && (
+            <span className="ww-bubble__time">
+              {splitModeInviteLine(message.potMode, right ? "You" : leftName)}
+            </span>
+          )}
+          {!view.request && !message.invite && (
             <span className="ww-bubble__time">
               {message.timeLabel}
               {view.tick === "proving" && <Spinner size={12} />}

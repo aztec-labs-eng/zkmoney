@@ -1,0 +1,43 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Propose",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Pay out and close",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "ProposePhone.png",
+      "state": "Pot actions"
+    }
+  ]
+}

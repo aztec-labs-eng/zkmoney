@@ -192,15 +192,26 @@ describe("createSavingsSource move", () => {
   })
 
   it("stops a move whose fees rose since its review, with the new quote, and burns at the reviewed fees", async () => {
+    const cent = 10n ** 16n
     const savings = source()
-    h.quote.mockResolvedValue(quoteOf(90n))
+    h.quote.mockResolvedValue(quoteOf(90n * cent))
     await savings.quote("in", 100n)
-    h.quote.mockResolvedValue(quoteOf(80n))
+    h.quote.mockResolvedValue(quoteOf(89n * cent))
     const refused = savings.move("in", 100n, () => {})
     await expect(refused).rejects.toBeInstanceOf(SavingsQuoteChangedError)
-    await expect(refused).rejects.toMatchObject({ quote: { net: 80n } })
+    await expect(refused).rejects.toMatchObject({ quote: { net: 89n * cent } })
     expect(h.runBurn).not.toHaveBeenCalled()
     // The refused move's quote is now the one reviewed: confirming it again burns.
+    await savings.move("in", 100n, () => {})
+    expect(h.runBurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets a move through when its fees rose by less than a cent, which shows as no change", async () => {
+    const cent = 10n ** 16n
+    const savings = source()
+    h.quote.mockResolvedValue(quoteOf(90n * cent))
+    await savings.quote("in", 100n)
+    h.quote.mockResolvedValue(quoteOf(90n * cent - 1n))
     await savings.move("in", 100n, () => {})
     expect(h.runBurn).toHaveBeenCalledTimes(1)
   })

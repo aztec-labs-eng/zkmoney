@@ -416,7 +416,7 @@ describe("WithdrawFreshModal", () => {
       const options = await openSpeeds()
       expect(options.map((o) => o.textContent)).toEqual([
         "StandardAbout 44 min once confirmed",
-        "FasterAbout 12 min once confirmed · 0.5 DAI",
+        "FasterAbout 12 min once confirmed · 0.50 DAI",
       ])
       await act(async () => options[1]!.click())
       expect(speed()).toBe("Faster")

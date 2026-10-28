@@ -24,6 +24,8 @@ export type BroadcastSource =
       deployment?: string
     }
   | { type: "rotation"; owner: string }
+  /** A member's deposit address for a pot: the link re-derives the escrow and the member's key. */
+  | { type: "pot"; fragment: string; member: number; day: number; nonce: number }
 
 /**
  * `queued`: owed, and waiting for its turn or its retry time. `proving`: a page is building it.

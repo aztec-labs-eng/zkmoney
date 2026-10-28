@@ -53,6 +53,8 @@ vi.mock("@obsidion/web-ds", () => ({
     <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
   ),
 }))
+// The pot entry point on the amount step reads the flag; the shipped default is off.
+vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ splitLinksEnabled: false }) }))
 vi.mock("../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../src/ui/PayModalChrome", () => ({
   PayModalChrome: ({ onBack }: { onBack?: () => void }) =>

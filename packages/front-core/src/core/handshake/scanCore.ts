@@ -4,15 +4,27 @@ import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
 import { CONNECT_FORMAT_VERSION } from "./shareCore"
 import { normalizeTag } from "../../utils/normalizeTag"
 
-/** Connect-back wire content. Optional `tag` is the scanner's own handle. */
-export type ConnectBackWire = { version: number; uuid: string; tag?: string }
+/** Connect-back wire content. Optional `tag` is the scanner's own handle; `potSigningPubkey`
+ *  the key a pot roster commits to for them. */
+export type ConnectBackWire = {
+  version: number
+  uuid: string
+  tag?: string
+  potSigningPubkey?: string
+}
 
-function connectBackContent(version: number, uuid: string, ownTag?: string): ConnectBackWire {
+function connectBackContent(
+  version: number,
+  uuid: string,
+  ownTag?: string,
+  ownPotSigningPubkey?: string,
+): ConnectBackWire {
   const content: ConnectBackWire = { version, uuid }
   if (ownTag) {
     const tag = normalizeTag(ownTag)
     if (tag) content.tag = tag
   }
+  if (ownPotSigningPubkey) content.potSigningPubkey = ownPotSigningPubkey
   return content
 }
 
@@ -179,6 +191,7 @@ export function buildScannedContact(
     verified,
   }
   if (tag) contact.tag = tag
+  if (payload.potSigningPubkey) contact.potSigningPubkey = payload.potSigningPubkey
   return contact
 }
 
@@ -384,6 +397,8 @@ export interface QRHandshakeCommitDeps {
   log?: QRHandshakeScanDeps["log"]
   /** Scanner's own tag, stamped onto the connect-back when valid. */
   ownTag?: string
+  /** Scanner's own pot-signing pubkey, stamped onto the connect-back so the sharer can seat them. */
+  ownPotSigningPubkey?: string
 }
 
 /**
@@ -432,7 +447,12 @@ export async function commitQRHandshake(
     uuid: resolved.uuid,
   })
 
-  const content = connectBackContent(deps.connectBackVersion, resolved.uuid, deps.ownTag)
+  const content = connectBackContent(
+    deps.connectBackVersion,
+    resolved.uuid,
+    deps.ownTag,
+    deps.ownPotSigningPubkey,
+  )
   const peerXmtp = resolved.xmtpHandle
   if (deps.sendConnectBack) {
     // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any

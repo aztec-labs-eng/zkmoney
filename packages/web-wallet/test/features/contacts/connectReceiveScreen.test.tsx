@@ -33,6 +33,9 @@ vi.mock("../../../src/features/identity/walletIdentity", () => ({
 }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({ verifyTag: vi.fn() }))
+vi.mock("../../../src/features/contacts/ownPotKey", () => ({
+  ownPotSigningPubkey: async () => undefined,
+}))
 vi.mock("../../../src/features/contacts/ContactsScreen", () => ({
   ContactsScreen: () => <div>Directory background</div>,
 }))

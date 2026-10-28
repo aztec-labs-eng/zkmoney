@@ -458,7 +458,7 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(byTestId("deposit-swap-note")).toBeNull()
       expect(sheet().textContent).not.toContain("DAI")
       const details = await openLimit()
-      expect(maxCredit(details)).toBe(`${grouped(LIMIT - 0.1)} USDC`)
+      expect(maxCredit(details)).toBe("4,999.90 USDC")
       // Nothing says a USDC deposit is converted.
       expect(details.textContent).toContain(copy.LIMIT_NOTE)
       expect(details.textContent).not.toContain("converted")

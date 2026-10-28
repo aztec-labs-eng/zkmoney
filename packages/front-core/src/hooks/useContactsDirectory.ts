@@ -11,6 +11,8 @@ export interface ContactRow {
   addressKind: "aztec-l2" | "ethereum-l1"
   provider?: string
   provenance?: "deposit-attested" | "saved-recipient"
+  /** Their pot-signing pubkey, when a handshake or join delivered it; a pot can seat them at once. */
+  potSigningPubkey?: string
   /** See `Contact.autoAdded`. */
   autoAdded?: boolean
 }
@@ -48,6 +50,7 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
     addressKind,
     provider: entry.l1Wallet?.provider,
     provenance: entry.l1Wallet?.provenance,
+    ...(entry.potSigningPubkey ? { potSigningPubkey: entry.potSigningPubkey } : {}),
     ...(entry.autoAdded && { autoAdded: true }),
   }
 }

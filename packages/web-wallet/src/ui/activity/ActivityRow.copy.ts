@@ -36,6 +36,10 @@ export default {
     releasing: "Releasing",
   },
   stuck: "Taking longer than usual",
+  line: {
+    settled: "Settled {name}",
+    withTime: "{line} · {time}",
+  },
   amount: {
     any: "Any amount",
     detecting: "Detecting amount…",
@@ -68,5 +72,6 @@ export default {
     transaction: "Open transaction details",
     tagPurchase: "Open tag purchase details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
+    pot: "Open pot",
   },
 } as const

@@ -1,5 +1,6 @@
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
+import type { PotKind } from "../core/potKind"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { TokenTransaction, Transaction } from "../types/transactions"
@@ -11,8 +12,8 @@ import { derived, type ReadonlyStore } from "./store"
 
 export type RequestDirection = "outgoing" | "incoming"
 
-/** What the user, or the payer, did with a request. */
-export type RequestAction = "pending" | "declined" | "cancelled"
+/** What the user, or the payer, did with a request. `accepted`: a pot or group invite was joined. */
+export type RequestAction = "pending" | "declined" | "cancelled" | "accepted"
 
 /**
  * `paid`: paid before payments were read from the chain. Only the migration writes it, and the
@@ -61,7 +62,27 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /** Paylink URL the request points at (e.g. a shared-pot link), carried over XMTP. */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: string
+  /** Pot invites: the payout policy the pot will be created with (`SplitPayoutMode`). */
+  potMode?: string
+  /** Whether `invite` / `link` points at a pot or a group. Absent on rows that predate groups,
+   * which are pots. */
+  potKind?: PotKind
+  /** The pot's or group's user-given name, sanitized at ingestion. Display only. */
+  potName?: string
+  /** Pot invites, creator side: the joiner's pot-signing pubkey, set by their accept signal. */
+  signingPubkey?: string
+  /** Pot invites, creator side: the L2 account address the joiner stated when accepting. Seat this
+   * rather than the contact entry's address: the joiner is the only authority on it. Absent on
+   * joins that predate the field, where the creator falls back to tag resolution. */
+  joinerL2Address?: string
 }
+
+/** Row fields an invite's acceptance sets alongside its status. */
+export type RequestAcceptPatch = Pick<StoredRequest, "signingPubkey" | "joinerL2Address">
 
 /** A request as screens read it: its status with the payment folded in. */
 export interface PaymentRequest extends Omit<StoredRequest, "status"> {
@@ -83,6 +104,10 @@ export interface Requests {
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
+  /** A pending pot or group invite was joined; `patch` lands with the status. */
+  accept(id: string, patch?: RequestAcceptPatch): Promise<{ applied: boolean }>
+  /** A group's creator re-states its roster under the same row id: the newer link replaces it. */
+  replaceGroupLink(id: string, requesterTag: string, link: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
@@ -142,15 +167,18 @@ export interface RequestsDeps {
 export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel" }
+  | { type: "accept"; patch?: RequestAcceptPatch }
+  | { type: "groupLink"; requesterTag: string; link: string }
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
- * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * whatever the request reads, and so is a group's newer link, but only on an incoming group row from
+ * that same requester. A paid request only records its payer's approval, once. Otherwise only a
+ * request that reads pending moves: a declined, cancelled or accepted one stays so. Only an outgoing
+ * request is reminded.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -158,6 +186,13 @@ export function requestTransition(
   resolved: RequestStatus,
 ): StoredRequest | undefined {
   if (event.type === "shortLink") return { ...row, shortLink: event.shortLink }
+  if (event.type === "groupLink") {
+    const own =
+      row.direction === "incoming" &&
+      row.potKind === "group" &&
+      row.contactTag.toLowerCase() === event.requesterTag.toLowerCase()
+    return own && row.link !== event.link ? { ...row, link: event.link } : undefined
+  }
   if (event.type === "payerApproved") {
     return resolved === "fulfilled" && !row.payerApproved
       ? { ...row, payerApproved: true }
@@ -169,6 +204,13 @@ export function requestTransition(
       return { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled" }
+    case "accept":
+      return {
+        ...row,
+        status: "accepted",
+        ...(event.patch?.signingPubkey ? { signingPubkey: event.patch.signingPubkey } : {}),
+        ...(event.patch?.joinerL2Address ? { joinerL2Address: event.patch.joinerL2Address } : {}),
+      }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
   }
@@ -280,6 +322,9 @@ export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): 
       }),
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
+    accept: (id, patch) => apply(id, { type: "accept", ...(patch ? { patch } : {}) }),
+    replaceGroupLink: (id, requesterTag, link) =>
+      apply(id, { type: "groupLink", requesterTag, link }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),

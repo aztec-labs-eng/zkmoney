@@ -191,11 +191,12 @@ const DEPOSIT_PHASES: Record<string, boolean> = {
 const SIPA = "0x00000000000000000000000000000000000000bb"
 const DEPOSIT_KINDS: Record<
   string,
-  [Partial<ActivityCsvSources>, Partial<SIPADepositRecord>, ActivityCsvRow["type"]]
+  [Partial<ActivityCsvSources>, Partial<SIPADepositRecord>, ActivityCsvRow["type"] | null]
 > = {
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
   "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
+  "pot": [{}, { intent: "pot", potFragment: "frag" }, null],
   "request": [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
   "migration": [
     {
@@ -347,7 +348,7 @@ describe("deposits", () => {
       ...sources,
       items: [...(sources.items ?? []), deposit(extra)],
     })
-    expect(rows.map((r) => r.type)).toEqual([type])
+    expect(rows.map((r) => r.type)).toEqual(type ? [type] : [])
   })
 
   it("receives what the sweep took off the address, with the fee taken out of it", () => {

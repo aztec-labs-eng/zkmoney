@@ -414,7 +414,7 @@ describe("ClaimToL1Modal email swap speed", () => {
     faster.offer = undefined
     await renderSheet("25", "email")
     expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
-    expect(await fasterDetail()).toContain("0.5 DAI")
+    expect(await fasterDetail()).toContain("0.50 DAI")
     await chooseSpeed("Standard")
     expect(planSwap).toHaveBeenCalledTimes(3)
     expect((planSwap.mock.calls[2] as unknown[])[4]).toBe(0n)
@@ -432,7 +432,7 @@ describe("ClaimToL1Modal email swap speed", () => {
     expect(planSwap).toHaveBeenCalledTimes(planned)
     expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
     // The row names the tip the burn carries, not the newer quote.
-    expect(await fasterDetail()).toContain("0.5 DAI")
+    expect(await fasterDetail()).toContain("0.50 DAI")
     expect(button("Confirm and claim").disabled).toBe(false)
     await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(

@@ -315,6 +315,7 @@ describe("a registration-funding claim's burn record", () => {
         (deps as { wallet: unknown }).wallet,
         expect.anything(),
         expect.objectContaining({ sipaAddress }),
+        "tap",
       )
       expect(h.sendAlone).toHaveBeenCalledWith({ sipaAddress: "payload" }, expect.anything())
       // The burn is seeded only once the address it pays is published.

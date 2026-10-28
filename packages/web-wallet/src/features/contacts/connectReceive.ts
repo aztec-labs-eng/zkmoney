@@ -133,17 +133,19 @@ export interface ConnectConfirmDeps {
    *  queued instead and the mount's flusher delivers it once one exists. */
   sendConnectBack?: (
     peerXmtp: string,
-    content: { version: number; uuid: string; tag?: string },
+    content: { version: number; uuid: string; tag?: string; potSigningPubkey?: string },
   ) => Promise<{ ok: boolean; reason?: string }>
   /** Outbox for a connect-back that could not be sent live; the mount flushes it at leader start. */
   queueConnectBack: (entry: {
     uuid: string
     peerXmtp: string
-    content: { version: number; uuid: string; tag?: string }
+    content: { version: number; uuid: string; tag?: string; potSigningPubkey?: string }
   }) => Promise<void>
   connectBackVersion: number
   /** Scanner's own tag, stamped onto the queued connect-back when valid. */
   ownTag?: string
+  /** Scanner's own pot-signing pubkey, so the sharer can seat them in a pot at once. */
+  ownPotSigningPubkey?: string
 }
 
 /** Write side, run only on the user's explicit "Add contact". A failed or impossible send lands in
@@ -156,6 +158,7 @@ export async function confirmConnect(
     addOrMergeContact: deps.addOrMergeContact,
     connectBackVersion: deps.connectBackVersion,
     ownTag: deps.ownTag,
+    ownPotSigningPubkey: deps.ownPotSigningPubkey,
     sendConnectBack: deps.sendConnectBack,
     enqueueFailedConnectBack: (entry) =>
       deps.queueConnectBack({ uuid: entry.content.uuid, ...entry }),

@@ -7,6 +7,7 @@ import {
   getActiveNetworkId,
   contactRowFromEntry,
   isPaymentContactEntry,
+  potKindOf,
   resolveAssetConstants,
   sameChat,
   selectContactChat,
@@ -61,7 +62,7 @@ import {
   l2ContactLabel,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, resolveXmtpAddress } from "./requestActions"
+import { acceptRequestById, declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { REMIND_TITLE, useRemind } from "./useRemind"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
@@ -394,8 +395,31 @@ function ContactDetail() {
   }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step.
+  // through the detail modal's confirm step. Pot and group messages differ: a pot link and a group
+  // roster each open their own screen, an incoming invite joins tx-free, and outgoing invites carry
+  // no actions — member accept/decline signals flip them.
   const requestActions = (m: ChatMessage) => {
+    if (m.link) {
+      const fragment = m.link.split("#")[1] ?? ""
+      const group = potKindOf(m) === "group"
+      return [
+        {
+          label: group ? "Open group" : "Open pot",
+          onClick: () => navigate(group ? `/groups#${fragment}` : `/pots/pot#${fragment}`),
+        },
+      ]
+    }
+    if (m.invite) {
+      if (m.role !== "request-in") return undefined
+      return [
+        {
+          label: "Decline",
+          onClick: () => void declineRequestById(m.id).catch(console.warn),
+          secondary: true,
+        },
+        { label: "Join", onClick: () => void acceptRequestById(m.id).catch(console.warn) },
+      ]
+    }
     if (m.role === "request-in") {
       const decline = {
         label: "Decline",

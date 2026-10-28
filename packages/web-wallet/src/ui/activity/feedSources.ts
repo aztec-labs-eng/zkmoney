@@ -38,6 +38,7 @@ import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersion
 import { wallClock } from "../../lib/clock"
 import { depositRecords } from "../../platform/storage/requests"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { potFeedStore } from "./potFeed"
 
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
@@ -122,6 +123,7 @@ export function feedBase(
       refunds,
       syncCatchUp.status,
       wallClock,
+      potFeedStore(),
     ] as const,
     (
       requests,
@@ -135,6 +137,7 @@ export function feedBase(
       refunding,
       catching,
       now,
+      pots,
     ) => ({
       requests,
       requestsLoaded,
@@ -147,6 +150,7 @@ export function feedBase(
       refunding,
       catchingUp: catching,
       now,
+      pots: pots.value,
     }),
   )
 }

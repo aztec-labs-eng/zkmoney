@@ -1,10 +1,16 @@
 import { useSyncExternalStore } from "react"
 import { getXmtpUiState, subscribeXmtpUiState, XMTP_STATE_COPY } from "./xmtpLifecycle"
 
-/** Messaging-state banner for the contacts surfaces. Renders nothing when leader / off. */
-export function MessagingBanner() {
+export const MESSAGING_STARTING_COPY = "Messaging is starting. Updates send once it's ready."
+
+/**
+ * Messaging-state banner. Renders nothing as leader; when off only where `starting` asks for it,
+ * on the group and pot screens whose updates wait for messaging.
+ */
+export function MessagingBanner({ starting }: { starting?: boolean } = {}) {
   const state = useSyncExternalStore(subscribeXmtpUiState, getXmtpUiState)
-  const message = XMTP_STATE_COPY[state]
+  const message =
+    XMTP_STATE_COPY[state] ?? (starting && state === "off" ? MESSAGING_STARTING_COPY : undefined)
   if (!message) return null
   return (
     <div

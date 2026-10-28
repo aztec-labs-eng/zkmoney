@@ -56,6 +56,8 @@ import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimSto
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
+import { createPotKeyRouter } from "./src/potKeys/router.js"
+import { PgPotKeyStore } from "./src/potKeys/PgPotKeyStore.js"
 import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
 import { HttpError } from "./src/httpError.js"
 
@@ -86,6 +88,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/invite/status",
   "/domain/eligibility/claim",
   "/domain/eligibility/grant",
+  "/domain/pot-key",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -289,6 +292,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       "/domain",
       createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered, config.freeze),
     )
+    app.use("/domain", createPotKeyRouter(new PgPotKeyStore(pool), config.chainId, limiters))
     app.use(
       "/domain",
       createPastUserRouter(gateDeps, limiters.pastUser, {

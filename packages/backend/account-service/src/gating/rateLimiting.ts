@@ -58,6 +58,10 @@ export const INVITE_ATTRIBUTE_MAX = 10
 export const INVITE_STATUS_MAX = 40
 /** Past-user claims one viewer may make per onboarding window. Each runs a proof verification. */
 export const PAST_USER_MAX = 10
+/** Pot-key publishes one viewer may make per onboarding window. A wallet publishes once. */
+export const POT_KEY_PUBLISH_MAX = 10
+/** Pot-key lookups one viewer may make per minute. Opening a pot form reads one per member. */
+export const POT_KEY_LOOKUP_MAX = 120
 
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
@@ -178,6 +182,8 @@ export interface AccountServiceLimiters {
   inviteStatus: RequestHandler
   /** `POST /domain/eligibility/claim`: its own per-viewer budget. */
   pastUser: RequestHandler
+  potKeyPublish: RequestHandler
+  potKeyLookup: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -202,6 +208,8 @@ export function createLimiters(
       inviteAttribute: passThrough,
       inviteStatus: passThrough,
       pastUser: passThrough,
+      potKeyPublish: passThrough,
+      potKeyLookup: passThrough,
     }
   }
 
@@ -267,6 +275,20 @@ export function createLimiters(
       ONBOARDING_WINDOW_MS,
       PAST_USER_MAX,
       "Too many past-user claims",
+      byViewer,
+    ),
+    potKeyPublish: build(
+      "pot-key-publish",
+      ONBOARDING_WINDOW_MS,
+      POT_KEY_PUBLISH_MAX,
+      "Too many pot-key publishes",
+      byViewer,
+    ),
+    potKeyLookup: build(
+      "pot-key-lookup",
+      60_000,
+      POT_KEY_LOOKUP_MAX,
+      "Too many pot-key lookups",
       byViewer,
     ),
     onboardingRequests: requests,

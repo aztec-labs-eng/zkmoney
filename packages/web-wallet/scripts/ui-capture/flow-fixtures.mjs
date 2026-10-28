@@ -25,6 +25,10 @@ export function flowFixturePlugin(walletDir) {
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
     ["features/onboarding/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
+    ["features/paylink/splitLink.ts", "pot-link.ts"],
+    ["features/paylink/potRoster.ts", "pot-roster.ts"],
+    ["features/savings/savingsGateway.ts", "pot-savings.ts"],
+    ["features/paylink/potSavingsSync.ts", "pot-savings-sync.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",
@@ -36,6 +40,7 @@ export function flowFixturePlugin(walletDir) {
     "features/withdraw/WithdrawToWalletModal.tsx",
     "features/deposit/DepositScreen.tsx",
     "features/deposit/DepositFromWalletModal.tsx",
+    "features/paylink/NewSplitLinkScreen.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",

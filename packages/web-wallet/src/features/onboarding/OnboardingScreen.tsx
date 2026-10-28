@@ -1799,7 +1799,7 @@ export function OnboardingScreen({
     const deps = await buildWebDetectionDeps(config, {
       getSignDeps: async () => {
         if (!keysRef.current) return null
-        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config)
+        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, "tap")
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
         // A paylink-funded signup keeps its link either way: fundable, the continuation goes on;
         // not, the link is blocked on this registration until a later quote waives the tag again

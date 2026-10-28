@@ -257,6 +257,26 @@ describe("cashOutLink", () => {
     expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
   })
 
+  it("names the operation by the net to the cent while the record keeps it exact", async () => {
+    const note = (amount: bigint) => ({ amount, tokenAddress: { toString: () => SOURCE.l2Token } })
+    const amount = parseUnits("25.123456", 18)
+    try {
+      readPaylinkEscrowNote.mockResolvedValue(note(amount))
+      exitPaylinkWithVoucher.mockResolvedValueOnce({
+        txHash: L2_TX,
+        blockNumber: 42,
+        amount,
+        l1Recipient: RECIPIENT,
+      })
+      const record = await cashOutLink(deps(), "fragment-cents", RECIPIENT)
+      expect(record.amount).toBe(formatUnits(amount - FEE - WITHDRAW_RELAYER_TIP, 18))
+      expect(record.amount).toBe("24.923456")
+      expect(getOperationStore().get(record.operationId!)?.summary).toBe("$24.92 to Ethereum")
+    } finally {
+      readPaylinkEscrowNote.mockResolvedValue(note(ESCROW))
+    }
+  })
+
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
 

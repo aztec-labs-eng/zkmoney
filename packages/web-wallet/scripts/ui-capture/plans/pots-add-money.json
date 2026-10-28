@@ -1,0 +1,53 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/pots?balanceFixture=1082.40",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Add to the pot",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "From an Ethereum wallet",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "value": "200",
+      "label": "Amount"
+    },
+    {
+      "action": "waitFor",
+      "text": "Fee about $0.20",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "AddMoneyPhone.png",
+      "state": "Add to the pot, $200 entered"
+    }
+  ]
+}

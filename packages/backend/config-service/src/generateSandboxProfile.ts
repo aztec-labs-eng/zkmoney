@@ -48,6 +48,8 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   passwordFPC: { instance: true, boot: false },
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },
+  // Pots are not dereferenced at boot; an envelope without the class only loses pots.
+  paylinkSplit: { instance: false, boot: false },
   obsidionAccountAlpha: { instance: false, boot: true },
   linkLocator: { instance: false, boot: false },
 }

@@ -66,6 +66,7 @@ describe("document rules", () => {
     for (const name of [
       "paylinkDirect",
       "paylinkEmail",
+      "paylinkSplit",
       "obsidionAccountAlpha",
       "obsidionAccountAlphaTest",
     ]) {

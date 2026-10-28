@@ -1,10 +1,11 @@
 import * as actual from "../../../src/features/deposit/sipaGateway"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import { DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { DEMO_DEPOSIT_FEE } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
 import { desktopState, nextPooledAddress, sendUnresolved } from "./desktop"
+import { potsState } from "./pots"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 export * from "../../../src/features/deposit/sipaGateway"
 
@@ -60,6 +61,13 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     broadcastTxHashes: async () => new Set<string>(),
     // Captures publish nothing: every address reads as landed.
     slotExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
+    // A pots capture shows the address announced; any other capture, one that never lands.
+    potDepositAddress: async () => ({
+      address: "0x7a3c0ffee000000000000000000000000000e91f" as Address,
+      published: potsState() ? Promise.resolve() : new Promise<void>(() => {}),
+    }),
+    potExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
+    broadcastOperations: async () => TX_HASH,
   }
   return gateway
 }

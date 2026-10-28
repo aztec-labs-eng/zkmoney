@@ -56,6 +56,8 @@ export interface InboxMessage {
   contentTypeId: string
   content(): unknown
   topic?: string
+  /** The sending inbox as MLS authenticates it, never read from content. Absent when the SDK gives none. */
+  senderInboxId?: string
 }
 
 /**

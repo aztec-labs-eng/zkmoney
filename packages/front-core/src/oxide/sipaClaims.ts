@@ -203,6 +203,10 @@ export interface SipaDepositSyncDeps {
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers events for. */
   recipient: AztecAddress
+  /** Keeps only the recipient's events this pass owns (a pot syncs one member's addresses at a time). */
+  eventFilter?: (event: SipaEvent) => boolean
+  /** Stamped on every record this pass creates. */
+  recordDefaults?: Pick<SIPADepositRecord, "intent" | "potFragment" | "potMember">
   /**
    * `recipient` takes over a portal-wide cursor the store still holds (one keyed by no account): set
    * for the one account whose passes wrote it. Any other account starts from its history.
@@ -343,7 +347,8 @@ export async function syncSipaDeposits(
   ])
   const depositImplementation = EthAddress.fromString(implementation)
   // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
-  const { events, missed } = await recordDirectAnnouncements(deps, read)
+  const owned = deps.eventFilter ? read.filter(({ event }) => deps.eventFilter!(event)) : read
+  const { events, missed } = await recordDirectAnnouncements(deps, owned)
 
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
@@ -1397,6 +1402,7 @@ async function finishEvent(
     tokenSymbol: defaultRow(deps, intent).token.symbol,
     startTime: Date.now(),
     tokenAddress: defaultRow(deps, intent).token.address,
+    ...deps.recordDefaults,
     ...(intent ? { intent } : {}),
   }
   // Writes what the event proved about an address. A record first seen this run (a fresh device

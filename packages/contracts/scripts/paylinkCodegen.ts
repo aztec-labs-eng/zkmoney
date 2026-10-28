@@ -253,6 +253,7 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
+    paylink_split: "paylinkSplit",
   }
   const classIds: Record<string, string> = {}
 
@@ -296,7 +297,7 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)
   await refreshZkJwtVkeyHash()
-  const result = await compilePaylinks(["paylink_email", "paylink_direct"])
+  const result = await compilePaylinks(["paylink_email", "paylink_direct", "paylink_split"])
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   return result
 }

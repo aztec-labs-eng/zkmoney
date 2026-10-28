@@ -63,12 +63,15 @@ export function DepositDetailModal({
   registrationTag,
   exit,
   notice,
+  onViewPot,
   onBack,
   onClose,
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
   record: SIPADepositRecord
+  /** Set on an add to a pot: the money went there. */
+  onViewPot?: () => void
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
   /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
@@ -240,6 +243,9 @@ export function DepositDetailModal({
           buttonStyle={exit.sweep ? "dark" : undefined}
           onClick={exit.onStart}
         />
+      )}
+      {onViewPot && (
+        <PrimaryGradientButton title="View pot" buttonStyle="dark" onClick={onViewPot} />
       )}
     </Modal>
   )

@@ -27,6 +27,8 @@ export interface MintQRHandshakeShareDeps {
   l2Address?: string
   /** Optional own L1 stealth address (web-fallback deposit target). */
   stealthAddress?: Address
+  /** Own pot-signing pubkey (wire form), so a scanner can seat this account in a pot at once. */
+  potSigningPubkey?: string
   /** Fresh per-share UUID generator. */
   uuid: () => string
   /** Wall clock (epoch ms), injectable for tests. */
@@ -55,6 +57,7 @@ export async function mintQRHandshakeShare(deps: MintQRHandshakeShareDeps): Prom
   }
   if (deps.l2Address) packet.l2Address = deps.l2Address
   if (deps.stealthAddress) packet.stealthAddress = deps.stealthAddress
+  if (deps.potSigningPubkey) packet.potSigningPubkey = deps.potSigningPubkey
   // `encodeInline` validates the tag against the registry charset and throws on anything else.
   if (deps.tag) packet.tag = normalizeTag(deps.tag) ?? deps.tag
 

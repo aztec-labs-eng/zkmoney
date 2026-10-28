@@ -14,6 +14,7 @@ import {
   type Notifications,
   type NotificationSources,
   type NotificationState,
+  type PotSources,
   type ReadonlyStore,
   type RecordSet,
   type Sourced,
@@ -112,6 +113,7 @@ export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<RecordSet<Transaction>>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
+  pots: ReadonlyStore<PotSources | undefined>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -122,8 +124,9 @@ export function notificationSources(
       endedOperations,
       runningOperations,
       bootStage("notifications"),
+      pots,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started) => ({
+    (feed, rows, registrations, identity, ended, running, started, pots) => ({
       rows: rows.records,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
@@ -139,7 +142,9 @@ export function notificationSources(
           (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
         ),
       },
+      ...(pots ? { pots } : {}),
       loaded:
+        (pots?.loaded ?? true) &&
         rows.loaded &&
         !rows.failed &&
         feed.deposits.hydrated &&

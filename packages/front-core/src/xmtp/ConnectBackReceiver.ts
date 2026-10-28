@@ -92,6 +92,8 @@ export interface ConnectBackInput {
    * Optional — omit when the wiring can't supply it.
    */
   ownXmtpAddress?: string | null
+  /** The scanner's self-asserted pot-signing pubkey, stored on their contact row. */
+  claimedPotSigningPubkey?: string | null
   /**
    * Scanner-claimed tag from the connect-back payload, when present. Never
    * trusted alone — `verifyClaimedTag` forward-resolves it against the
@@ -130,7 +132,7 @@ export class ConnectBackReceiver {
   }
 
   private async run(input: ConnectBackInput): Promise<ConnectBackStatus> {
-    const { uuid, senderXmtpAddresses, ownXmtpAddress, claimedTag } = input
+    const { uuid, senderXmtpAddresses, ownXmtpAddress, claimedTag, claimedPotSigningPubkey } = input
 
     // No authenticated sender → cannot attribute the add. Terminal, no add.
     const senderXmtpAddress = senderXmtpAddresses[0]
@@ -180,7 +182,7 @@ export class ConnectBackReceiver {
     //    permanent add conflict. So ANY add throw → TERMINAL `accepted(false)`
     //    (not `deferred`): we couldn't add, but re-presenting the connect-back
     //    every poll would burn the budget without ever succeeding.
-    const contact = buildContact(senderXmtpAddress, resolved)
+    const contact = buildContact(senderXmtpAddress, resolved, claimedPotSigningPubkey ?? undefined)
     try {
       await this.contacts.addOrMergeContact(contact)
     } catch (cause) {
@@ -222,7 +224,9 @@ export class ConnectBackReceiver {
 function buildContact(
   senderXmtpAddress: string,
   resolved: { tag: string; l2: string } | null,
+  potSigningPubkey?: string,
 ): Contact {
+  const key = potSigningPubkey ? { potSigningPubkey } : {}
   if (resolved) {
     return {
       name: resolved.tag,
@@ -231,6 +235,7 @@ function buildContact(
       tag: resolved.tag,
       verified: true,
       provenance: "qr-scan",
+      ...key,
     }
   }
   // No verifiable tag. Key the row on the XMTP address so the add is still
@@ -242,6 +247,7 @@ function buildContact(
     address: senderXmtpAddress,
     addressKind: "pending-handshake",
     provenance: "qr-scan",
+    ...key,
   }
 }
 

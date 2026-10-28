@@ -1,4 +1,5 @@
 import { formatUnits } from "viem"
+import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
@@ -12,6 +13,10 @@ import {
   WITHDRAWAL_PHASE_COPY,
   depositDetailId,
   isSettledSipaPhase,
+  POT_ETH_ADD_LINE,
+  POT_STARTED_LINE,
+  potMoneyRowView,
+  potTitle,
   upgradeRunValue,
   useEnsName,
   withdrawalGroupAmount,
@@ -39,7 +44,10 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import {
   depositRowAmount,
   depositRowStatusLabel,
+  potDepositRowAmount,
+  potPath,
   requestAmountText,
+  rowPotLink,
   txRowView,
   upgradeRowStatusLabel,
 } from "../screens/activityView"
@@ -139,15 +147,21 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
   )
 }
 
+/** `{line} · {time}`, or the time alone. */
+const withLine = (line: string | undefined, time: string) =>
+  line ? fmt(copy.line.withTime, { line, time }) : time
+
 function TxRow({ item }: { item: Of<"tx"> }) {
   const host = useActivityHost()
+  const navigate = useNavigate()
   const phone = usePhoneLayout()
   const row = txRowView(item)
   const figure = row.amount.replace(/^[+-]/, "")
+  const pot = rowPotLink(row)
   return (
     <ActivityListRow
       counterparty={row.counterparty}
-      timestamp={row.timestamp}
+      timestamp={withLine(row.line, row.timestamp)}
       amount={row.amount}
       statusLabel={row.statusLabel}
       avatarIcon={row.avatarIcon}
@@ -160,8 +174,8 @@ function TxRow({ item }: { item: Of<"tx"> }) {
           />
         ) : undefined
       }
-      onClick={() => host.open({ kind: "tx", item })}
-      ariaLabel={copy.aria.transaction}
+      onClick={() => (pot ? navigate(potPath(pot)) : host.open({ kind: "tx", item }))}
+      ariaLabel={pot ? copy.aria.pot : copy.aria.transaction}
       actions={[
         ...(row.creatorAction
           ? [
@@ -315,7 +329,7 @@ function UpgradeRow({ item }: { item: Of<"upgrade"> }) {
 
 function DepositRow({ item }: { item: Of<"deposit"> }) {
   const host = useActivityHost()
-  const { record, offer, subline, arriving, intent } = item
+  const { record, offer, subline, arriving, intent, pot } = item
   return (
     <ActivityListRow
       counterparty={
@@ -323,6 +337,8 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? fmt(copy.counterparty.tag, { tag: item.tag! })
           : intent === "migration"
           ? copy.counterparty.upgrade
+          : pot
+          ? potTitle(pot.name)
           : copy.counterparty.deposit
       }
       counterpartyBadge={
@@ -337,13 +353,15 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? copy.stuck
           : subline
           ? SIPA_PROCESSING_COPY[subline.reason].short
-          : rowTimestamp(item.ts)
+          : withLine(pot ? POT_ETH_ADD_LINE : undefined, rowTimestamp(item.ts))
       }
       amount={
         arriving
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
+          : pot
+          ? potDepositRowAmount(record)
           : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
@@ -393,6 +411,28 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
             ]
           : []
       }
+    />
+  )
+}
+
+/** Pot money no transaction row records, and the pots this browser started; each opens its pot. */
+function PotRow({ item }: { item: Of<"potMoney"> | Of<"potStarted"> }) {
+  const navigate = useNavigate()
+  const fragment = item.kind === "potMoney" ? item.record.fragment : item.pot.fragment
+  const view =
+    item.kind === "potMoney"
+      ? potMoneyRowView(item.record)
+      : { title: potTitle(item.pot.name), line: POT_STARTED_LINE, amount: "" }
+  return (
+    <ActivityListRow
+      counterparty={view.title}
+      timestamp={withLine(view.line, rowTimestamp(item.ts))}
+      amount={view.amount}
+      avatarIcon={
+        item.kind === "potMoney" && item.record.kind === "ethAdd" ? "arrow-down-circle" : "person"
+      }
+      onClick={fragment ? () => navigate(potPath(fragment)) : undefined}
+      ariaLabel={fragment ? copy.aria.pot : undefined}
     />
   )
 }
@@ -452,6 +492,9 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <>{host.registrationNode}</>
     case "oldVersionWithdrawal":
       return <OldVersionWithdrawalRow item={item} />
+    case "potMoney":
+    case "potStarted":
+      return <PotRow item={item} />
   }
 }
 

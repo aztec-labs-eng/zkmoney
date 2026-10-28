@@ -467,6 +467,55 @@ export type PayLinkAsset = {
   logo?: string
 }
 
+// ── Split paylink (shared pot) pure-data types ─
+
+/** One contribution to a split link's pot, as read back from the escrow's notes. */
+export interface SplitContribution {
+  memberIndex: number
+  amount: bigint
+}
+
+/** Who authorizes a split link's payout: `threshold` member signatures, or the creator (roster
+ * slot 0) alone. Committed in the config note at setup. */
+export type SplitPayoutMode = "multisig" | "creator-only"
+
+/** A member's payout credited at close and not yet pushed to them. */
+export interface SplitPayout {
+  memberIndex: number
+  amount: bigint
+}
+
+/** How a pot ended: an approved close (shares) or refund (each slot back). */
+export type SplitLinkEnded = "closed" | "refunded"
+
+/** Full off-chain view of a split link, assembled from utility views + nullifier probes. */
+export interface SplitLinkStatus {
+  memberCount: number
+  mode: SplitPayoutMode
+  /** Signatures needed to approve; always 1 in creator-only mode. */
+  threshold: number
+  /** Refund date in unix seconds; 0 = none. Past it, anyone may push any slot to its member. */
+  expiresAt: bigint
+  /** The token the pot holds: zk-sUSDS for a pot that saves. */
+  tokenAddress: string
+  /** The sUSDS portal a pot that saves takes arrivals from; the zero address for a DAI pot. */
+  arrivalPortal: string
+  ended: SplitLinkEnded | null
+  /** `ended !== null`. */
+  settled: boolean
+  /** Each roster slot's total: a member's claim while open, their unpushed payout after close. */
+  slots: bigint[]
+  /** Sum of `slots`. */
+  potTotal: bigint
+  /** Pot-token cash the escrow holds as this PXE sees it, parked deposits included. */
+  held: bigint
+  contributions: SplitContribution[]
+  /** Payouts credited at close and not yet pushed; empty while open. */
+  pendingPayouts: SplitPayout[]
+  /** Approved actions run before close. */
+  approvedActions: number
+}
+
 /**
  * Base claim input type
  */

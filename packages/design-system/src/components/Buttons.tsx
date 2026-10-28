@@ -137,15 +137,18 @@ export interface GradientToggleProps {
   isOn: boolean
   onChange?: (on: boolean) => void
   className?: string
+  /** The switch's name for assistive tech, when no label element names it. */
+  ariaLabel?: string
 }
 
 /** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
-export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
+export function GradientToggle({ isOn, onChange, className, ariaLabel }: GradientToggleProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={isOn}
+      aria-label={ariaLabel}
       className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
         .filter(Boolean)
         .join(" ")}

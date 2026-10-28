@@ -1,0 +1,55 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=paid",
+  "splitLinks": true,
+  "path": "/pots",
+  "ready": {
+    "text": "Lisbon trip",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "You started Flights pot · goal $2,000",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "is in your balance",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Pot settings",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "heading",
+      "name": "Remove Flights pot from your list?",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "RemovePotPhone.png",
+      "state": "Remove a paid-out pot from the list"
+    }
+  ]
+}

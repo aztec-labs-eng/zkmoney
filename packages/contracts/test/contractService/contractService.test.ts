@@ -251,6 +251,19 @@ describe("ContractService", () => {
       expect(artifact.name).toBe(bundled.name)
     })
 
+    it("serves the bundled pot escrow when no profile pins its class, and only that one", async () => {
+      const { service: bundledOnly } = buildService({})
+      const bundled = await bundledOnly.getArtifactForContract(DEFAULT_CONTRACTS.paylinkSplit)
+      ContractService.resetInstance()
+      const { service: historical } = buildService({ resolveClassArtifact: unusedResolver })
+      expect((await historical.getArtifactForContract(DEFAULT_CONTRACTS.paylinkSplit)).name).toBe(
+        bundled.name,
+      )
+      await expect(
+        historical.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+      ).rejects.toThrow(/pinned contract class/)
+    })
+
     it("an address-anchored lookup throws when neither the node nor the PXE knows the instance", async () => {
       const node = { getContract: async () => undefined }
       const pxe = {

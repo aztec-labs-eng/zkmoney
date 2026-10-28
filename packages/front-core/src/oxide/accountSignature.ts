@@ -4,6 +4,7 @@ import {
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
 } from "@oxide/l1-contracts"
+import { assertUserTap, type SigningOrigin } from "@obsidion/sdk"
 import type { Address, Hex, PrivateKeyAccount } from "viem"
 import type { OxideL1Reader } from "./oxideRegistration"
 
@@ -18,6 +19,8 @@ interface AccountSigningArgs {
   hash: Hex
   reader: Pick<OxideL1Reader, "getCode" | "readAuthKeys">
   passkey?: AccountPasskey
+  /** A passkey signs only from a tap; the bootstrap key signs from anywhere. */
+  origin: SigningOrigin
 }
 
 /** ERC-1271 signature over `hash` from `account`: the bootstrap key until a passkey is installed. */
@@ -27,7 +30,7 @@ export async function signAccountDigest(
   const challenge = accountPersonalSignHash(args.account, args.chainId, args.hash)
   const keys = await installedKeys(args)
   if (!keys.length) return args.bootstrap.sign({ hash: challenge })
-  return await signWithPasskey(keys, challenge, args.passkey)
+  return await signWithPasskey(keys, challenge, args.passkey, args.origin)
 }
 
 /** ERC-1271 signature over `hash` from `account`'s installed passkey; refuses a bootstrap-only account. */
@@ -38,6 +41,7 @@ export async function signAccountDigestWithPasskey(args: AccountSigningArgs): Pr
     keys,
     accountPersonalSignHash(args.account, args.chainId, args.hash),
     args.passkey,
+    args.origin,
   )
 }
 
@@ -50,8 +54,10 @@ async function signWithPasskey(
   keys: Awaited<ReturnType<typeof installedKeys>>,
   challenge: Hex,
   passkey: AccountPasskey | undefined,
+  origin: SigningOrigin,
 ): Promise<Hex> {
   if (!passkey) throw new Error("Unlock the installed account passkey to sign")
+  assertUserTap(origin)
   const index = keys.findIndex(
     ({ key }) =>
       key.qx.toLowerCase() === passkey.key.qx.toLowerCase() &&

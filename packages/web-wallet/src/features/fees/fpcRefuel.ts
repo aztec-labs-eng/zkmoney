@@ -41,7 +41,11 @@ export function maybeRefuelFpc(deps: {
       createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       { threshold: config.fpcRefuelThreshold },
     )
-    void service.maybeRefuel(deps.fpc)
+    // `void` on a rejecting promise escapes the catch below as an unhandled rejection, which is
+    // how a refuel failure reached the user despite this being best-effort.
+    service
+      .maybeRefuel(deps.fpc)
+      .catch((error) => console.warn("[fpcRefuel] refuel failed:", error))
   } catch (error) {
     console.warn("[fpcRefuel] skipped:", error)
   }

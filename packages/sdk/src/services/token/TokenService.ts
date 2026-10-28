@@ -854,6 +854,7 @@ export class TokenService extends ServiceContractBase {
       userAccount.getAuthProvider(),
       [intentHash],
       { chainId, version },
+      "tap",
       options?.signal,
     )
 
@@ -967,6 +968,7 @@ export class TokenService extends ServiceContractBase {
       userAccount.getAuthProvider(),
       [intentHash],
       chainInfo,
+      "tap",
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -1173,13 +1175,22 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
+    // `meta` must be the exact fields the pulling contract passes to `transfer`; the intent hash
+    // covers every argument.
     meta: FieldLike[] = emptyTransferMeta(),
+    // Escrows pulled more than once per (sender, amount) must vary this, or the consumed-authwit
+    // nullifier repeats. Single-shot escrows (direct/email deposit) keep the zero default.
+    authwitNonce: Fr | number = 0,
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    // `meta` must be the exact fields the pulling contract passes to `transfer`; the intent hash
-    // covers every argument.
-    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, meta, 0)
+    const transferCall = bridgeContract.methods.transfer(
+      sender,
+      contractAddress,
+      amount,
+      meta,
+      authwitNonce,
+    )
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,

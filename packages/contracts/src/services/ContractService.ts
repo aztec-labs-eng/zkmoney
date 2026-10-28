@@ -616,7 +616,13 @@ export class ContractService {
       const classId =
         instanceClassId ??
         (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
-      if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
+      if (!classId) {
+        // A pot escrow is counterfactual, so no deploy publishes an instance of it, and a profile
+        // that predates pots pins no class for it: this build's bundle serves until one does.
+        if (resolvedName === DEFAULT_CONTRACTS.paylinkSplit)
+          return getHardcodedArtifact(resolvedName)
+        throw new Error("Historical artifact lookup requires a pinned contract class")
+      }
       if (address) {
         const cached = await this.tryGetArtifactFromPXE(address, chain.pxe)
         if (cached && (await classIdOf(cached)) === classId) return cached

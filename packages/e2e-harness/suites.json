@@ -91,6 +91,19 @@
     "phase": "ordinary"
   },
   {
+    "id": "pots-sync",
+    "runner": "playwright",
+    "path": "pots/sync.spec.ts",
+    "phase": "ordinary",
+    "timeoutMinutes": 30
+  },
+  {
+    "id": "pots-standalone",
+    "runner": "playwright",
+    "path": "pots/standalone.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-request-short",
     "runner": "playwright",
     "path": "payments/request-short.spec.ts",

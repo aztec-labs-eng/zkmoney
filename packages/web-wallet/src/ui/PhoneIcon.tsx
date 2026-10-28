@@ -20,6 +20,10 @@ import share_forward from "../assets/phone/share-forward.svg"
 import bell from "../assets/phone/bell.svg"
 import eye from "../assets/phone/eye.svg"
 import flashlight from "../assets/phone/flashlight.svg"
+// Not phone-frame exports: the design system's own `link` and `users-line` glyphs, so a nav item can
+// name one icon that both PhoneIcon and web-ds `Icon` render.
+import link from "../assets/phone/link.svg"
+import users_line from "../assets/phone/users.svg"
 import earn from "../assets/phone/earn.svg"
 import payments_arrows from "../assets/phone/payments-arrows.svg"
 
@@ -46,6 +50,8 @@ const sources = {
   "bell": bell,
   "eye": eye,
   "flashlight": flashlight,
+  "link": link,
+  "users-line": users_line,
   "earn": earn,
   "payments-arrows": payments_arrows,
 } as const

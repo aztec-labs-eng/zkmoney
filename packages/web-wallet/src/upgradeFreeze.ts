@@ -9,7 +9,7 @@ const CHECK_MS = 15_000
 
 /** `next` merges forward into the v6 wallet, which must not freeze. */
 export function freezesBuild(deps: Record<string, string | undefined>, dev: boolean): boolean {
-  return !dev && !!deps["@aztec/aztec.js"]?.startsWith("v5")
+  return !dev && !!deps["@aztec-labs/aztec.js"]?.startsWith("v5")
 }
 
 export const FREEZES = freezesBuild(dependencies, import.meta.env.DEV)

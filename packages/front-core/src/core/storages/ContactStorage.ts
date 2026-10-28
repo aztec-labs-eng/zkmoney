@@ -72,6 +72,8 @@ export interface Contact {
   verified?: boolean
   /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
+  /** Their pot-signing pubkey (wire form), learned from a handshake or a join; a pot roster commits to it. */
+  potSigningPubkey?: string
   /**
    * Added by the wallet, not the user: from an incoming transfer, or while a send that pays this
    * person's request is in flight. Its requests count as from a non-contact until the user adds or
@@ -956,10 +958,20 @@ export class ContactStorage {
         }
         const index = this.autoAddedIndex(entry)
         if (index !== -1 && sameTag(this.entries[index], entry)) {
-          const approved = withoutAutoAdded(this.entries[index])
+          const approved = {
+            ...withoutAutoAdded(this.entries[index]),
+            ...(entry.potSigningPubkey && { potSigningPubkey: entry.potSigningPubkey }),
+          }
           this.entries[index] = approved
           await this.saveToStorage()
           return approved
+        }
+        // A handshake or join that learned their pot-signing key enriches the row it collides with.
+        if (entry.potSigningPubkey && existing.potSigningPubkey !== entry.potSigningPubkey) {
+          const enriched = { ...existing, potSigningPubkey: entry.potSigningPubkey }
+          this.entries[existingIndex] = enriched
+          await this.saveToStorage()
+          return enriched
         }
         return existing
       }

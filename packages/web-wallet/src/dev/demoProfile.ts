@@ -37,6 +37,7 @@ export function demoProfile(): Record<string, unknown> {
           obsidionAccountAlpha: { classId: F32(1) },
           paylinkDirect: { classId: F32(2) },
           paylinkEmail: { classId: F32(3) },
+          paylinkSplit: { classId: F32(4) },
         },
       },
     },

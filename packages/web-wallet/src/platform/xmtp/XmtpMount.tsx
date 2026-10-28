@@ -9,13 +9,19 @@
  * shared UI state.
  */
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   bestEffort,
   ConnectBackReceiver,
   ContactStorage,
+  GroupLedgerStore,
   IssuedConnectStorage,
+  ParkingRequestReceiver,
   PendingConnectBackStorage,
+  PotJoinStore,
+  PotTicketStore,
+  PotSignatureStore,
   RequestReceiver,
   XmtpInboxReceiverDriver,
   createClaimedTagVerifier,
@@ -25,6 +31,7 @@ import {
   navigateIdFor,
   startArchivePublisher,
   startHistoryImporter,
+  useAztecContext,
   useBootReady,
   useLocalConfigStore,
 } from "@obsidion/front-core"
@@ -32,9 +39,15 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
+import { accountLocalStorage } from "../storage/accountLocalStorage"
 import { session } from "../session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
+  createGroupLedgerIngest,
+  createOwnInboxResolver,
+  createPotJoinIngest,
+  createPotSavingsIngest,
+  createPotSignatureIngest,
   createRequestBindingResolver,
   createRequestSenderPolicy,
   createRequestStoreWrites,
@@ -43,6 +56,7 @@ import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setParkedReplay,
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
@@ -56,8 +70,10 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 /** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
 async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
+  getWallet: () => ObsidionWallet | undefined,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
+  onRevoked: () => void,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
@@ -69,6 +85,7 @@ async function createLeaderClient(
     env: config.xmtpEnv,
     storage,
     signal,
+    onRevoked,
   })
   if (signal.aborted) {
     client.close()
@@ -76,10 +93,10 @@ async function createLeaderClient(
   }
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
   // below, which can run for a long time on a fresh installation.
-  setXmtpSender(client)
+  setXmtpSender(client, client.xmtpAddress)
 
   try {
-    return await mountReceivePipeline(client, storage, signal, allowNonContactRequests)
+    return await mountReceivePipeline(client, storage, getWallet, signal, allowNonContactRequests)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -91,14 +108,18 @@ async function createLeaderClient(
 async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
+  getWallet: () => ObsidionWallet | undefined,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
   const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
+  // Without an archive listing the importer stops at its first import, so it only runs while a
+  // fresh installation's sync request is still unanswered.
+  let awaitingSyncReply = false
   if (deviceSyncAvailable && client.isFirstInstallation) {
-    await importHistory(client, console)
+    awaitingSyncReply = !(await importHistory(client, console)).imported
     if (signal.aborted) throw new Error("xmtp client construction abandoned")
   }
 
@@ -140,18 +161,39 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Sender- and binding-gated — see RequestReceiver.
+  // Sender-, binding- and verification-gated — see RequestReceiver. Pot signatures are checked
+  // against the pot's committed roster before they are stored — see PotSignatureIngest; group-ledger
+  // entries against the group's roster — see GroupLedgerIngest. What this account sent from its
+  // other devices arrives here too and is told apart by the authenticated sender inbox.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(session().requests),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contactStorage, allowNonContactRequests),
+    createPotSignatureIngest(
+      PotSignatureStore.get(storage),
+      accountLocalStorage,
+      getWallet,
+      receiverLogger,
+    ),
+    createGroupLedgerIngest(GroupLedgerStore.get(storage), accountLocalStorage, receiverLogger),
+    createPotJoinIngest(PotJoinStore.get(storage), accountLocalStorage, getWallet, receiverLogger),
+    createPotSavingsIngest(
+      PotTicketStore.get(storage),
+      accountLocalStorage,
+      getWallet,
+      receiverLogger,
+    ),
+    createOwnInboxResolver(client),
   )
+
+  // Pot and group messages that name a pot or member this device does not know yet wait here.
+  const parking = new ParkingRequestReceiver(requestReceiver, storage)
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
     connectBackReceiver,
-    requestReceiver,
+    requestReceiver: parking,
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
@@ -178,7 +220,9 @@ async function mountReceivePipeline(
     client.close()
     throw new Error("xmtp client construction abandoned")
   }
-  const stopImporter = deviceSyncAvailable
+  setParkedReplay(() => parking.replay())
+  void parking.replay()
+  const stopImporter = awaitingSyncReply
     ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
     : null
   void driver.startStream()
@@ -190,6 +234,7 @@ async function mountReceivePipeline(
     .then(() => {
       if (disposed) return
       setXmtpInboxState("ready")
+      void parking.replay()
       // Publish history for other installations that can access the sync group.
       if (deviceSyncAvailable) stopPublisher = startArchivePublisher(client, console)
     })
@@ -206,6 +251,7 @@ async function mountReceivePipeline(
       disposed = true
       stopPublisher?.()
       stopImporter?.()
+      setParkedReplay(null)
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
@@ -215,6 +261,15 @@ async function mountReceivePipeline(
 }
 
 export function XmtpMount(): null {
+  // The lifecycle outlives renders, so the pot-signature verifier reads the live wallet through
+  // this ref: the leader client may be constructed before the wallet finishes connecting, and the
+  // verifier defers until it appears.
+  const { obsidionWallet } = useAztecContext()
+  const walletRef = useRef<ObsidionWallet | undefined>(obsidionWallet)
+  useEffect(() => {
+    walletRef.current = obsidionWallet
+  }, [obsidionWallet])
+
   const config = useLocalConfigStore()
   const ready = useBootReady("messaging")
   useEffect(() => {
@@ -232,9 +287,18 @@ export function XmtpMount(): null {
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
       createClient: (key, signal) =>
-        createLeaderClient(key, signal, () => config.get("allowNonContactRequests")),
+        createLeaderClient(
+          key,
+          () => walletRef.current,
+          signal,
+          () => config.get("allowNonContactRequests"),
+          () => lifecycle.restart(),
+        ),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
+      // Only the active tab runs the wallet, so no other tab waits on this lock. Holding it while
+      // hidden is what lets a pot or group message reach the bell, and a system notification.
+      holdWhileHidden: true,
     })
     lifecycle.start()
     return () => lifecycle.stop()

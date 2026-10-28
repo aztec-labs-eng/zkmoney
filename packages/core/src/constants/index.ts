@@ -38,6 +38,7 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
   paylinkDirect: "paylinkDirect",
+  paylinkSplit: "paylinkSplit",
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
@@ -52,6 +53,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
   DEFAULT_CONTRACTS.paylinkDirect,
+  DEFAULT_CONTRACTS.paylinkSplit,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
 ] as const
@@ -300,6 +302,14 @@ export function campaignTagClaimedPreimage(
   timestamp: number,
 ): string {
   return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
+}
+
+/** Prefix of the preimage the bootstrap key personal-signs to publish the account's pot-signing key. */
+export const POT_KEY_PREIMAGE_PREFIX = "OBSIDION_POT_KEY_V1:"
+
+/** The bytes a pot-key record's `signature` covers; account-service and every reader rebuild them. */
+export function potKeyPreimage(chainId: number | bigint | string, pubkey: string): string {
+  return `${POT_KEY_PREIMAGE_PREFIX}${String(chainId)}:${pubkey.toLowerCase()}`
 }
 
 // ── Cross-cutting transaction/UI enums ───────────────────────────────

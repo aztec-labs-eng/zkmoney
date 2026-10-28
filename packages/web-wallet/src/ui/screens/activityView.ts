@@ -2,7 +2,7 @@
  * What the activity rows and their detail sheets say about a feed item: words from the row copy,
  * dollars from base units.
  */
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
@@ -10,7 +10,11 @@ import {
   failureReason,
   isNativeEth,
   isZeroAddress,
+  money,
   neverCreditsL2,
+  POT_ADD_LINE,
+  potPayoutLine,
+  potTitle,
   truncateMiddle,
   upgradeRunStatus,
   validateAddress,
@@ -21,6 +25,7 @@ import {
   type PaylinkStatusKind,
   type PaylinkTransaction,
   type PaymentRequest,
+  type PotTx,
   type SIPADepositRecord,
   type TokenTransaction,
   type TransactionStatus,
@@ -40,6 +45,12 @@ export interface ActivityRowView {
   id: string
   /** Saved-contact name when the counterparty resolves; fallback label otherwise. */
   counterparty: string
+  /** What the row was, before its time: "Added to pot", "Pot payout", "Settled Ski trip". */
+  line?: string
+  /** The pot the money went to or came from; its screen opens from the row. */
+  pot?: { name: string; fragment?: string }
+  /** The group a transfer settled; its screen opens from the detail. */
+  group?: { groupId: string; name: string }
   /** Attached when the counterparty resolves — drives the gradient-initial avatar. */
   contact?: ContactRow
   /** The counterparty's @tag when the row knows it, saved or not: its conversation opens by it. */
@@ -88,6 +99,17 @@ export interface ActivityRowView {
    */
   paylinkRow?: PaylinkTransaction
 }
+
+/** The pot screen a link fragment opens. */
+export const potPath = (fragment: string) => `/pots/pot#${fragment}`
+
+/** The pot a settled row opens; a pending or failed one opens its detail instead. */
+export const rowPotLink = (row: Pick<ActivityRowView, "status" | "pot">): string | undefined =>
+  row.status === "success" ? row.pot?.fragment : undefined
+
+/** The line under a pot row's name. */
+export const potTxLine = (pot: PotTx): string =>
+  pot.role === "add" ? POT_ADD_LINE : potPayoutLine(pot.role === "unknown" ? undefined : pot.role)
 
 /** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
 export function linkFragmentOf(paylink: string): string | null {
@@ -152,6 +174,13 @@ export function depositRowAmount(
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
 
+/** An add to a pot never reaches Main, so its figure is the gross sent, unsigned. */
+export function potDepositRowAmount(record: SIPADepositRecord): string {
+  const { grossAtomic } = depositAmounts(record)
+  if (isNativeEth(record.tokenAddress)) return depositGrossFigure(record, "row")
+  return grossAtomic > 0n ? money(grossAtomic, DEFAULT_DECIMALS) : DETECTING_AMOUNT
+}
+
 /**
  * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
  * detail sheet and the bell read the same word. A claimed deposit carries no badge.
@@ -191,10 +220,12 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
 
 /** A transaction item as its row and detail sheet show it. */
 export function txRowView(item: TxItem): ActivityRowView {
-  const { tx, link } = item
+  const { tx, link, pot, group } = item
   const create = tx.action === PaylinkActionEnum.PAY
-  const paylinkRow = create ? (tx as PaylinkTransaction) : undefined
-  const counterparty = link
+  const paylinkRow = create && !pot ? (tx as PaylinkTransaction) : undefined
+  const counterparty = pot
+    ? potTitle(pot.name)
+    : link
     ? link.title
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
@@ -212,9 +243,23 @@ export function txRowView(item: TxItem): ActivityRowView {
   return {
     id: item.id,
     counterparty,
+    ...(pot
+      ? {
+          line: potTxLine(pot),
+          pot: { name: potTitle(pot.name), ...(pot.fragment ? { fragment: pot.fragment } : {}) },
+        }
+      : group
+      ? { line: fmt(copy.line.settled, { name: group.name }), group }
+      : {}),
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+    avatarIcon: pot
+      ? "person"
+      : link
+      ? "link"
+      : tx.status === "pending"
+      ? "clock-outline"
+      : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,

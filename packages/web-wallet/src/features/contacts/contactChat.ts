@@ -7,10 +7,13 @@ import {
   formatDateLabel,
   formatTimeLabel,
   isPaymentContactEntry,
+  potKindOf,
+  sanitizePotName,
   type ChatContact,
   type ChatItem,
   type ChatRole,
   type Contact,
+  type PotKind,
 } from "@obsidion/front-core"
 import { usdCents } from "../../ui/screens/activityView"
 import copy from "./contactChat.copy"
@@ -27,6 +30,16 @@ export interface ChatMessage {
   role: ChatRole
   memo?: string
   item: ChatItem
+  /** Paylink URL a request points at (e.g. a shared-pot link): renders an open affordance. */
+  link?: string
+  /** Marks a request bubble as a shared-pot invitation (join/decline instead of pay/decline). */
+  invite?: string
+  /** Pot invites: the payout policy (`SplitPayoutMode`). */
+  potMode?: string
+  /** Whether an `invite` / `link` bubble points at a pot or a group. Absent = pot. */
+  potKind?: PotKind
+  /** The pot's or group's user-given name, when it has one. */
+  potName?: string
 }
 
 /** Chat identity for a stored contact. A pending handshake has no payable address yet. */
@@ -44,6 +57,7 @@ export function chatContactOf(entry: Contact): ChatContact {
 }
 
 export function chatMessageOf(item: ChatItem): ChatMessage {
+  const request = item.source.kind === "chatRequest" ? item.source.request : undefined
   return {
     id: item.id,
     dateLabel: formatDateLabel(item.ts),
@@ -55,7 +69,41 @@ export function chatMessageOf(item: ChatItem): ChatMessage {
     role: item.role,
     memo: item.memo,
     item,
+    ...(request && {
+      link: request.link,
+      invite: request.invite,
+      potMode: request.potMode,
+      potKind: request.potKind,
+      potName: sanitizePotName(request.potName),
+    }),
   }
+}
+
+/**
+ * Label for a shared-link bubble: a pot or group invite (pending or joined) or a delivered link.
+ * `null` for ordinary transfer and request bubbles, which label themselves. A named pot or group
+ * appends its name; an unnamed one reads as the bare label.
+ */
+export function potBubbleLabel(
+  message: Pick<ChatMessage, "invite" | "link" | "role" | "potKind" | "potName">,
+  opts: { outgoing: boolean; contactName: string },
+): string | null {
+  const { pot } = copy
+  const kind = potKindOf(message) === "group" ? pot.group : pot.pot
+  const name = sanitizePotName(message.potName)
+  if (message.invite) {
+    if (message.role === "request-accepted-out") {
+      return name ? `${opts.contactName} joined ${name}` : `${opts.contactName} joined`
+    }
+    if (message.role === "request-accepted-in") return name ? `Joined ${name}` : pot.joined
+    const label = opts.outgoing ? `${kind} invite sent` : `${kind} invite`
+    return name ? `${label}: ${name}` : label
+  }
+  if (message.link) {
+    const label = `Shared ${kind.toLowerCase()}`
+    return name ? `${label}: ${name}` : label
+  }
+  return null
 }
 
 /** Bubble presentation for a chat role. */
@@ -94,6 +142,10 @@ export function bubbleViewOf(role: ChatRole): BubbleView {
     return { ...base, side: "left", label: label.youOwe, icon: "clock", request: true }
   if (role === "request-paid")
     return { ...base, side: "left", label: label.youPaid, icon: "check", settled: true }
+  if (role === "request-accepted-out")
+    return { ...base, side: "right", label: label.joined, icon: "check", settled: true }
+  if (role === "request-accepted-in")
+    return { ...base, side: "left", label: label.joined, icon: "check", settled: true }
   if (role === "request-declined")
     return {
       ...base,

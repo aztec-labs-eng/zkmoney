@@ -75,6 +75,8 @@ export interface HandshakeInlinePacket {
   time?: number
   /** The sharer's registry tag, bare and lowercase. Absent for a non-discoverable sharer. */
   tag?: string
+  /** The sharer's pot-signing pubkey (Grumpkin x || y, lowercase hex): what a pot roster commits to. */
+  potSigningPubkey?: string
 }
 
 /* -------------------------------------------------------------------------- */
@@ -113,6 +115,7 @@ const KEY_STEALTH = 6
 const KEY_L2 = 7
 const KEY_TIME = 8
 const KEY_TAG = 9
+const KEY_POT_KEY = 10
 
 /** Every key the current wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS = new Set<number>([
@@ -125,6 +128,7 @@ const KNOWN_KEYS = new Set<number>([
   KEY_L2,
   KEY_TIME,
   KEY_TAG,
+  KEY_POT_KEY,
 ])
 
 const EVM_SIZE = 20 // bytes — Ethereum / XMTP-format address
@@ -188,6 +192,9 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
     map.set(KEY_TIME, packet.time)
   }
   if (packet.tag !== undefined) map.set(KEY_TAG, asTag(packet.tag, HandshakeEncodeError))
+  if (packet.potSigningPubkey !== undefined) {
+    map.set(KEY_POT_KEY, potKeyToBytes(packet.potSigningPubkey, HandshakeEncodeError))
+  }
 
   return toBase64Url(cborEncode(map))
 }
@@ -260,7 +267,24 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   const tag = readOptional(decoded, KEY_TAG)
   if (tag !== undefined) packet.tag = asTag(tag, HandshakeDecodeError)
 
+  const potKey = readOptional(decoded, KEY_POT_KEY)
+  if (potKey !== undefined) packet.potSigningPubkey = bytesToPotKey(potKey)
+
   return packet
+}
+
+const POT_KEY_BYTES = 64
+
+function potKeyToBytes(hex: string, Err: ErrCtor): Uint8Array {
+  if (!/^0x[0-9a-f]{128}$/.test(hex)) throw new Err("invalid pot-signing pubkey")
+  return Uint8Array.from(Buffer.from(hex.slice(2), "hex"))
+}
+
+function bytesToPotKey(value: unknown): string {
+  if (!(value instanceof Uint8Array) || value.length !== POT_KEY_BYTES) {
+    throw new HandshakeDecodeError()
+  }
+  return `0x${Buffer.from(value).toString("hex")}`
 }
 
 /* -------------------------------------------------------------------------- */

@@ -131,10 +131,15 @@ export interface SIPADepositRecord {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `user-op` is a
-   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
+   * Set when the SIPA is not a plain deposit to this account: the intent its address commits to, or
+   * `pot` for a pot's deposit address, whose recipient is the pot escrow. `user-op` is a backup
+   * passkey rotation's funding, paid to the SIPA that runs the account's user operation.
    */
-  intent?: "registration" | "user-op"
+  intent?: "registration" | "user-op" | "pot"
+  /** The pot's link, when `intent` is `pot`: what the row opens and what a credit needs. */
+  potFragment?: string
+  /** Roster index of the member whose pot address this is. */
+  potMember?: number
   /**
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.

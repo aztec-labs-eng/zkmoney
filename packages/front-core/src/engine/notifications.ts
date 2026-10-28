@@ -1,4 +1,5 @@
 import type { Database, Write } from "./database"
+import type { PotActivityData } from "./notificationPots"
 import {
   APP_NOTIFICATION_STORAGE_KEY,
   legacyNotificationEvents,
@@ -61,6 +62,7 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
+  | { kind: "potActivity"; data: PotActivityData }
 )
 
 /** An entry the writer sees, as `deriveNotifications` lists it. */

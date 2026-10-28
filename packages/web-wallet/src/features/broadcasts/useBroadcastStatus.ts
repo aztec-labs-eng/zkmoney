@@ -7,6 +7,7 @@ import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   WAITING_FOR_BALANCE_MOVE,
   WAITING_FOR_REGISTRATION,
+  WAITING_FOR_TAP,
   WAITING_FOR_UNLOCK,
   getBroadcastLedger,
 } from "./broadcasts"
@@ -18,6 +19,8 @@ export type BroadcastStatus =
   | { kind: "proving"; stage: ProvingStage | null }
   | { kind: "unlock" }
   | { kind: "registration" }
+  /** Its signature needs the passkey, which waits for the user's tap. */
+  | { kind: "tap" }
   | { kind: "moving" }
   /** An attempt failed or had to wait; the ledger tries again at its retry time. */
   | { kind: "retrying" }
@@ -34,6 +37,7 @@ function statusOf(address: string): BroadcastStatus | undefined {
   }
   if (job.lastError === WAITING_FOR_UNLOCK) return { kind: "unlock" }
   if (job.lastError === WAITING_FOR_REGISTRATION) return { kind: "registration" }
+  if (job.lastError === WAITING_FOR_TAP) return { kind: "tap" }
   if (job.lastError === WAITING_FOR_BALANCE_MOVE) return { kind: "moving" }
   if (job.failures > 0 || (job.retryAt ?? 0) > Date.now()) return { kind: "retrying" }
   return { kind: "waiting" }
@@ -76,6 +80,8 @@ export function broadcastStatusLine(status: BroadcastStatus): string {
       return "Unlock your wallet to publish this address"
     case "registration":
       return "Publishes once your tag is registered"
+    case "tap":
+      return "Needs your passkey to finish"
     case "moving":
       return "Publishes once your balance has moved"
     case "retrying":

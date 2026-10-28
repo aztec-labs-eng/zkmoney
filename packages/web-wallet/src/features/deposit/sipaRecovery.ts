@@ -402,7 +402,15 @@ export async function recoverDeposit(
     accountInitCode,
     stranded: opts.stranded,
     signAccount: (account, hash) =>
-      signAccountDigest({ account, hash, chainId: config.l1ChainId, bootstrap, reader, passkey }),
+      signAccountDigest({
+        account,
+        hash,
+        chainId: config.l1ChainId,
+        bootstrap,
+        reader,
+        passkey,
+        origin: "tap",
+      }),
   })
 }
 

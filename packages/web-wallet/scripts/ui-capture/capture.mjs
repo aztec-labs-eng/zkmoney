@@ -94,7 +94,7 @@ async function main() {
     catch { throw new Error(`Missing build output for ${dependency}. Build the workspace dependencies before running ui:capture (see scripts/ui-capture/README.md).`) }
   }
   const chromium = loadChromium(repo, args["browser-cache"])
-  const { server, origin } = await startCaptureServer(port)
+  const { server, origin } = await startCaptureServer(port, { splitLinks: plan.splitLinks === true })
   const base = localBaseUrl(origin)
   const reports = []
   let browser

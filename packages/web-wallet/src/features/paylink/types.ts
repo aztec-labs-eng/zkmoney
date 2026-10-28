@@ -6,7 +6,7 @@ export type LinkStatus = "unclaimed" | "claimed" | "expired" | "retired"
 
 export type CreateStage = "building" | "proving" | "submitting"
 
-export type LinkFlavor = "direct" | "email"
+export type LinkFlavor = "direct" | "email" | "split"
 
 export interface PaymentLink {
   url: string

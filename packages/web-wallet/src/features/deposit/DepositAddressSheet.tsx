@@ -345,7 +345,7 @@ export function DepositAddressSheet({
           {phase === "waiting"
             ? card(
                 <WaitingBlock
-                  line={`Balance at this address: $${tokenAmountLabel(balance, decimals, symbol)}`}
+                  line={`Balance at this address: ${tokenAmountLabel(balance, decimals, symbol)}`}
                   lastReadAt={lastReadAt}
                   readError={readError}
                   checking={checking}

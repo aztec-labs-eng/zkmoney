@@ -73,7 +73,9 @@ describe("build_contracts.sh", () => {
         'appendFileSync(process.env.LOG, ["generate-vk", ...process.argv.slice(2)].join(" ") + "\\n")\n',
     )
     const stubs = {
-      "bin/aztec": 'echo "aztec $*" >>"$LOG"',
+      // A real compile writes target/, which the VK check reads.
+      "bin/aztec":
+        'echo "aztec $*" >>"$LOG"; if [ "$1" = compile ]; then mkdir -p target; echo {} >"target/${PWD##*/}.json"; fi',
       "bin/aztec-nargo":
         'echo "aztec-nargo $*" >>"$LOG"; mkdir -p target; echo {} >"target/${PWD##*/}.json"',
       "packages/contracts/nix/build.sh": `printf '%s' "$1" >"$SPEC"; cd ${goldenTicket}; echo {} >golden_ticket.json; echo vk >golden_ticket.vk`,

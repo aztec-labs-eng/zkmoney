@@ -26,6 +26,7 @@ import { openTicketClaimReview } from "../features/paylink/claimPrompt"
 import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import { getOperationStore, operationsLoaded } from "../features/operations/operations"
+import { BrowserNotificationsCard } from "../features/notifications/browserNotifications"
 
 const panelOpen = createExternalState(false)
 
@@ -45,6 +46,13 @@ const ICON: Record<string, string> = {
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
+  "envelope": "mail",
+  "person.badge.plus": "user-follow",
+  "person.badge.minus": "user-unfollow",
+  "plus.circle": "plus",
+  "minus.circle": "minus",
+  "arrow.left.arrow.right": "payments-arrows",
+  "signature": "pencil",
   "clock.arrow.circlepath": "history-clock",
 }
 
@@ -60,8 +68,9 @@ export interface NotificationRoute {
 }
 
 /**
- * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish its sheet, everything else the matching activity detail.
+ * Where a row tap lands: a mutual add opens the contact, a pot or group its own surface, funds on an
+ * old version the migration dialog, a request link's publish its sheet, everything else the matching
+ * activity detail.
  */
 export function notificationRoute(entry: NotificationEntry): NotificationRoute | null {
   const t = entry.target as {
@@ -71,9 +80,22 @@ export function notificationRoute(entry: NotificationEntry): NotificationRoute |
     bridgeKind?: string
     sourceId?: string
     contactId?: string
+    requestId?: string
+    fragment?: string
+    groupId?: string
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
+  }
+  if (t.type === "pot.invite") {
+    return t.requestId ? { to: `/pots/invite#${t.requestId}` } : null
+  }
+  // A pot with no link yet is still a draft, so its activity opens the list it sits in.
+  if (t.type === "pot.activity") {
+    return { to: t.fragment ? `/pots/pot#${t.fragment}` : "/pots" }
+  }
+  if (t.type === "group.activity") {
+    return t.groupId ? { to: `/groups#${t.groupId}` } : null
   }
   if (t.type === "request.share") {
     const requestId = (entry.target as { requestId?: string }).requestId
@@ -295,6 +317,7 @@ export function NotificationsPanel({
         </span>
       </div>
       <div className="ww-notifications__list">
+        {!scope && <BrowserNotificationsCard />}
         {rows.length === 0 && <p className="ww-notifications__empty">{copy.panel.empty}</p>}
         {rows.map(({ key, op, entry }) =>
           op ? (

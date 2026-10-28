@@ -23,7 +23,7 @@ export function SendScreen() {
   const recent = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   // "first-use" fronts "Send via paylink" until the user hides it; "explain" is the "Open" button.
   const [info, setInfo] = useState<"first-use" | "explain">()
-  const newLink = () => navigate("/links/new")
+  const newLink = () => navigate("/pots/new-link")
   const deps = usePaylinkDeps()
   // Undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()

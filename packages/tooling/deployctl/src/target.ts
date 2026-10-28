@@ -7,7 +7,7 @@ type Values = Record<string, string | undefined>
 export function generationForSource(root: string): string {
   const pkg = JSON.parse(readFileSync(join(root, "packages/contracts/package.json"), "utf8"))
   const version =
-    pkg.dependencies?.["@aztec/aztec.js"] ?? pkg.dependencies?.["@aztec-labs/aztec.js"]
+    pkg.dependencies?.["@aztec-labs/aztec.js"] ?? pkg.dependencies?.["@aztec-labs/aztec.js"]
   const major = /^v?(\d+)\./.exec(version ?? "")?.[1]
   if (!major || !["5", "6"].includes(major)) throw new Error("Unsupported source Aztec generation")
   return `v${major}`

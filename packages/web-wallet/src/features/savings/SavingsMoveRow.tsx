@@ -1,5 +1,6 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
+  potTitle,
   isStrandedSavingsMove,
   savingsMoveBasis,
   savingsMoveLabel,
@@ -33,8 +34,15 @@ export function savingsMoveStatus(
   if (move.recovered) return "Recovered"
   if (move.deposit?.claimed) return undefined
   if (isStrandedSavingsMove(move, burn)) return "Needs recovery"
-  return savingsMoveLabel(move.direction)
+  return savingsMoveLabel(move.direction, !!move.pot)
 }
+
+/** Where a move lands, in words: a pot by the name its burn keeps. */
+export const savingsMoveDestinationLabel = (
+  move: SavingsMoveRecord,
+  burn?: WithdrawalRecord,
+): string =>
+  move.pot ? potTitle(burn?.recipientAlias) : move.direction === "in" ? "Savings" : "Main Account"
 
 /** Where a recovered move's funds went, for its row and its sheet. */
 export const recoveredTo = (move: SavingsMoveRecord): string | undefined =>
@@ -97,11 +105,19 @@ export function SavingsMoveRow({
   // While the move is in flight the pill names the route, so the subline carries the time left.
   const note =
     recoveredTo(move) ??
-    (eta && status === savingsMoveLabel(move.direction) ? savingsEtaCopy(eta) : undefined)
-  const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
+    (eta && status === savingsMoveLabel(move.direction, !!move.pot)
+      ? savingsEtaCopy(eta)
+      : undefined)
+  const route = move.pot
+    ? "Main Account → Pot"
+    : move.direction === "in"
+    ? "Main Account → Savings"
+    : "Savings → Main Account"
   return (
     <ActivityListRow
-      counterparty={LABEL[perspective][move.direction]}
+      counterparty={
+        move.pot ? savingsMoveDestinationLabel(move, burn) : LABEL[perspective][move.direction]
+      }
       timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
       statusLabel={status}

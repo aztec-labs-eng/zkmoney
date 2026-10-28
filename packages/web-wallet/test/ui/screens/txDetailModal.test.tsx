@@ -406,4 +406,45 @@ describe("TxDetailModal", () => {
     expect(container.textContent).not.toContain("Copy paylink")
     expect(container.textContent).not.toContain("Cancel paylink")
   })
+
+  it("a pot row names the pot, says what it was, and opens the pot", async () => {
+    const onClose = vi.fn()
+    await show(
+      <TxDetailModal
+        row={{
+          ...plain,
+          counterparty: "Ski trip",
+          line: "Pot refund",
+          pot: { name: "Ski trip", fragment: "frag" },
+          avatarIcon: "person",
+          amount: "+$12.50",
+        }}
+        onClose={onClose}
+      />,
+    )
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Ski trip")
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Pot refund")
+    expect(seeAll()?.textContent).toBe("View pot")
+    await act(async () => seeAll()!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.navigate).toHaveBeenCalledWith("/pots/pot#frag")
+  })
+
+  it("a settle-up names the group it settled and opens it", async () => {
+    await show(
+      <TxDetailModal
+        row={{
+          ...fromContact,
+          line: "Settled Flat",
+          group: { groupId: "g1", name: "Flat" },
+        }}
+        onClose={() => {}}
+      />,
+    )
+    expect(value("Settled")).toBe("Flat")
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(".ww-txd__all"))
+    expect(buttons.map((b) => b.textContent)).toEqual(["View group", "See all transactions"])
+    await act(async () => buttons[0]!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/groups#g1")
+  })
 })

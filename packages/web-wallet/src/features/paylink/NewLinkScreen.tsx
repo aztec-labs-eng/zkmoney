@@ -2,6 +2,7 @@ import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  dollars,
   exceedsBalance,
   parseEscrowAmount,
   TxInFlightError,
@@ -19,6 +20,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { getConfig } from "../../config/env"
 import { SendScreen } from "../contacts/SendScreen"
 import type { CreateStage, PaymentLink } from "./types"
 import {
@@ -27,6 +29,7 @@ import {
   hasPendingDeposits,
   voucherAvailable,
 } from "./sponsoredPaylink"
+import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import {
@@ -47,6 +50,7 @@ import {
   parseAmount,
   usd,
 } from "../../ui/format"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
@@ -170,7 +174,7 @@ export function NewLinkScreen() {
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
-      await createSponsoredLink(
+      const created = await createSponsoredLink(
         deps!,
         amount,
         (s) => {
@@ -190,6 +194,12 @@ export function NewLinkScreen() {
         },
       )
       outcome.finish()
+      rememberLink(accountLocalStorage, {
+        fragment: created.fragment,
+        flavor: created.flavor,
+        role: "created",
+        detail: created.amount ? dollars(Number(created.amount)) : "",
+      })
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
@@ -302,6 +312,22 @@ export function NewLinkScreen() {
                   isDisabled={!canNext}
                   onClick={() => setPhase("options")}
                 />
+                {getConfig().splitLinksEnabled && (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset"
+                    style={{
+                      display: "block",
+                      margin: "16px auto 0",
+                      color: "var(--text-secondary)",
+                      fontSize: 13,
+                      fontWeight: 500,
+                    }}
+                    onClick={() => navigate("/pots/new-pot")}
+                  >
+                    Start a pot or group instead →
+                  </button>
+                )}
               </div>
             )}
 

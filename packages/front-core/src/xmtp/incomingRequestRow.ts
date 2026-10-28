@@ -18,6 +18,11 @@ export function incomingRequestToRow(input: IncomingRequestInput): StoredRequest
     amountAtomic: input.amountAtomic,
     tokenDecimals: input.decimals,
     note: input.note,
+    link: input.link,
+    invite: input.invite,
+    potMode: input.potMode,
+    potKind: input.potKind,
+    potName: input.potName,
     expiresAt: input.expiresAt,
     networkId: input.networkId,
   }

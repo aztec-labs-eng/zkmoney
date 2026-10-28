@@ -101,7 +101,29 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }))).toEqual({
       to: "/contacts/bob",
     })
-    expect(notificationRoute(entry({ type: "contact.added" } as NotificationEntry["target"]))).toBeNull()
+    expect(
+      notificationRoute(entry({ type: "contact.added" } as NotificationEntry["target"])),
+    ).toBeNull()
+  })
+
+  it("opens a pot or group notice on its own surface", () => {
+    expect(
+      notificationRoute(entry({ type: "pot.invite", requestId: "pot-invite-1-a-bob" })),
+    ).toEqual({ to: "/pots/invite#pot-invite-1-a-bob" })
+    expect(notificationRoute(entry({ type: "pot.activity", fragment: "frag-1" }))).toEqual({
+      to: "/pots/pot#frag-1",
+    })
+    // A pot still in draft has no fragment to open, so the list is the honest destination.
+    expect(notificationRoute(entry({ type: "pot.activity" }))).toEqual({ to: "/pots" })
+    expect(notificationRoute(entry({ type: "group.activity", groupId: "1-abc" }))).toEqual({
+      to: "/groups#1-abc",
+    })
+    expect(
+      notificationRoute(entry({ type: "pot.invite" } as NotificationEntry["target"])),
+    ).toBeNull()
+    expect(
+      notificationRoute(entry({ type: "group.activity" } as NotificationEntry["target"])),
+    ).toBeNull()
   })
 
   it("opens the migration dialog, in place, for funds left on an old version", () => {
@@ -125,7 +147,9 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
       to: "/claim/alice",
     })
-    expect(notificationRoute(entry({ type: "registration.pending" } as NotificationEntry["target"]))).toBeNull()
+    expect(
+      notificationRoute(entry({ type: "registration.pending" } as NotificationEntry["target"])),
+    ).toBeNull()
   })
 
   it("opens Home and the link's review for a registration a payment link funds", () => {
@@ -162,7 +186,7 @@ describe("notification target -> activity detail", () => {
   })
 
   it("opens a Savings move's burn in the Savings detail its row opens, and a fresh leg as its group", () => {
-    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record }) as never
+    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record } as never)
     expect(
       bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
     ).toEqual({ kind: "savings", id: "m1" })
@@ -204,7 +228,7 @@ describe("savingsMoveExitOffer", () => {
         phaseEnteredAt: 0,
         skyMove: sky,
         ...extra,
-      }) as never
+      } as never)
     const move = (direction: "in" | "out", extra: object = {}) =>
       ({
         direction,
@@ -212,7 +236,7 @@ describe("savingsMoveExitOffer", () => {
         escrow: "0x00000000000000000000000000000000000000ee",
         nonce: sky.nonce,
         ...extra,
-      }) as never
+      } as never)
     for (const direction of ["in", "out"] as const)
       expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
         "finalize",

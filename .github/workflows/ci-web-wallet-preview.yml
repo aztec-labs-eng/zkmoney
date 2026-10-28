@@ -205,6 +205,8 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
+          # Previews always show flagged features; production builds decide per release.
+          VITE_ENABLE_SPLIT_LINKS: "true"
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"

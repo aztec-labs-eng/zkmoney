@@ -24,6 +24,7 @@ import { useWithdrawableSources } from "../migration/oldVersionWithdraw"
 import {
   recoveredTo,
   savingsMoveDestination,
+  savingsMoveDestinationLabel,
   savingsMoveFigure,
   savingsMoveStatus,
 } from "./SavingsMoveRow"
@@ -40,7 +41,7 @@ function moveStatus(
   if (status === "Recovered") return { label: "Recovered", badge: "cancelled" }
   if (status === "Needs recovery") return { label: "Didn't finish", badge: "failed" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
-  return { label: savingsMoveLabel(move.direction), badge: "pending" }
+  return { label: savingsMoveLabel(move.direction, !!move.pot), badge: "pending" }
 }
 
 /** The burn's error names the active-tab takeover: another tab became the wallet before the send. */
@@ -81,6 +82,7 @@ export function SavingsMoveDetailModal({
   eta,
   onCheckAgain,
   exit,
+  onViewPot,
   onWithdraw,
   onClose,
 }: {
@@ -94,6 +96,8 @@ export function SavingsMoveDetailModal({
   onCheckAgain?: () => void
   /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
+  /** Set on an add to a pot this browser holds. */
+  onViewPot?: () => void
   /** Opens Withdraw, for a move an old version closed before it finished. */
   onWithdraw?: () => void
   onClose: () => void
@@ -101,7 +105,7 @@ export function SavingsMoveDetailModal({
   const config = getConfig()
   const into = move.direction === "in"
   const from = into ? "Main Account" : "Savings"
-  const to = into ? "Savings" : "Main Account"
+  const to = savingsMoveDestinationLabel(move, burn)
   const status = moveStatus(move, burn)
   const value = move.value ? usdAtomicFloor(BigInt(move.value)) : undefined
   const net = move.net ? usdAtomicFloor(BigInt(move.net)) : undefined
@@ -235,6 +239,9 @@ export function SavingsMoveDetailModal({
         <PrimaryGradientButton title="Check again" onClick={onCheckAgain} />
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {onViewPot && (
+        <PrimaryGradientButton title="View pot" buttonStyle="dark" onClick={onViewPot} />
+      )}
       {stranded && withdrawable && <PrimaryGradientButton title="Withdraw" onClick={onWithdraw} />}
     </Modal>
   )

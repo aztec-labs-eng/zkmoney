@@ -85,6 +85,7 @@ import {
   type OxideAccountBinding,
   type PrfSlot,
   type RecoverPasskeyResult,
+  type SigningOrigin,
 } from "@obsidion/sdk"
 import {
   getOxideTuple,
@@ -905,6 +906,8 @@ async function registrationSessionDeps(
     ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config)),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
+    // The signup's own tap.
+    origin: "tap",
     credentialId: await requireCredentialId(),
     pendingStore: getPendingStore(),
     onStage,
@@ -1206,12 +1209,13 @@ export async function claimTag(
 /**
  * What rebuilding a registration's broadcast needs: re-derive the SIPA, re-request the claim,
  * re-sign the consent. The bootstrap key gates `/domain/sign` directly, so this arms on any
- * deployment with an unlocked wallet.
+ * deployment with an unlocked wallet. A consent the installed passkey must sign needs `origin` "tap".
  */
 export async function buildRetrySignDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  origin: SigningOrigin,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -1219,6 +1223,7 @@ export async function buildRetrySignDeps(
     accountService: accountServiceFor(config, keys, handle),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
+    origin,
     credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({

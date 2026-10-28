@@ -29,6 +29,7 @@ import {
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
+import { potSources, watchPotActivity } from "../features/notifications/potNotifications"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -80,7 +81,12 @@ function views(
   })
   const identity = walletIdentity()
   const base = feedBase(requests, withdrawals, observer)
-  const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
+  const sources = notificationSources(
+    base,
+    bellRows(activity, notifications, reads.open),
+    identity,
+    potSources(requests.view, requests.loaded, identity),
+  )
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -115,6 +121,7 @@ function build(account: Account, database: Database) {
       account.id ? sipaProcessingObserver() : undefined,
     )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
+    if (account.id) stops.push(watchPotActivity(notifications))
     if (account.id) {
       const contacts = ContactStorage.get(webStorage, contactsWriteLock)
       // The payer of each paid request becomes a full contact.

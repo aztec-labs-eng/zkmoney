@@ -23,6 +23,7 @@ const STATUS_VIEW: Record<
   { label: string; icon: string; color: string }
 > = {
   pending: { label: "Unpaid", icon: "clock", color: "#eed04e" },
+  accepted: { label: "Joined", icon: "check", color: "#2ecc71" },
   fulfilled: { label: "Completed", icon: "check", color: "#2ecc71" },
   declined: { label: "Declined", icon: "x", color: "#fe708b" },
   cancelled: { label: "Cancelled", icon: "x", color: "#fe708b" },

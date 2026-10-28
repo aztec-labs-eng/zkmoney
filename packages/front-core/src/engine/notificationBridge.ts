@@ -35,6 +35,7 @@ import {
   type SIPASweep,
 } from "../core/services/deposits/SIPADepositStore"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
+import type { PotTarget } from "./notificationPots"
 import type { Loaded } from "./recordSource"
 
 /** Withdrawal phases a live row reports. */
@@ -88,7 +89,7 @@ export interface BridgeEntry {
   severity: "info" | "success" | "error"
   icon: string
   pending: boolean
-  target: BridgeTarget | { type: "upgrade.run"; run: string }
+  target: BridgeTarget | PotTarget | { type: "upgrade.run"; run: string }
   settledAt?: number
   seenWith?: string
 }
@@ -253,7 +254,10 @@ function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   }:${outcome}`
 }
 
-function targetOf(item: BridgeActivityItem): BridgeTarget {
+/** A pot's deposit opens the pot; any other bridge row opens its own detail. */
+function targetOf(item: BridgeActivityItem): BridgeTarget | PotTarget {
+  if (item.kind === "bridge.sipaDeposit" && item.record.intent === "pot" && item.record.potFragment)
+    return { type: "pot.activity", fragment: item.record.potFragment }
   return item.kind === "bridge.withdrawal"
     ? {
         type: "bridge.txDetail",

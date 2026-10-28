@@ -7,8 +7,12 @@
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  AccountServiceClient,
+  loadOxideManifestTuple,
+  resolvePublishedPotKey,
   resolveTagViaRegistry as resolveViaFrontCore,
   TagValidationError,
+  type PublishedPotKey,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 
@@ -83,4 +87,32 @@ export async function verifyTag(
     if (e instanceof TagValidationError) return null
     throw e
   }
+}
+
+/**
+ * Each tag's published pot key, seated at its Registry address, over one fresh manifest. Never
+ * rejects: a tag that fails to resolve or verify is simply absent.
+ */
+export async function publishedPotKeys(tags: string[]): Promise<Record<string, PublishedPotKey>> {
+  if (tags.length === 0 || (import.meta.env.DEV && isDemoMode())) return {}
+  const config = getConfig()
+  const found: Record<string, PublishedPotKey> = {}
+  try {
+    const tuple = await loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
+    const directory = new AccountServiceClient(config.accountServiceUrl, { readOnly: true })
+    const deps = {
+      resolveTag: (tag: string) => resolveViaFrontCore(tag, resolutionOpts(config, tuple)),
+      fetchRecord: (bootstrap: string) => directory.potKey(bootstrap),
+      chainId: config.l1ChainId,
+    }
+    await Promise.all(
+      tags.map(async (tag) => {
+        const key = await resolvePublishedPotKey(tag, deps).catch(() => null)
+        if (key) found[tag] = key
+      }),
+    )
+  } catch {
+    // No manifest: nobody resolves.
+  }
+  return found
 }

@@ -39,6 +39,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
   })
 
+  it("gates split links behind VITE_ENABLE_SPLIT_LINKS, default off", () => {
+    expect(loadConfig({}).splitLinksEnabled).toBe(false)
+    expect(loadConfig({ VITE_ENABLE_SPLIT_LINKS: "false" }).splitLinksEnabled).toBe(false)
+    expect(loadConfig({ VITE_ENABLE_SPLIT_LINKS: "true" }).splitLinksEnabled).toBe(true)
+  })
+
   it("takes no endpoint from the page URL", () => {
     // Settings storage and the build are the only sources; a link can name none.
     const evil = "https://evil.example"

@@ -45,9 +45,11 @@ import {
   readClaimFpcAllowance,
   UnknownRailError,
   ClaimBatchFullError,
+  NeedsUserTap,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SigningOrigin,
   type RegisteredTeeSigner,
   type TokenService,
   type WithdrawalOptions,
@@ -62,6 +64,8 @@ import {
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  dollars,
+  money,
   parseEscrowAmount,
   PaylinkWindowClosedError,
   toFailure,
@@ -120,7 +124,6 @@ import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -204,6 +207,13 @@ interface PendingDeposit {
   messageSecret: string
 }
 
+/** Fragment paylinkType → UI flavor. A pot has its own screen and never rides the claim path. */
+export function flavorOf(paylinkType: string): LinkFlavor {
+  if (paylinkType === DEFAULT_CONTRACTS.paylinkEmail) return "email"
+  if (paylinkType === DEFAULT_CONTRACTS.paylinkSplit) return "split"
+  return "direct"
+}
+
 function service(deps: SponsoredPaylinkDeps): PaylinkService {
   return new PaylinkService(
     deps.wallet,
@@ -240,7 +250,7 @@ export function hasPendingDeposits(): boolean {
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
-async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
+export async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
   const pending = readPendingDeposits()
   if (pending.length === 0) return
   const token = await deps.tokenService.getTokenContract()
@@ -311,9 +321,9 @@ export async function startPaylinkRow(
   return { operationId }
 }
 
-/** The operation's one-line name, e.g. "$25 paylink". */
-function linkSummary(amount: string | number | null | undefined): string {
-  return amount == null ? "Paylink" : `$${amount} paylink`
+/** The operation's one-line name, e.g. "$25 paylink". `figure` is a `money` label. */
+function linkSummary(figure: string | null | undefined): string {
+  return figure == null ? "Paylink" : `${figure} paylink`
 }
 
 /** The row's `onTxHash`: the hash is saved before the node takes the tx, so a reload finds it. */
@@ -373,8 +383,8 @@ export async function failPaylinkRow(operationId: string, error: unknown): Promi
   const fail = async () => {
     await activity.ready
     await db.write(async (w) => {
-      // A closed passkey prompt before submit sent nothing: the row goes.
-      if (isPasskeyCancelled(error) && !(await activity.get(operationId, w))?.txHash) {
+      // A cancelled flow before submit sent nothing: the row goes.
+      if (isFlowCancelled(error) && !(await activity.get(operationId, w))?.txHash) {
         await activity.remove(operationId, w)
         return
       }
@@ -652,7 +662,7 @@ export function createSponsoredLink(
     return Promise.reject(new EmailPaylinkUnsupportedError())
   }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
+  const summary = linkSummary(money(parseEscrowAmount(amountDisplay, decimals).atomic, decimals))
   return runOperation(
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
@@ -835,6 +845,8 @@ export interface ClaimSponsoredLinkOptions {
   fundRegistration?: boolean
   /** {@link CLAIM_BATCHES_REGISTRATION_BROADCAST} for this claim. */
   batchRegistrationBroadcast?: boolean
+  /** "background" for Home's own try: one that needs the passkey stops with `NeedsUserTap`. */
+  origin?: SigningOrigin
 }
 
 /** Resolves to the claim tx hash. */
@@ -850,6 +862,9 @@ async function claimSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
+  if (params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit) {
+    throw new Error("a pot is not claimable — open the pot instead")
+  }
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -868,7 +883,7 @@ async function claimSponsoredLinkFlow(
   )
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
+  op.describe(linkSummary(note && money(note.amount, decimals)))
   const { operationId } = await startPaylinkRow(
     deps,
     "paylink-claim",
@@ -887,7 +902,9 @@ async function claimSponsoredLinkFlow(
     )
     const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
     publish = slice?.unpublished
-      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
+      ? await prepare.within(
+          registrationPublish(deps, slice.unpublished, batched, opts?.origin ?? "tap"),
+        )
       : undefined
     // What follows sends, and is never cut short.
     prepare.clear()
@@ -900,6 +917,7 @@ async function claimSponsoredLinkFlow(
     const send = (broadcasts?: ContractFunctionInteraction[]) =>
       svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
+        origin: opts?.origin ?? "tap",
         // The claim's row and the burn riding it hold the hash, in one write, before the node
         // takes it.
         onTxHash: async (hash) => {
@@ -1146,6 +1164,7 @@ async function registrationPublish(
   deps: SponsoredPaylinkDeps,
   record: PendingRegistrationRecord,
   batched: boolean,
+  origin: SigningOrigin,
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
@@ -1171,8 +1190,9 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record)
+    built = await registrationBroadcastPayload(deps.wallet, config, record, origin)
   } catch (err) {
+    if (err instanceof NeedsUserTap) throw err
     throw new RegistrationFundingError(
       "unpublished",
       `the registration's deposit address cannot be published yet: ${
@@ -1474,7 +1494,7 @@ async function claimLinkToL1Flow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
-  op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
+  op.describe(`${money(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   await owePaylinkClaim(webStorage, paylinkId, {
     rollupAddress: deps.rollupAddress,
@@ -1637,7 +1657,7 @@ async function recoverSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
-  op.describe(linkSummary(rowAmount))
+  op.describe(linkSummary(rowAmount == null ? null : dollars(rowAmount)))
   const { operationId } = await startPaylinkRow(
     deps,
     "paylink-refund",
@@ -1709,8 +1729,7 @@ function linkShape(
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
-  const flavor: LinkFlavor =
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  const flavor = flavorOf(params.paylinkType)
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
   const config = getConfig()
   const link = linkShape(fragment, undefined, tokenDecimalsForNetwork(config.network), flavor)

@@ -595,6 +595,12 @@ describe("unsweepableCopy", () => {
     expect(small).toContain("deposit fee (0.25 USDC)")
   })
 
+  it("rounds a fee between cents up, so topping up past it clears the fee", () => {
+    const text = copy({ amount: "0.2", fee: "351200000000000000" })
+    expect(text).toContain("deposit fee (0.36 DAI)")
+    expect(text).toContain("holds more than 0.36 DAI in total")
+  })
+
   it("claims no cause it cannot prove between the fee and the cap", () => {
     const text = copy({ amount: "95", fee: ONE_DAI })
     expect(text).toContain("can't be moved into your private balance")

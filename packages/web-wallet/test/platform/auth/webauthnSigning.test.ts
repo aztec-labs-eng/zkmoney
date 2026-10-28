@@ -2,6 +2,7 @@
 import { provingProgress } from "@obsidion/proving-progress"
 import type { PasskeyCeremony } from "@obsidion/passkey-web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NeedsUserTap } from "@obsidion/sdk"
 import {
   SignerKeyMismatchError,
   type SigningSteering,
@@ -59,6 +60,23 @@ describe("makeWebauthnSignFn", () => {
     await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
     events.stop()
     expect(events.seen).toEqual(["start", "end:failed"])
+  })
+
+  it("a hidden page asks for no passkey: it waits for the user's tap", async () => {
+    const ceremony = new FakePasskeyCeremony()
+    const created = await ceremony.create(createRequest)
+    const assert = vi.spyOn(ceremony, "assert")
+    const sign = makeWebauthnSignFn(ceremony, "localhost", created.credentialId, created.pubkey)
+    vi.stubGlobal("document", { visibilityState: "hidden" })
+    try {
+      const events = signingEvents()
+      await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(NeedsUserTap)
+      events.stop()
+      expect(assert).not.toHaveBeenCalled()
+      expect(events.seen).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

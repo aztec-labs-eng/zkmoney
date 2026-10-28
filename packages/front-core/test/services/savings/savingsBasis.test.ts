@@ -74,6 +74,17 @@ describe("savingsLedger", () => {
     expect(savingsEarned(ledger, 100n * ONE, held)).toBe(-7n * ONE)
   })
 
+  it("leaves an add to a pot out: its shares are the pot's, not this account's", () => {
+    const own = landed(107n * ONE)
+    const toPot = {
+      ...landed(50n * ONE),
+      pot: { address: "0xpot", memberIndex: 1, arrivalSalt: "0x03" },
+    }
+    const ledger = savingsLedger([own, toPot], burns())
+    expect(ledger).toMatchObject({ basis: 107n * ONE, counted: 1, excluded: [] })
+    expect(savingsEarned(ledger, 110n * ONE, sharesFor(107n * ONE))).toBe(3n * ONE)
+  })
+
   it("a full move out leaves nothing to earn on: zero, whatever the moves earned before", () => {
     const first = landed(107n * ONE)
     const { out, burn } = left(sharesFor(107n * ONE), "done", 110n * ONE)

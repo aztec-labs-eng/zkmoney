@@ -27,6 +27,10 @@ export type ChatRole =
   | "request-in"
   | "request-paid"
   | "request-declined"
+  /** A pot or group invite the contact joined (creator side). */
+  | "request-accepted-out"
+  /** A pot or group invite the user joined (member side). */
+  | "request-accepted-in"
 
 export interface ChatContact {
   tag: string
@@ -190,8 +194,8 @@ function l2Items(feed: Feed, addresses: ReadonlySet<string | undefined>): ChatIt
 
 /**
  * Requests exchanged with the contact: open ones until they expire, a paid incoming one as paid, a
- * declined outgoing one as declined. A paid outgoing one stands in for its receive only where the
- * chat does not show that receive.
+ * declined outgoing one as declined, a joined pot or group invite as joined on both sides. A paid
+ * outgoing one stands in for its receive only where the chat does not show that receive.
  */
 function requestItems(
   requests: readonly PaymentRequest[],
@@ -221,6 +225,9 @@ function requestItems(
       if (!out) return bubble("request-paid", "")
       const hash = lower(request.fulfillmentTxHash)
       return hash && shownHashes.has(hash) ? [] : bubble("received-confirmed", "+")
+    }
+    if (request.status === "accepted") {
+      return bubble(out ? "request-accepted-out" : "request-accepted-in", "")
     }
     return out && request.status === "declined" ? bubble("request-declined", "") : []
   })

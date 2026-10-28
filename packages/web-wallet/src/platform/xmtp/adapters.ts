@@ -5,20 +5,47 @@
  * chain-native (the `transferScan` task), not an XMTP port.
  */
 
+import type { ObsidionWallet } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  GroupLedgerIngest,
   approvedContactTags,
   contactRowFromEntry,
   incomingRequestToRow,
+  PotJoinIngest,
+  PotSavingsIngest,
+  PotSignatureIngest,
   isPaymentContactEntry,
+  parsePotLinkRequestId,
   type Contact,
   type ContactsByL2,
+  type GroupLedgerStore,
   type IncomingRequestInput,
+  type LinkJoinInput,
+  type OwnInboxResolver,
+  type PotJoinStore,
+  type PotSignatureStore,
+  type PotTicketStore,
+  type PotTicketVerifier,
   type RequestSenderPolicy,
   type Requests,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
+import { attachOwnPot, createGroupPotPayoutResolver } from "../../features/group/groupPot"
+import { createGroupRosterResolver, rememberOwnGroupMessage } from "../../features/group/groupSync"
+import { loadWalletIdentity, type WalletIdentity } from "../../features/identity/walletIdentity"
+import type { DraftStorage } from "../../features/paylink/linkRecords"
+import { potDraftStartedAt } from "../../features/paylink/potDraft"
+import {
+  createPotJoinVerifier,
+  createPotRosterResolver,
+  createPotSenderBindingResolver,
+  createPotSignatureVerifier,
+} from "../../features/paylink/potRoster"
+import { accountLocalStorage } from "../storage/accountLocalStorage"
+import { replayParkedRequests } from "./xmtpLifecycle"
 
 /**
  * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
@@ -102,12 +129,157 @@ export function createRequestSenderPolicy(
   }
 }
 
-/** Receiver writes over the requests store, via the shared row mapping. */
-export function createRequestStoreWrites(store: Requests): RequestStoreWrites {
+/** This account's inbox and identity, so what it sent from another device is told apart. */
+export function createOwnInboxResolver(
+  client: { readonly inboxId: string | null },
+  identity: () => WalletIdentity | null = loadWalletIdentity,
+): OwnInboxResolver {
   return {
+    async resolveOwnInbox() {
+      const inboxId = client.inboxId
+      const me = identity()
+      if (!inboxId || !me?.handle) return null
+      return { inboxId, tag: me.handle, l2Address: me.address }
+    },
+  }
+}
+
+/**
+ * Receiver writes over the requests store, via the shared row mapping. This wallet's
+ * own group invites, roster announcements and pot shares from another device rebuild the group or
+ * the pot here; what they unblock is re-run from the parked messages.
+ */
+export function createRequestStoreWrites(
+  store: Requests,
+  groupIndex: DraftStorage = accountLocalStorage,
+  replay: () => Promise<number> = replayParkedRequests,
+): RequestStoreWrites {
+  return {
+    recordOwnRequest: async (input: IncomingRequestInput) => {
+      const draftId = parsePotLinkRequestId(input.requestId)
+      const result =
+        input.potKind === "group"
+          ? await rememberOwnGroupMessage(groupIndex, store, input)
+          : input.link && draftId
+          ? attachOwnPot(input.link, groupIndex, potDraftStartedAt(draftId))
+          : null
+      if (result?.inserted) void replay()
+      return result
+    },
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
     decline: (requestId) => store.decline(requestId),
+    accept: (requestId, patch) => store.accept(requestId, patch),
+    replaceGroupLink: (requestId, requesterTag, link) =>
+      store.replaceGroupLink(requestId, requesterTag, link),
+    // An invite-link joiner: the creator's draft lists this row like a contact invite that has
+    // already been accepted.
+    addLinkJoin: (input: LinkJoinInput) =>
+      store.addIfAbsent({
+        id: input.requestId,
+        contactTag: input.joinerTag,
+        amount: 0,
+        asset: WALLET_TOKEN_SYMBOL,
+        direction: "outgoing",
+        status: "accepted",
+        createdAt: Date.now(),
+        kind: "contact",
+        amountAtomic: "0",
+        invite: "split-pot",
+        networkId: input.networkId,
+        signingPubkey: input.signingPubkey,
+        joinerL2Address: input.joinerL2Address,
+        potKind: input.potKind,
+      }),
   }
+}
+
+/** Verified `pot-signature` ingestion over the local link index, the live node, and the Registry. */
+export function createPotSignatureIngest(
+  store: PotSignatureStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotSignatureIngest {
+  return new PotSignatureIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    createPotSignatureVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    logger,
+  )
+}
+
+/** Payout tickets checked against the slot's pot key and the profile's Sky deployment, loaded on use. */
+function createLazyPotTicketVerifier(
+  getWallet: () => ObsidionWallet | undefined,
+): PotTicketVerifier {
+  return {
+    verify: async (input) =>
+      (await import("../../features/paylink/potSavingsSync"))
+        .createPotTicketVerifier(getWallet)
+        .verify(input),
+  }
+}
+
+/** Verified `pot-join` ingestion over the local link index, the live node, and the Registry. */
+export function createPotJoinIngest(
+  store: PotJoinStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotJoinIngest {
+  const tickets = createLazyPotTicketVerifier(getWallet)
+  return new PotJoinIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    { ...createPotJoinVerifier(getWallet), verifyTicket: (input) => tickets.verify(input) },
+    createPotSenderBindingResolver(),
+    logger,
+  )
+}
+
+/**
+ * Verified payout tickets for pots that save, over the local link index and the Registry, and the
+ * payments pots make to this account by its tag.
+ */
+export function createPotSavingsIngest(
+  store: PotTicketStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotSavingsIngest {
+  return new PotSavingsIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    createLazyPotTicketVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    {
+      paid: async (content) =>
+        (await import("../../features/paylink/potSavingsSync")).recordPotPaid(content),
+    },
+    logger,
+  )
+}
+
+/**
+ * Verified group-ledger ingestion over the local group index and the Registry. The roster is what
+ * this browser has been told the group is; an entry from anyone outside it, or one whose signature
+ * does not check out against the roster's key, is dropped on its own. An edge a pot payout settled
+ * is checked against the group's approved pot payouts.
+ */
+export function createGroupLedgerIngest(
+  store: GroupLedgerStore,
+  groupIndex: DraftStorage,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): GroupLedgerIngest {
+  return new GroupLedgerIngest(
+    store,
+    createGroupRosterResolver(groupIndex),
+    createPotSenderBindingResolver(),
+    logger,
+    undefined,
+    createGroupPotPayoutResolver(),
+  )
 }

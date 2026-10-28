@@ -1,0 +1,66 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/",
+  "fixtureTime": "2026-09-02T01:30:00.000Z",
+  "ready": {
+    "role": "button",
+    "name": "Notifications",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close notifications",
+      "exact": true
+    },
+    {
+      "action": "goto",
+      "path": "/pots"
+    },
+    {
+      "action": "waitFor",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "placeholder": "Message the group"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Approve",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "@ada added $300 to Flights",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "GroupHomePhone.png",
+      "state": "Group home: tab, pot card and the feed"
+    }
+  ]
+}

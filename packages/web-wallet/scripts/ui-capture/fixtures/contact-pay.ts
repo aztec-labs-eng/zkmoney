@@ -1,5 +1,5 @@
 import * as actual from "../../../src/features/contacts/contactPay"
-import { ContactStorage } from "@obsidion/front-core"
+import { ContactStorage, dollars } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { session } from "../../../src/platform/session"
 import { fixtureState, inOperation, operation } from "./control"
@@ -14,6 +14,19 @@ export const requestFromContact: typeof actual.requestFromContact = async (deps,
     kind: "contact", amount: Number(args.amountDisplay), amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
     asset: "DAI", createdAt: Date.now(), note: args.note, tokenAddress: TOKEN_INFO.address, tokenDecimals: 18, networkId: ROLLUP,
   })
+}
+/** A settle-up payment: the same simulated send, without a request row. */
+export const sendToContact: typeof actual.sendToContact = (deps, args, onStage) => {
+  if (!fixtureState()) return actual.sendToContact(deps, args, onStage)
+  return inOperation(
+    "send",
+    `${dollars(Number(args.amountDisplay))} to @${args.tag}`,
+    async () => {
+      await operation("send", undefined, true)
+      return { txHash: TX_HASH }
+    },
+    (r) => r.txHash,
+  )
 }
 export const runContactPay: typeof actual.runContactPay = async (args, onStage) => {
   if (!fixtureState()) return actual.runContactPay(args, onStage)

@@ -81,6 +81,23 @@ describe("settleSavingsMove", () => {
     expect(claims.main).not.toHaveBeenCalled()
   })
 
+  it("parks a move into a pot for the pot, under the member's arrival salt", async () => {
+    const { settleDeps, claims } = deps()
+    const pot = {
+      address: `0x${"0".repeat(62)}77`,
+      memberIndex: 1,
+      arrivalSalt: new Fr(9n).toString(),
+    }
+    const { move: settled } = await settleSavingsMove(move("in", { pot }), settleDeps)
+    expect(settled.deposit?.claimed).toBe(true)
+    expect(claims.savings).toHaveBeenCalledWith({
+      inboxIndex: 12n,
+      amount: 34n,
+      recipient: AztecAddress.fromStringUnsafe(pot.address),
+      sharedSecretSalt: new Fr(9n),
+    })
+  })
+
   it("lands a move out on Main", async () => {
     const { settleDeps, claims, getContractEvents } = deps()
     await settleSavingsMove(move("out"), settleDeps)

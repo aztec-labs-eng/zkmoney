@@ -1,6 +1,8 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
+import type { SplitPayoutMode } from "@obsidion/core/types"
 import { ContractName } from "@obsidion/contracts"
 import { CommitmentInput, ClaimInput, PaylinkWindow } from "../../types.js"
 import { packPaylinkData, paylinkSenderHash, type RawPaylinkNote } from "../../escrow/paylinkNoteData.js"
@@ -19,6 +21,12 @@ export interface PaylinkConstructorArgs {
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.
   sender?: AztecAddress
+  // Split flavor: the padded member roster and its shape. `expires_at` rides in
+  // `until_claimable`; `amount` is the creator's optional seed contribution.
+  members?: AztecAddress[]
+  threshold?: number
+  signerPubkeys?: Point[]
+  mode?: SplitPayoutMode
   // The funding transfer's `Transfer.meta`, already encoded. Built once by PaylinkService so the
   // sender's pull authwit hashes exactly the fields `deposit` passes to the token.
   meta: FieldLike[]

@@ -19,13 +19,17 @@ contract on L2.
 
 ## 1. Flavours
 
-There are **two**. Both share the same shape and lifecycle; they differ only in how the recipient
-proves they are allowed to claim.
+There are **four**. Direct and email share the same single-note escrow shape and lifecycle,
+differing only in how the recipient proves they are allowed to claim. Split generalizes the escrow
+to a shared pot with a fixed member roster and threshold-signed payouts
+([split-links.md](split-links.md)); group keeps the same roster shape but drops the pot note and the
+expiry, so the balance is long-running and payouts repeat ([groups.md](groups.md)).
 
 | Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
 | --------------- | --------------- | -------------- | ---------------------------------- | ----------------------- |
 | `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
 | `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
+| `paylinkSplit`  | `PaylinkSplit`  | member roster  | threshold of member signatures     | no                      |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
@@ -175,6 +179,9 @@ The URL fragment names the escrow; everything else is read from chain. There is 
     the creator must tag the funding tx and a claimer needs this point to find the note. Once the
     token pins the sender's copy to `from`, the escrow can tag its own note again and the key
     drops out with no format change.
+  - A roster flavor (split) adds `members` (key `9`), `signerPubkeys` (`10`), `memberTags` (`11`) and
+    `name` (`12`): the config note commits only a hash over roster and pubkeys, so the link is
+    their sole carrier; tags and name are unauthenticated display hints. See `split-links.md`.
 - **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
   initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
   window and, for an email link, the commitment; the funding transfer's created lane gives the lock
@@ -182,7 +189,7 @@ The URL fragment names the escrow; everything else is read from chain. There is 
   shown because it carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
-- **Fail-closed decode** — a hard ≤256-byte cap is enforced before CBOR decode; malformed,
+- **Fail-closed decode** — a hard ≤256-byte cap (≤2560 for a roster flavor, sized for a 10-member split) is enforced before CBOR decode; malformed,
   oversized, or out-of-range input throws a single opaque error.
 
 ```

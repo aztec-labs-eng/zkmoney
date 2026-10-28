@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { dollars, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -17,17 +17,26 @@ import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
 import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
+import { rememberLink } from "./linkRecords"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import { SplitLinkScreen } from "./SplitLinkScreen"
+import {
+  decodeLink,
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+  type ViewLinkDeps,
+} from "./sponsoredPaylink"
 import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 import { useShortLinkLookup } from "../shortLinks"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
  * link, so everything past this point reads the full fragment.
+ * A pot is a shared balance plus signing rather than a claim, so it has its own screen.
  */
 export function LinkViewScreen() {
   const location = useLocation()
@@ -36,6 +45,16 @@ export function LinkViewScreen() {
     const decoded = decodeLinkFragment(fragment)
     return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
   }, [fragment])
+  // Route by the fragment's pinned flavor int — cheap and decode-tolerant: a malformed fragment
+  // falls through to the normal decode-error path.
+  const isPot = useMemo(() => {
+    try {
+      return decodeLink(fragment).flavor === "split"
+    } catch {
+      return false
+    }
+  }, [fragment])
+  if (isPot) return <SplitLinkScreen fragment={fragment} />
   return short ? <ShortLinkView seed={short} /> : <FullLinkView fragment={fragment} />
 }
 
@@ -103,6 +122,17 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
   const [visitor] = useState(() => !loadOnboardedIdentity())
   const handoff = !visitor && decoded !== null
+
+  // A link this browser has opened belongs on the Groups and pots surface, claimed here or not.
+  useEffect(() => {
+    if (!decoded) return
+    rememberLink(accountLocalStorage, {
+      fragment,
+      flavor: decoded.flavor,
+      role: "opened",
+      detail: decoded.amount ? dollars(Number(decoded.amount)) : "",
+    })
+  }, [decoded, fragment])
 
   useEffect(() => {
     if (!handoff) return

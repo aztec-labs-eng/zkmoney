@@ -1,9 +1,13 @@
+// @vitest-environment node
 /**
  * The web registry-resolution binder's manifest freshness contract: debounced type-ahead
  * resolutions share ONE manifest fetch via the process tuple cache, while the commit path
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { deriveBootstrapKey, signPotKeyRecord } from "@obsidion/front-core"
+import { namehash } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
@@ -13,6 +17,7 @@ const BOOTSTRAP = "0x00000000000000000000000000000000000000bb"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
 const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
+const POT_KEY_URL = "http://profile-account.test/domain/pot-key/"
 
 // Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
@@ -23,6 +28,14 @@ const state = vi.hoisted(() => ({
   retiredRollupVersion: undefined as string | undefined,
   manifestDown: false,
   manifestFetches: 0,
+  /** nameHash → account, for tags that resolve to their own account. */
+  owners: {} as Record<string, string>,
+  /** account → bootstrap owner. */
+  bootstraps: {} as Record<string, string>,
+  /** A nameHash whose read fails. */
+  failingName: "",
+  /** bootstrap → published pot-key record. */
+  potKeys: {} as Record<string, unknown>,
 }))
 
 vi.mock("viem", async (importOriginal) => {
@@ -30,8 +43,20 @@ vi.mock("viem", async (importOriginal) => {
   return {
     ...actual,
     createPublicClient: () => ({
-      readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === "ownerOf") return state.account
+      readContract: async ({
+        functionName,
+        address,
+        args,
+      }: {
+        functionName: string
+        address: string
+        args?: unknown[]
+      }) => {
+        if (functionName === "ownerOf") {
+          const nameHash = String(args?.[0])
+          if (nameHash === state.failingName) throw new Error("rpc down")
+          return state.owners[nameHash] ?? state.account
+        }
         if (functionName === "hasUserRecord") return state.account !== ZERO
         if (functionName === "getUserRecord")
           return {
@@ -41,7 +66,7 @@ vi.mock("viem", async (importOriginal) => {
             publicKey: { x: 1n, y: 2n },
             resolverOperator: state.account,
           }
-        if (functionName === "bootstrapOwner") return BOOTSTRAP
+        if (functionName === "bootstrapOwner") return state.bootstraps[address] ?? BOOTSTRAP
         throw new Error(`unexpected read: ${functionName}`)
       },
     }),
@@ -49,6 +74,13 @@ vi.mock("viem", async (importOriginal) => {
 })
 
 vi.stubGlobal("fetch", async (url: string) => {
+  if (url.startsWith(POT_KEY_URL)) {
+    const record = state.potKeys[url.slice(POT_KEY_URL.length)]
+    return new Response(JSON.stringify(record ?? { error: "not_found" }), {
+      status: record ? 200 : 404,
+      headers: { "Content-Type": "application/json" },
+    })
+  }
   if (url !== MANIFEST_URL) throw new Error(`unexpected fetch: ${url}`)
   state.manifestFetches++
   if (state.manifestDown) return { ok: false, status: 503, json: async () => ({}) }
@@ -162,6 +194,10 @@ beforeEach(() => {
   state.retiredRollupVersion = undefined
   state.manifestDown = false
   state.manifestFetches = 0
+  state.owners = {}
+  state.bootstraps = {}
+  state.failingName = ""
+  state.potKeys = {}
 })
 
 describe("web registry resolution binder", () => {
@@ -251,5 +287,30 @@ describe("web registry resolution binder", () => {
 
     state.account = ZERO
     expect(await binder.verifyTag("ghost")).toBeNull()
+  }, 30_000)
+})
+
+describe("published pot keys", () => {
+  it("reads one fresh manifest for every tag and drops a tag that fails", async () => {
+    const binder = await loadBinder()
+    const msk = new Fr(0x5eedn)
+    const record = await signPotKeyRecord(msk, 31337)
+    const bob = "0x00000000000000000000000000000000000000b0"
+    state.owners[namehash("bob.oxidestaging.eth")] = bob
+    state.bootstraps[bob] = deriveBootstrapKey(msk).address
+    state.potKeys[record.bootstrap] = record
+    state.failingName = namehash("carol.oxidestaging.eth")
+
+    // carol's read fails; dave resolves but published nothing.
+    expect(await binder.publishedPotKeys(["bob", "carol", "dave"])).toEqual({
+      bob: { l2Address: L2_ADDRESS, pubkey: record.pubkey },
+    })
+    expect(state.manifestFetches).toBe(1)
+  }, 30_000)
+
+  it("answers nothing, rather than failing, when the manifest is down", async () => {
+    const binder = await loadBinder()
+    state.manifestDown = true
+    expect(await binder.publishedPotKeys(["bob"])).toEqual({})
   }, 30_000)
 })

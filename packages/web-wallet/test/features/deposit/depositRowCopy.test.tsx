@@ -109,7 +109,7 @@ describe("copy over a two-row table", () => {
         />,
       )
     })
-    expect(container.textContent).toContain("2,499.9 USDC")
+    expect(container.textContent).toContain("2,499.90 USDC")
     expect(container.textContent).not.toContain("swapped")
     expect(container.textContent).not.toContain("DAI")
   })

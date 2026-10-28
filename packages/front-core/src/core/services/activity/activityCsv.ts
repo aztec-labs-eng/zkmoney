@@ -225,12 +225,14 @@ function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
 
 type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "request" | "deposit"
 
-const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
+/** A pot's deposit address pays the pot's escrow, never this account: no row. */
+const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType | null> = {
   "deposit": "Deposit",
   "request": "Payment request paid",
   "registration": "Name registration",
   "migration": "Upgrade in",
   "user-op": "Backup passkey added",
+  "pot": null,
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
@@ -476,6 +478,7 @@ function depositRows(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRo
           ? "request"
           : "deposit")
     ]
+  if (!type) return []
   const counterparty: Counterparty | undefined = record.fundingFromAddress
     ? { address: record.fundingFromAddress, network: "Ethereum" }
     : undefined

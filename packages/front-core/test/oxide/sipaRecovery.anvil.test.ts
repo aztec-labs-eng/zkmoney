@@ -190,6 +190,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
           hash,
           chainId: foundry.id,
           bootstrap,
+          origin: "tap",
           reader: {
             getCode: (address) => client.getCode({ address }),
             readAuthKeys: (address) => getAuthKeys(client, address),
@@ -284,6 +285,7 @@ it("recovers ETH and a token sent to an undeployed account deposit in one transa
         hash,
         chainId: foundry.id,
         bootstrap,
+        origin: "tap",
         reader: {
           getCode: (address) => client.getCode({ address }),
           readAuthKeys: (address) => getAuthKeys(client, address),

@@ -6,7 +6,15 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/sdk"
-import { TxInFlightError, type Activity, type PaylinkTransaction, type Transaction } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  selectFeed,
+  type Activity,
+  type FeedItem,
+  type PaylinkTransaction,
+  type Transaction,
+} from "@obsidion/front-core"
+import { txRowView } from "../../../src/ui/screens/activityView"
 import { activeAccount, closeSession, openSession } from "../../../src/platform/session"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
@@ -46,7 +54,7 @@ const deps = {
 /** The rows once every background write has landed. */
 async function savedRows() {
   await walletStorage.flush()
-  return (await store.all())
+  return await store.all()
 }
 
 let store: Activity
@@ -57,7 +65,6 @@ beforeEach(() => {
 afterEach(closeSession)
 
 describe("paylink activity rows", () => {
-
   it("create: pending synth row → success row with hash + link", async () => {
     const { operationId } = await startPaylinkRow(
       deps,
@@ -84,6 +91,68 @@ describe("paylink activity rows", () => {
     expect(row.txHash).toBe(TX_HASH)
     expect(row.paylink).toBe("https://wallet.example/link#frag")
     expect(row.untilClaimable).toBe(1234)
+  })
+
+  it("split flavor: a contribution reads as a pot with no claim lifecycle, a payout as a pot payout", async () => {
+    const { operationId: fundId } = await startPaylinkRow(
+      deps,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      usd(25),
+      { flavor: "split" },
+    )
+    await finishPaylinkRow(fundId, TX_HASH, {
+      payToEmailSecret: SECRET,
+      paylink: "https://wallet.example/link#pot",
+      untilClaimable: 1234,
+    })
+    const { operationId: claimId } = await startPaylinkRow(
+      deps,
+      "paylink-claim",
+      PaylinkActionEnum.CLAIM,
+      usd(40),
+      { flavor: "split" },
+    )
+    await finishPaylinkRow(claimId, `0x${"cd".repeat(32)}`)
+    const rows = (await savedRows()) as PaylinkTransaction[]
+    expect(rows.map((r) => r.flavor)).toEqual(["split", "split"])
+    const feed = selectFeed(
+      {
+        rows: { records: rows, loaded: true, failed: false },
+        requests: [],
+        deposits: { records: [], hydrated: true },
+        withdrawals: { records: [], hydrated: true },
+        upgrades: { items: [], recipients: new Set(), loaded: true },
+        moves: { records: [], hydrated: true },
+        oldVersionWithdrawals: [],
+        processing: new Map(),
+        refunding: new Set(),
+        catchingUp: false,
+        now: Date.now(),
+        pots: {
+          pots: [{ potAddress: "0xpot", fragment: "pot", name: "Ski trip", secret: SECRET }],
+          money: [],
+          started: [],
+          runReason: new Map(),
+          settled: new Map(),
+          loaded: true,
+        },
+      },
+      { contacts: { rows: [], hydrated: true, failed: false }, registrations: { records: [] } },
+    )
+    const views = feed.items.map((item) => txRowView(item as Extract<FeedItem, { kind: "tx" }>))
+    const fund = views.find((v) => v.counterparty === "Ski trip")!
+    expect(fund).toMatchObject({
+      line: "Added to pot",
+      pot: { name: "Ski trip", fragment: "pot" },
+      amount: "-$25.00",
+      avatarIcon: "person",
+    })
+    // A settled add has no claim lifecycle, so no "Unclaimed" pill.
+    expect(fund.paylinkStatus).toBeUndefined()
+    expect(fund.statusLabel).toBeUndefined()
+    const claim = views.find((v) => v.counterparty === "Pot")!
+    expect(claim).toMatchObject({ line: "Pot payout", amount: "+$40.00" })
   })
 
   it("create (email flavor): row carries flavor 'email' and the locked recipient", async () => {
@@ -157,7 +226,7 @@ describe("paylink activity rows", () => {
       )
       const refundHash = `0x${"ef".repeat(32)}`
       await finishPaylinkRow(backId, refundHash)
-        await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash, "cancel")
+      await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash, "cancel")
 
       const rows = (await savedRows()) as PaylinkTransaction[]
       const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
@@ -237,7 +306,7 @@ describe("paylink activity rows", () => {
         usd(5),
       )
       await failPaylinkRow(cancelled, new DOMException("Prompt closed", name))
-        expect((await savedRows()).map((row) => row.id)).toEqual([retained])
+      expect((await savedRows()).map((row) => row.id)).toEqual([retained])
     },
   )
 
@@ -249,11 +318,9 @@ describe("paylink activity rows", () => {
       usd(5),
     )
     await store.setHash(operationId, TX_HASH)
-    store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" }) as Transaction)
+    store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" } as Transaction))
     await failPaylinkRow(operationId, new DOMException("Aborted", "AbortError"))
-    expect((await savedRows())).toMatchObject([
-      { txHash: TX_HASH, paylink: "https://x/l#f" },
-    ])
+    expect(await savedRows()).toMatchObject([{ txHash: TX_HASH, paylink: "https://x/l#f" }])
   })
 
   // The tab closes after the refund reaches the node: no finish, no refunded flag, only the hash.

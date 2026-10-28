@@ -28,6 +28,7 @@ import {
   type ConnectPreview,
 } from "./connectReceive"
 import { verifyTag } from "./registryResolution"
+import { ownPotSigningPubkey } from "./ownPotKey"
 
 type ViewState =
   | { kind: "loading" }
@@ -99,6 +100,8 @@ export function ConnectReceiveScreen() {
       queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: loadWalletIdentity()?.handle,
+      // Best-effort: a locked wallet sends no key and the sharer falls back to an invite.
+      ownPotSigningPubkey: await ownPotSigningPubkey().catch(() => undefined),
     })
     setAdding(false)
     if (result.kind === "added") {

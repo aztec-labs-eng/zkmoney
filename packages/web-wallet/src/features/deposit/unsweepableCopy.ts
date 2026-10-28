@@ -10,8 +10,8 @@
  * without it the copy names no cause at that end. Refill cannot lift it, so that case says waiting
  * will not help and points to the published per-deposit limit instead.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { depositAmounts, isNativeEth, type SIPADepositRecord } from "@obsidion/front-core"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { depositAmounts, isNativeEth, money, type SIPADepositRecord } from "@obsidion/front-core"
 import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
 
 type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" | "messageSecret"> &
@@ -23,10 +23,11 @@ export function unsweepableCopy(
   txAmountCap?: bigint,
   decimals?: number,
 ): string {
-  const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record, decimals)
+  const { feeKnown, grossAtomic, feeAtomic } = depositAmounts(record, decimals)
   const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
-  // The fee is met by the token sent, scaled by its decimals alone.
-  const feeLabel = `${feeDisplay} ${symbol}`
+  // The fee is met by the token sent, scaled by its decimals alone. Rounded up, so holding more than
+  // the label always clears it.
+  const feeLabel = money(feeAtomic, decimals ?? DEFAULT_DECIMALS, { unit: symbol, round: "up" })
   // Only the forwarded amount meets the ceiling, so a known fee raises it by exactly that much;
   // without one the gross is the best stand-in the record offers.
   const forwarded = feeKnown ? grossAtomic - feeAtomic : grossAtomic

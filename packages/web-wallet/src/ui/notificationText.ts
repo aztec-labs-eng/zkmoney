@@ -25,6 +25,11 @@ import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
 import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
+import {
+  potActivityText,
+  potDepositCopy,
+  potNotificationText,
+} from "../features/notifications/potNotificationText"
 
 export interface NotificationText {
   title: string
@@ -63,6 +68,9 @@ const paylinkAmount = (tx: PaylinkTransaction | undefined) =>
 const savingsOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.skyMove : undefined
 
+const potDeposit = (item: BridgeActivityItem) =>
+  item.kind === "bridge.sipaDeposit" && item.record.intent === "pot"
+
 /**
  * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
  * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
@@ -88,7 +96,9 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const title = migration
     ? copy.bridge.upgrading
     : savings
-    ? savingsMoveLabel(savings.direction)
+    ? savingsMoveLabel(savings.direction, !!savings.pot)
+    : potDeposit(item)
+    ? potDepositCopy.live
     : withdrawal
     ? item.record.source === "paylink"
       ? copy.bridge.paylinkWithdrawalLive
@@ -120,8 +130,12 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
         : copy.bridge.upgradeFailed
       : savings
       ? done
-        ? savingsMoveLabel(savings.direction)
+        ? savingsMoveLabel(savings.direction, !!savings.pot)
         : copy.bridge.moveFailed
+      : potDeposit(item) && !recovered
+      ? done
+        ? potDepositCopy.complete
+        : potDepositCopy.failed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {
           what,
@@ -142,6 +156,8 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
     ? amount
     : item.kind === "bridge.withdrawal"
     ? fmt(copy.bridge.sentToEthereum, { amount })
+    : potDeposit(item)
+    ? fmt(potDepositCopy.arrived, { amount })
     : fmt(copy.bridge.arrived, { amount })
   return { title, description }
 }
@@ -204,6 +220,8 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
       }
     case "migrationRun":
       return { title: copy.migration.run, description: copy.migration[event.data.stop] }
+    case "potActivity":
+      return potActivityText(event.data)
   }
 }
 
@@ -277,5 +295,11 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
     }
     case "event":
       return eventText(about)
+    case "potInvite":
+    case "potCreated":
+    case "potMember":
+    case "potProposal":
+    case "group":
+      return potNotificationText(about)
   }
 }

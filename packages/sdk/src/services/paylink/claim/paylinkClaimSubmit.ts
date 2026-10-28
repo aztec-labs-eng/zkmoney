@@ -14,6 +14,9 @@ import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../../tee/tee
 import type { Operation } from "../../../oxide/index.js"
 import type { PlainWithdrawalContext, WithdrawOperation } from "../../../oxide/withdrawal/plainWithdrawal.js"
 import type { ClaimSubmitContext } from "../types.js"
+import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import type { DepositSpendMetadataResolver } from "../../../oxide/index.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 import { resolveFeePaymentMethod } from "../../helpers/feeResolution.js"
 
@@ -102,6 +105,10 @@ export async function preparePaylinkClaimSubmit(args: {
   teeUnsignedInteractions?: ContractFunctionInteraction[]
   /** The withdrawal the escrow call makes (`claim_to_l1`) and the deployment it settles on. */
   withdrawal?: { declared: WithdrawOperation; plainWithdrawal: PlainWithdrawalContext }
+  /** For an escrow spending deposits parked to it (a pot). */
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+  /** Another token than the context's, and the enclave that attests it (a pot's savings token). */
+  tokenOverride?: { tokenContract: Contract; teeSigner: RegisteredTeeSigner }
   options?: MethodOptions
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
@@ -127,8 +134,9 @@ export async function preparePaylinkClaimSubmit(args: {
   // Step 3. Token contract + TEE signer come from the router-prepared
   // `submitContext` — `tokenService.getTokenContract()` is async, so we
   // resolve it eagerly here.
-  const tokenContract = await submitContext.tokenService.getTokenContract()
-  const teeSigner = submitContext.teeSigner
+  const tokenContract =
+    args.tokenOverride?.tokenContract ?? (await submitContext.tokenService.getTokenContract())
+  const teeSigner = args.tokenOverride?.teeSigner ?? submitContext.teeSigner
 
   // Step 4-5. Compose initFn. buildTeeOperation assembles the
   // simulation-shape batch and returns the unsent `BatchCall` + send sidecar
@@ -165,6 +173,7 @@ export async function preparePaylinkClaimSubmit(args: {
         ],
         buildOperationCall,
         resolveSpendMetadata,
+        resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
       },
     )
     return { interaction: batchCall, sendOpts }

@@ -6,6 +6,7 @@ import {
 } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
+import { accountNamespacedKey } from "./accountLocalStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 import { loadFromOtherDatabases, walletStorage } from "./walletStorage"
 
@@ -24,6 +25,11 @@ const GLOBAL_KEYS = new Set([
 ])
 const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
 
+/** The localStorage key an adapter key lands under: the account's namespace, or the global one. */
+function accountScopedKey(key: string): string {
+  return isGlobal(key) ? WEB_STORAGE_PREFIX + key : accountNamespacedKey(key)
+}
+
 /**
  * `IStorageAdapter` over the rollup's wallet database (`walletStorage.ts`). A returned promise
  * resolves once the write is saved and rejects when it fails, which front-core's rollback and
@@ -35,8 +41,7 @@ const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_
  */
 export class WebStorageAdapter implements IStorageAdapter {
   private scoped(key: string): string {
-    const id = isGlobal(key) ? null : getActiveStorageId()
-    return WEB_STORAGE_PREFIX + (id ? `${id}.` : "") + key
+    return accountScopedKey(key)
   }
 
   async getItem(key: string): Promise<string | null> {

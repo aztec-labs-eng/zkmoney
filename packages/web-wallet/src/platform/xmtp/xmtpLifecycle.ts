@@ -1,11 +1,12 @@
 /**
  * One visible tab owns the XMTP client. The browser-sdk's OPFS VFS supports a single
  * connection, so the client is constructed only while holding the `xmtp-client` Web Lock AND
- * visible. The leader closes the client and releases on hide; a visible non-leader keeps a pending
- * lock request and auto-promotes when the leader releases. A hidden non-leader withdraws its
- * request so a background tab can never be promoted. A failed or timed-out client construction
- * surfaces as "error" and retries on the next visibility transition; "unsupported" is reserved for
- * the capability probe (browser genuinely can't run the client).
+ * visible. The leader closes the client and releases on hide, unless `holdWhileHidden` keeps it
+ * receiving in the background; a visible non-leader keeps a pending lock request and auto-promotes
+ * when the leader releases. A hidden non-leader withdraws its request so a background tab can never
+ * be promoted. A failed or timed-out client construction surfaces as "error" and retries on the
+ * next visibility transition; "unsupported" is reserved for the capability probe (browser genuinely
+ * can't run the client).
  */
 
 import { RequestBroadcaster, type IXmtpSender } from "@obsidion/front-core"
@@ -16,13 +17,13 @@ export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "er
 
 /** User-facing prose per unusable messaging state. The banner renders these; send paths throw them. */
 export const XMTP_STATE_COPY: Partial<Record<XmtpUiState, string>> = {
-  "another-tab": "Wallet open in another tab — messaging paused here",
-  unsupported: "Messaging isn't supported in this browser — contacts still work",
-  error: "Messaging couldn't start — it will retry when you return to this tab",
+  "another-tab": "Wallet open in another tab. Messaging is paused here.",
+  unsupported: "Messaging isn't supported in this browser. Contacts still work.",
+  error: "Messaging couldn't start. It retries when you return to this tab.",
 }
 
 export function xmtpUnavailableMessage(state: XmtpUiState): string {
-  return XMTP_STATE_COPY[state] ?? "Messaging is still starting up — try again in a moment"
+  return XMTP_STATE_COPY[state] ?? "Messaging is still starting. Try again in a moment."
 }
 
 const XMTP_LOCK_NAME = "xmtp-client"
@@ -59,19 +60,41 @@ export const subscribeXmtpInboxState = inboxState.subscribe
 export type LiveXmtpSender = IXmtpSender & Pick<WebXmtpClient, "sendConnectBack">
 
 let xmtpSender: LiveXmtpSender | null = null
+let xmtpSenderAddress: string | null = null
 
-export function setXmtpSender(next: LiveXmtpSender | null): void {
+export function setXmtpSender(next: LiveXmtpSender | null, address?: string): void {
   xmtpSender = next
+  xmtpSenderAddress = next ? (address ?? null) : null
 }
 
 export function getXmtpSender(): LiveXmtpSender | null {
   return xmtpSender
 }
 
+/** The live client's own XMTP identity address — what receivers see as `peer` on our sends.
+ *  Callers compare it against the registry binding for our tag to catch a stale client. */
+export function getXmtpSenderAddress(): string | null {
+  return xmtpSenderAddress
+}
+
 /** A RequestBroadcaster over the live leader sender, or null while this tab is not the leader. */
 export function getRequestBroadcaster(): RequestBroadcaster | null {
   const sender = getXmtpSender()
   return sender ? new RequestBroadcaster(sender) : null
+}
+
+// ── Parked messages ──────────────────────────────────────────────────────────
+
+let parkedReplay: (() => Promise<number>) | null = null
+
+/** The leader's re-run of messages parked for a pot or member this device did not know yet. */
+export function setParkedReplay(next: (() => Promise<number>) | null): void {
+  parkedReplay = next
+}
+
+/** Re-run parked messages; a no-op while this tab has no receiver. */
+export function replayParkedRequests(): Promise<number> {
+  return parkedReplay ? parkedReplay().catch(() => 0) : Promise.resolve(0)
 }
 
 // ── Capability probe ─────────────────────────────────────────────────────────
@@ -113,6 +136,9 @@ export interface XmtpLifecycleDeps {
   createClient(dbEncryptionKey: Uint8Array, signal: AbortSignal): Promise<XmtpClientHandle>
   onState?(state: XmtpUiState): void
   log?(message: string, ...args: unknown[]): void
+  /** Keep a constructed client across hides, so messages land while the tab is in the background.
+   * Only safe where nothing else on the origin can want the lock. */
+  holdWhileHidden?: boolean
 }
 
 export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -156,12 +182,19 @@ export class XmtpLifecycle {
     this.setState("off")
   }
 
+  /** Close the leader's client and lead again with a fresh one. A no-op while not leading. */
+  restart(): void {
+    this.releaseHold?.()
+  }
+
   private onVisibility(): void {
     if (this.stopped) return
     // A construction failure is transient: any visibility transition retries.
     this.errored = false
     if (this.deps.isVisible()) {
       void this.acquire()
+    } else if (this.deps.holdWhileHidden && this.client) {
+      // Leader keeps receiving.
     } else {
       // Leader: close + release. Waiter: withdraw the pending request.
       this.releaseHold?.()
@@ -218,7 +251,7 @@ export class XmtpLifecycle {
     } finally {
       if (this.construction === construction) this.construction = null
     }
-    if (this.stopped || !this.deps.isVisible()) {
+    if (this.stopped || (!this.deps.isVisible() && !this.deps.holdWhileHidden)) {
       await this.closeClient()
       return
     }

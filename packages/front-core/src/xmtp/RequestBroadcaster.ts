@@ -1,22 +1,36 @@
 /**
- * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
- * on-chain `Transfer.meta`, not XMTP.)
+ * Orchestrator for the payment-request lifecycle over XMTP: announce a request or a pot invite to a
+ * contact, signal a decline or an accept back to the requester, and gossip a pot proposal approval
+ * or join attestation to the roster. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
- * follows one pipeline: resolve `canMessage`, build the
- * codec content, ship it through the injected `IXmtpSender`, and return a
- * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
- * a status so callers pick their own UI policy. No retry, no persistence.
+ * Every entry point follows one pipeline: resolve `canMessage`, build the codec content, ship it
+ * through the injected `IXmtpSender`, and return a discriminated `BroadcastStatus`. **Never
+ * throws** — every failure surface is a status so callers pick their own UI policy. No retry, no
+ * persistence.
  *
  * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
  * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
  * adapter; tests use a hand-rolled fake.
  */
 
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestAccepted,
+  buildPaymentRequestDeclined,
+  buildPotJoin,
+  buildPotPaid,
+  buildPotPayoutTicket,
+  buildPotSignature,
+  type PayoutTicketWire,
+  type PotPayoutModeWire,
+  type PotProposalWire,
+} from "@obsidion/sdk"
 
+import type { PotKind } from "../core/potKind.js"
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
+
+/** `potName` is display-only and optional on every message that carries it. */
+type WithPotName<T> = T & { potName?: string }
 
 /** Inputs to `announce` — mirrors the shape needed to build a `request`. */
 export interface AnnounceRequestInput {
@@ -38,6 +52,16 @@ export interface AnnounceRequestInput {
   networkId: string
   /** Optional short note, ≤500 chars per the content-type schema. */
   note?: string
+  /** Optional paylink URL this request points at (e.g. a shared-pot link). */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: "split-pot"
+  /** Pot invites: the payout policy the invitee agrees to. */
+  potMode?: PotPayoutModeWire
+  /** Whether the invite is to a pot or a group. Omit for a pot. */
+  potKind?: PotKind
+  /** The pot's or group's user-given name, for the invitee's chat bubble. */
+  potName?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -49,21 +73,80 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** Inputs to `signalAccepted` — sent by a pot invitee back to the creator on join. */
+export interface SignalAcceptedInput {
+  recipientXmtpAddress: string | null | undefined
+  requestId: string
+  networkId: string
+  /** The joiner's pot-signing pubkey; the creator commits it into the pot at setup. */
+  signingPubkey?: string
+  /** Invite-link joins: the joiner's own tag (the creator has no row for them yet). */
+  joinerTag?: string
+  /** The joiner's own L2 address. Only the joiner knows which account they joined with, so the
+   * creator seats this rather than whatever their contact entry holds. */
+  joinerL2Address?: string
+  /** Whether the joined invite was a pot or a group. Omit for a pot. */
+  potKind?: PotKind
+}
+
+/** Inputs to `broadcastPotSignature` — one member's approval of a proposal, sent to another member. */
+export interface BroadcastPotSignatureInput {
+  recipientXmtpAddress: string | null | undefined
+  potAddress: string
+  networkId: string
+  proposalHash: string
+  /** `potProposalToWire` form. */
+  proposal: PotProposalWire
+  /** Shared by proposals approved together in one click. */
+  bundleId?: string
+  memberIndex: number
+  senderTag: string
+  signature: string
+  /** Whether the signature is for a pot or a group payout. Omit for a pot. */
+  potKind?: PotKind
+  /** The pot's or group's user-given name, for the receiver's display. */
+  potName?: string
+}
+
+/** Inputs to `broadcastPotJoin` — one member's join attestation, sent to another member. */
+export interface BroadcastPotJoinInput {
+  recipientXmtpAddress: string | null | undefined
+  potAddress: string
+  networkId: string
+  memberIndex: number
+  member: string
+  l1Account: string
+  senderTag: string
+  signature: string
+  /** A pot that saves: the joiner's first payout ticket. */
+  payoutTicket?: PayoutTicketWire
+}
+
+type PotSavingsBroadcast<T extends (...args: never[]) => unknown> = Parameters<T>[0] & {
+  recipientXmtpAddress: string | null | undefined
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
   async announce(input: AnnounceRequestInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequest({
+    return this.send(input.recipientXmtpAddress, () => {
+      const args: WithPotName<Parameters<typeof buildPaymentRequest>[0]> = {
         requestId: input.requestId,
         requesterTag: input.requesterTag,
         amountAtomic: input.amountAtomic,
         token: input.token,
         networkId: input.networkId,
         note: input.note,
+        link: input.link,
+        invite: input.invite,
+        potMode: input.potMode,
+        potKind: input.potKind,
+        potName: input.potName,
         expiresAt: input.expiresAt,
-      }),
-    )
+      }
+      return buildPaymentRequest(args)
+    })
   }
 
   async signalDeclined(input: SignalDeclinedInput): Promise<BroadcastStatus> {
@@ -73,6 +156,66 @@ export class RequestBroadcaster {
         networkId: input.networkId,
       }),
     )
+  }
+
+  async signalAccepted(input: SignalAcceptedInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestAccepted({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        signingPubkey: input.signingPubkey,
+        joinerTag: input.joinerTag,
+        joinerL2Address: input.joinerL2Address,
+        potKind: input.potKind,
+      }),
+    )
+  }
+
+  async broadcastPotSignature(input: BroadcastPotSignatureInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () => {
+      const args: WithPotName<Parameters<typeof buildPotSignature>[0]> = {
+        potAddress: input.potAddress,
+        networkId: input.networkId,
+        proposalHash: input.proposalHash,
+        proposal: input.proposal,
+        bundleId: input.bundleId,
+        memberIndex: input.memberIndex,
+        senderTag: input.senderTag,
+        signature: input.signature,
+        potKind: input.potKind,
+        potName: input.potName,
+      }
+      return buildPotSignature(args)
+    })
+  }
+
+  async broadcastPotJoin(input: BroadcastPotJoinInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPotJoin({
+        potAddress: input.potAddress,
+        networkId: input.networkId,
+        memberIndex: input.memberIndex,
+        member: input.member,
+        l1Account: input.l1Account,
+        senderTag: input.senderTag,
+        signature: input.signature,
+        ...(input.payoutTicket && { payoutTicket: input.payoutTicket }),
+      }),
+    )
+  }
+
+  async broadcastPotPayoutTicket(
+    input: PotSavingsBroadcast<typeof buildPotPayoutTicket>,
+  ): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildPotPayoutTicket(args))
+  }
+
+  async broadcastPotPaid(
+    input: PotSavingsBroadcast<typeof buildPotPaid>,
+  ): Promise<BroadcastStatus> {
+    const { recipientXmtpAddress, ...args } = input
+    return this.send(recipientXmtpAddress, () => buildPotPaid(args))
   }
 
   /**

@@ -88,6 +88,7 @@ function envelopeDoc(): any {
       },
       paylinkDirect: { classId: classIdOf("paylinkDirect") },
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
+      paylinkSplit: { classId: classIdOf("paylinkSplit") },
       obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
     },
     vkeys: { zkJwtVkeyHash: VKEY_HASH },

@@ -277,7 +277,7 @@ it("pays a USDC fee token in USDC and names no DAI", async () => {
   await act(async () => row().click())
   const dialog = el.querySelector("dialog")!
   expect(dialog.querySelector('[data-testid="registration-pay-amount"]')?.textContent).toBe(
-    "0.000011 USDC",
+    "0.01 USDC",
   )
   expect(dialog.textContent).not.toContain("DAI")
 })

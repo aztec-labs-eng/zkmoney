@@ -44,6 +44,7 @@ import { savingsLedger, type SavingsLedger } from "../core/services/savings/savi
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import { savingsMoveOfWithdrawal } from "../oxide/savingsMoves"
+import type { PotMoneyRecord, PotPayoutReason } from "../core/services/pots/potActivity"
 import {
   resolveContactByCounterparty,
   resolveContactForTx,
@@ -83,6 +84,41 @@ export interface Money {
   decimals: number
 }
 
+/** A pot this device holds, as the feed matches transfers to it. */
+export interface PotRef {
+  potAddress: string
+  fragment: string
+  name?: string
+  /** The link secret, which a pot add's own row keeps. */
+  secret: string
+}
+
+/** This member's slot in a pot. */
+export interface PotSlot {
+  name?: string
+  memberIndex: number
+}
+
+/** A pot this browser started, from its link record. */
+export interface StartedPot {
+  fragment: string
+  name?: string
+  at: number
+}
+
+/** What the feed knows of pots and groups beyond the transfers. */
+export interface PotFeed {
+  pots: readonly PotRef[]
+  /** Pot money no transaction row records. */
+  money: readonly PotMoneyRecord[]
+  started: readonly StartedPot[]
+  /** What a run this device sent paid out as, by lowercase tx hash. */
+  runReason: ReadonlyMap<string, PotPayoutReason>
+  /** Groups a transfer settled, by its lowercase tx hash. */
+  settled: ReadonlyMap<string, { groupId: string; name: string }>
+  loaded: boolean
+}
+
 /** The stored records the feed reads, and wall time. */
 export interface FeedSources {
   /**
@@ -112,6 +148,8 @@ export interface FeedSources {
   refunding: ReadonlySet<string>
   catchingUp: boolean
   now: number
+  /** Pots and groups; absent where the wallet has none to show. */
+  pots?: PotFeed
 }
 
 /** What the feed reads beside the stores. */
@@ -133,6 +171,18 @@ export interface FeedContext {
   oldVersions?: ArrivingFunds
   /** A rotated wallet's previous account; deposits to it show on its own Home line. */
   previousAccount?: string
+  /** The account's slot in the pot a link fragment names; undefined when it holds none. */
+  potSlot?: (fragment: string) => PotSlot | undefined
+}
+
+/**
+ * What a transfer did for a pot: `add` sent money in, a reason names a payout, and no reason is a
+ * payment from a pot this device ran nothing for.
+ */
+export interface PotTx {
+  name?: string
+  fragment?: string
+  role: "add" | PotPayoutReason | "unknown"
 }
 
 interface Base {
@@ -168,6 +218,9 @@ export type FeedItem = Base &
         paylinkStatus?: PaylinkStatusKind
         refundStatus?: Transaction["status"]
         creatorAction?: CreatorLinkAction
+        pot?: PotTx
+        /** The group a transfer settled. */
+        group?: { groupId: string; name: string }
       }
     | { kind: "upgrade"; run: UpgradeRun }
     | {
@@ -194,7 +247,9 @@ export type FeedItem = Base &
         /** Another token the address credited, split out of its record. */
         credit?: string
         processing?: SipaProcessingState
-        intent: "deposit" | "registration" | "migration"
+        intent: "deposit" | "registration" | "migration" | "pot"
+        /** An add to a pot: the money went to the pot, not to Main. */
+        pot?: { fragment: string; name?: string }
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -205,6 +260,9 @@ export type FeedItem = Base &
     | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+    | { kind: "potMoney"; record: PotMoneyRecord }
+    /** A note that moves no money: listed under All only. */
+    | { kind: "potStarted"; pot: StartedPot }
   )
 
 export interface SavingsItem extends Base {
@@ -328,10 +386,13 @@ function txItems(
   rows: readonly Transaction[],
   requests: readonly PaymentRequest[],
   directory: TxContactDirectory,
-  sources: Pick<FeedSources, "refunding" | "now">,
+  sources: Pick<FeedSources, "refunding" | "now" | "pots">,
   ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
+  const pots = sources.pots
+  const potByAddress = new Map((pots?.pots ?? []).map((p) => [lower(p.potAddress), p]))
+  const potBySecret = new Map((pots?.pots ?? []).map((p) => [p.secret, p]))
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
     requests.flatMap((r) =>
@@ -348,9 +409,11 @@ function txItems(
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       const create = tx.action === PaylinkActionEnum.PAY
-      const isLink = create || tx.action === PaylinkActionEnum.CLAIM
+      // A pot contribution has no claim lifecycle of its own; its own screen owns the payout.
+      const shared = (tx as PaylinkTransaction).flavor === "split"
+      const isLink = (create || tx.action === PaylinkActionEnum.CLAIM) && !shared
       const link = isLink ? (tx as PaylinkTransaction) : undefined
-      const linkStatus = create ? paylinkStatusFor(link!, clockSec) : undefined
+      const linkStatus = create && link ? paylinkStatusFor(link, clockSec) : undefined
       const refundStatus = link?.refundTxHash ? statusByHash.get(link.refundTxHash) : undefined
       const view = link
         ? paylinkRowView(link, {
@@ -369,9 +432,13 @@ function txItems(
             nowSec: clockSec,
           })
         : undefined
+      const pot = potTx(tx, shared, potByAddress, potBySecret, pots)
+      const settled = tx.txHash ? pots?.settled.get(lower(tx.txHash)) : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
-      if (!view && tx.action === "send") {
+      if (pot) {
+        // A pot row names the pot.
+      } else if (!view && tx.action === "send") {
         const to = (tx as TokenTransaction).to
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
         counterpartyTag = (tx as TokenTransaction).toTag
@@ -401,8 +468,38 @@ function txItems(
         paylinkStatus,
         refundStatus,
         creatorAction: view?.recovery ?? undefined,
+        ...(pot ? { pot } : {}),
+        ...(settled && !pot ? { group: settled } : {}),
       }
     })
+}
+
+/** A pot add carries the link's secret; a transfer to or from a pot names its address. */
+function potTx(
+  tx: VisibleTx,
+  shared: boolean,
+  byAddress: ReadonlyMap<string, PotRef>,
+  bySecret: ReadonlyMap<string, PotRef>,
+  pots: PotFeed | undefined,
+): PotTx | undefined {
+  const send = tx.action === "send"
+  const { to, senderL2Address } = tx as TokenTransaction
+  const secret = (tx as PaylinkTransaction).payToEmailSecret
+  const address = send ? to : tx.action === "receive" ? senderL2Address : undefined
+  const ref = shared
+    ? secret
+      ? bySecret.get(secret)
+      : undefined
+    : address
+    ? byAddress.get(lower(address))
+    : undefined
+  if (!shared && !ref) return undefined
+  const role: PotTx["role"] = (shared ? tx.action === PaylinkActionEnum.PAY : send)
+    ? "add"
+    : shared
+    ? "payout"
+    : (tx.txHash && pots?.runReason.get(lower(tx.txHash))) || "unknown"
+  return { name: ref?.name, fragment: ref?.fragment, role }
 }
 
 function requestItems(
@@ -550,6 +647,10 @@ function depositItems(
   const { record, processing, credit } = item
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
+  // Every member's wallet finds every slot's pot deposits; only the one who sent it lists it.
+  const slot =
+    record.intent === "pot" && record.potFragment ? ctx.potSlot?.(record.potFragment) : undefined
+  if (record.intent === "pot" && !isOwnPotDeposit(record, slot?.memberIndex)) return []
   const burn = sources.withdrawals.records.find(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
@@ -598,17 +699,64 @@ function depositItems(
       // A token the address credited beside its own is a row of its own.
       id: credit ? `${record.sipaAddress}:${credit.toLowerCase()}` : record.sipaAddress,
       ts,
-      direction: "in",
+      direction: slot ? "out" : "in",
       pending: !isSettledSipaPhase(record.phase),
       record,
       ...(credit ? { credit } : {}),
       processing,
-      intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
+      intent: tag
+        ? "registration"
+        : slot
+        ? "pot"
+        : burn || isAccountMoveSipa(record)
+        ? "migration"
+        : "deposit",
+      ...(slot && record.potFragment
+        ? { pot: { fragment: record.potFragment, ...(slot.name ? { name: slot.name } : {}) } }
+        : {}),
       tag,
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
     },
+  ]
+}
+
+/**
+ * Whether a pot deposit is this member's own add. Every member's wallet finds every slot's deposits;
+ * only the one who sent it lists it.
+ */
+export function isOwnPotDeposit(
+  record: Pick<SIPADepositRecord, "intent" | "potMember">,
+  memberIndex: number | undefined,
+): boolean {
+  return record.intent === "pot" && memberIndex !== undefined && record.potMember === memberIndex
+}
+
+/** Pot money no row records, and the pots this browser started. */
+function potItems(pots: PotFeed | undefined): FeedItem[] {
+  if (!pots) return []
+  return [
+    ...pots.money.map(
+      (record): FeedItem => ({
+        kind: "potMoney",
+        id: record.id,
+        ts: record.at,
+        direction: record.kind === "ethAdd" ? "out" : "in",
+        pending: false,
+        record,
+      }),
+    ),
+    ...pots.started.map(
+      (pot): FeedItem => ({
+        kind: "potStarted",
+        id: `pot-started:${pot.fragment}`,
+        ts: pot.at,
+        direction: "out",
+        pending: false,
+        pot,
+      }),
+    ),
   ]
 }
 
@@ -662,8 +810,9 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = input.oldVersions?.main ?? 0n
   let savings = input.oldVersions?.savings ?? 0n
+  // A pot's deposit lands on the pot, not in Main.
   const swept = (record: SIPADepositRecord) =>
-    record.phase === "pendingClaim" && record.netAmount != null
+    record.phase === "pendingClaim" && record.netAmount != null && record.intent !== "pot"
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
@@ -692,6 +841,8 @@ export function arrivingFunds(input: {
   }
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
+    // An add to a pot lands on the pot, not in this wallet's Savings.
+    if (move.pot) continue
     const burn = burnById.get(move.withdrawalLocalId)
     const into = move.direction === "in"
     const storedAt = move.deposit?.claimed ? move.deposit.storedAt : undefined
@@ -767,6 +918,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       }),
     ),
     ...groupItems(groups, now),
+    ...potItems(sources.pots),
     ...bridge.flatMap((item): FeedItem[] => {
       if (item.kind === "bridge.withdrawal")
         return item.record.groupId ? [] : [withdrawalItem(item.record, sources, ctx, moves)]
@@ -789,16 +941,19 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     .sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
-  const savingsItems = moves.map(
-    (move): SavingsItem => ({
-      id: move.withdrawalLocalId,
-      ts: move.startTime,
-      direction: move.direction,
-      pending: !isSavingsMoveSettled(move, burns.get(move.withdrawalLocalId)),
-      move,
-      burn: burns.get(move.withdrawalLocalId),
-    }),
-  )
+  // An add to a pot never touches Savings.
+  const savingsItems = moves
+    .filter((move) => !move.pot)
+    .map(
+      (move): SavingsItem => ({
+        id: move.withdrawalLocalId,
+        ts: move.startTime,
+        direction: move.direction,
+        pending: !isSavingsMoveSettled(move, burns.get(move.withdrawalLocalId)),
+        move,
+        burn: burns.get(move.withdrawalLocalId),
+      }),
+    )
   return {
     items,
     bridge,
@@ -812,6 +967,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
+      (sources.pots?.loaded ?? true) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -833,7 +989,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
     },
     csv: { transactions: rows, items: bridge, requests: sources.requests },
-    savingsCsv: { moves, burns },
+    savingsCsv: { moves: moves.filter((move) => !move.pot), burns },
   }
 }
 
@@ -854,9 +1010,10 @@ export function selectHome(feed: Feed): { requests: FeedItem[]; feed: FeedItem[]
 export type ActivityFilter = "All" | "Sent" | "Received" | "Pending"
 
 export function matchesFilter(item: Base & { kind?: string }, filter: ActivityFilter): boolean {
-  const unpaid = item.kind === "request"
-  if (filter === "Sent") return item.direction === "out" && !unpaid
-  if (filter === "Received") return item.direction === "in" && !unpaid
+  // An unpaid request moves no money yet, and a note none at all.
+  const moves = item.kind !== "request" && item.kind !== "potStarted"
+  if (filter === "Sent") return item.direction === "out" && moves
+  if (filter === "Received") return item.direction === "in" && moves
   if (filter === "Pending") return item.pending
   return true
 }

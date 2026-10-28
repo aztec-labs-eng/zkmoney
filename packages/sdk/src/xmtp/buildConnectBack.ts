@@ -28,6 +28,9 @@ export interface BuildConnectBackArgs {
    */
   version?: number
 
+  /** Own pot-signing pubkey (wire form), when the wallet has one. */
+  potSigningPubkey?: string
+
   /**
    * Scanner's own tag, when they have one. Lowercased and stripped of a
    * leading `@` before validation; omitted when absent or empty after that.
@@ -50,13 +53,14 @@ function normalizeClaimedTag(tag: string): string {
  */
 export function buildConnectBack(args: BuildConnectBackArgs): ConnectBackContent {
   const tag = args.tag ? normalizeClaimedTag(args.tag) : ""
-  const draft: { version: number; uuid: string; tag?: string } = {
+  const draft: { version: number; uuid: string; tag?: string; potSigningPubkey?: string } = {
     version: args.version ?? CONNECT_BACK_VERSION,
     uuid: args.uuid,
   }
   if (tag && tag.length <= CONNECT_BACK_TAG_MAX_LEN && CONNECT_BACK_TAG_REGEX.test(tag)) {
     draft.tag = tag
   }
+  if (args.potSigningPubkey) draft.potSigningPubkey = args.potSigningPubkey.toLowerCase()
 
   return ConnectBackContentSchema.parse(draft)
 }

@@ -28,6 +28,7 @@ import {
   type NotificationState,
   type Stampable,
 } from "./notifications"
+import { potEntries, type PotAbout, type PotSources, type PotTarget } from "./notificationPots"
 import { bestEffort } from "./errors"
 import { derived, type ReadonlyStore } from "./store"
 
@@ -35,6 +36,7 @@ export type NotificationSeverity = "info" | "success" | "error"
 
 export type NotificationTarget =
   | BridgeTarget
+  | PotTarget
   | { type: "upgrade.run"; run: string }
   | { type: "transfer.txDetail"; txHash: string }
   | { type: "transfer.pending" }
@@ -53,6 +55,7 @@ export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "reg
 /** What an entry reports; the view words it. */
 export type NotificationAbout =
   | BridgeAbout
+  | PotAbout
   | {
       kind: "registrationLive"
       tag: string
@@ -93,6 +96,8 @@ export interface NotificationSources extends BridgeSources {
    * covers stays hidden whatever the user did with the cover.
    */
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
+  /** Pots and groups, where the wallet has them; their records count toward `loaded`. */
+  pots?: PotSources
   /**
    * Every source above has loaded, so an entry missing from the list is gone, and the boot's history
    * replay is in (`BOOT_ORDER.notifications`), so an entry listed later is new.
@@ -278,6 +283,15 @@ function eventEntry(event: NotificationEvent, rows: readonly Transaction[]): Der
       const severity = stop === "needsAttention" || stop === "failed" ? "error" : "info"
       return entry(severity, "exclamationmark.circle", { type: "migration.run" })
     }
+    case "potActivity": {
+      const { fragment, activity } = event.data
+      const target = { type: "pot.activity", ...(fragment ? { fragment } : {}) } as const
+      if (activity.kind === "paidYou") return entry("success", "arrow.down.left", target)
+      if (activity.kind === "fund") return entry("info", "plus.circle", target)
+      if (activity.kind === "settled") return entry("success", "checkmark.circle.fill", target)
+      if (activity.kind === "expired") return entry("info", "clock", target)
+      return entry("info", "arrow.up.right", target)
+    }
   }
 }
 
@@ -295,6 +309,7 @@ export function deriveNotifications(
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
     ...rowEntries(sources, reversed),
+    ...potEntries(sources.pots, now),
     ...[...events.values()].map((event) => eventEntry(event, sources.rows)),
   ]
   const seen = new Set<string>()

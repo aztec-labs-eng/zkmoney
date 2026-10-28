@@ -7,6 +7,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import {
+  dollars,
   truncateMiddle,
   useAccountContext,
   useAssetContext,
@@ -50,7 +51,7 @@ export function WithdrawalExitModal({
   onClose: () => void
 }) {
   const config = getConfig()
-  const amount = `${record.amount} ${record.tokenSymbol}`
+  const amount = dollars(Number(record.amount), { unit: record.tokenSymbol })
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined

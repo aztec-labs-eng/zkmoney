@@ -1,0 +1,50 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&potsFixture=lisbon",
+  "splitLinks": true,
+  "path": "/",
+  "ready": {
+    "role": "button",
+    "name": "Notifications",
+    "exact": true
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close notifications",
+      "exact": true
+    },
+    {
+      "action": "goto",
+      "path": "/pots"
+    },
+    {
+      "action": "waitFor",
+      "text": "Lisbon trip",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Sam's 30th gift",
+      "first": true
+    },
+    {
+      "action": "screenshot",
+      "file": "Main.png",
+      "state": "Groups and pots list"
+    }
+  ]
+}

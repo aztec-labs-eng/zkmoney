@@ -101,7 +101,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
       expect.arrayContaining([
         ["Sent", "$120"],
         ["Fee", "-$0.10"],
-        ["Recipient receives", "119.9 DAI"],
+        ["Recipient receives", "119.90 DAI"],
       ]),
     )
     expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf("Recipient receives"))
@@ -122,7 +122,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
       expect.arrayContaining([
         ["Sent", "$120"],
         ["Fee", "-$0.10"],
-        ["Recipient receives", "119.9 USDC"],
+        ["Recipient receives", "119.90 USDC"],
       ]),
     )
   })
@@ -167,7 +167,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(rows()).toEqual(
       expect.arrayContaining([
         ["Fee", "-$0.10"],
-        ["Recipient receives", "119.9 DAI"],
+        ["Recipient receives", "119.90 DAI"],
       ]),
     )
   })

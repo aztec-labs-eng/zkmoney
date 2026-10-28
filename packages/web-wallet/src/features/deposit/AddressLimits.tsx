@@ -1,14 +1,12 @@
-import { formatUnits } from "viem"
+import { money } from "@obsidion/front-core"
 import { InfoButton } from "../limits/InfoButton"
 import { LimitsRows } from "../limits/AboutLimitsContent"
 import { LimitLine } from "../limits/publicLimit"
 import { CHECKING, MAX_SEND_ROW, swapCreditNote, UNAVAILABLE } from "../limits/limitsCopy"
 
-/** `2,500 DAI`: exact, with the integer part grouped. */
+/** `2,500 DAI`: rounded down to the cent, so it never overstates a maximum or what arrived. */
 export function tokenAmountLabel(atomic: bigint, decimals: number, symbol: string): string {
-  const [whole, fraction] = formatUnits(atomic, decimals).split(".")
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-  return `${fraction ? `${grouped}.${fraction}` : grouped} ${symbol}`
+  return money(atomic, decimals, { unit: symbol, round: "down" })
 }
 
 /**

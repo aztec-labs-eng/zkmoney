@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react"
 import { Spinner } from "@obsidion/web-ds"
-import { getBroadcastLedger } from "./broadcasts"
+import { finishRegistrationFromTap, getBroadcastLedger } from "./broadcasts"
 import { broadcastStatusLine, useBroadcastStatus } from "./useBroadcastStatus"
 
 /** `fallback` reads while the ledger does not hold the address yet, e.g. before a tick owes it. */
@@ -25,7 +25,10 @@ export function BroadcastStatusRow({
     )
   if (status.kind === "published") return null
   const working =
-    status.kind !== "unlock" && status.kind !== "registration" && status.kind !== "moving"
+    status.kind !== "unlock" &&
+    status.kind !== "registration" &&
+    status.kind !== "tap" &&
+    status.kind !== "moving"
   return (
     <div className="ww-send-to__note" data-testid="broadcast-status" data-status={status.kind}>
       {working && <Spinner size={12} />}
@@ -42,6 +45,20 @@ export function BroadcastStatusRow({
           }
         >
           Re-broadcast
+        </button>
+      )}
+      {status.kind === "tap" && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-send-to__link"
+          data-testid="broadcast-finish"
+          onClick={() =>
+            void finishRegistrationFromTap(address).catch((err: unknown) =>
+              console.warn("[broadcasts] could not finish the registration", err),
+            )
+          }
+        >
+          Finish registration
         </button>
       )}
     </div>

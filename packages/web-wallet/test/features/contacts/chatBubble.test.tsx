@@ -104,6 +104,41 @@ describe("ChatBubble", () => {
     expect(onOpen).toHaveBeenCalledTimes(3)
   })
 
+  it("names a shared-balance bubble by its flavor and direction", async () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ role: "request-in", invite: "split-pot" }, "Pot invite"],
+      [{ role: "request-out", invite: "split-pot" }, "Pot invite sent"],
+      [{ role: "request-in", invite: "split-pot", potKind: "group" }, "Group invite"],
+      [{ role: "request-out", invite: "split-pot", potKind: "group" }, "Group invite sent"],
+      [{ role: "request-accepted-in", invite: "split-pot", potKind: "group" }, "Joined"],
+      [{ role: "request-accepted-out", invite: "split-pot" }, "cyphergirl joined"],
+      [{ role: "received-confirmed", link: "https://w/link#f" }, "Shared pot"],
+      [{ role: "request-in", invite: "split-pot", potName: "Ski trip" }, "Pot invite: Ski trip"],
+      [
+        { role: "received-confirmed", link: "https://w/link#f", potName: "Ski trip" },
+        "Shared pot: Ski trip",
+      ],
+      [
+        { role: "request-accepted-in", invite: "split-pot", potName: "Ski trip" },
+        "Joined Ski trip",
+      ],
+      [{ role: "received-confirmed", link: "https://w/link#f", potKind: "group" }, "Shared group"],
+    ]
+    for (const [message, label] of cases) {
+      await act(async () => {
+        root.render(
+          <ChatBubble
+            message={{ id: "m", amount: "$0.00", timeLabel: "8:51", ...message } as never}
+            leftName="cyphergirl"
+            rightName="me"
+            onOpen={vi.fn()}
+          />,
+        )
+      })
+      expect(container.textContent).toContain(label)
+    }
+  })
+
   it("shows the memo on transfers and the note on requests, nothing when absent", async () => {
     const render = (message: object) =>
       act(async () => {

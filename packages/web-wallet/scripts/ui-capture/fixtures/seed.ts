@@ -10,6 +10,7 @@ import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
+import { potsEntryPath, potsState, seedPots } from "./pots"
 import { BalanceStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
@@ -44,6 +45,10 @@ export const seedDemo: typeof actual = async (scenario) => {
     installDesktopBridge()
     await seedPublishedAddress(SIPA)
   }
+  const pots = potsState()
+  if (pots) await seedPots(pots)
+  const potsEntry = query.get("potsEntry")
+  if (potsEntry) history.replaceState(history.state, "", potsEntryPath(potsEntry))
   const entry = query.get("flowEntry")
   if (entry) {
     const destination = new URL(entryPath(entry), location.origin)

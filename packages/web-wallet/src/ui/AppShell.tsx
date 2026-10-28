@@ -24,7 +24,7 @@ import { MobileMenu } from "./MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { useNotificationsPanelOpen } from "./NotificationsPanel"
-import { NotificationsBell } from "./NotificationsBell"
+import { NotificationToasts, NotificationsBell } from "./NotificationsBell"
 import {
   ContactStorage,
   nameL1ContactsByEns,
@@ -74,6 +74,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
+  { label: "Groups & pots", icon: "users-line", path: "/pots" },
 ]
 const NAV_PHONE: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
@@ -83,11 +84,12 @@ const NAV_PHONE: NavItem[] = [
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
+  { label: "Groups & pots", icon: "users-line", path: "/pots" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/pots",
 )
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
@@ -112,6 +114,7 @@ function activePath(pathname: string): string {
   ) {
     return REQUESTS_PATH
   }
+  if (pathname.startsWith("/groups")) return "/pots"
   for (const p of [
     "/savings",
     "/activity",
@@ -119,12 +122,16 @@ function activePath(pathname: string): string {
     "/deposit",
     "/withdraw",
     "/send",
-    "/links",
+    "/pots",
   ]) {
     if (pathname.startsWith(p)) return p
   }
   return "/"
 }
+
+/** Groups and pots keep the shell header but give the phone screen to their own actions. */
+const hidesTabBar = (pathname: string) =>
+  /^\/(pots|groups)(\/|$)/.test(pathname) || pathname === "/join"
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
@@ -403,7 +410,7 @@ export function SidebarLayout({
     </button>
   )
 
-  const tabBar = phone && unlocked && !pageHeader && (
+  const tabBar = phone && unlocked && !pageHeader && !hidesTabBar(location.pathname) && (
     <nav className="ww-tabbar" aria-label="Quick navigation">
       {NAV_TABS.map((item) => (
         <button
@@ -488,6 +495,8 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
+        {/* A page with its own header has no bell; what arrives there still toasts. */}
+        {pageHeader && <NotificationToasts />}
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt === "blocked" && (

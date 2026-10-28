@@ -18,6 +18,7 @@ import { useOldVersionHoldings } from "../../features/migration/oldVersionBalanc
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession, type Session } from "../../platform/session"
 import { feedSources, mergedRows } from "./feedSources"
+import { potSlots } from "./potFeed"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
@@ -81,6 +82,7 @@ export function useFeed({
       sharePrice: position?.sharePrice,
       oldVersions: { main: oldMain, savings: oldSavings },
       previousAccount,
+      potSlot: potSlots(account),
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
   }, [

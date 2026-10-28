@@ -23,10 +23,20 @@ export interface SavingsMoveBuildDeps {
   deployments: SavingsDeployments
   factory: SkyFactory
   masterSecret: FieldLike
-  /** The account that claims the destination deposit. */
+  /** The account that burns, and that claims the destination deposit unless a target names another. */
   recipient: AztecAddress
   /** The L1 account whose signature recovers the escrow: this wallet's OxideAccount. */
   recoveryAccount: Address
+}
+
+/**
+ * Where a move lands when it is not this account's own: a pot that saves, under its member's arrival
+ * salt. The escrow still recovers to this account, and its nonce is the pot's deterministic one.
+ */
+export interface SavingsMoveTarget {
+  recipient: AztecAddress
+  recipientSalt: Fr
+  nonce: Hex
 }
 
 export interface SavingsMoveBuild {
@@ -41,19 +51,24 @@ export interface SavingsMoveBuild {
 
 /**
  * The burn into a counterfactual Sky escrow for a quoted move. The salts come from the master secret
- * and a fresh nonce, so a wallet restored from its secret can still claim or recover the move.
+ * and the nonce (fresh unless `target` names one), so a wallet restored from its secret can still
+ * claim or recover the move. `target` sends the deposit to someone else under their salt.
  */
 export async function buildSavingsMove(
   deps: SavingsMoveBuildDeps,
   quote: SavingsQuote,
+  target?: SavingsMoveTarget,
 ): Promise<SavingsMoveBuild> {
   const { main, savings } = deps.deployments
   const source = quote.direction === "in" ? main : savings
   const executor = savingsSourceExecutor(deps.deployments, quote.direction)
-  const nonce = Fr.random().toString() as Hex
+  const nonce = target?.nonce ?? (Fr.random().toString() as Hex)
   const salts = deriveSkyEscrowSalts(deps.masterSecret, nonce)
   const recipientCommitment = (
-    await computeRecipientCommitment(salts.recipient, deps.recipient)
+    await computeRecipientCommitment(
+      target?.recipientSalt ?? salts.recipient,
+      target?.recipient ?? deps.recipient,
+    )
   ).toString() as Hex
   const built = buildSkyEscrowWithdrawal({
     broadcaster: deps.broadcaster,

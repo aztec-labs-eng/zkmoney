@@ -1,6 +1,6 @@
 import { p256 } from "@noble/curves/p256"
 import { provingProgress } from "@obsidion/proving-progress"
-import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
+import { NeedsUserTap, type SignChallengeOptions, type WebAuthnSignResult } from "@obsidion/sdk"
 import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
 import { activeSigningFlow, passkeyTelemetry } from "../../lib/passkeyTelemetry"
 
@@ -65,6 +65,10 @@ export function makeWebauthnSignFn(
   steering?: SigningSteering,
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer, opts?: SignChallengeOptions) => {
+    // A hidden page has no tap to answer: the prompt would surface later, over whatever is open.
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      throw new NeedsUserTap()
+    }
     // Before any await: another flow can take the screen while the steering loads.
     const flow = activeSigningFlow()
     provingProgress.emitSigningStart()

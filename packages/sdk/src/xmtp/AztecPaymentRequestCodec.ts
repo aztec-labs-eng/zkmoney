@@ -13,10 +13,7 @@
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"
-import type {
-  ContentCodec,
-  EncodedContent,
-} from "@xmtp/content-type-primitives"
+import type { ContentCodec, EncodedContent } from "@xmtp/content-type-primitives"
 
 import {
   AztecPaymentRequestContentSchema,
@@ -92,11 +89,27 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
     switch (content.kind) {
       case "request-declined":
         return "Request declined"
+      case "group-expense":
+        return "Group expense"
+      case "group-expense-void":
+        return "Group expense removed"
+      case "group-settlement":
+        return "Group settle-up plan"
+      case "group-settled":
+        return "Group settled up"
+      case "group-message":
+        return "Group message"
+      case "group-reaction":
+        return "Group reaction"
+      case "group-nudge":
+        return "Group nudge"
+      case "group-pot":
+        return "Group pot"
       default:
         return "Payment request"
     }
   }
 
   /** Trigger push delivery at notification-server level when push is wired up. */
-  shouldPush = (_content: AztecPaymentRequestContent): boolean => true
+  shouldPush = (content: AztecPaymentRequestContent): boolean => content.kind !== "group-reaction"
 }

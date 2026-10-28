@@ -1,4 +1,5 @@
 import { createPublicClient, erc20Abi, formatUnits, parseUnits, type Address } from "viem"
+import { money } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
@@ -7,7 +8,7 @@ export type L1TokenBalance = {
   raw: bigint
   /** Display units as a number (for form comparisons). */
   value: number
-  /** `${formatted} ${symbol}` — exact, never rounded up. */
+  /** `12.34 DAI`, rounded down to the cent so it never overstates the balance. */
   display: string
   symbol: string
   decimals: number
@@ -81,7 +82,7 @@ export async function readL1DepositTokenBalance(
   return {
     raw,
     value: Number(formatted),
-    display: `${formatted} ${symbol}`,
+    display: money(raw, decimals, { unit: symbol, round: "down" }),
     symbol,
     decimals,
   }

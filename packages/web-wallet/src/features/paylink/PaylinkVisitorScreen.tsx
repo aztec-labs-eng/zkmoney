@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
+  dollars,
   useAztecContext,
   withdrawalAmounts,
   type WithdrawalRecord,
@@ -525,7 +526,7 @@ function VisitorSummary({
             {usdFigure(withdrawalAmounts(withdrawal).grossDisplay)}
           </span>
         ) : link.amount ? (
-          <span className="ww-paylink-summary__amount">${link.amount}</span>
+          <span className="ww-paylink-summary__amount">{dollars(Number(link.amount))}</span>
         ) : (
           // The amount's line (40px/1.3), held while the note is read.
           !closed && !statusSettled && <BalanceSkeleton width={120} height={40} />

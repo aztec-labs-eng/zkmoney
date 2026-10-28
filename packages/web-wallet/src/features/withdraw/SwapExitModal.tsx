@@ -10,7 +10,12 @@
  */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { truncateMiddle, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  dollars,
+  truncateMiddle,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
@@ -124,7 +129,7 @@ export function SwapExitModal({
     ? move.value
       ? usdAtomicFloor(BigInt(move.value))
       : "the move's funds"
-    : `${record.amount} ${record.tokenSymbol}`
+    : dollars(Number(record.amount), { unit: record.tokenSymbol })
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
