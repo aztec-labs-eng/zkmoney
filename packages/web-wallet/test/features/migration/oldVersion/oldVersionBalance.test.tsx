@@ -1,34 +1,32 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, expect, it } from "vitest"
 import { BalanceStorage } from "@obsidion/front-core"
-
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: { portal: "0xcurrent" } }),
-}))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ address: "0xabc" }),
-}))
-
-const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
-const {
-  oldVersionScope,
-  setOldVersionDestinations,
+import { getConfig } from "../../../../src/config/env"
+import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
+  oldVersionScope,
+  setOldVersionDestinations,
   useOldVersionHoldings,
-} = await import("../../../../src/features/migration/oldVersionBalance")
-const { acquireUpgradeLock, releaseUpgradeLock } = await import(
-  "../../../../src/features/migration/upgradeLock"
-)
-const wad = 10n ** 18n
+} from "../../../../src/features/migration/oldVersionBalance"
+import {
+  acquireUpgradeLock,
+  releaseUpgradeLock,
+} from "../../../../src/features/migration/upgradeLock"
+import { walletStorage } from "../../../../src/platform/storage/walletStorage"
+import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
+import { seedBootConfig } from "../../../support/seedBootConfig"
 
-afterEach(() => {
-  walletStorage.removeItem("webwallet.version/0xabc")
-  walletStorage.removeItem("webwallet.upgradeLock/0xabc")
-  walletStorage.removeItem("webwallet.upgradeMovesFunds/0xcurrent/0xabc")
+let PINNED = ""
+beforeAll(async () => {
+  await seedBootConfig()
+  PINNED = getConfig().oxideProfile.portal.toLowerCase()
 })
+beforeEach(() => saveWalletIdentity({ address: "0xabc", claimedAt: 0 }))
+
+const wad = 10n ** 18n
 
 it.each([
   [false, false],
@@ -37,18 +35,18 @@ it.each([
 ])(
   "keeps each old account's value recorded (already current: %s, new scan: %s)",
   async (current, scan) => {
-    if (current) walletStorage.setItem("webwallet.version/0xabc", "0xcurrent")
+    if (current) walletStorage.setItem("webwallet.version/0xabc", PINNED)
     if (scan)
       setOldVersionDestinations(
-        "0xcurrent",
+        PINNED,
         new Map([
-          ["0xoldmain", { tuple: { portal: "0xcurrent" } }],
+          ["0xoldmain", { tuple: { portal: PINNED } }],
           ["0xoldsavings", { tuple: { portal: "0xsavings" } }],
         ]),
       )
     else
       walletStorage.setItem(
-        "webwallet.oldSavingsSources/0xcurrent",
+        `webwallet.oldSavingsSources/${PINNED}`,
         JSON.stringify(["0xoldsavings"]),
       )
     markOldHoldingsRead("0xabc")
@@ -77,7 +75,7 @@ it.each([
 
 it("counts an upgraded account's old versions again while a later check offers to move them", async () => {
   // The upgrade did not see these funds, as when it could not read v5, and released the lock.
-  walletStorage.setItem("webwallet.version/0xabc", "0xcurrent")
+  walletStorage.setItem("webwallet.version/0xabc", PINNED)
   markOldHoldingsRead("0xabc")
   const balances = BalanceStorage.get(webStorage)
   await balances.updateBalance(oldVersionScope("0xoldmain", "0xabc"), "0xtoken", 12n * wad)

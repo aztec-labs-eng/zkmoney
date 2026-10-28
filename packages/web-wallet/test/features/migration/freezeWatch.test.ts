@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: vi.fn() }))
-vi.mock("../../../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
-
-const { watchForFeature, watchForFreeze } = await import("../../../src/features/migration/freezeWatch")
+import { watchForFeature, watchForFreeze } from "../../../src/features/migration/freezeWatch"
 
 const tuple = (portal: string) => ({ portal } as never)
 

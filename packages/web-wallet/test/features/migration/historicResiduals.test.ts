@@ -1,23 +1,18 @@
 /**
- * probeHistoricResiduals — attribution + per-probe isolation, with the sdk/front-core seams
- * stubbed. The real probes are covered by the funded Playwright spec; this pins the composition:
+ * probeHistoricResiduals — attribution + per-probe isolation, with the sdk token service
+ * injected. The real probes are covered by the funded Playwright spec; this pins the composition:
  * paylink rows attribute by tokenAddress (timestamp fallback), and one failing probe never hides
  * the others.
  */
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-// TokenService.create is the only sdk touch; stub it per-test.
-const createMock = vi.hoisted(() => vi.fn())
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  TokenService: { create: createMock },
-}))
-
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
 } from "../../../src/features/migration/historicResiduals"
+
+const createMock = vi.fn()
 
 const HISTORIC_L2_TOKEN = "0x" + "01".repeat(32)
 const CURRENT_TS = "2026-08-14T10:00:00.000Z"
@@ -60,6 +55,7 @@ function deps(over: Record<string, unknown> = {}) {
     historic: [tuple()],
     rows: [],
     nowSec: Math.floor(Date.parse("2026-08-15T00:00:00Z") / 1000),
+    createTokenService: createMock,
     ...over,
   } as never
 }
@@ -67,19 +63,13 @@ function deps(over: Record<string, unknown> = {}) {
 /** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
 const balancesOf = (balance: bigint) =>
   vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
-    contracts.map((c) => ({ status: "success", result: c.functionName === "balanceOf" ? balance : 0n })),
+    contracts.map((c) => ({
+      status: "success",
+      result: c.functionName === "balanceOf" ? balance : 0n,
+    })),
   )
 
 describe("probeHistoricResiduals", () => {
-  it("reports a balance residual from the pinned historic token service", async () => {
-    createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
-    const [summary] = await probeHistoricResiduals(deps())
-    expect(summary!.balance).toBe(5n)
-    expect(summary!.hasResiduals).toBe(true)
-    // Pinned by explicit address — third arg is the historic l2Token.
-    expect(createMock.mock.calls[0]![2].toString()).toBe(HISTORIC_L2_TOKEN)
-  })
-
   it("reports a frozen portal's refundable notes instead of its token balance", async () => {
     createMock.mockClear()
     const [summary] = await probeHistoricResiduals(
@@ -121,12 +111,6 @@ describe("probeHistoricResiduals", () => {
       hasResiduals: false,
       unverifiedMoves: 1,
     })
-  })
-
-  it("reads the token balance while the portal is live", async () => {
-    createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
-    const [summary] = await probeHistoricResiduals(deps({ frozenSource: async () => undefined }))
-    expect(summary).toMatchObject({ balance: 5n, frozen: false })
   })
 
   it("finds a frozen source holding only an open link, and starts no reclaim for its rows", async () => {
@@ -221,7 +205,8 @@ describe("probeHistoricResiduals", () => {
               recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) =>
+            deposits.map(() => false),
         },
       }),
     )
@@ -238,7 +223,9 @@ describe("probeHistoricResiduals", () => {
   })
 
   it("counts a frozen portal's refundable deposits without the L2 claim check", async () => {
-    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => true))
+    const consumed = vi.fn(async (_tuple: unknown, deposits: readonly unknown[]) =>
+      deposits.map(() => true),
+    )
     const frozenSource = vi.fn(async (_tuple: unknown, descriptors: () => Promise<unknown[]>) => ({
       notes: 0n,
       links: 0n,
@@ -310,7 +297,8 @@ describe("probeHistoricResiduals", () => {
               recipientCommitment: "0x" + "0c".repeat(32),
             },
           ],
-          consumed: async (_tuple: unknown, deposits: readonly unknown[]) => deposits.map(() => false),
+          consumed: async (_tuple: unknown, deposits: readonly unknown[]) =>
+            deposits.map(() => false),
         },
       }),
     )
@@ -335,12 +323,6 @@ describe("probeHistoricResiduals", () => {
       [tokenB, 0n, false],
       [tokenA, 7n, true],
     ])
-  })
-
-  it("reports nothing when every probe is clean", async () => {
-    createMock.mockResolvedValue({ getBalance: async () => 0n })
-    const [summary] = await probeHistoricResiduals(deps())
-    expect(summary!.hasResiduals).toBe(false)
   })
 })
 

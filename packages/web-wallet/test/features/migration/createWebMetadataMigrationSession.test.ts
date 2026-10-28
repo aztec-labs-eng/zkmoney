@@ -39,13 +39,17 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
   collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({ claimSponsorContext: vi.fn() }))
+vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+  claimSponsorContext: vi.fn(),
+}))
 vi.mock("../../../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({ sourceSweptDeposits: vi.fn() }))
+vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+  sourceSweptDeposits: vi.fn(),
+}))
 
 const { createWebMetadataMigration } = await import(
   "../../../src/features/migration/createWebMetadataMigration"

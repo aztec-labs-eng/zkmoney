@@ -1,20 +1,21 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
+import {
+  setWithdrawableSources,
+  skipUnrefundableSource,
+  useWithdrawableSources,
+} from "../../../../src/features/migration/oldVersionWithdraw"
+import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 
-const m = vi.hoisted(() => ({ storageId: "alice" }))
-vi.mock("../../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => m.storageId }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-
-const { setWithdrawableSources, skipUnrefundableSource, useWithdrawableSources } = await import(
-  "../../../../src/features/migration/oldVersionWithdraw"
-)
+/** The active account, committed, as a booted wallet has it. */
+const activate = (id: string) => walletStorage.commitItem("webwallet.storageId", id)
 
 const source = (portal: string) => ({ source: { portal }, savings: false, open: vi.fn() } as never)
 
 describe("withdrawable sources", () => {
-  it("skips an unrefundable portal for its account only", () => {
+  it("skips an unrefundable portal for its account only", async () => {
+    await activate("alice")
     const sources = [source("0xA"), source("0xB")]
     setWithdrawableSources(sources)
     skipUnrefundableSource({ portal: "0xa" } as never)
@@ -34,7 +35,7 @@ describe("withdrawable sources", () => {
     }
     expect(shown().map((s) => s.source.portal)).toEqual(["0xB"])
 
-    m.storageId = "bob"
+    await activate("bob")
     setWithdrawableSources(sources)
     expect(shown().map((s) => s.source.portal)).toEqual(["0xA", "0xB"])
   })
