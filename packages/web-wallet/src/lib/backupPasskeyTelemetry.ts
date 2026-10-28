@@ -1,3 +1,4 @@
+import type { UnreadableRotationRow } from "@obsidion/front-core"
 import {
   BackupPasskeyRefusedError,
   type BackupPasskeyFacts,
@@ -17,7 +18,8 @@ import { fireEvent } from "./analytics"
 
 /**
  * Backup passkey reporters: one `backup_passkey_add` per add attempt, one `backup_passkey_sign_in`
- * per sign-in with a backup passkey. Both go through the consent-gated `fireEvent`.
+ * per sign-in with a backup passkey, one `backup_rotation_unreadable` per saved rotation the
+ * wallet cannot read. All go through the consent-gated `fireEvent`.
  */
 
 export const BACKUP_PASSKEY_OUTCOMES = ["succeeded", "cancelled", "refused", "failed"] as const
@@ -122,5 +124,14 @@ export function reportBackupPasskeySignIn(
     })
   } catch {
     // Telemetry never fails a sign-in.
+  }
+}
+
+/** One call per saved rotation the store cannot read, per page load. */
+export function reportBackupRotationUnreadable(row: UnreadableRotationRow): void {
+  try {
+    fireEvent("backup_rotation_unreadable", { phase: row.phase, outcome: row.outcome })
+  } catch {
+    // Telemetry never fails a read.
   }
 }

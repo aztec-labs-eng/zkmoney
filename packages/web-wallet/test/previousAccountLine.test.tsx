@@ -49,6 +49,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     list() {
       return h.list()
     }
+    unreadableOwners() {
+      return Promise.resolve([])
+    }
     onChanged(listener: (records: unknown[]) => void) {
       h.changed.add(listener)
       return () => h.changed.delete(listener)

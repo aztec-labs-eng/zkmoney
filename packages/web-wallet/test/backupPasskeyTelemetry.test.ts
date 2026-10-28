@@ -3,6 +3,7 @@
  * events path, kept apart from the wallet's passkey tracker.
  */
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
+import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { FORWARDED_PROPS } from "../../backend/zkmoney-api/src/routes/events"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony"
@@ -363,6 +364,19 @@ describe("the backup ceremony", () => {
   })
 })
 
+describe("reportBackupRotationUnreadable", () => {
+  it("reports the row's phase and latest funding outcome, behind consent", async () => {
+    const { telemetry } = await load()
+    telemetry.reportBackupRotationUnreadable({ phase: "funded", outcome: "mined" })
+    expect(rows("backup_rotation_unreadable")).toEqual([{ phase: "funded", outcome: "mined" }])
+
+    fetchSpy.mockClear()
+    const refused = await load(false)
+    refused.telemetry.reportBackupRotationUnreadable({ phase: "unknown", outcome: "none" })
+    expect(posted("backup_rotation_unreadable")).toEqual([])
+  })
+})
+
 describe("values", () => {
   const enumValues = (key: string) => {
     const spec = FORWARDED_PROPS[key]
@@ -379,6 +393,12 @@ describe("values", () => {
     }
     for (const reason of policy.BACKUP_REFUSAL_KINDS) {
       expect(enumValues("reason").has(reason), reason).toBe(true)
+    }
+    for (const phase of [...BACKUP_ROTATION_PHASES, "unknown"]) {
+      expect(enumValues("phase").has(phase), phase).toBe(true)
+    }
+    for (const outcome of [...BACKUP_FUNDING_OUTCOMES, "none", "unknown"]) {
+      expect(enumValues("outcome").has(outcome), outcome).toBe(true)
     }
     expect(FORWARDED_PROPS.device_bound).toEqual({ kind: "bool" })
     expect(FORWARDED_PROPS.prf_at_create).toEqual({ kind: "bool" })

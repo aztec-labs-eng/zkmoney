@@ -1,5 +1,5 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   BACKUP_ROTATION_ATTENTIONS,
   BACKUP_ROTATION_PHASES,
@@ -255,13 +255,22 @@ describe("BackupRotationStore", () => {
     expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(truncated)
   })
 
-  it("fails closed over saved text that is empty or holds a value of the wrong shape", async () => {
+  it("fails closed over saved text that is empty or not a record map, and keeps it", async () => {
+    for (const text of ["", "[]", "null", '"text"']) {
+      const storage = new InMemoryStorageAdapter()
+      await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, text)
+      const store = new BackupRotationStore(storage)
+      await expect(store.list()).rejects.toThrow(BackupRotationUnreadableError)
+      await expect(store.put(record())).rejects.toThrow(BackupRotationUnreadableError)
+      expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(text)
+    }
+  })
+
+  it("reads a row of the wrong shape as its owner's unreadable record, and keeps it", async () => {
     const key = OWNER.toLowerCase()
     const saved = record()
     const signed = record({ phase: "signed" })
     for (const text of [
-      "",
-      "[]",
       blob(key, null),
       blob(key, { owner: 5 }),
       blob("0x99", saved),
@@ -313,7 +322,9 @@ describe("BackupRotationStore", () => {
       const storage = new InMemoryStorageAdapter()
       await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, text)
       const store = new BackupRotationStore(storage)
-      await expect(store.list()).rejects.toThrow(BackupRotationUnreadableError)
+      expect(await store.list()).toEqual([])
+      await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
+      expect(await store.unreadableOwners()).toContain(key)
       expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(text)
     }
   })
@@ -328,13 +339,11 @@ describe("BackupRotationStore", () => {
     expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(finished)
   })
 
-  it("keeps nothing from a load it rejected, so a repaired blob is read whole", async () => {
+  it("reads a repaired blob whole after saved text that did not parse", async () => {
     const key = OWNER.toLowerCase()
     const storage = new InMemoryStorageAdapter()
-    await storage.setItem(
-      BACKUP_ROTATION_STORAGE_KEY,
-      JSON.stringify({ [key]: record({ phase: "signed" }), "0x22": null }),
-    )
+    const whole = JSON.stringify({ [key]: record({ phase: "signed" }) })
+    await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, whole.slice(0, -2))
     const store = new BackupRotationStore(storage)
     await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
     const repaired = record({ phase: "published", fundings: [funding()] })
@@ -393,6 +402,133 @@ describe("BackupRotationStore", () => {
     await store.put(record())
     await store.remove(OWNER)
     expect(seen).toEqual([1, 0])
+  })
+})
+
+describe("BackupRotationStore over one unreadable row", () => {
+  const key = OWNER.toLowerCase()
+  const OTHER = `0x${"bb".repeat(20)}`
+  const THIRD = `0x${"cc".repeat(20)}`
+  // A funded rotation, salt and all, that fails the check: a funded record needs its plan.
+  const damaged = {
+    ...record({ owner: OTHER, phase: "funded", fundings: [funding({ outcome: "mined" })] }),
+    plan: undefined,
+  }
+  const raw = JSON.stringify(damaged)
+
+  async function mixed(options?: ConstructorParameters<typeof BackupRotationStore>[1]) {
+    const storage = new FlakyStorage()
+    await storage.setItem(
+      BACKUP_ROTATION_STORAGE_KEY,
+      JSON.stringify({ [key]: record({ phase: "published" }), [OTHER]: damaged }),
+    )
+    return { storage, store: new BackupRotationStore(storage, options) }
+  }
+
+  const saved = async (storage: IStorageAdapter) =>
+    JSON.parse((await storage.getItem(BACKUP_ROTATION_STORAGE_KEY))!) as Record<string, unknown>
+
+  it("serves every other owner's record", async () => {
+    const { store } = await mixed()
+    expect((await store.get(OWNER))?.phase).toBe("published")
+    expect((await store.list()).map((r) => r.owner)).toEqual([OWNER])
+    expect(await store.get(THIRD)).toBeNull()
+    expect(await store.unreadableOwners()).toEqual([OTHER])
+  })
+
+  it("writes other owners' records and carries the unreadable row through as it was", async () => {
+    const { storage, store } = await mixed()
+    await store.list()
+    const seen: string[][] = []
+    const held: (readonly string[])[] = []
+    store.onChanged((records, unreadable) => {
+      seen.push(records.map((r) => r.owner))
+      held.push(unreadable)
+    })
+    await store.update(OWNER, (c) => (c ? { ...c, phase: "funded" } : null))
+    await store.put(record({ owner: THIRD }))
+    await store.remove(OWNER)
+    expect(seen).toEqual([[OWNER], [OWNER, THIRD], [THIRD]])
+    expect(held).toEqual([[OTHER], [OTHER], [OTHER]])
+    const after = await saved(storage)
+    expect(Object.keys(after).sort()).toEqual([OTHER, THIRD])
+    expect(JSON.stringify(after[OTHER])).toBe(raw)
+
+    const reloaded = new BackupRotationStore(storage)
+    expect((await reloaded.list()).map((r) => r.owner)).toEqual([THIRD])
+    await expect(reloaded.get(OTHER)).rejects.toThrow(BackupRotationUnreadableError)
+  })
+
+  it("keeps the other owners' rows when a write over them fails", async () => {
+    const { storage, store } = await mixed()
+    const before = await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)
+    storage.refuseWrites = true
+    await expect(store.put(record({ owner: THIRD }))).rejects.toThrow("disk full")
+    expect((await store.list()).map((r) => r.owner)).toEqual([OWNER])
+    expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(before)
+  })
+
+  it("refuses every read and write of the unreadable row's owner, and leaves it as it was", async () => {
+    const { storage, store } = await mixed()
+    const before = await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)
+    const change = vi.fn(() => record({ owner: OTHER }))
+    const when = vi.fn(() => true)
+    for (const owner of [OTHER, OTHER.toUpperCase().replace("0X", "0x")]) {
+      await expect(store.get(owner)).rejects.toThrow(BackupRotationUnreadableError)
+      await expect(store.put(record({ owner }))).rejects.toThrow(BackupRotationUnreadableError)
+      await expect(store.update(owner, change)).rejects.toThrow(BackupRotationUnreadableError)
+      await expect(store.remove(owner)).rejects.toThrow(BackupRotationUnreadableError)
+      await expect(store.removeIf(owner, when)).rejects.toThrow(BackupRotationUnreadableError)
+    }
+    expect(change).not.toHaveBeenCalled()
+    expect(when).not.toHaveBeenCalled()
+    expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(before)
+    expect((await store.get(OWNER))?.phase).toBe("published")
+  })
+
+  it("refuses the owner a misfiled row names, as well as the key it sits under", async () => {
+    const storage = new InMemoryStorageAdapter()
+    await storage.setItem(
+      BACKUP_ROTATION_STORAGE_KEY,
+      JSON.stringify({ [key]: record(), [THIRD]: { ...record({ owner: OTHER }), owner: OTHER } }),
+    )
+    const store = new BackupRotationStore(storage)
+    await expect(store.get(OTHER)).rejects.toThrow(BackupRotationUnreadableError)
+    await expect(store.get(THIRD)).rejects.toThrow(BackupRotationUnreadableError)
+    expect((await store.list()).map((r) => r.owner)).toEqual([OWNER])
+    expect((await store.unreadableOwners()).sort()).toEqual([OTHER, THIRD])
+  })
+
+  it("reports each unreadable row once a load, by its phase and latest funding outcome", async () => {
+    const onUnreadable = vi.fn()
+    const { store } = await mixed({ onUnreadable })
+    await store.list()
+    await store.get(OWNER)
+    expect(onUnreadable.mock.calls).toEqual([[{ phase: "funded", outcome: "mined" }]])
+
+    const reported = async (row: unknown) => {
+      const storage = new InMemoryStorageAdapter()
+      await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, blob(key, row))
+      const report = vi.fn()
+      await new BackupRotationStore(storage, { onUnreadable: report }).list()
+      return report.mock.calls
+    }
+    expect(await reported(null)).toEqual([[{ phase: "unknown", outcome: "unknown" }]])
+    expect(await reported({ ...record(), phase: "typo" })).toEqual([
+      [{ phase: "unknown", outcome: "none" }],
+    ])
+    expect(await reported({ ...record(), fundings: [{ outcome: "lost" }] })).toEqual([
+      [{ phase: "created", outcome: "unknown" }],
+    ])
+  })
+
+  it("loads whatever the reporter does", async () => {
+    const { store } = await mixed({
+      onUnreadable: () => {
+        throw new Error("telemetry down")
+      },
+    })
+    expect((await store.get(OWNER))?.phase).toBe("published")
   })
 })
 

@@ -810,6 +810,35 @@ describe("the Passkeys modal's add entry", () => {
     read.mockRestore()
   })
 
+  it("blocks the add while the account's own saved record cannot be read, and keeps it", async () => {
+    const other = `0x${"22".repeat(20)}`
+    const saved = JSON.stringify({
+      [OWNER.toLowerCase()]: { ...signedRecord({ phase: "funded", ...sent(1) }), plan: undefined },
+      [other]: signedRecord({ owner: other, phase: "funded", ...sent(1) }),
+    })
+    await webStorage.setItem(BACKUP_ROTATION_STORAGE_KEY, saved)
+    resetBackupRotationStoreForTests()
+    h.deps = makeBackupAddDeps({ store: getBackupRotationStore() }).deps
+    await mount()
+    await flush(3)
+    expect(entry()).toBeNull()
+    expect(panel()).toBeNull()
+    expect(container.querySelector('[data-testid="backup-store-retry"]')).not.toBeNull()
+    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
+    expect(await webStorage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(saved)
+  })
+
+  it("offers the add beside another account's saved record that cannot be read", async () => {
+    const other = `0x${"22".repeat(20)}`
+    await webStorage.setItem(BACKUP_ROTATION_STORAGE_KEY, JSON.stringify({ [other]: null }))
+    resetBackupRotationStoreForTests()
+    h.deps = makeBackupAddDeps({ store: getBackupRotationStore() }).deps
+    await mount()
+    await flush(3)
+    expect(panel()).toBeNull()
+    expect(entry()?.disabled).toBe(false)
+  })
+
   it("ignores another account's pending record", async () => {
     const other = `0x${"22".repeat(20)}`
     await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))

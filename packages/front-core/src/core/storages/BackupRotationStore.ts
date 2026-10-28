@@ -351,7 +351,7 @@ const APPROVED: readonly BackupRotationPhase[] = [
 const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
-const FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
+export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
   "pending",
   "never-sent",
   "mined",
@@ -461,7 +461,7 @@ function isFunding(v: unknown): v is BackupFunding {
     isStr(v.session) &&
     optional(v.txHash, isWord) &&
     optional(v.expiresAtMs, isNum) &&
-    oneOf(FUNDING_OUTCOMES, v.outcome)
+    oneOf(BACKUP_FUNDING_OUTCOMES, v.outcome)
   )
 }
 
@@ -638,7 +638,29 @@ export function stripSettled(record: BackupRotationRecord): BackupRotationRecord
   return { ...record, backup, rotation }
 }
 
-/** The saved records could not be read; nothing is added or changed over them until a read lands. */
+/**
+ * What telemetry learns of a saved row this build cannot read: whether money may hang on it, never
+ * the row, which may hold a salt.
+ */
+export interface UnreadableRotationRow {
+  phase: BackupRotationPhase | "unknown"
+  /** The latest funding's outcome; `none` when the row lists no funding. */
+  outcome: BackupFundingOutcome | "none" | "unknown"
+}
+
+function unreadableRow(v: unknown): UnreadableRotationRow {
+  if (!isObj(v)) return { phase: "unknown", outcome: "unknown" }
+  const phase = oneOf(BACKUP_ROTATION_PHASES, v.phase) ? v.phase : "unknown"
+  if (!Array.isArray(v.fundings)) return { phase, outcome: "unknown" }
+  const last: unknown = v.fundings.at(-1)
+  if (last === undefined) return { phase, outcome: "none" }
+  return {
+    phase,
+    outcome: isObj(last) && oneOf(BACKUP_FUNDING_OUTCOMES, last.outcome) ? last.outcome : "unknown",
+  }
+}
+
+/** The saved records, or the owner's own, could not be read; nothing is added or changed over them. */
 export class BackupRotationUnreadableError extends Error {
   constructor() {
     super("backup rotation: saved records unreadable")
@@ -646,13 +668,25 @@ export class BackupRotationUnreadableError extends Error {
   }
 }
 
+export interface BackupRotationStoreOptions {
+  /** Called once per load for each saved row this build cannot read. */
+  onUnreadable?: (row: UnreadableRotationRow) => void
+}
+
 /** A pending rotation per account, kept until it is done or cancelled. Writes are strict: a caller
  *  acts on a record only once it is saved. Reads fail closed: storage that cannot be read never
  *  passes for empty, so no add starts over a record it cannot see. */
 export class BackupRotationStore {
   private readonly store: RecordStorage<BackupRotationRecord>
+  /**
+   * Owners whose saved row this build cannot read, as stored or as the row names them. The row
+   * may be a funded rotation whose salt recovers its deposit, or one a newer build wrote, so it is
+   * kept in storage as it was and its owner can neither read nor write here. Other owners are
+   * served as usual.
+   */
+  private readonly unreadable = new Set<string>()
 
-  constructor(storage: IStorageAdapter) {
+  constructor(storage: IStorageAdapter, options: BackupRotationStoreOptions = {}) {
     this.store = new RecordStorage<BackupRotationRecord>({
       storage,
       storageKey: BACKUP_ROTATION_STORAGE_KEY,
@@ -660,31 +694,58 @@ export class BackupRotationStore {
       label: "BackupRotationStore",
       strict: true,
       retryLoadOnReadError: true,
-      // A saved value of the wrong shape leaves the whole store unreadable rather than crashing a reader.
+      // An unreadable row stays in memory as it was read, so every write carries it back to
+      // storage untouched; reads skip it.
       normalize: (record, key) => {
-        if (!isRecord(record, key)) throw new Error("not a rotation record")
+        const row: unknown = record
+        if (!isRecord(row, key)) {
+          const claimed = isObj(row) ? row.owner : undefined
+          this.unreadable.add(key)
+          if (isStr(claimed)) this.unreadable.add(claimed.toLowerCase())
+          try {
+            options.onUnreadable?.(unreadableRow(row))
+          } catch {
+            // A failed report never fails the load.
+          }
+        }
         return record
       },
     })
   }
 
-  private async ready(): Promise<void> {
+  /** Loads the saved rows; with `owner`, refuses an owner whose saved row cannot be read. */
+  private async ready(owner?: string): Promise<void> {
     await this.store.load()
     if (!this.store.isLoaded()) throw new BackupRotationUnreadableError()
+    if (owner !== undefined && this.unreadable.has(owner.toLowerCase()))
+      throw new BackupRotationUnreadableError()
+  }
+
+  private readable(): BackupRotationRecord[] {
+    return this.store
+      .entries()
+      .filter(([key]) => !this.unreadable.has(key))
+      .map(([, record]) => record)
   }
 
   async get(owner: string): Promise<BackupRotationRecord | null> {
-    await this.ready()
+    await this.ready(owner)
     return this.store.getByKey(owner.toLowerCase())
   }
 
   async list(): Promise<BackupRotationRecord[]> {
     await this.ready()
-    return this.store.list()
+    return this.readable()
+  }
+
+  /** Owners whose saved row cannot be read; each reads as unreadable, never as absent. */
+  async unreadableOwners(): Promise<string[]> {
+    await this.ready()
+    return [...this.unreadable]
   }
 
   async put(record: BackupRotationRecord): Promise<void> {
-    await this.ready()
+    await this.ready(record.owner)
     await this.store.setRecord(record.owner.toLowerCase(), record)
   }
 
@@ -697,12 +758,12 @@ export class BackupRotationStore {
     owner: string,
     change: (current: BackupRotationRecord | null) => BackupRotationRecord | null,
   ): Promise<BackupRotationRecord | null> {
-    await this.ready()
+    await this.ready(owner)
     return this.store.updateRecord(owner.toLowerCase(), change)
   }
 
   async remove(owner: string): Promise<void> {
-    await this.ready()
+    await this.ready(owner)
     await this.store.removeByKey(owner.toLowerCase())
   }
 
@@ -711,11 +772,14 @@ export class BackupRotationStore {
     owner: string,
     when: (current: BackupRotationRecord) => boolean,
   ): Promise<boolean> {
-    await this.ready()
+    await this.ready(owner)
     return this.store.removeByKeyIf(owner.toLowerCase(), when)
   }
 
-  onChanged(listener: (records: BackupRotationRecord[]) => void): () => void {
-    return this.store.onListChanged(listener)
+  /** Told the readable records, and the owners whose record cannot be read, on every change. */
+  onChanged(
+    listener: (records: BackupRotationRecord[], unreadable: readonly string[]) => void,
+  ): () => void {
+    return this.store.onListChanged(() => listener(this.readable(), [...this.unreadable]))
   }
 }

@@ -79,6 +79,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
   "backup_passkey_add",
   "backup_passkey_sign_in",
+  // A saved backup rotation the wallet cannot read: its phase and latest funding outcome only.
+  "backup_rotation_unreadable",
 ])
 
 /**
@@ -408,8 +410,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
-  // admission_checked ("unreachable" is the wire name for a failed verify transport), and how a
-  // backup passkey add or sign-in ended.
+  // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
+  // backup passkey add or sign-in ended, and an unreadable backup rotation's latest funding.
   outcome: enumOf(
     "granted",
     "queued",
@@ -419,6 +421,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "cancelled",
     "refused",
     "failed",
+    "none",
+    "pending",
+    "never-sent",
+    "mined",
+    "swept",
+    "reverted",
+    "dead",
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
@@ -432,8 +441,25 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "no_shared_domain",
     "error",
   ),
-  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
-  phase: enumOf("awaiting_deposit", "funded", "none"),
+  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record), and
+  // backup_rotation_unreadable: the unreadable rotation's phase.
+  phase: enumOf(
+    "awaiting_deposit",
+    "funded",
+    "none",
+    "created",
+    "signed",
+    "published",
+    "swept",
+    "rerooted",
+    "moved",
+    "done",
+    "installed",
+    "conflict",
+    "recovered",
+    "attention",
+    "unknown",
+  ),
   pooled: BOOL,
   prev_stage_ms: INT,
   // backup_passkey_add: the creation itself returned key material, with no second prompt.

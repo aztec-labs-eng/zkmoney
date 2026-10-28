@@ -5,6 +5,7 @@ import {
   rerootAhead,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
+import { reportBackupRotationUnreadable } from "../../lib/backupPasskeyTelemetry"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
@@ -16,10 +17,17 @@ export type BackupRotationState = BackupRotationRecord | null | "loading" | "unr
 
 let store: BackupRotationStore | undefined
 const records = createExternalState<BackupRotations>("loading")
+/** Owners whose saved record cannot be read, set with the records read beside them. */
+let unreadableOwners: ReadonlySet<string> = new Set()
+
+function show(next: BackupRotationRecord[], unreadable: readonly string[]): void {
+  unreadableOwners = new Set(unreadable)
+  records.set(next)
+}
 
 function read(from: BackupRotationStore): void {
-  from.list().then(
-    (next) => records.set(next),
+  Promise.all([from.list(), from.unreadableOwners()]).then(
+    ([next, owners]) => show(next, owners),
     () => records.set("unreadable"),
   )
 }
@@ -27,8 +35,8 @@ function read(from: BackupRotationStore): void {
 /** The signed-in account's pending rotation, one store per page load. */
 export function getBackupRotationStore(): BackupRotationStore {
   if (!store) {
-    store = new BackupRotationStore(webStorage)
-    store.onChanged((next) => records.set(next))
+    store = new BackupRotationStore(webStorage, { onUnreadable: reportBackupRotationUnreadable })
+    store.onChanged(show)
     read(store)
   }
   return store
@@ -64,9 +72,9 @@ export function useRerootPending(address: string | undefined): boolean {
 
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands
- * and `unreadable` while the saved records cannot be read; no add may start in either. With `owner`
- * only that L1 account's record counts; without it any account's does, for a surface that has not
- * read the account yet.
+ * and `unreadable` while the saved records, or this owner's, cannot be read; no add may start in
+ * either. With `owner` only that L1 account's record counts; without it any account's does, for a
+ * surface that has not read the account yet.
  */
 export function useBackupRotation(owner?: string): BackupRotationState {
   useEffect(() => {
@@ -74,9 +82,10 @@ export function useBackupRotation(owner?: string): BackupRotationState {
   }, [])
   const current = useSyncExternalStore(records.subscribe, records.get, records.get)
   if (typeof current === "string") return current
-  if (owner === undefined) return current[0] ?? null
+  if (owner === undefined) return current[0] ?? (unreadableOwners.size > 0 ? "unreadable" : null)
   const key = owner.toLowerCase()
-  return current.find((record) => record.owner.toLowerCase() === key) ?? null
+  const record = current.find((r) => r.owner.toLowerCase() === key)
+  return record ?? (unreadableOwners.has(key) ? "unreadable" : null)
 }
 
 /**
@@ -127,5 +136,6 @@ export async function balanceMovingNow(address: string): Promise<boolean> {
 /** Test seam: drops the page's store so the next read builds one over the current storage. */
 export function resetBackupRotationStoreForTests(): void {
   store = undefined
+  unreadableOwners = new Set()
   records.set("loading")
 }

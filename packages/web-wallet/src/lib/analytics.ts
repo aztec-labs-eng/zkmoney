@@ -94,6 +94,9 @@ export type AnalyticsEvent =
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"
   | "backup_passkey_sign_in"
+  // One per saved backup rotation the wallet cannot read, per page load: its phase and latest
+  // funding outcome, never the row (lib/backupPasskeyTelemetry.ts).
+  | "backup_rotation_unreadable"
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform

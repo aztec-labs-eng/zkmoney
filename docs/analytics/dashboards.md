@@ -456,6 +456,8 @@ Caveats:
 - **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
 - **No panel reads them yet.** The seed lists both as exported without a panel.
 
+`backup_rotation_unreadable` is one per saved backup rotation the wallet cannot read, per page load. The wallet keeps that row as it was and blocks a new add for its account; other accounts are unaffected. It carries `phase`, the row's phase or `unknown`, and `outcome`, its latest funding's outcome (`pending`, `never-sent`, `mined`, `swept`, `reverted`, `dead`), `none` when it lists no funding, or `unknown`. A row with a `pending` or `mined` funding may have money on its way to its deposit address, and recovering money stranded there needs the salt that row holds. Nothing else of the row is sent.
+
 ### 8. Wallet geography
 
 Consented wallet events carry two properties that zkmoney-api sets, in the Postgres `events.payload` and in the PostHog copy alike:
