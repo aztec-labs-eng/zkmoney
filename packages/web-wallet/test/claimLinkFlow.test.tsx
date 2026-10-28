@@ -5,20 +5,21 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
 import { actionUpgradeTitle, claimUpgradeLead } from "../src/features/migration/upgradeCopy"
+import { balanceMovingCopy } from "../src/features/backupPasskey/backupPasskeyCopy"
 import { TimeoutError } from "../src/lib/withTimeout"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-/** Whether a claim must wait for the upgrade, and every action a press asked for. */
-const gate = vi.hoisted(() => ({ upgrade: false, asked: [] as string[] }))
+/** Whether a claim must wait for the upgrade or a balance move, and every action a press asked for. */
+const gate = vi.hoisted(() => ({ upgrade: false, moving: false, asked: [] as string[] }))
 vi.mock("../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
     gate.asked.push(action)
-    if (!gate.upgrade) run()
+    if (!gate.upgrade && !gate.moving) run()
   },
-  useActionVerdict: () => (gate.upgrade ? "upgrade" : "open"),
+  useActionVerdict: () => (gate.upgrade ? "upgrade" : gate.moving ? "moving" : "open"),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -58,6 +59,7 @@ vi.mock("@obsidion/front-core", async () => {
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
   return {
+    ...(await import("@obsidion/front-core/dist/engine/legacyStore.js")),
     goldenTicketBurn,
     goldenTicketCoverage: (
       noteAmount: bigint,
@@ -83,10 +85,7 @@ vi.mock("@obsidion/front-core", async () => {
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
-      constructor(
-        readonly txHash: string,
-        cause?: unknown,
-      ) {
+      constructor(readonly txHash: string, cause?: unknown) {
         super(cause instanceof Error ? cause.message : String(cause))
       }
     },
@@ -434,6 +433,7 @@ describe("useClaimLinkFlow", () => {
     fireEvent.mockClear()
     resetRunningClaimsForTests()
     gate.upgrade = false
+    gate.moving = false
     gate.asked = []
   })
 
@@ -727,6 +727,16 @@ describe("useClaimLinkFlow", () => {
     expect(gate.asked).toEqual(["claim"])
     expect(claimSponsoredLink).not.toHaveBeenCalled()
     expect(l1Modal.props).toBeUndefined()
+  })
+
+  it("says why a claim waits while a backup passkey moves the balance", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    gate.moving = true
+    await render()
+    expect(container.textContent).toContain(balanceMovingCopy.message)
+    await act(async () => button("Accept")!.click())
+    expect(gate.asked).toEqual(["claim"])
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
   it("a second Accept in the same batch does not start a second claim", async () => {

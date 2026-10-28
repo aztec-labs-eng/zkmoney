@@ -9,6 +9,7 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
+  sipaDeployArgCandidates,
   SIPADepositStore,
 } from "@obsidion/front-core"
 import { getActiveStorageId } from "../src/platform/storage/activeStorage"
@@ -79,7 +80,7 @@ const { rotationExecutor } = await import("../src/features/broadcasts/rotationBr
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../src/features/backupPasskey/backupRotationStore"
 )
-const { publishRotationAddress, republishRotationAddress } = await import(
+const { publishRotationAddress, republishRotationAddress, seedRotationDeposit } = await import(
   "../src/features/backupPasskey/rotationPublish"
 )
 const { maybeRefuelFpc } = await import("../src/features/fees/fpcRefuel")
@@ -123,6 +124,11 @@ async function outcome(promise: Promise<unknown>): Promise<"pending" | "resolved
   return state
 }
 
+const ACCOUNT_FACTORY = "0x00000000000000000000000000000000000000af"
+const factories = {
+  sipaFactory: TUPLE.sipaFactory as `0x${string}`,
+  accountFactory: ACCOUNT_FACTORY as `0x${string}`,
+}
 const publish = () =>
   publishRotationAddress({
     owner: OWNER,
@@ -130,6 +136,7 @@ const publish = () =>
     rotation: persistedRotation(storedRotation()),
     l1ChainId: 31337,
     token: TUPLE.token as `0x${string}`,
+    ...factories,
   })
 
 beforeEach(async () => {
@@ -302,6 +309,118 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
       expect(await outcome(landed)).toBe("resolved")
     })
 
+    it("seeds what the account's recovery signs over: the salt and the user-op origin", async () => {
+      const landed = publish()
+      const deposits = SIPADepositStore.get(webStorage)
+      await vi.waitFor(async () => {
+        await deposits.load()
+        expect(deposits.get(SIPA)).not.toBeNull()
+      })
+      const { deployArgs, owner, sharedSecretSalt } = storedRotation()
+      const record = deposits.get(SIPA)!
+      expect(record.messageSecret).toBe(sharedSecretSalt)
+      expect(record.origin).toEqual({
+        protocol: "account",
+        sipaFactory: TUPLE.sipaFactory,
+        ...deployArgs,
+        recoveryAccount: owner,
+        accountFactory: ACCOUNT_FACTORY,
+      })
+      expect(sipaDeployArgCandidates(record, [])).toEqual([
+        {
+          protocol: "account",
+          sipaFactory: TUPLE.sipaFactory,
+          args: {
+            implementation: deployArgs.implementation,
+            intentHash: deployArgs.intentHash,
+            recoveryCommitment: deployArgs.recoveryCommitment,
+            rollupVersion: BigInt(deployArgs.rollupVersion),
+            resweepable: false,
+            forwardingTable: deployArgs.forwardingTable,
+          },
+        },
+      ])
+      start()
+      await landed
+    })
+
+    it("gives a record seeded without the origin its origin, keeping the rest", async () => {
+      const deposits = SIPADepositStore.get(webStorage)
+      await deposits.load()
+      await deposits.upsert(
+        SIPA,
+        { phase: "sweeping" },
+        {
+          recipientL2Address: PLAN.address,
+          messageSecret: storedRotation().sharedSecretSalt!,
+          recipientHash: storedRotation().intent.recipientCommitment,
+          recoveryAddress: "",
+          l1ChainId: 31337,
+          amount: "0",
+          tokenSymbol: "DAI",
+          startTime: 7,
+          tokenAddress: TUPLE.token as `0x${string}`,
+          intent: "user-op",
+        },
+      )
+      const seeded = await seedRotationDeposit({
+        record: signedRecord({ phase: "attention", attention: "stranded", suspended: "funded" }),
+        l1ChainId: 31337,
+        token: TUPLE.token as `0x${string}`,
+        ...factories,
+      })
+      expect(seeded).toMatchObject({
+        phase: "sweeping",
+        startTime: 7,
+        origin: { protocol: "account", recoveryAccount: storedRotation().owner },
+      })
+      expect(
+        await seedRotationDeposit({
+          ...factories,
+          record: signedRecord(),
+          l1ChainId: 1,
+          token: SIPA,
+        }),
+      ).toEqual(seeded)
+    })
+
+    it("gives the origin to the rail's record of a finished attempt whose salt has left, and creates none for it", async () => {
+      const { sharedSecretSalt: _salt, signature: _signature, ...rotation } = storedRotation()
+      const finished = signedRecord({ phase: "recovered", plan: undefined, rotation })
+      const seed = () =>
+        seedRotationDeposit({
+          record: finished,
+          l1ChainId: 31337,
+          token: TUPLE.token as `0x${string}`,
+          ...factories,
+        })
+      await expect(seed()).rejects.toThrow("nothing signed")
+      const deposits = SIPADepositStore.get(webStorage)
+      await deposits.load()
+      expect(deposits.get(SIPA)).toBeNull()
+      await deposits.upsert(
+        SIPA,
+        { phase: "recovered" },
+        {
+          recipientL2Address: PLAN.address,
+          messageSecret: storedRotation().sharedSecretSalt!,
+          recipientHash: rotation.intent.recipientCommitment,
+          recoveryAddress: "",
+          l1ChainId: 31337,
+          amount: "0",
+          tokenSymbol: "DAI",
+          startTime: 7,
+          tokenAddress: TUPLE.token as `0x${string}`,
+          intent: "user-op",
+        },
+      )
+      expect(await seed()).toMatchObject({
+        phase: "recovered",
+        messageSecret: storedRotation().sharedSecretSalt,
+        origin: { protocol: "account", recoveryAccount: rotation.owner },
+      })
+    })
+
     it("waits across a failed attempt until a later one lands", async () => {
       h.sendFails = new Error("proving died")
       const landed = publish()
@@ -346,6 +465,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           rotation: persistedRotation(storedRotation()),
           l1ChainId: 31337,
           token: TUPLE.token as `0x${string}`,
+          ...factories,
         }),
       ).rejects.toThrow("nothing signed")
       expect(job()).toBeNull()

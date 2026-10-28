@@ -16,7 +16,6 @@ function makeOpts(overrides: Partial<AutoRespondOptions> = {}) {
     txHash: "0x" + "00".repeat(31) + "aa",
     amountAtomic: 100n,
   }))
-  const applyStatus = vi.fn(async () => ({ updated: true }))
   const sendRequest = vi.fn(async () => "msg-1")
   const sendTransfer = vi.fn(async () => "msg-2")
   const canMessage = vi.fn(async (addrs: string[]) =>
@@ -33,13 +32,12 @@ function makeOpts(overrides: Partial<AutoRespondOptions> = {}) {
     xmtp: { sendRequest, sendTransfer, canMessage } as never,
     pipeline: { resolveTag: vi.fn(async () => RESOLVED) } as never,
     storage: { getItem: async () => null, setItem: async () => {} } as never,
-    requests: { applyStatus } as never,
     tag: "sandbox-bot",
     networkId: "aztec-sandbox",
     autoPayMax: 1000n,
     ...overrides,
   }
-  return { opts, transferToTag, applyStatus, sendRequest, sendTransfer }
+  return { opts, transferToTag, sendRequest, sendTransfer }
 }
 
 function request(amountAtomic: string): IncomingRequestInput {
@@ -56,11 +54,10 @@ function request(amountAtomic: string): IncomingRequestInput {
 
 describe("handleIncomingRequest auto-pay", () => {
   test("pays a request at the cap boundary with the request id riding the send meta", async () => {
-    const { opts, transferToTag, applyStatus, sendRequest } = makeOpts()
+    const { opts, transferToTag, sendRequest } = makeOpts()
     await handleIncomingRequest(opts, request("1000"))
     expect(transferToTag).toHaveBeenCalledOnce()
     expect(transferToTag.mock.calls[0]?.[0]).toMatchObject({ requestId: "req-1" })
-    expect(applyStatus).toHaveBeenCalledWith("req-1", "fulfilled", "0x" + "00".repeat(31) + "aa")
     // Nothing rides XMTP on fulfilment — the on-chain meta is the join.
     expect(sendRequest).not.toHaveBeenCalled()
   })
@@ -84,10 +81,9 @@ describe("handleIncomingRequest auto-pay", () => {
   })
 
   test("insufficient balance holds the request without declining", async () => {
-    const { opts, transferToTag, applyStatus } = makeOpts()
+    const { opts, transferToTag } = makeOpts()
     ;(opts.wallet as { getBalance(): Promise<bigint> }).getBalance = async () => 5n
     await handleIncomingRequest(opts, request("100"))
     expect(transferToTag).not.toHaveBeenCalled()
-    expect(applyStatus).not.toHaveBeenCalled()
   })
 })

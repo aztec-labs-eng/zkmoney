@@ -3,6 +3,7 @@ import {
   compAddrToAztecAddrStr,
   useAztecContext,
   type UseAuthenticator,
+  type WebAuthnData,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import {
@@ -14,6 +15,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { followSavedSession } from "../session"
 import { walletStorage } from "../storage/walletStorage"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
@@ -71,6 +73,7 @@ export function getAuthService(): WebAlphaAuthService {
       ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,
       laptopHints: virtualAuthenticators ? null : undefined,
       extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
+      onSessionSaved: followSavedSession,
     })
   }
   return singleton
@@ -96,6 +99,14 @@ async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
   }
 }
 
+/** Names `signer` as the stored account's signer, at the address it already holds. */
+export async function writeStoredSigner(signer: WebAuthnData): Promise<void> {
+  const accounts = AccountStorage.get()
+  const account = await accounts.getAccount()
+  if (account?.signKeyConfig.type !== AUTH_TYPE.WEB_AUTHN) return
+  await accounts.addWebauthnAccount(account.name, account.completeAddress, signer)
+}
+
 /**
  * `UseAuthenticator` for front-core's `AccountProvider`/`useAccount`. Web has
  * no biometric unlock modal — a locked MSK surfaces through `useAccount`'s
@@ -112,6 +123,7 @@ export const useAuthenticator: UseAuthenticator = () => {
       (await obsidionWallet.deriveAccountAddress(msk, passkeys)).toString(),
     )
     service.setAccountReader(readStoredAccount)
+    service.setSignerWriter(writeStoredSigner)
   }
   return { showUnlockModal: false, authService: service }
 }

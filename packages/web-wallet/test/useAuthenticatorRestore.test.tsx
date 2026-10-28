@@ -16,12 +16,15 @@ const CRED = "cred-1"
 const h = vi.hoisted(() => ({
   wallet: undefined as unknown,
   getAccount: vi.fn(),
+  addWebauthnAccount: vi.fn(async () => {}),
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
-  AccountStorage: { get: () => ({ getAccount: h.getAccount }) },
+  AccountStorage: {
+    get: () => ({ getAccount: h.getAccount, addWebauthnAccount: h.addWebauthnAccount }),
+  },
   compAddrToAztecAddrStr: async (complete: string) => complete.replace(/:complete$/, ""),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -29,7 +32,9 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ rpId: "localhost", rpName: "zk.money" }),
 }))
 
-const { getAuthService, useAuthenticator } = await import("../src/platform/auth/useAuthenticator")
+const { getAuthService, useAuthenticator, writeStoredSigner } = await import(
+  "../src/platform/auth/useAuthenticator"
+)
 const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const {
@@ -148,5 +153,39 @@ describe("useAuthenticator and the cached key", () => {
     await render()
     expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, passkeys)
+  })
+})
+
+describe("the stored signer", () => {
+  it("moves to another key of the wallet, keeping the account's name and address", async () => {
+    h.getAccount.mockResolvedValueOnce({
+      name: "Account 1",
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: { credentialId: CRED, pubkey: PUBKEY },
+      },
+    })
+    const signer = {
+      credentialId: "cred-2",
+      pubkey: "cd".repeat(64),
+      authenticatorType: "security-key" as const,
+    }
+    await writeStoredSigner(signer)
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith("Account 1", `${ADDR}:complete`, signer)
+  })
+
+  it("leaves an account that no passkey signs for, or no account, alone", async () => {
+    h.addWebauthnAccount.mockClear()
+    h.getAccount.mockResolvedValueOnce({
+      name: "x",
+      completeAddress: ADDR,
+      signKeyConfig: { type: "OTHER" },
+    })
+    const signer = { credentialId: "cred-2", pubkey: "cd".repeat(64) }
+    await writeStoredSigner(signer)
+    h.getAccount.mockResolvedValueOnce(undefined)
+    await writeStoredSigner(signer)
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 })

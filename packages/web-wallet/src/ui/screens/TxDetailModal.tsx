@@ -39,11 +39,13 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
 import { usdFigure } from "../format"
 import { useL2TxUrl } from "../useL2TxUrl"
+import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
 import {
   creatorLinkAction,
+  getActiveNetworkId,
   isOtherRollupLink,
   type CreatorLinkAction,
-} from "../../features/paylink/creatorLinkActions"
+} from "@obsidion/front-core"
 import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -97,6 +99,7 @@ export function TxDetailModal({
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
+  const pauseForMove = useBalanceMovingPause()
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
@@ -152,7 +155,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
-        retired: isOtherRollupLink(row.paylinkRow),
+        retired: isOtherRollupLink(row.paylinkRow, getActiveNetworkId()),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined
@@ -355,16 +358,20 @@ export function TxDetailModal({
               title={recovery === "reclaim" ? "Reclaim funds" : "Cancel link"}
               buttonStyle="danger"
               isDisabled={checking}
-              onClick={() => {
-                const token = row.paylinkRow?.token
-                setRecovering({
-                  action: recovery,
-                  fragment,
-                  paylinkRow: row.paylinkRow!,
-                  amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
-                  createdMs: row.timestampMs,
+              onClick={() =>
+                pauseForMove(() => {
+                  const token = row.paylinkRow?.token
+                  setRecovering({
+                    action: recovery,
+                    fragment,
+                    paylinkRow: row.paylinkRow!,
+                    amount: token
+                      ? usdFigure(String(token.amount))
+                      : row.amount.replace(/^[+-]/, ""),
+                    createdMs: row.timestampMs,
+                  })
                 })
-              }}
+              }
             />
           )}
         </>

@@ -198,6 +198,7 @@ const FACTS = {
   plan: true,
   moves: 2,
   withdrawalInFlight: false,
+  openLink: false,
   historicBalance: false,
 }
 

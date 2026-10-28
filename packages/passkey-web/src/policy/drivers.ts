@@ -608,6 +608,8 @@ export type PasskeyAssertionOptions = {
   /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
    *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
   securityKey?: boolean
+  /** The one credential named is the key the user chose; see `signInHintsFor`. */
+  chosen?: { transports?: readonly string[] }
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
@@ -628,7 +630,13 @@ export async function runPasskeyAssertion(
     challenge: options.challenge,
     credentialIds: options.credentialIds,
     transports: offerableTransports(options.posture, options.transports, steersLocal),
-    hints: signInHintsFor(options.posture, options.laptopHints, steersLocal, options.securityKey),
+    hints: signInHintsFor(
+      options.posture,
+      options.laptopHints,
+      steersLocal,
+      options.securityKey,
+      options.chosen,
+    ),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
