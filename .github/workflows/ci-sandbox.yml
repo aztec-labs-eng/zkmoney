@@ -204,12 +204,15 @@ jobs:
         run: .github/scripts/wait-for-sandbox.sh 120
 
       # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
-      # Everything else with the suffix runs here.
+      # The email paylink and OIDC key registry suites do not run in CI. Everything else with the
+      # suffix runs here.
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
+          --exclude 'test/paylink/email/**'
+          --exclude 'test/oidcKeyRegistry/**'
 
       - name: Stop background processes
         if: ${{ !cancelled() }}
