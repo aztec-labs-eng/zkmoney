@@ -23,7 +23,6 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
-import { DomainSeparator } from "@aztec-labs/constants"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { deriveStorageSlotInMap, siloNullifier } from "@aztec-labs/stdlib/hash"
 import {
@@ -434,10 +433,8 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       deriveMasterNullifierHidingSecretKey(userSecret),
       userAddr,
     )
-    const inner = await poseidon2HashWithSeparator(
-      [slot, secret],
-      DomainSeparator.PRIVATE_INITIALIZATION_NULLIFIER,
-    )
+    // aztec-nr's SinglePrivateImmutable separator (DOM_SEP__INITIALIZATION_NULLIFIER), not a protocol one.
+    const inner = await poseidon2HashWithSeparator([slot, secret], 1653084894)
     const expected = await siloNullifier(userAddr, inner)
     const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [expected])
     expect(leaf?.data).toBeDefined()
