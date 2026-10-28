@@ -2625,7 +2625,9 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Withdraw funds instead")!.disabled).toBe(true)
       expect(status()!.textContent).toBe("Reading your balance")
 
-      await act(async () => vi.advanceTimersByTimeAsync(60_000))
+      await act(async () => vi.advanceTimersByTimeAsync(29_999))
+      expect(status()!.textContent).toBe("Reading your balance")
+      await act(async () => vi.advanceTimersByTimeAsync(1))
 
       expect(status()!.textContent).toBe("Reading your balance. This can take a few minutes.")
 

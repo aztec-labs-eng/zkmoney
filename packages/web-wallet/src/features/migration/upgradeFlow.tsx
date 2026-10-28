@@ -64,7 +64,6 @@ function moving({ balance, updateOnly }: { balance: UpgradeBalance; updateOnly?:
 
 const account = cutoverAccount
 
-/** Past this, 1 Choose says the check can take a few minutes. */
 const CHECK_SLOW_AFTER_MS = 30_000
 
 const PILLS = [
@@ -128,7 +127,7 @@ export function UpgradeChoose(props: {
   const { waiting } = props
   const [transactionsOpen, setTransactionsOpen] = useState(false)
   const checkingFor = useElapsed(!!props.checking)
-  const slow = checkingFor !== undefined && checkingFor > CHECK_SLOW_AFTER_MS
+  const slow = checkingFor !== undefined && checkingFor >= CHECK_SLOW_AFTER_MS
   return (
     <>
       <CutoverPage
