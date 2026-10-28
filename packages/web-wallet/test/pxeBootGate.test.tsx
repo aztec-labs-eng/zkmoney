@@ -159,6 +159,8 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  vi.clearAllTimers()
+  vi.useRealTimers()
   container.remove()
   consoleError.mockRestore()
   vi.unstubAllGlobals()
@@ -602,6 +604,7 @@ describe("BootHold", () => {
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] })
     vi.stubGlobal(
       "ResizeObserver",
       class {
