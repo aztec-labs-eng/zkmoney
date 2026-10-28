@@ -123,6 +123,9 @@ export interface SponsoredTeeOperationResult {
   }
 }
 
+/** The FPC payload builders and fee rule the batch is handed to. Tests read the assembled batch here. */
+const SPONSOR_DEPS = { buildClaimSponsorPayload, buildClaimSubscribePayload, claimFpcSponsoredFee }
+
 export async function buildSponsoredTeeOperation(
   ctx: {
     wallet: ObsidionWallet
@@ -132,6 +135,7 @@ export async function buildSponsoredTeeOperation(
     benchmarkFlow?: BenchmarkFlow
   },
   args: SponsoredTeeOperationArgs,
+  deps: typeof SPONSOR_DEPS = SPONSOR_DEPS,
 ): Promise<SponsoredTeeOperationResult> {
   const { node } = ctx
   // Same gate as `buildTeeOperation`: flag on AND a caller-threaded operationId.
@@ -211,8 +215,8 @@ export async function buildSponsoredTeeOperation(
       extraCapsules: dedupeCapsules([...opCapsules, ...capsules]),
     }
     const payload = args.gate
-      ? await buildClaimSubscribePayload({ ...common, gate: args.gate })
-      : await buildClaimSponsorPayload(common)
+      ? await deps.buildClaimSubscribePayload({ ...common, gate: args.gate })
+      : await deps.buildClaimSponsorPayload(common)
     return { payload, innerCalls }
   }
 
@@ -262,7 +266,7 @@ export async function buildSponsoredTeeOperation(
   }
 
   // Priced as sent: the finalized batch appends `publish_da`.
-  const fee = claimFpcSponsoredFee(args.policy, [...innerCalls, { name: "publish_da" }])
+  const fee = deps.claimFpcSponsoredFee(args.policy, [...innerCalls, { name: "publish_da" }])
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }
