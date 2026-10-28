@@ -24,7 +24,6 @@ export const chooseCopy = {
   /** Above the disabled Upgrade while the check runs: first the balance, then the rest. */
   reading: "Reading your balance",
   preparing: "Preparing your upgrade",
-  /** After the check has run a while. */
   slow: "This can take a few minutes.",
 }
 
