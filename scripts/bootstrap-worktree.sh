@@ -71,16 +71,39 @@ store() {
   rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
 }
 
-# Before the contracts: build_contracts.sh ends by building oxide-build, which runs forge.
+# Before oxide-build, which runs forge.
 FK=$(forge_key)
 if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
   step "oxide forge artifacts: cache hit $FK"
 fi
 
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+OXIDE_PID=
+# Compiles the contracts, with oxide-build alongside: it reads no Obsidion artifact. Its refund
+# circuits compile with nargo, which shares the host compile's dependency cache, so a build that
+# wants them leaves oxide-build to the targets' run.
+compile_contracts() {
+  if [ -z "${OXIDE_REFUND_CIRCUITS:-}" ]; then
+    OXIDE_LOG=$(mktemp)
+    step "oxide-build, in the background (log: $OXIDE_LOG)"
+    pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
+    OXIDE_PID=$!
+    # A run that stops early must not leave it writing into vendor/oxide under the next run.
+    trap '[ -z "$(jobs -pr)" ] || kill_tree "$OXIDE_PID"' EXIT
+  fi
+  # build_contracts.sh's own dist build would build oxide-build a second time, alongside this one.
+  SKIP_CONTRACTS_DIST_REBUILD=1 CODEGEN_JOBS=${CODEGEN_JOBS:-4} pnpm build-contracts ${1+"$@"}
+  TARGETS=(build:contracts "${TARGETS[@]}")
+}
+
 # Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
 if [ "$CACHE_ROOT" = off ]; then
   step "contract artifacts: compiling"
-  pnpm build-contracts
+  compile_contracts
 else
   NOIR_STORE=$CACHE_ROOT/noir
   noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
@@ -90,7 +113,7 @@ else
   if ! grep -qx 'all-hit=true' <<<"$out"; then
     read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
     step "contract artifacts: compiling the misses"
-    pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
+    compile_contracts ${exclude[@]+"${exclude[@]}"}
     # The Nix store caches a Nix build; only host builds enter the store that bootstraps without ENABLE_NIX restore.
     [ "${ENABLE_NIX:-0}" = 1 ] || noir_cache save --no-prune
   fi
@@ -110,10 +133,44 @@ else
   noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
 fi
 
-for t in "${TARGETS[@]}"; do
-  step "pnpm $t"
-  pnpm "$t"
-done
+if [ -n "$OXIDE_PID" ]; then
+  step "waiting for oxide-build"
+  if ! wait "$OXIDE_PID"; then
+    tail -40 "$OXIDE_LOG"
+    echo "oxide-build failed; full log: $OXIDE_LOG" >&2
+    exit 1
+  fi
+  trap - EXIT
+  rm -f "$OXIDE_LOG"
+fi
+
+# Plain filtered build targets with the same exclusions run as one pnpm run over the union of their
+# filters, so a package two targets share builds once.
+if filters=$(node -e '
+  const { scripts } = require("./package.json")
+  const filters = new Set()
+  const exclusions = new Set()
+  for (const target of process.argv.slice(1)) {
+    const run = /^pnpm ((?:--filter \x27[^\x27]+\x27 )+)-r --if-present run build$/.exec(scripts[target])
+    if (!run) process.exit(1)
+    const own = [...run[1].matchAll(/--filter \x27([^\x27]+)\x27/g)].map((match) => match[1])
+    for (const filter of own) filters.add(filter)
+    exclusions.add(own.filter((filter) => filter.startsWith("!")).sort().join(" "))
+  }
+  // An exclusion applies to the whole run.
+  if (exclusions.size > 1) process.exit(1)
+  console.log([...filters].join("\n"))
+' "${TARGETS[@]}"); then
+  args=()
+  while IFS= read -r filter; do args+=(--filter "$filter"); done <<<"$filters"
+  step "pnpm ${TARGETS[*]}, as one run"
+  pnpm "${args[@]}" -r --if-present run build
+else
+  for t in "${TARGETS[@]}"; do
+    step "pnpm $t"
+    pnpm "$t"
+  done
+fi
 # Only output built from the current pin; a target that skipped oxide-build can leave an older pin's output here.
 if [ "$(cat "$OXIDE_L1_DIST/.vendor-sha" 2>/dev/null)" = "$(git -C vendor/oxide rev-parse HEAD)" ]; then
   store oxide-forge "$FK" "$OXIDE_L1_DIST"
