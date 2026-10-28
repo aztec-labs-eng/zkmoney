@@ -13,9 +13,10 @@ export class FakeBridgeIn implements BridgeInProvider {
   constructor(private readonly fill: FakeFill) {}
 
   async quote(request: BridgeInQuoteRequest): Promise<BridgeInQuote> {
+    const outputAmount = request.outputAmount ?? request.inputAmount - FAKE_FEE
     return {
-      inputAmount: request.outputAmount + FAKE_FEE,
-      outputAmount: request.outputAmount,
+      inputAmount: outputAmount + FAKE_FEE,
+      outputAmount,
       fee: FAKE_FEE,
       fillSeconds: 5,
       expiresAt: Date.now() + 5 * 60_000,
@@ -26,7 +27,7 @@ export class FakeBridgeIn implements BridgeInProvider {
           data: encodeFunctionData({
             abi: erc20Abi,
             functionName: "transfer",
-            args: [request.recipient, request.outputAmount + FAKE_FEE],
+            args: [request.recipient, outputAmount + FAKE_FEE],
           }),
         },
       ],

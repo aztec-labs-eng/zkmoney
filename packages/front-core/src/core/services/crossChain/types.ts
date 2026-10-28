@@ -8,18 +8,20 @@ export interface BridgeTx {
   value?: bigint
 }
 
-/** An exact-output bridge to an L1 address: `outputAmount` lands, the fee rides on top. */
-export interface BridgeInQuoteRequest {
+/**
+ * A bridge to an L1 address, exact output (`outputAmount` lands, the fee rides on top) or exact
+ * input (`inputAmount` leaves, the fee comes out of it).
+ */
+export type BridgeInQuoteRequest = {
   originChainId: number
   inputToken: Address
   destinationChainId: number
   outputToken: Address
-  outputAmount: bigint
   depositor: Address
   recipient: Address
-}
+} & ({ outputAmount: bigint; inputAmount?: never } | { inputAmount: bigint; outputAmount?: never })
 
-/** Base units of the input token, except `outputAmount`. */
+/** Base units of the input token, except `outputAmount`, the least that lands. */
 export interface BridgeInQuote {
   inputAmount: bigint
   outputAmount: bigint

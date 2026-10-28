@@ -202,12 +202,19 @@ export function BridgeInModal({
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
   const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
   const outDecimals = landing?.decimals ?? 18
+  // A request fixes what lands; otherwise the amount is what leaves the wallet, fee included.
+  const exactOutput = fixedAmount !== undefined
   const typed = parseAmount(amount)
-  const outputAmount =
-    Number.isFinite(typed) && typed > 0 ? parseUnits(amount, outDecimals) : undefined
+  const typedAtomic =
+    Number.isFinite(typed) && typed > 0
+      ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
+      : undefined
+  const sized = (atomic: bigint) =>
+    exactOutput ? { outputAmount: atomic } : { inputAmount: atomic }
+  const lands = exactOutput ? typedAtomic : quote?.outputAmount
   const originChain = route && bridgeChainFor(route.chain)
   const originAddress = origin && tokenAddress(origin)
-  const landed = landing && outputAmount ? arriving(landing, outputAmount) : undefined
+  const landed = landing && lands ? arriving(landing, lands) : undefined
   const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
   const landedText = (atomic: bigint) => {
     const next = landing && arriving(landing, atomic)
@@ -241,7 +248,7 @@ export function BridgeInModal({
   useEffect(() => {
     setQuote(undefined)
     setQuoteError(undefined)
-    if (!route || !originAddress || !landing || !outputAmount) return
+    if (!route || !originAddress || !landing || !typedAtomic) return
     let stale = false
     setQuoting(true)
     const timer = setTimeout(() => {
@@ -251,7 +258,7 @@ export function BridgeInModal({
           inputToken: originAddress,
           destinationChainId: l1ChainId,
           outputToken: landing.address as Address,
-          outputAmount,
+          ...sized(typedAtomic),
           depositor: account,
           recipient: account,
         })
@@ -266,7 +273,7 @@ export function BridgeInModal({
       stale = true
       clearTimeout(timer)
     }
-  }, [route, originAddress, landing, outputAmount, provider, l1ChainId, account])
+  }, [route, originAddress, landing, typedAtomic, exactOutput, provider, l1ChainId, account])
 
   // While bridging, ask the provider until it fills, refunds or expires.
   const check = async (current: BridgeInRecord) => {
@@ -296,7 +303,7 @@ export function BridgeInModal({
   }, [record?.originTxHash, record?.status])
 
   const send = async () => {
-    if (!route || !originAddress || !landing || !outputAmount || !originChain) return
+    if (!route || !originAddress || !landing || !typedAtomic || !originChain) return
     setSending(true)
     try {
       const to = await recipient()
@@ -306,7 +313,7 @@ export function BridgeInModal({
         inputToken: originAddress,
         destinationChainId: l1ChainId,
         outputToken: landing.address as Address,
-        outputAmount,
+        ...sized(typedAtomic),
         depositor: account,
         recipient: to,
       })
@@ -404,7 +411,7 @@ export function BridgeInModal({
           label: "To",
           who: toLabel ?? (handle ? `${handle}.zk.money` : "Your private balance"),
           testId: "bridge-in-to",
-          amount: `≈ ${landed?.amount ?? (amount || "0")}`,
+          amount: `≈ ${landed?.amount ?? "0"}`,
           note: quote
             ? `Fee ${usdFigure(formatUnits(quote.fee, inDecimals))}`
             : quoting

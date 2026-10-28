@@ -47,6 +47,19 @@ describe("AcrossBridgeIn", () => {
     expect(quote.txs.map((tx) => tx.to)).toEqual([quoteFixture.approvalTxns[0].to, quoteFixture.swapTx.to])
   })
 
+  it("asks for an exact input and quotes the least that lands", async () => {
+    const fetchImpl = respond(200, { ...quoteFixture, minOutputAmount: "4990000" })
+    const { outputAmount: _, ...rest } = request
+    const quote = await new AcrossBridgeIn("https://a", fetchImpl).quote({
+      ...rest,
+      inputAmount: 5_025_000n,
+    })
+    const url = new URL(vi.mocked(fetchImpl).mock.calls[0][0] as string)
+    expect(url.searchParams.get("tradeType")).toBe("exactInput")
+    expect(url.searchParams.get("amount")).toBe("5025000")
+    expect(quote.outputAmount).toBe(4_990_000n)
+  })
+
   it("approves only what the bridge call may pull", async () => {
     const body = { ...quoteFixture, maxInputAmount: "5050000" }
     const quote = await new AcrossBridgeIn("https://a", respond(200, body)).quote(request)

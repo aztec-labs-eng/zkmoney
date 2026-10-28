@@ -15,6 +15,7 @@ interface AcrossSwapApproval {
   /** What the bridge call may pull, slippage included. */
   maxInputAmount?: string
   expectedOutputAmount: string
+  minOutputAmount?: string
   fees: { total: { amount: string } }
   expectedFillTime: number
   quoteExpiryTimestamp: number
@@ -45,7 +46,7 @@ function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
   }
 }
 
-/** Across's Swap API, exact output: the deposit address receives `outputAmount` and the user pays the fee on top. */
+/** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
 export class AcrossBridgeIn implements BridgeInProvider {
   constructor(
     private readonly apiUrl: string,
@@ -53,9 +54,10 @@ export class AcrossBridgeIn implements BridgeInProvider {
   ) {}
 
   async quote(request: BridgeInQuoteRequest): Promise<BridgeInQuote> {
+    const exactOutput = request.outputAmount !== undefined
     const params = new URLSearchParams({
-      tradeType: "exactOutput",
-      amount: request.outputAmount.toString(),
+      tradeType: exactOutput ? "exactOutput" : "exactInput",
+      amount: (request.outputAmount ?? request.inputAmount).toString(),
       inputToken: request.inputToken,
       originChainId: String(request.originChainId),
       outputToken: request.outputToken,
@@ -64,8 +66,8 @@ export class AcrossBridgeIn implements BridgeInProvider {
       recipient: request.recipient,
     })
     const body = (await this.get(`/swap/approval?${params}`, "quote")) as AcrossSwapApproval
-    const outputAmount = BigInt(body.expectedOutputAmount)
-    if (outputAmount < request.outputAmount) {
+    const outputAmount = BigInt(body.minOutputAmount ?? body.expectedOutputAmount)
+    if (exactOutput && outputAmount < request.outputAmount) {
       throw new Error(`Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`)
     }
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)

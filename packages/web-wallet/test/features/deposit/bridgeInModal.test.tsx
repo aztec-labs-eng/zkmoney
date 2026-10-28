@@ -73,10 +73,11 @@ describe("BridgeInModal", () => {
   const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
   const press = (id: string) => act(async () => byTestId(id)!.click())
   const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(500)))
-  const render = () =>
+  const render = (fixedAmount?: string) =>
     act(async () =>
       root.render(
         <BridgeInModal
+          fixedAmount={fixedAmount}
           bridge={bridge}
           provider={provider}
           account={ACCOUNT}
@@ -111,8 +112,8 @@ describe("BridgeInModal", () => {
     status = { status: "pending" }
     provider = {
       quote: vi.fn(async (request) => ({
-        inputAmount: request.outputAmount / 10n ** 12n + 500_000n,
-        outputAmount: request.outputAmount,
+        inputAmount: request.inputAmount ?? request.outputAmount / 10n ** 12n + 500_000n,
+        outputAmount: request.outputAmount ?? (request.inputAmount - 500_000n) * 10n ** 12n,
         fee: 500_000n,
         fillSeconds: 10,
         expiresAt: Date.now() + 60_000,
@@ -134,9 +135,9 @@ describe("BridgeInModal", () => {
     vi.useRealTimers()
   })
 
-  it("bridges the exact amount to a fresh deposit address, approvals first, and follows it to the fill", async () => {
+  it("bridges what was typed to a fresh deposit address, approvals first, and follows it to the fill", async () => {
     await render()
-    await enter("500")
+    await enter("500.5")
     expect(byTestId("bridge-in-to")!.textContent).toContain("≈ 499.5")
     expect(byTestId("bridge-in-to")!.textContent).toContain("Fee $0.50")
 
@@ -151,7 +152,7 @@ describe("BridgeInModal", () => {
       expect.objectContaining({
         inputToken: BASE_USDC,
         outputToken: L1_DAI,
-        outputAmount: 500n * 10n ** 18n,
+        inputAmount: 500_500_000n,
         recipient: FRESH,
         depositor: ACCOUNT,
       }),
@@ -165,6 +166,27 @@ describe("BridgeInModal", () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
     expect(document.body.textContent).toContain("500 DAI bridged")
     expect(document.body.textContent).toContain("Arriving in your balance")
+  })
+
+  it("sends the whole balance on MAX, the fee coming out of it", async () => {
+    await render()
+    await act(async () =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "MAX")!.click(),
+    )
+    await settle()
+    expect(provider.quote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inputAmount: 1_000_000_000n }),
+    )
+    expect(document.body.textContent).not.toContain("Balance not enough")
+    expect(byTestId("bridge-in-review")).not.toHaveProperty("disabled", true)
+  })
+
+  it("lands a request's fixed amount exactly, the fee on top", async () => {
+    await render("20")
+    await settle()
+    expect(provider.quote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outputAmount: 20n * 10n ** 18n }),
+    )
   })
 
   it("says the bridge did not complete when it comes back, and starts again on Try again", async () => {
