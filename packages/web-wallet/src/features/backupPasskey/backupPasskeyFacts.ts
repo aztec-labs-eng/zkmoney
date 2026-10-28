@@ -5,6 +5,7 @@ import {
   isOpenCreatorLink,
   planMove,
   unreadDeposits,
+  useAssetContext,
   useStore,
   WITHDRAWAL_TERMINAL_PHASES,
   type ChunkFit,
@@ -131,9 +132,9 @@ export type EntryFacts = ChainFacts & {
 }
 
 /**
- * The entry's facts for the signed-in account: the chain's read once per mount and again on
- * `refresh`, the rest kept current. `checking` while they are read, `unreadable` when a read failed;
- * `refresh` also starts a paylink rescan.
+ * The entry's facts for the signed-in account: the chain's read on mount, whenever Main's balance
+ * changes and on `refresh`, the rest kept current. `checking` while they are read, `unreadable`
+ * when a read failed; `refresh` also starts a paylink rescan.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -147,6 +148,8 @@ export function useBackupEntryFacts(
   const identity = loadWalletIdentity()?.address
   const upgrade = useUpgradeLock(identity).state
   const openLink = useOpenLink(identity)
+  // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
+  const balance = useStore(useAssetContext().balances.view, (view) => view.main?.atomic)
   useEffect(() => {
     if (!active || !wallet || !contractService) return
     let stale = false
@@ -163,7 +166,7 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, run])
+  }, [active, wallet, contractService, run, balance])
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     rescanPaylinks()

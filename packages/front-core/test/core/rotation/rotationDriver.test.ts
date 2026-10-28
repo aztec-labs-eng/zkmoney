@@ -16,6 +16,7 @@ import {
   type RotationFlowDeps,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { RotationDriver, type RotationDriveSource } from "../../../src/core/rotation/rotationDriver"
+import { RootPasskeyRequiredError } from "../../../src/oxide/accountUserOp"
 
 const resume = vi.mocked(resumeRotation)
 const retry = vi.mocked(retryMove)
@@ -115,11 +116,12 @@ describe("RotationDriver", () => {
     expect(driver.drive(OWNER)?.resume).toEqual({ wait: "funding" })
   })
 
-  it("asks again after a while on a chain wait, a failure or a park, and never on the user's waits", async () => {
+  it("asks again after a while on a chain wait, a failure or a park, never on the user's waits or the wrong passkey", async () => {
     const cases: [Partial<BackupRotationRecord>, FlowResult["wait"] | Error, boolean][] = [
       [{}, "sweep", true],
       [{}, "chunk", true],
       [{}, new Error("rpc down"), true],
+      [{ phase: "installed" }, new RootPasskeyRequiredError(), false],
       [{ phase: "attention", attention: "stranded", suspended: "funded" }, undefined, true],
       [{ phase: "published" }, "funding", false],
       [{ phase: "rerooted" }, "approval", false],

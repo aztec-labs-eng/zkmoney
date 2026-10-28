@@ -1,12 +1,13 @@
 /**
  * The backup entry's open-paylink fact on a fresh device: its links reach storage only once the
  * rescan rebuilds them from chain, after the entry mounted, so the entry waits for that rescan and
- * reads again as rows land.
+ * reads again as rows land. Its chain facts are read again as Main's balance changes.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaylinkTransaction } from "@obsidion/front-core"
+import type { BalanceView, PaylinkTransaction } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core/dist/engine/store.js"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -16,6 +17,21 @@ declare global {
 const ONE_KEY = `0x${"11".repeat(32)}`
 const OTHER = `0x${"22".repeat(32)}`
 const NOW = 1_800_000_000
+/** Main's balance on chain, as the spend shape reads it. */
+const chain = vi.hoisted(() => ({ balance: 3n * 10n ** 18n }))
+const mainBalance = memoryStore<BalanceView>({
+  main: null,
+  live: true,
+  known: true,
+  syncing: false,
+  progress: null,
+  readAt: undefined,
+})
+
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAssetContext: () => ({ balances: { view: mainBalance.readonly } }),
+}))
 
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ hydrated: true, records: [] }),
@@ -51,7 +67,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
   fundingAmount: async () => ({ amount: 2n * DAI, credited: DAI, breakdown: {} }),
-  readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
+  readSpendShape: async () => ({
+    notes: [chain.balance],
+    depositTotal: 0n,
+    balance: chain.balance,
+  }),
 }))
 
 const { useBackupEntryFacts } = await import("../../../src/features/backupPasskey/backupPasskeyFacts")
@@ -94,6 +114,8 @@ let root: Root
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  chain.balance = 3n * DAI
+  mainBalance.set({ ...mainBalance.get(), main: { atomic: chain.balance, decimals: 18 } })
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
   const { activity } = openSession(activeAccount())
@@ -152,5 +174,21 @@ describe("the backup entry's open paylink on a fresh device", () => {
     await settle()
     expect(openLink()).toBe(false)
     withdraw()
+  })
+})
+
+describe("the backup entry's chain facts", () => {
+  it("reads them again when Main's balance changes, so a fresh deposit counts", async () => {
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    await settle()
+    const balance = () => (typeof facts === "object" ? facts.balance : facts)
+    expect(balance()).toBe(3n * DAI)
+
+    chain.balance = 100n * DAI
+    await act(async () =>
+      mainBalance.set({ ...mainBalance.get(), main: { atomic: chain.balance, decimals: 18 } }),
+    )
+    await settle()
+    expect(balance()).toBe(100n * DAI)
   })
 })

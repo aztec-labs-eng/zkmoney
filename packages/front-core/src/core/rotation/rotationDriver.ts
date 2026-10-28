@@ -2,6 +2,7 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
+import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
 import type { BackupRotationRecord, BackupRotationStore } from "../storages/BackupRotationStore"
 import {
   recordMoved,
@@ -272,9 +273,11 @@ export class RotationDriver {
   private answer(lane: Lane, generation: number, resume: ResumeAnswer | undefined): void {
     if (generation !== this.generation || lane.queued || !lane.active) return
     if (resume) this.update(lane, generation, { resume })
+    // A session on the wrong passkey fails the same way on every poll; signing in with the first
+    // passkey starts the driver again.
     const due =
       !resume ||
-      resume.error !== undefined ||
+      (resume.error !== undefined && !(resume.error instanceof RootPasskeyRequiredError)) ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
     if (!due) return

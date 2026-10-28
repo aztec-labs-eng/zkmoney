@@ -10,13 +10,19 @@ import {
   moveProgress,
   noteRecovery,
   recordMoved,
+  RootPasskeyRequiredError,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
   type FlowRefusal,
 } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
-import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
+import {
+  AccountRecordMismatchError,
+  BackupCredentialIdLengthError,
+  BackupSetConflictError,
+  RotationRouteNotLiveError,
+} from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure } from "../../ui/format"
@@ -86,10 +92,19 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
   "not-cancellable": panelCopy.notCancellable,
 }
 
+/**
+ * Another device changed the account's keys or record, so the chain no longer matches this wallet
+ * and every Approve fails the same way.
+ */
+const changedElsewhere = (error: unknown) =>
+  error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError
+
 function failureLine(error: unknown): string {
   if (error instanceof DepositReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
+  if (changedElsewhere(error)) return panelCopy.changedElsewhere
+  if (error instanceof RootPasskeyRequiredError) return panelCopy.firstPasskey
   if (error instanceof RotationFlowError && refusalLine[error.code]) return refusalLine[error.code]!
   return passkeyDeclined(error) ? panelCopy.declined : panelCopy.unverifiable
 }
@@ -445,6 +460,9 @@ export function BackupPasskeyPanel({
       : resume?.error === undefined
       ? undefined
       : errorLine(resume.error))
+  const failure = stepError?.error ?? (declinedMove ? undefined : resume?.error)
+  // A retry fails the same way until the user signs in with the first passkey.
+  const firstPasskey = failure instanceof RootPasskeyRequiredError
   const driver = getRotationDriver()
   const checkAgain = () => {
     setStepError(undefined)
@@ -496,14 +514,16 @@ export function BackupPasskeyPanel({
   } else if (record.phase === "created") {
     body = (
       <div className="ww-backup__actions">
-        <PrimaryGradientButton
-          title={busy ? panelCopy.approving : approveCopy.button(approver)}
-          isLoading={busy}
-          onClick={() =>
-            run(async () => signRotation(deps, record, await deps.prepare(record)), true)
-          }
-          testId="backup-approve"
-        />
+        {!changedElsewhere(failure) && (
+          <PrimaryGradientButton
+            title={busy ? panelCopy.approving : approveCopy.button(approver)}
+            isLoading={busy}
+            onClick={() =>
+              run(async () => signRotation(deps, record, await deps.prepare(record)), true)
+            }
+            testId="backup-approve"
+          />
+        )}
         <SecondaryButton label={panelCopy.cancel} onClick={cancel} disabled={busy} />
       </div>
     )
@@ -633,7 +653,7 @@ export function BackupPasskeyPanel({
         />
       </div>
     )
-  } else if (error) {
+  } else if (error && !firstPasskey) {
     body = (
       <div className="ww-backup__actions">
         <PrimaryGradientButton

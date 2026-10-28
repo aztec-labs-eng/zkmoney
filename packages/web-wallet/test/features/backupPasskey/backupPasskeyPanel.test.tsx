@@ -4,9 +4,15 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   BackupRotationStore,
   fundingLocalId,
+  RootPasskeyRequiredError,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
+import {
+  AccountRecordMismatchError,
+  BackupCredentialIdLengthError,
+  BackupSetConflictError,
+  type PersistedRotationVerdict,
+} from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -583,6 +589,41 @@ describe("BackupPasskeyPanel", () => {
     })
     await click("Approve with Security key")
     expect(errorText()).toBe("Could not check, try again")
+  })
+
+  it("offers only Cancel when the account changed on another device before the approval", async () => {
+    for (const changed of [
+      new AccountRecordMismatchError({ l2Address: "0x01", rollupVersion: 1n }, undefined),
+      new BackupSetConflictError("the keys are not the root key alone", [], []),
+    ]) {
+      const made = await mount(createdRecord())
+      ;(made.deps.prepare as ReturnType<typeof vi.fn>).mockRejectedValueOnce(changed)
+      await click("Approve with your current passkey")
+      expect(errorText()).toBe(
+        "Your account changed on another device, so this backup can't be added. Cancel it, then check your passkeys.",
+      )
+      expect(button("Approve with your current passkey")).toBeUndefined()
+      await click("Cancel")
+      expect(onCancelled).toHaveBeenCalledOnce()
+      onCancelled.mockClear()
+      getRotationDriver().stop()
+      await act(async () => root.unmount())
+      container.remove()
+    }
+    await mount(createdRecord())
+  })
+
+  it("asks a backup-passkey session for the first passkey, with no retry", async () => {
+    const made = makeFlowDeps()
+    made.deps.move.shape = vi.fn(async () => {
+      throw new RootPasskeyRequiredError()
+    })
+    await made.store.put(rerooted())
+    await render(made, false)
+    await flush(5)
+    expect(errorText()).toBe("Sign in with your first passkey to finish adding your backup.")
+    expect(button("Try again")).toBeUndefined()
+    expect(made.deps.move.shape).toHaveBeenCalledOnce()
   })
 
   it("names the approving passkey when the approval prompt ends without it", async () => {

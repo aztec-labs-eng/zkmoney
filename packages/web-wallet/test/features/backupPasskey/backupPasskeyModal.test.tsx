@@ -713,6 +713,17 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).not.toBeNull()
   })
 
+  it("lists the backup once the rotation is done, before Done is pressed", async () => {
+    await getBackupRotationStore().put(signedRecord({ phase: "moved" }))
+    await mount()
+    expect(rowTitles()).toHaveLength(1)
+    listKeys(2)
+    await act(() => getBackupRotationStore().put(signedRecord({ phase: "done" })))
+    await flush(2)
+    expect(container.querySelector('[data-testid="backup-done"]')).not.toBeNull()
+    expect(rowTitles()).toHaveLength(2)
+  })
+
   it("cancelling the attempt brings the entry back with the leftover-passkey line", async () => {
     await getBackupRotationStore().put(createdRecord())
     await mount()

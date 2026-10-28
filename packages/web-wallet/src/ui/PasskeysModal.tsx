@@ -543,6 +543,12 @@ export function PasskeysModal({
     }
   }, [contractService, obsidionWallet, reads])
 
+  // The key was installed well before `done`, so a read then lists the backup before Done.
+  const done = record?.phase === "done"
+  useEffect(() => {
+    if (done) setReads((n) => n + 1)
+  }, [done])
+
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
   // A saved record needs the flow's dependencies before the panel can act. They come from the
