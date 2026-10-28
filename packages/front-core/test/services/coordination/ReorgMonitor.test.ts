@@ -9,9 +9,9 @@ import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
 import {
-  WithdrawalTrackingService,
+  withdrawalStepper,
   type WithdrawalTrackerNode,
-} from "../../../src/core/services/bridge/WithdrawalTrackingService"
+} from "../../../src/engine/withdrawalTracker"
 import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
 import {
   REORG_MARGIN_MS,
@@ -342,7 +342,7 @@ describe("ReorgMonitor.runPass", () => {
     expect(chain.calls).toEqual([])
   })
 
-  it("the PXE sync kick runs after record writes and after the withdrawal re-check", async () => {
+  it("the PXE sync kick runs after record writes and after the withdrawal re-check starts", async () => {
     const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42 })
     chain.script(TX, { status: "dropped" })
@@ -351,9 +351,7 @@ describe("ReorgMonitor.runPass", () => {
     let statusAtSync: string | undefined
     const summary = await runPass({
       ...deps,
-      rerunWithdrawalFinalization: async () => {
-        order.push("l1-check")
-      },
+      rerunWithdrawalFinalization: () => void order.push("l1-check"),
       kickPxeSync: async () => {
         order.push("sync")
         statusAtSync = (await rowByHash(TX)).status
@@ -374,9 +372,7 @@ describe("ReorgMonitor.runPass", () => {
     await runPass(
       {
         ...deps,
-        rerunWithdrawalFinalization: async () => {
-          order.push("l1-check")
-        },
+        rerunWithdrawalFinalization: () => void order.push("l1-check"),
         kickPxeSync: async () => {
           order.push("sync")
         },
@@ -648,7 +644,6 @@ describe("ReorgMonitor.runPass", () => {
 describe("ReorgMonitor withdrawal burns", () => {
   beforeEach(() => resetSingletons())
   afterEach(() => {
-    WithdrawalTrackingService.reset()
     vi.restoreAllMocks()
   })
 
@@ -975,7 +970,6 @@ describe("ReorgMonitor withdrawal burns", () => {
 
   it("a revived withdrawal advances on the tracker's next tick", async () => {
     const { chain, monitor, withdrawals, record } = await setupWithdrawal()
-    let tick: (() => void) | undefined
     await withdrawals.apply("wdraw_1", {
       type: "patch",
       fields: {
@@ -985,23 +979,15 @@ describe("ReorgMonitor withdrawal burns", () => {
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
-    const tracker = WithdrawalTrackingService.get({
-      store: withdrawals,
+    const pass = withdrawalStepper(withdrawals, {
       node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
       finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
       deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
-      scheduler: {
-        setInterval: (cb: () => void) => {
-          tick = cb
-          return 1
-        },
-        clearInterval: () => {},
-      },
     })
-    await tracker.resumeAll() // boot, while the only record is failed
+    await pass() // while the only record is failed
 
     await monitor.runPass()
-    tick?.()
+    void pass()
 
     await vi.waitFor(async () =>
       expect(await record()).toMatchObject({ phase: "awaiting_proven", reorgEpoch: 2 }),

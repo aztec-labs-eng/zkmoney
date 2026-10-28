@@ -118,7 +118,10 @@ vi.mock("../../../src/ui/hooks", () => ({
     cancel: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/operations/operations", () => ({ useBusyLabel: () => "Busy" }))
+vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
+  useBusyLabel: () => "Busy",
+}))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string }) => {

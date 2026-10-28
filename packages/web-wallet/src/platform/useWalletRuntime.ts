@@ -12,8 +12,8 @@ import {
   useContractServiceContext,
   useResource,
   WalletSyncCoordinator,
+  task,
   within,
-  type ReadonlyStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { broadcastState } from "../features/broadcasts/broadcastState"
@@ -28,16 +28,9 @@ import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithd
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
 import { mergedRows, oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
 import { useSession } from "./session"
+import { documentVisible } from "./sessionDeps"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
-
-const documentVisible: ReadonlyStore<boolean> = {
-  get: () => document.visibilityState === "visible",
-  subscribe(listener) {
-    document.addEventListener("visibilitychange", listener)
-    return () => document.removeEventListener("visibilitychange", listener)
-  },
-}
 
 /**
  * Runs the wallet's background tasks while the account is unlocked over a ready PXE: the transfer
@@ -104,31 +97,31 @@ export function useWalletRuntime(enabled: boolean): void {
     const runtime = startRuntime(
       [
         scan.task,
-        {
-          id: "historicActivity",
+        task("historicActivity", {
+          needs: {},
           after: {
             firstBalance: true,
             depositsReplayed: true,
             movesReplayed: true,
             historyAtHead: true,
           },
-          cadence: "once", // a failed import is retried next boot
+          every: "once", // a failed import is retried next boot
           run: async () => void (await importHistoricActivityOnce()),
-        },
-        {
-          id: "historicContacts",
-          cadence: "once", // a failed import is retried next boot
+        }),
+        task("historicContacts", {
+          needs: {},
+          every: "once", // a failed import is retried next boot
           run: async () => void (await importHistoricContactsOnce()),
-        },
-        {
-          id: "withdrawalRescan",
+        }),
+        task("withdrawalRescan", {
+          needs: {},
           after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
-          cadence: "once", // not retried: the Savings replay runs it again
+          every: "once", // not retried: the Savings replay runs it again
           run: async ({ signal }) => {
             const rescan = rescanWithdrawals(obsidionWallet, [{ tokenService }])
             await within(rescan, "withdrawalRescan", { signal })
           },
-        },
+        }),
         createSavingsLookup({
           lookup: async () =>
             (await savingsRescanToken(obsidionWallet, obsidionAccount))?.tokenService,

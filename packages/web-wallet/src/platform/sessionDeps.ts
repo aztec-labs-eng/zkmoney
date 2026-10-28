@@ -10,6 +10,7 @@ import {
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
+  type ReadonlyStore,
   type Resource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
@@ -23,7 +24,10 @@ import {
 import { getConfig, getContractServiceOptions } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
+import { getOperationStore } from "../features/operations/operations"
+import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
+import { activeTabSince } from "./activeTabSince"
 import { walletAuth } from "./auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import type { Namespace, SessionDeps } from "./session"
@@ -31,6 +35,14 @@ import { contactsWriteLock } from "./storage/contactsLock"
 import { opfsBackend } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { pageWallet } from "./wallet"
+
+export const documentVisible: ReadonlyStore<boolean> = {
+  get: () => document.visibilityState === "visible",
+  subscribe(listener) {
+    document.addEventListener("visibilitychange", listener)
+    return () => document.removeEventListener("visibilitychange", listener)
+  },
+}
 
 /** The page's one `Database` over the wallet database: its writes run one at a time. */
 const walletDatabase = openDatabase(opfsBackend)
@@ -113,11 +125,17 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     database: walletDatabase,
     wallet,
     contractService: pageContractService(wallet),
+    visible: documentVisible,
     get network() {
       return getConfig().network
     },
     catchUp: syncCatchUp,
     teeSignerSource: pageTeeSignerSource,
+    operations: getOperationStore(),
+    get activeSince() {
+      return activeTabSince()
+    },
+    withdrawalRails: () => withdrawalRails(getConfig()),
     ...(namespace.id
       ? {
           sipaObserver: sipaProcessingObserver(),

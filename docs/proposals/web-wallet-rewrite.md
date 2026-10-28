@@ -737,7 +737,6 @@ What the code still holds that the design above does not. A change that resolves
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Four migration suites mock `platform/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
-| The withdrawal tracker (`WithdrawalTrackingService`) runs outside the runtime: it keeps polling a hidden tab at a third of its pace, it runs for visitors before sign-in, and `checkAgain`, the reorg monitor and the Savings rescan wake it. The runtime pauses hidden periodic tasks, runs only after unlock, and its handle lives in one React effect (ZKM-1623) | A session-owned runtime. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |

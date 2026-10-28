@@ -920,7 +920,7 @@ export class TokenService extends ServiceContractBase {
    * `[authorize_intents, withdraw, escrow run?, finalization request, publish_da]`. The calls match
    * the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
    *
-   * Recovery and finalization (oxide relayer, the client's `WithdrawalTrackingService` watcher)
+   * Recovery and finalization (oxide relayer, the client's withdrawal tracker)
    * are identical to the self-paid path.
    */
   public async exitToL1PrivateSponsored(

@@ -75,7 +75,7 @@ const running: { runtime: Runtime; scan: TransferScan }[] = []
 function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
   const runtime = startRuntime([h.scan.task], {
     db: openDatabase(backend),
-    milestones: { after: async () => true },
+    milestones: { after: async () => true, reached: () => false },
     visible: h.visible.readonly,
   })
   running.push({ runtime, scan: h.scan })
@@ -149,7 +149,7 @@ describe("transfer scan run lifecycle", () => {
     await flush()
     // A fresh device: the first pass holds the activity skeleton while its read hangs.
     expect(h.catchingUp()).toBe(true)
-    const woken = rt.wake("transferScan")
+    const woken = rt.wake(h.scan.task)
     const drained = h.coordinator().drained()
     expect(await settled(drained)).toBe(false)
 

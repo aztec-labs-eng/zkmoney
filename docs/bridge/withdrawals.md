@@ -10,7 +10,7 @@ The behavior below was verified against
 [`TokenService.exitToL1Private`](../../packages/sdk/src/services/token/TokenService.ts),
 [`planWithdrawal`](../../packages/sdk/src/services/withdrawal/plainWithdrawal.ts),
 [`buildTeeOperation`](../../packages/sdk/src/services/tee/teeOperation.ts),
-[`WithdrawalTrackingService`](../../packages/front-core/src/core/services/bridge/WithdrawalTrackingService.ts),
+[`withdrawalTracker`](../../packages/front-core/src/engine/withdrawalTracker.ts),
 the persisted [withdrawal types](../../packages/front-core/src/core/services/bridge/types.ts),
 the sdk's
 [`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawal/withdrawalFinalization.ts),

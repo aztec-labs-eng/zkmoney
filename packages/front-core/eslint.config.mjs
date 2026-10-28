@@ -9,6 +9,7 @@ export default migrated({
     "src/core/services/transactions/TransferEventScanner.ts",
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
+    "src/core/services/bridge/withdrawalPhases.ts",
   ],
   react: [
     "src/hooks/useStore.ts",

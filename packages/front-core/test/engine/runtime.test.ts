@@ -4,12 +4,15 @@ import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
 import { createMilestones } from "../../src/engine/milestones"
 import { memoryBackend } from "../../src/engine/memoryBackend"
+import type { Resource, ResourceState } from "../../src/engine/resource"
 import {
   startRuntime,
+  task,
   within,
   type Runtime,
   type RuntimeDeps,
-  type TaskDef,
+  type Task,
+  type TaskSpec,
 } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 
@@ -22,6 +25,19 @@ function gate() {
 const untilAborted = ({ signal }: { signal: AbortSignal }) =>
   new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))
 const flush = () => vi.advanceTimersByTimeAsync(0)
+const t = (spec: Omit<TaskSpec<Record<string, never>>, "needs">, name = "t") =>
+  task(name, { needs: {}, ...spec })
+
+/** A resource the test sets. */
+function settable<T>() {
+  const state = memoryStore<ResourceState<T>>({ status: "pending" })
+  const r: Resource<T> = { ...state.readonly, name: "need", demand() {}, retry() {}, close() {} }
+  return {
+    r,
+    set: (value: T) => state.set({ status: "ready", value }),
+    lose: () => state.set({ status: "pending" }),
+  }
+}
 
 describe("task runtime", () => {
   let runtime: Runtime | undefined
@@ -30,10 +46,11 @@ describe("task runtime", () => {
     runtime?.stop()
     vi.useRealTimers()
   })
-  const start = (tasks: TaskDef[], deps: Partial<RuntimeDeps> = {}) =>
+  const start = (tasks: Task[], deps: Partial<RuntimeDeps> = {}) =>
     (runtime = startRuntime(tasks, {
       db: openDatabase(memoryBackend()),
       milestones: createMilestones({ catchUp: createCatchUp() }),
+      visible: memoryStore(true).readonly,
       ...deps,
     }))
 
@@ -43,8 +60,8 @@ describe("task runtime", () => {
     const push = (id: string) => async () => void order.push(id)
     start(
       [
-        { id: "a", after: { firstBalance: 60_000 }, cadence: "once", run: push("a") },
-        { id: "b", cadence: "once", run: push("b") },
+        t({ after: { firstBalance: 60_000 }, every: "once", run: push("a") }, "a"),
+        t({ every: "once", run: push("b") }, "b"),
       ],
       { milestones },
     )
@@ -56,7 +73,7 @@ describe("task runtime", () => {
 
     order.length = 0
     const later = createMilestones({ catchUp: createCatchUp() })
-    start([{ id: "a", after: { firstBalance: 60_000 }, cadence: "once", run: push("a") }], {
+    start([t({ after: { firstBalance: 60_000 }, every: "once", run: push("a") }, "a")], {
       milestones: later,
     }).stop()
     later.mark("firstBalance")
@@ -64,14 +81,34 @@ describe("task runtime", () => {
     expect(order).toEqual([])
   })
 
+  it("counts a milestone's bound from its needs first being ready", async () => {
+    const wallet = settable<string>()
+    const run = vi.fn(async () => {})
+    start([
+      task("t", {
+        needs: { wallet: wallet.r },
+        after: { firstBalance: 60_000 },
+        every: "once",
+        run,
+      }),
+    ])
+    await vi.advanceTimersByTimeAsync(100_000)
+    wallet.set("w1")
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(run).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it("runs one at a time; wakes mid-run share one rerun, settled only once it ends", async () => {
     const runs: ReturnType<typeof gate>[] = []
     const run = () => (runs.push(gate()), runs[runs.length - 1].opened)
-    const rt = start([{ id: "t", cadence: "once", run }])
+    const task = t({ every: "once", run })
+    const rt = start([task])
     await flush()
     let settled = 0
-    void rt.wake("t").then(() => settled++)
-    void rt.wake("t").then(() => settled++)
+    void rt.wake(task).then(() => settled++)
+    void rt.wake(task).then(() => settled++)
     await flush()
     expect(runs).toHaveLength(1)
     runs[0].open()
@@ -82,6 +119,19 @@ describe("task runtime", () => {
     expect([runs.length, settled]).toEqual([2, 2])
   })
 
+  it("wakes another task from a run, and ignores a task it does not run", async () => {
+    const other = vi.fn(async () => {})
+    const second = t({ every: 60_000, run: other }, "second")
+    const first = t({ every: "once", run: ({ wake }) => wake(second) }, "first")
+    const rt = start([first, second])
+    await flush()
+    other.mockClear()
+    await rt.wake(first)
+    expect(other).toHaveBeenCalledTimes(1)
+    await rt.wake(t({ every: "once", run: other }, "stranger"))
+    expect(other).toHaveBeenCalledTimes(1)
+  })
+
   it("backs off a failing task, and keeps the backoff across a restart", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
@@ -89,12 +139,7 @@ describe("task runtime", () => {
     const run = vi.fn(async () => {
       if (failing) throw new Error("down")
     })
-    const task: TaskDef = {
-      id: "t",
-      cadence: "once",
-      backoff: { baseMs: 1_000, maxMs: 3_000 },
-      run,
-    }
+    const task = t({ every: "once", backoff: { baseMs: 1_000, maxMs: 3_000 }, run })
     const rt = start([task], { db })
     await flush()
     await vi.advanceTimersByTimeAsync(1_000)
@@ -121,12 +166,7 @@ describe("task runtime", () => {
     const run = vi.fn(async () => {
       throw new Error("down")
     })
-    const task: TaskDef = {
-      id: "t",
-      cadence: "once",
-      backoff: { baseMs: 1_000, maxMs: 3_000 },
-      run,
-    }
+    const task = t({ every: "once", backoff: { baseMs: 1_000, maxMs: 3_000 }, run })
     const rt = start([task], { db })
     await flush()
     expect(run).toHaveBeenCalledTimes(1)
@@ -144,7 +184,7 @@ describe("task runtime", () => {
   it("pauses while hidden, aborting the run in flight, and runs at once on show", async () => {
     const visible = memoryStore(true)
     const run = vi.fn<(ctx: { signal: AbortSignal }) => Promise<void>>(async () => {})
-    start([{ id: "t", cadence: 5_000, run }], { visible: visible.readonly })
+    start([t({ every: 5_000, run })], { visible: visible.readonly })
     await vi.advanceTimersByTimeAsync(5_000)
     expect(run).toHaveBeenCalledTimes(2)
     run.mockImplementationOnce(untilAborted)
@@ -158,12 +198,36 @@ describe("task runtime", () => {
     expect(run).toHaveBeenCalledTimes(4)
   })
 
+  it("keeps a hidden pace: the run in flight goes on, and showing runs at once", async () => {
+    const visible = memoryStore(true)
+    const runs: ReturnType<typeof gate>[] = []
+    const run = vi.fn((ctx: { signal: AbortSignal }) => {
+      runs.push(gate())
+      return Promise.race([runs[runs.length - 1].opened, untilAborted(ctx)])
+    })
+    start([t({ every: 5_000, whenHidden: 30_000, run })], { visible: visible.readonly })
+    await flush()
+    visible.set(false)
+    expect(run.mock.calls[0][0].signal.aborted).toBe(false)
+    runs[0].open()
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+    runs[1].open()
+    await flush()
+    visible.set(true)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+
   it("settles a wake at once while hidden, and runs on show", async () => {
     const visible = memoryStore(false)
     const run = vi.fn(async () => {})
-    const rt = start([{ id: "t", cadence: 5_000, run }], { visible: visible.readonly })
+    const task = t({ every: 5_000, run })
+    const rt = start([task], { visible: visible.readonly })
     await flush()
-    await rt.wake("t")
+    await rt.wake(task)
     expect(run).not.toHaveBeenCalled()
     visible.set(true)
     await flush()
@@ -172,15 +236,74 @@ describe("task runtime", () => {
 
   it("settles the wakers of a run that never ends on its abort", async () => {
     const visible = memoryStore(true)
-    const rt = start([{ id: "t", cadence: 5_000, run: () => new Promise<void>(() => {}) }], {
-      visible: visible.readonly,
-    })
+    const task = t({ every: 5_000, run: () => new Promise<void>(() => {}) })
+    const rt = start([task], { visible: visible.readonly })
     await flush()
     let woken = false
-    void rt.wake("t").then(() => (woken = true))
+    void rt.wake(task).then(() => (woken = true))
     visible.set(false)
     await flush()
     expect(woken).toBe(true)
+  })
+
+  it("runs once its needs are ready, with their values, and never demands them", async () => {
+    const wallet = settable<string>()
+    const demand = vi.spyOn(wallet.r, "demand")
+    const seen: string[] = []
+    const needing = task("t", {
+      needs: { wallet: wallet.r },
+      every: 5_000,
+      run: async (ctx) => void seen.push(ctx.wallet),
+    })
+    const rt = start([needing])
+    await vi.advanceTimersByTimeAsync(10_000)
+    await rt.wake(needing)
+    expect(seen).toEqual([])
+    wallet.set("w1")
+    await flush()
+    expect(seen).toEqual(["w1"])
+    expect(demand).not.toHaveBeenCalled()
+  })
+
+  it("aborts the run in flight when a need is lost, and runs again once it is back", async () => {
+    const wallet = settable<string>()
+    wallet.set("w1")
+    const run = vi.fn<(ctx: { signal: AbortSignal; wallet: string }) => Promise<void>>(untilAborted)
+    start([task("t", { needs: { wallet: wallet.r }, every: 5_000, run })])
+    await flush()
+    wallet.lose()
+    expect(run.mock.calls[0][0].signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(run).toHaveBeenCalledTimes(1)
+    wallet.set("w2")
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1][0].wallet).toBe("w2")
+  })
+
+  it("aborts a run whose need is replaced and runs with the new value; a once task runs clean once", async () => {
+    const wallet = settable<string>()
+    wallet.set("w1")
+    const seen: string[] = []
+    const once = vi.fn(async (ctx: { wallet: string }) => void seen.push(ctx.wallet))
+    const run = vi.fn<(ctx: { signal: AbortSignal; wallet: string }) => Promise<void>>(untilAborted)
+    start([
+      task("periodic", { needs: { wallet: wallet.r }, every: 5_000, run }),
+      task("once", { needs: { wallet: wallet.r }, every: "once", run: once }),
+    ])
+    await flush()
+    wallet.lose()
+    wallet.set("w1")
+    await flush()
+    expect(seen).toEqual(["w1"])
+    wallet.set("w2")
+    await flush()
+    expect(run.mock.calls.map((c) => [c[0].wallet, c[0].signal.aborted])).toEqual([
+      ["w1", true],
+      ["w1", true],
+      ["w2", false],
+    ])
+    expect(seen).toEqual(["w1", "w2"])
   })
 
   it("ends a wait on its signal, even one aborted before it began, and observes the late work", async () => {
@@ -200,9 +323,10 @@ describe("task runtime", () => {
 
   it("aborts the run in flight on stop, settles its wakers and runs nothing more", async () => {
     const run = vi.fn(untilAborted)
-    const rt = start([{ id: "t", cadence: 1_000, run }])
+    const task = t({ every: 1_000, run })
+    const rt = start([task])
     await flush()
-    const woken = rt.wake("t")
+    const woken = rt.wake(task)
     rt.stop()
     expect(run.mock.calls[0][0].signal.aborted).toBe(true)
     await woken
