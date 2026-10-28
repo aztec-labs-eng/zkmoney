@@ -418,6 +418,9 @@ jobs:
           .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
           packages/contracts/src/artifacts
 
+      - name: Verify pinned contract class ids
+        run: node packages/contracts/scripts/pinned-contracts.mjs verify
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: contract-artifacts
