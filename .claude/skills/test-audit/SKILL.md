@@ -1,0 +1,86 @@
+---
+name: test-audit
+description: Audit one package's Vitest suite - folders that mirror src, per-test coverage, churn, verified removal of redundant tests, and vi.mock replaced by injected seams.
+disable-model-invocation: true
+argument-hint: <package dir, e.g. packages/front-core>
+---
+
+# Test audit
+
+Leave the package's suite **lean**: every test asserts an observable rule no other test asserts, through the highest-level entry point that reaches it (a route over a real database before a store, a store before a helper), with injected fakes and no `vi.mock`. Coverage must not drop, and nothing gets deleted on coverage alone.
+
+The target is `$ARGUMENTS`: one package directory with Vitest suites. Packages tested with `node --test` (such as `packages/core`) need a different hook, so stop and say so.
+
+Keep scratch data in the session scratchpad (`$S` below). The scripts beside this file do the measuring: `run-pertest.sh`, `analyze.py`, `churn.py`, `remove_tests.py`, and the subagent brief `reviewer-brief.md`. Leave every change unstaged; the user stages and commits.
+
+## 1. Map the suites
+
+Read the package's `package.json` scripts and `vitest*.config.ts` files. List each suite, its file suffix, and what it needs (`.pg` needs Docker, `.anvil` needs Foundry, `.sandbox` needs a running Aztec sandbox). Measure every suite whose environment is available now, and name the ones you skip.
+
+Done when you have a list of `vitest` configs to measure, plus the reason for each one you skip.
+
+## 2. Mirror src in folders
+
+If `test/` is flat, group the test files into folders that mirror `src/`: one folder per `src` area, plus `app/` for entry-point and boot tests. Keep `harness/`, `fixtures/` and global setup files at the top. Move with `git mv`, then add one `../` to every relative path in the moved files: imports, `vi.mock` paths, `new URL(..., import.meta.url)`, and `resolve(__dirname, ...)`. Grep `docs/` and the CI config for the old paths.
+
+Done when each suite passes with the same test count as before the move.
+
+## 3. Take a baseline
+
+Build the package's workspace dependencies first (`pnpm build:<target>`, or `pnpm build` in the dependency). A stale `dist` in a workspace dependency produces failures that look pre-existing. Then record per-test coverage:
+
+```bash
+.claude/skills/test-audit/run-pertest.sh <pkg> $S/before vitest.config.ts vitest.pg.config.ts
+python3 -I .claude/skills/test-audit/analyze.py report $S/before <pkg> $S/review
+python3 -I .claude/skills/test-audit/churn.py <pkg>
+```
+
+Done when every measured suite is green, or each red test is explained and the user knows about it. Fix nothing yet.
+
+## 4. Classify the redundant tests
+
+`analyze.py report` writes one review list per test file. Split those lists into three or four groups by `src` area, and send each group to a subagent in parallel. Give it the brief at `.claude/skills/test-audit/reviewer-brief.md`, its file list, and the churn rows for those files. Before you act on a claim from a subagent's report, check it in the code. The reports have been wrong about which package owns a rule.
+
+Done when every listed test has a verdict.
+
+## 5. Delete
+
+Write the DELETE verdicts to `$S/deletions.json` (test file to `it` titles) and run `remove_tests.py` from the package directory. Remove what it prints as `MANUAL` by hand: an `it.each` row means one row edited out of the table. Then remove the helpers, imports and fixtures that only the deleted tests used. Test files are often outside the package `tsconfig`, so check them with a temporary config in `$S` that extends the package's, includes `test/**/*.ts`, and sets `noUnusedLocals`. Compare its errors with the same check at `HEAD`; the tests may already have type errors of their own.
+
+A test that copies production code (a config, a constant table) instead of using it is a DELETE for that test, plus a replacement assertion against the real code if its rule is a KEEP.
+
+Done when the temporary type check reports no new errors and Prettier is clean on the changed files.
+
+## 6. Replace vi.mock
+
+Find `vi.mock`, `vi.doMock`, and `vi.spyOn` on a prototype or a module export. For each one, add a seam to the code under test: an optional parameter or `deps` field that defaults to the real implementation. Production behavior must stay identical. Then pass a small hand-written fake from the test. Reuse existing seams first: many boot paths already take a `deps` object. A mocked module from `@oxide/*` or `@aztec/*` gets its seam in our code, never a local copy of theirs (CLAUDE.md). When the seam belongs in another workspace package, rebuild that package before you run the tests.
+
+Done when the grep returns only seams you could not add, each with its reason.
+
+## 7. Verify
+
+```bash
+.claude/skills/test-audit/run-pertest.sh <pkg> $S/after vitest.config.ts vitest.pg.config.ts
+python3 -I .claude/skills/test-audit/analyze.py compare $S/before $S/after
+```
+
+Done when the suites are green and `compare` reports equal covered bytes, or each `LOST` range is a deliberate trade the user agreed to. Then run each suite once with its normal config.
+
+## 8. Report
+
+Give the user:
+
+- tests and lines before and after, suite time before and after, and the coverage comparison;
+- what was removed, grouped by reason, and what was kept despite redundancy, grouped by rule class;
+- the high-churn test files (ratio near 1 over many commits) and the cause: spec churn, exact-message matching, or schema reads;
+- the `vi.mock` seams added, and those left with their reasons;
+- production bugs, drift and dead code the audit found but did not fix;
+- follow-ups that need a yes: merges into `it.each`, tests to move to their owning package, mock-heavy tests to rewrite at route level.
+
+Delete `$S/before`, `$S/after` and `$S/review` before you finish.
+
+## Gotchas
+
+- **Never add `@vitest/coverage-v8` with `pnpm add`.** The root `prepare` hook runs `git submodule update`, which resets `vendor/oxide` to the recorded pin and discards the user's submodule checkout. The per-test hook needs no coverage provider.
+- `run-pertest.sh` copies its setup file into the package, because Vite refuses setup files outside the root. If it is interrupted, delete `pertest.setup.ts` and `vitest.pertest.*.ts` from the package.
+- Coverage counts bytes of the transformed module, so the percentages are relative. The equality check in step 7 is exact.
