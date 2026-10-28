@@ -1,5 +1,6 @@
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
+  BACKUP_FUNDING_MARGIN,
   BackupSetConflictError,
   VerificationUnavailableError,
   type PersistedRotationVerdict,
@@ -56,6 +57,10 @@ import {
 const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
 const DAI = 10n ** 18n
+/** A plan whose funding leaves 2 DAI at the deposit address. */
+const DEPOSITING = { ...PLAN, deposited: (2n * DAI).toString() }
+/** The least the funding of `DEPOSITING` leaves there after a fee rise. */
+const FLOOR = 2n * DAI - BACKUP_FUNDING_MARGIN
 const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   status,
   executionResult: reverted ? TxExecutionResult.REVERTED : TxExecutionResult.SUCCESS,
@@ -659,6 +664,19 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
+  it("sends the funding over less than the plan's deposit less its margin, and none over that", async () => {
+    const { deps, store, world } = harness({ balance: FLOOR - 1n })
+    await store.put(signedRecord("published", { plan: DEPOSITING }))
+    const funded = (await fundRotation(deps, (await store.get(OWNER))!)).record
+    expect(funded.phase).toBe("funded")
+    expect(funded.fundings[0]?.txHash).toBeDefined()
+    expect(deps.fund).toHaveBeenCalledTimes(1)
+    world.balance = FLOOR
+    await store.put(signedRecord("published", { plan: DEPOSITING }))
+    expect((await fundRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
+    expect(deps.fund).toHaveBeenCalledTimes(1)
+  })
+
   it("sends the funding when the deposit address holds nothing", async () => {
     const { deps, store } = harness()
     await store.put(signedRecord("published"))
@@ -819,6 +837,12 @@ describe("resume: reconciliation before any precondition", () => {
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     world.balance = 0n
     await store.put(signedRecord("published"))
+    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("published")
+  })
+
+  it("returns a change judged funded by less than its funding to published", async () => {
+    const { deps, store } = harness({ balance: FLOOR - 1n })
+    await store.put(signedRecord("funded", { plan: DEPOSITING }))
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("published")
   })
 
@@ -2229,14 +2253,27 @@ describe("cancelling", () => {
     )
   })
 
-  it("judges a published change funded by settled money at its deposit address, whatever the plan credits", async () => {
+  it("drops a signed or published change over less than its funding at the deposit address", async () => {
+    const { deps, store, world } = harness({ balance: FLOOR - 1n })
+    for (const phase of ["signed", "published"] as const) {
+      const record = signedRecord(phase, { plan: DEPOSITING })
+      await store.put(record)
+      await cancelRotation(deps, record)
+      expect(await store.get(OWNER)).toBeNull()
+    }
+    world.balance = FLOOR
+    const record = signedRecord("signed", { plan: DEPOSITING })
+    await store.put(record)
+    await expect(cancelRotation(deps, record)).rejects.toThrow("may have reached")
+  })
+
+  it("keeps a corrupt record over less than its funding at the deposit address", async () => {
     const { deps, store } = harness({ balance: 5n })
-    await store.put(signedRecord("published", { plan: { ...PLAN, credited: "0" } }))
-    const record = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(record.phase).toBe("funded")
-    expect(cancellable(record)).toBe(false)
-    await expect(cancelRotation(deps, record)).rejects.toThrow("cannot be cancelled")
-    expect(await store.get(OWNER)).toEqual(record)
+    ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
+    await store.put(signedRecord("published", { plan: DEPOSITING }))
+    const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
+    await expect(cancelRotation(deps, corrupt)).rejects.toThrow("may have reached")
   })
 
   it("judges the record the store holds, not the snapshot handed in", async () => {

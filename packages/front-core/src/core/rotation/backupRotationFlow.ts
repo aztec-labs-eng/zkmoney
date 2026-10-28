@@ -7,6 +7,7 @@
  */
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
+  BACKUP_FUNDING_MARGIN,
   BackupSetConflictError,
   isSpendEnvelopeRefusal,
   VerificationUnavailableError,
@@ -476,7 +477,7 @@ export async function publishRotation(
  * written to the record and the tracker's row before the node takes the transaction; a write that
  * fails aborts the send, as does a record a resume parked meanwhile. A throw before the hash marks
  * the entry `never-sent`; the phase moves on the hash alone. A deposit address that already holds
- * settled money moves on with no send.
+ * the funding, settled, moves on with no send.
  */
 export async function fundRotation(
   deps: RotationFlowDeps,
@@ -948,20 +949,24 @@ export async function fundingEvidence(
 }
 
 /**
- * The deposit address, read once at both block tags. Every decision about money there takes one of
- * two answers: `held` (money on the latest or the finalized block) guards whatever drops or strips
- * the salt; `settled` (money on the finalized block) is what the flow counts on past the sweep
- * window.
+ * The deposit address, read once at both block tags against `floor`, the least that counts. Every
+ * decision about money there takes one of two answers: `held` (on the latest or the finalized
+ * block) guards whatever drops or strips the salt; `settled` (on the finalized block) is what the
+ * flow counts on past the sweep window.
  */
 interface Deposit {
   held: boolean
   settled: boolean
 }
 
-async function readDeposit(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): Promise<Deposit> {
+async function readDeposit(
+  deps: Pick<RotationFlowDeps, "l1">,
+  sipa: Address,
+  floor = 1n,
+): Promise<Deposit> {
   const latest = await deps.l1.sipaBalance(sipa, "latest")
   const finalized = await deps.l1.sipaBalance(sipa)
-  return { held: latest > 0n || finalized > 0n, settled: finalized > 0n }
+  return { held: latest >= floor || finalized >= floor, settled: finalized >= floor }
 }
 
 async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): Promise<boolean> {
@@ -969,27 +974,34 @@ async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): P
 }
 
 /**
- * Whether this wallet's funding already reached the deposit address, so none need go out. Nothing
- * else pays that address, and what lands is the plan's amount less the withdrawal's fees, so any
- * settled balance is the funding.
+ * The least this wallet's funding leaves at the deposit address: the plan's deposit less the margin
+ * its credit carries for a fee rise before the send. Anyone can pay the address once it is
+ * published, so less than this is not the funding. A plan saved without its deposit counts any money.
  */
+function fundingFloor(plan: BackupRotationPlan | undefined): bigint {
+  const floor = plan?.deposited ? BigInt(plan.deposited) - BACKUP_FUNDING_MARGIN : 0n
+  return floor > 0n ? floor : 1n
+}
+
+/** Whether this wallet's funding already reached the deposit address, so none need go out. */
 async function depositFunded(
   deps: Pick<RotationFlowDeps, "l1">,
   record: BackupRotationRecord,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa
   if (!sipa) return false
-  return (await readDeposit(deps, sipa)).settled
+  return (await readDeposit(deps, sipa, fundingFloor(record.plan))).settled
 }
 
-/** Whether money sits at the deposit address, or a sweep took some since the attempt began. */
+/** Whether at least `floor` sits at the deposit address, or a sweep took some since the attempt began. */
 async function depositSeen(
   deps: Pick<RotationFlowDeps, "l1">,
   record: BackupRotationRecord,
+  floor = 1n,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa
   if (!sipa) return false
-  if (await depositHeld(deps, sipa)) return true
+  if ((await readDeposit(deps, sipa, floor)).held) return true
   return (await deps.l1.sweep(sipa, record.fromBlock ?? 0)) !== undefined
 }
 
@@ -1395,8 +1407,9 @@ export function cancellable(record: BackupRotationRecord): boolean {
 
 /**
  * Drops the attempt. The stored record decides: it is read, judged and removed as read. The salt
- * leaves with the record, so one is dropped only while nothing shows money at its deposit address; a
- * corrupt record also stays over any trace of a funding.
+ * leaves with the record, so one is dropped only while its deposit address holds nothing that could
+ * be the funding; no funding of this wallet's is landing by then. A corrupt record, whose plan is
+ * not trusted, stays over any trace of a funding.
  */
 export async function cancelRotation(
   deps: Pick<RotationFlowDeps, "store" | "tracker" | "l1">,
@@ -1410,7 +1423,9 @@ export async function cancelRotation(
   if (!cancellable(current))
     throw new RotationFlowError("not-cancellable", `${current.phase} cannot be cancelled`)
   const seen =
-    current.attention === "corrupt" ? fundingEvidence(deps, current) : depositSeen(deps, current)
+    current.attention === "corrupt"
+      ? fundingEvidence(deps, current)
+      : depositSeen(deps, current, fundingFloor(current.plan))
   if (await seen) {
     throw new RotationFlowError("not-cancellable", "money may have reached the deposit address")
   }
