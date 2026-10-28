@@ -24,7 +24,7 @@ import { createAsyncTransaction } from "../utils/helper.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./teeOperation.js"
+import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./tee/teeOperation.js"
 
 /**
  * Base options for all service methods that interact with contracts

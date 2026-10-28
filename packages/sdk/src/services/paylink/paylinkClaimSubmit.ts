@@ -10,7 +10,7 @@ import type { Capsule } from "@aztec-labs/stdlib/tx"
 
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { type MethodOptions } from "../ServiceBase.js"
-import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../teeOperation.js"
+import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../tee/teeOperation.js"
 import type { Operation } from "../../oxide/index.js"
 import type { PlainWithdrawalContext, WithdrawOperation } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { ClaimSubmitContext } from "./types.js"

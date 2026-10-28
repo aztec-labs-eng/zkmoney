@@ -9,7 +9,7 @@ Aztec and claim its funds if they satisfy the escrow's condition. The link carri
 reconstruction payload inline (no backend); the funds live in a freshly-deployed per-link escrow
 contract on L2.
 
-> See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*` and the
+> See: `packages/sdk/src/services/paylink/PaylinkService.ts` + `packages/sdk/src/services/paylink/*` and the
 > Noir contracts under `packages/contracts/contracts/paylink/*`.
 >
 > **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain escrow, claim, and
@@ -314,7 +314,7 @@ Per-flavour claim orchestration lives in
 
 | Area                  | Path                                                                      |
 | --------------------- | ------------------------------------------------------------------------- |
-| Service               | `packages/sdk/src/services/PaylinkService.ts`                             |
+| Service               | `packages/sdk/src/services/paylink/PaylinkService.ts`                             |
 | Processor factory     | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`            |
 | Processors            | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`       |
 | Claim services        | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |

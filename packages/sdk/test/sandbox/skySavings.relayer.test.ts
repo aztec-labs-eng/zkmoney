@@ -35,7 +35,7 @@ import {
   readExecutorSubsidy,
   readPlainWithdrawalFee,
 } from "../../src/index.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import {

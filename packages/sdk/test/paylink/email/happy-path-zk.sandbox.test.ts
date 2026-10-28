@@ -46,10 +46,10 @@ import {
 } from "../../utils/jwt/zkJwtFixtureHelpers.js"
 import { ensureZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
+import { OidcKeyRegistryService } from "../../../src/services/oidc/OidcKeyRegistryService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")

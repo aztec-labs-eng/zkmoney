@@ -25,7 +25,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { MULTICALL3_ADDRESS } from "../../services/sipaClaim.js"
+import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"

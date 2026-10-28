@@ -1,4 +1,4 @@
-import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../plainWithdrawal.js"
+import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../withdrawal/plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -21,10 +21,10 @@ import {
   contractClassWitness,
   registerSponsorFpc,
   type ClaimSponsorContext,
-} from "../claimSponsor.js"
-import type { PaylinkParams } from "../PaylinkService.js"
-import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
-import { TokenService } from "../TokenService.js"
+} from "../claimFpc/claimSponsor.js"
+import type { PaylinkParams } from "./PaylinkService.js"
+import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
+import { TokenService } from "../token/TokenService.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
 import { registerEscrow, sharedNoteRead } from "./escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"

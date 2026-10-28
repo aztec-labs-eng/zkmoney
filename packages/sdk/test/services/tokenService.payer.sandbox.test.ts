@@ -27,14 +27,14 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { TokenService } from "../../src/services/TokenService.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
-import { readClaimFpcAllowance } from "../../src/services/claimFpcAllowance.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
+import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
+import { readClaimFpcAllowance } from "../../src/services/claimFpc/claimFpcAllowance.js"
 import {
   type ClaimSponsorContext,
   hasClaimFpcSubscription,
-} from "../../src/services/claimSponsor.js"
+} from "../../src/services/claimFpc/claimSponsor.js"
 import { getChainTimestamp, TIMEOUT, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {

@@ -27,8 +27,8 @@ import {
 } from "@obsidion/contracts"
 import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
-import { claimFpcRegistrationSubscribed } from "../../../src/services/migrationBootstrap.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
+import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
@@ -70,7 +70,7 @@ import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../../src/services/linkLocator/linkLocator.js"
+} from "../../../src/services/paylink/linkLocator.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,

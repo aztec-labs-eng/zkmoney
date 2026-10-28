@@ -35,7 +35,7 @@ import {
 } from "../utils/index.js"
 import { STATIC_APPLE_JWKS } from "../utils/jwt/appleJwtGenerator.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService.js"
+import { OidcKeyRegistryService } from "../../src/services/oidc/OidcKeyRegistryService.js"
 import {
   APPLE_OIDC_ISSUER,
   GOOGLE_OIDC_ISSUER,
@@ -43,7 +43,7 @@ import {
   SUPPORTED_OIDC_ISSUERS,
 } from "../../src/email/PublicKeyRegistry.js"
 import { processIssuer, processAud } from "../../src/email/utils.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 
 // pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts
 

@@ -39,7 +39,7 @@ import {
   type L1ClaimTips,
 } from "../../utils/paylink/paylinkL1Claim.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"

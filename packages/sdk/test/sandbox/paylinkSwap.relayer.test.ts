@@ -41,7 +41,7 @@ import {
 import { liveSwapSandbox } from "../utils/relayer/liveSwapSandbox.js"
 import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
 import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
 it("account holder claims a direct paylink as USDC through the running relayer", async () => {
   const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()

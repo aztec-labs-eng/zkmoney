@@ -35,7 +35,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { TIMEOUT } from "../utils/index.js"
 import {
   setupJwtMocking,
@@ -46,7 +46,7 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/jwt/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {

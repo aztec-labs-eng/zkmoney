@@ -22,20 +22,20 @@ import {
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import { type ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import {
   PaylinkService,
   type PaylinkInitParams,
   type PaylinkParams,
-} from "../../src/services/PaylinkService.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   findLinkPayloads,
   type LinkKey,
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/linkLocator/linkLocator.js"
+} from "../../src/services/paylink/linkLocator.js"
 import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/paylinkNoteData.js"
 import { encodePaylinkInline } from "../../src/services/paylink/paylinkInlineCodec.js"
 import { scanPaylinkEscrows } from "../../src/services/paylink/paylinkRecovery.js"

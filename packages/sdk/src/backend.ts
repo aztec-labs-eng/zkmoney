@@ -2,7 +2,7 @@
 // barrel: the root intentionally includes client features such as migration and their optional
 // runtime artifacts, while server jobs should load only the capabilities they use.
 export * from "./obsidion/ObsidionWalletBackend.js"
-export * from "./services/OidcKeyRegistryServer.js"
+export * from "./services/oidc/OidcKeyRegistryServer.js"
 
 export { ContractService, NodeContractServiceStorage } from "@obsidion/contracts"
 export {

@@ -41,8 +41,8 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import {
   BroadcasterContract,
   SipaSelfResolver,
@@ -55,7 +55,7 @@ import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
 } from "../../src/services/paylink/paylinkVoucher.js"
-import { TokenService } from "../../src/services/TokenService.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
   GOOGLE_CLIENT_ID,
@@ -70,9 +70,9 @@ import {
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../utils/jwt/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/plainWithdrawal.js"
+import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,

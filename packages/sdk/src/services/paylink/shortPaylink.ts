@@ -1,8 +1,8 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import type { ContractService } from "@obsidion/contracts"
-import type { PaylinkParams } from "../PaylinkService.js"
-import { findLinkPayloads, LinkKind, linkSecret } from "../linkLocator/linkLocator.js"
+import type { PaylinkParams } from "./PaylinkService.js"
+import { findLinkPayloads, LinkKind, linkSecret } from "./linkLocator.js"
 import { linkEscrow } from "./paylinkEscrow.js"
 import { decodePaylinkLocatorPayload, LINK_CLASS_REFUSAL } from "./paylinkInlineCodec.js"
 

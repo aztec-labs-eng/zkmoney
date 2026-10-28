@@ -63,8 +63,8 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
 } from "../utils/jwt/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url))
 const EMAIL = "johnny@obsidion.xyz"

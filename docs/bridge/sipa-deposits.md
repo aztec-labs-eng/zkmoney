@@ -6,7 +6,7 @@ title: SIPA Deposits
 
 SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers an accepted ERC-20 to it, and a permissionless relayer deploys and sweeps that address into the Portal of that token's row. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
 
-The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
+The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipa/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipa/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
 
 ## End-to-end flow
 
@@ -93,7 +93,7 @@ If the balance is equal to or below that floor, the sweep reverts and the wallet
 
 ## Permissionless processing and self-sweep
 
-Oxide's relayers normally execute the broadcast sweep, but they are not required. The SIPA's `sweep` and `DepositSubsidy.sweepForSubsidy` are permissionless. If relaying is delayed, the recipient can use [`buildSipaSweepCall`](../../packages/sdk/src/services/sipaClaim.ts) and an external L1 wallet to process the same address:
+Oxide's relayers normally execute the broadcast sweep, but they are not required. The SIPA's `sweep` and `DepositSubsidy.sweepForSubsidy` are permissionless. If relaying is delayed, the recipient can use [`buildSipaSweepCall`](../../packages/sdk/src/services/sipa/sipaClaim.ts) and an external L1 wallet to process the same address:
 
 - If the SIPA is still counterfactual, the call uses Multicall3 to deploy it and sweep it atomically.
 - If code already exists at the SIPA, the call invokes `sweep` directly.

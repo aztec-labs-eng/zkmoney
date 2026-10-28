@@ -29,7 +29,7 @@ vi.mock("../../../src/feePaymentMethod/index.js", async (importOriginal) => ({
   claimFpcSponsoredFee: feeSpy,
 }))
 
-import { buildSponsoredTeeOperation } from "../../../src/services/sponsoredTeeOperation.js"
+import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import {
   KIND_BY_ANY,
   buildClaimFpcPolicy,

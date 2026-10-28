@@ -15,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { OxideTokenContract, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { ContractService, TokenService } from "../../src/index.js"
-import { decodeTransferMeta } from "../../src/services/transferMeta.js"
+import { decodeTransferMeta } from "../../src/services/token/transferMeta.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ObsidionAccount } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"

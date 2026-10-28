@@ -19,7 +19,7 @@ import {
   railByName,
   serializeClaimFpcPolicyManifest,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { loadClaimFpcPolicy } from "../../../src/services/claimSponsor.js"
+import { loadClaimFpcPolicy } from "../../../src/services/claimFpc/claimSponsor.js"
 import { buildSponsoredCallBatch } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const entries = [

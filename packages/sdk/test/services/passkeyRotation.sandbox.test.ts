@@ -100,7 +100,7 @@ import {
   readBlessedImplementations,
   readSweepRouteLiveness,
   readUserOpSIPAImplementation,
-} from "../../src/services/sipaIntents.js"
+} from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
 import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"

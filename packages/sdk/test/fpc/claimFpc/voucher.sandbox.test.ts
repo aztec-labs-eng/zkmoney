@@ -27,7 +27,7 @@ import {
 } from "@obsidion/contracts"
 import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
   fixtureVkeyHash,
@@ -50,7 +50,7 @@ import {
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpcSpends.js"
+import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpc/claimFpcSpends.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {

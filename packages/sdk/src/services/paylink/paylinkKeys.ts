@@ -31,7 +31,7 @@ import {
   LinkKind,
   linkKeyFromSecret,
   linkSecret,
-} from "../linkLocator/linkLocator.js"
+} from "./linkLocator.js"
 
 /**
  * An escrow's keys. Every master key but fallback is a function of `secretKey`; the fallback key

@@ -64,7 +64,7 @@ import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootst
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
-} from "../../../src/services/registrationMessage.js"
+} from "../../../src/services/name/registrationMessage.js"
 
 /** The sandbox anvil, overridable like `oxideTokenSandbox`. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL

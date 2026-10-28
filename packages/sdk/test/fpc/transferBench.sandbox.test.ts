@@ -40,7 +40,7 @@ import {
 import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationResult,
-} from "../../src/services/sponsoredTeeOperation.js"
+} from "../../src/services/tee/sponsoredTeeOperation.js"
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"

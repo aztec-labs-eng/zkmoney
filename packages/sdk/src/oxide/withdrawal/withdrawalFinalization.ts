@@ -13,7 +13,7 @@
 //                         link is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { erc20Abi, parseEventLogs, type Address, type Hex, type PublicClient } from "viem"
-import { readBlockTimeMs } from "../../services/sipaClaim.js"
+import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
 
 export interface ResolveL1TxHashOptions {
   /** Explicit scan bounds. Omitted → the last `maxLookbackBlocks` up to head. */

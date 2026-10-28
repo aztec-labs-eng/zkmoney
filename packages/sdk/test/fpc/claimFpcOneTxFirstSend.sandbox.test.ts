@@ -23,7 +23,7 @@ import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
-import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
 import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
 import {
   derivePaylinkKeys,

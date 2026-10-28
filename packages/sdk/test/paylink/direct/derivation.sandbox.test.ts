@@ -21,7 +21,7 @@ import {
   type PaylinkKeyMaterial,
 } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { epochDay } from "../../../src/utils/helper.js"
 import {
   RECEIVER_ACCOUNT_INDEX,

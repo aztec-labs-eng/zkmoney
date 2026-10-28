@@ -9,7 +9,7 @@
  *   create: [authorize_intents(pull), deposit, announce, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -56,12 +56,12 @@ import {
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
-import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
 import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/linkLocator/linkLocator.js"
+} from "../../src/services/paylink/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
 import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
@@ -72,8 +72,8 @@ import {
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { TokenService } from "../../src/services/TokenService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
   GOOGLE_CLIENT_ID,
@@ -89,7 +89,7 @@ import {
 } from "../utils/jwt/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import {
@@ -112,8 +112,8 @@ import {
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
-import { planWithdrawal } from "../../src/services/plainWithdrawal.js"
+import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
+import { planWithdrawal } from "../../src/services/withdrawal/plainWithdrawal.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))

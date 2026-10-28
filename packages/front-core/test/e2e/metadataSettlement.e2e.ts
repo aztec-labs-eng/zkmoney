@@ -29,20 +29,20 @@ import { foundry } from "viem/chains"
 import {
   MetadataMigrationService,
   type MetadataMigrationSource,
-} from "../../../sdk/src/services/MetadataMigrationService.js"
+} from "../../../sdk/src/services/migration/MetadataMigrationService.js"
 import {
   createLocalMetadataMigrationSource,
   frozenSourceSummary,
   migrationRouteFor,
-} from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
+} from "../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
 import {
   FrozenMetadataMigrationSource,
   type MetadataMigrationSourceOptions,
-} from "../../../sdk/src/services/FrozenMetadataMigrationSource.js"
+} from "../../../sdk/src/services/migration/FrozenMetadataMigrationSource.js"
 // The harness's copy, which holds the immutables of the token it published.
-import { TokenService } from "../../../sdk/src/services/TokenService.js"
-import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/sourceGenerationRuntime.js"
-import { SipaSelfResolver } from "../../../sdk/src/services/sipaSelfResolve.js"
+import { TokenService } from "../../../sdk/src/services/token/TokenService.js"
+import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/migration/sourceGenerationRuntime.js"
+import { SipaSelfResolver } from "../../../sdk/src/services/sipa/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
@@ -52,13 +52,13 @@ import {
 import {
   findRegistrationMessage,
   registrationInbox,
-} from "../../../sdk/src/services/registrationMessage.js"
+} from "../../../sdk/src/services/name/registrationMessage.js"
 import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
-import { readPortalDeposits } from "../../../sdk/src/services/sipaChain.js"
+import { readPortalDeposits } from "../../../sdk/src/services/sipa/sipaChain.js"
 import {
   migrationDepositCalls,
   resolveMigrationDeposit,
-} from "../../../sdk/src/services/migrationDeposit.js"
+} from "../../../sdk/src/services/migration/migrationDeposit.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"

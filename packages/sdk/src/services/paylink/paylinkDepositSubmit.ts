@@ -15,7 +15,7 @@ import {
   type BuildTeeOperationSendOpts,
   buildTeeOperation,
   requireSpendMetadataResolver,
-} from "../teeOperation.js"
+} from "../tee/teeOperation.js"
 import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
 import type { DepositSpendMetadataResolver, SpendMetadataResolver } from "../../oxide/index.js"
 import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSubmit.js"

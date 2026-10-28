@@ -58,19 +58,19 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
 import {
   buildRegistrationSweepCall,
   readDepositFee,
-} from "../../src/services/sipaClaim.js"
+} from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
   readRegistrationSIPAImplementation,
-} from "../../src/services/sipaIntents.js"
-import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/sipa/sipaIntents.js"
+import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { getChainTimestamp, waitForPaylinkDepositMined, TIMEOUT } from "../utils/index.js"
 import { SANDBOX_URL } from "../utils/constants.js"

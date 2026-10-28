@@ -9,9 +9,9 @@
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer } from "buffer"
-import type { PaylinkParams } from "../PaylinkService.js"
+import type { PaylinkParams } from "./PaylinkService.js"
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
-import { base64UrlToBytes, bytesToBase64Url, LINK_SEED_BYTES } from "../linkLocator/linkLocator.js"
+import { base64UrlToBytes, bytesToBase64Url, LINK_SEED_BYTES } from "./linkLocator.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
