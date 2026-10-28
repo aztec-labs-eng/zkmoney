@@ -115,8 +115,8 @@ export class BootPriority {
   readonly balanceSync: ReadonlyStore<BalanceSync> = this.sync.readonly
   private endCatchUp: (() => void) | null = null
   private readonly waitMs: number
-  private depositUnits = { done: 0, total: 0 }
-  /** Old-version sources read; unreported, they count as one unit not done. */
+  /** SIPA items and old-version sources checked; each unreported pass counts as one unit not done. */
+  private depositUnits: { done: number; total: number } | null = null
   private oldUnits: { done: number; total: number } | null = null
   private oldRead = false
 
@@ -211,7 +211,8 @@ export class BootPriority {
 
   /** The first SIPA pass ended, claims included. */
   depositsReplayed(): void {
-    this.depositUnits = { ...this.depositUnits, done: this.depositUnits.total }
+    const total = this.depositUnits?.total ?? 0
+    this.depositUnits = { done: total, total }
     this.publishProgress()
     this.sipa.resolve()
   }
@@ -238,9 +239,9 @@ export class BootPriority {
   }
 
   private progress(): number | null {
-    const deposits = this.depositUnits
+    const deposits = this.depositUnits ?? { done: 0, total: 1 }
     const old = this.oldUnits ?? { done: 0, total: 1 }
-    if (deposits.total === 0 && !this.oldUnits?.total) return null
+    if (!this.depositUnits?.total && !this.oldUnits?.total) return null
     return (deposits.done + old.done) / (deposits.total + old.total)
   }
 
