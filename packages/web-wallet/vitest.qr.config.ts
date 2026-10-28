@@ -7,6 +7,6 @@ export default defineConfig({
   test: {
     ...unitConfig.test,
     environment: "node",
-    include: ["test/gradientQrCard.browser.tsx"],
+    include: ["test/browser/gradientQrCard.browser.tsx"],
   },
 })
