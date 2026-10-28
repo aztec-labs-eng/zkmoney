@@ -3,9 +3,6 @@
 
 const attr = (key, value) => ({ key, value: { stringValue: String(value) } })
 
-/** Attributes small enough to index on. Everything else stays in the JSON body. */
-const INDEXED = ["event", "workflow", "conclusion", "branch_class", "runner_class"]
-
 /**
  * Encodes records as one OTLP logs request. The body is the record as JSON and the timestamp is
  * its completion time, with no observed timestamp, so a re-sent record repeats the same line and
@@ -31,7 +28,6 @@ export function encodeLogs(records, { repo, project }) {
               severityNumber: 9,
               severityText: "INFO",
               body: { stringValue: JSON.stringify(r) },
-              attributes: INDEXED.filter((k) => r[k] != null).map((k) => attr(`ci.${k}`, r[k])),
             })),
           },
         ],

@@ -6,14 +6,14 @@ title: CI metrics in Grafana
 
 After each completed attempt of the `CI` workflow, `.github/workflows/ci-metrics-export.yml` reads that attempt from the GitHub API and sends OTLP log records to the shared collector `https://otel.aztec-labs.com`, which writes them to the shared Loki. The exporter is `@obsidion/ci-exporter`; `packages/tooling/ci-exporter/src/records.mjs` defines the fields.
 
-Each attempt sends one `ci.run` record, one `ci.job` record per job that got a runner, and one `ci.cache_usage` record. A record's body is JSON, and its timestamp is the run's or job's completion time. Query them with `{project="zkmoney", service_name="ci-exporter"} | json`. The labels follow the contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` under its own `project`.
+Each attempt sends one `ci.run` record, one `ci.job` record per job that got a runner, and one `ci.cache_usage` record. A record's body is JSON, and its timestamp is the run's or job's completion time. Query them with `{project="zkmoney", service_name="ci-exporter"} | json`. The labels follow the contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` under its own `project`. Dashboards estimate cost from `self_hosted_s` and an hourly rate.
 
 Loki keeps 30 days and answers at most one day per query, so dashboards plot day-by-day series.
 
 ## Setup
 
 1. Get the shared ingestion key from the `aztec-observability` maintainers and store it as the repository secret `CI_OTEL_TOKEN`. Without it, the workflow warns and sends nothing.
-2. Optional repository variables: `CI_OTEL_ENDPOINT` (default `https://otel.aztec-labs.com`), `CI_OTEL_PROJECT` (default `zkmoney`) and `CI_COST_PER_SELF_HOSTED_HOUR` (default `0.59`, an estimate).
+2. Optional repository variables: `CI_OTEL_ENDPOINT` (default `https://otel.aztec-labs.com`) and `CI_OTEL_PROJECT` (default `zkmoney`).
 
 ## Re-sending
 

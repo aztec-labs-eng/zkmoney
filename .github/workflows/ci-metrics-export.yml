@@ -56,7 +56,6 @@ jobs:
           CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
           CI_OTEL_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT }}
           CI_OTEL_PROJECT: ${{ vars.CI_OTEL_PROJECT }}
-          CI_COST_PER_SELF_HOSTED_HOUR: ${{ vars.CI_COST_PER_SELF_HOSTED_HOUR }}
         run: |
           node packages/tooling/ci-exporter/src/main.mjs \
             --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" $DRY_RUN

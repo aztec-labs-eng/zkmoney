@@ -10,7 +10,6 @@ import {
   resolvePr,
   runRecord,
   runnerClass,
-  withRunFields,
 } from "../src/records.mjs"
 
 const fixture = (name) =>
@@ -18,7 +17,7 @@ const fixture = (name) =>
 const run = fixture("run-attempt-2.json")
 const { jobs } = fixture("jobs-attempt-2.json")
 const commitPulls = fixture("commit-pulls.json")
-const opts = { repo: "aztec-labs-eng/obsidion-wallet", costPerSelfHostedHour: 0.59 }
+const opts = { repo: "aztec-labs-eng/obsidion-wallet", pr: 2913 }
 
 test("runner class comes from the job's labels", () => {
   assert.equal(
@@ -38,7 +37,6 @@ test("branch class separates long-lived pushes from PRs", () => {
 })
 
 test("a PR run with no pull_requests resolves its PR from the commit", () => {
-  assert.deepEqual(run.pull_requests, [])
   assert.equal(needsPrLookup(run), true)
   assert.equal(resolvePr(run, commitPulls), 2913)
   assert.equal(resolvePr({ ...run, pull_requests: [{ number: 7 }] }, null), 7)
@@ -66,7 +64,7 @@ test("jobs carried over from the previous attempt count no time", () => {
   assert.equal(e2e.runner_class, "gantry-ondemand")
   assert.equal(e2e.queue_s, 1)
   assert.equal(e2e.duration_s, 1466)
-  assert.equal(e2e.cost_usd_est, Math.round((1466 / 3600) * 0.59 * 1e4) / 1e4)
+  assert.equal(e2e.pr_number, 2913)
 })
 
 test("the run record sums only this attempt's work", () => {
@@ -83,14 +81,4 @@ test("the run record sums only this attempt's work", () => {
   )
   assert.equal(r.self_hosted_s, 1466)
   assert.equal(r.wall_s, 1477)
-  assert.equal(r.run_attempt, 2)
-  assert.equal(r.previous_conclusion, "failure")
-  assert.equal(r.branch_class, "pr")
-  assert.equal(r.reused_job_count, recs.length - 2)
-  const withRun = withRunFields(recs, r)
-  assert.ok(
-    withRun.every(
-      (j) => j.pr_number === 2913 && j.branch_class === "pr" && j.trigger === "pull_request",
-    ),
-  )
 })

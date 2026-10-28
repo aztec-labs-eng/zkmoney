@@ -37,19 +37,16 @@ export const needsPrLookup = (run) =>
   run.event !== "push" && !run.pull_requests?.length && !LONG_LIVED.has(run.head_branch ?? "")
 
 /**
- * One record per job of the attempt that got a runner. Skipped jobs, and jobs cancelled while
- * queued, have none and are left out. A job that
- * "re-run failed jobs" carried over from an earlier attempt keeps that attempt's timestamps; it is
- * marked `reused` and its time is not counted again.
+ * One record per job of the attempt that got a runner. Skipped jobs and jobs cancelled while queued
+ * have none. A job that "re-run failed jobs" carried over from an earlier attempt keeps that
+ * attempt's timestamps, so it is marked `reused` and counts no time.
  */
-export function jobRecords(run, jobs, { repo, costPerSelfHostedHour }) {
+export function jobRecords(run, jobs, { repo, pr }) {
   const attemptStart = Date.parse(run.run_started_at)
   return jobs
     .filter((j) => j.runner_id != null && j.started_at)
     .map((j) => {
       const reused = Date.parse(j.started_at) < attemptStart
-      const cls = runnerClass(j.labels)
-      const duration = reused ? 0 : seconds(j.started_at, j.completed_at) ?? 0
       return {
         event: "ci.job",
         repo,
@@ -58,7 +55,7 @@ export function jobRecords(run, jobs, { repo, costPerSelfHostedHour }) {
         run_attempt: run.run_attempt,
         job_id: j.id,
         job_name: j.name,
-        runner_class: cls,
+        runner_class: runnerClass(j.labels),
         runner_labels: j.labels,
         conclusion: j.conclusion,
         reused,
@@ -66,8 +63,10 @@ export function jobRecords(run, jobs, { repo, costPerSelfHostedHour }) {
         started_at: j.started_at,
         completed_at: j.completed_at,
         queue_s: reused ? null : seconds(j.created_at, j.started_at),
-        duration_s: duration,
-        cost_usd_est: cost(cls, duration, costPerSelfHostedHour),
+        duration_s: reused ? 0 : seconds(j.started_at, j.completed_at) ?? 0,
+        trigger: run.event,
+        branch_class: branchClass(run, pr),
+        pr_number: pr,
       }
     })
 }
@@ -97,20 +96,5 @@ export function runRecord(run, jobs, { repo, pr, previousConclusion }) {
     wall_s: seconds(run.run_started_at, run.updated_at),
     runner_s: runner,
     self_hosted_s: selfHosted,
-    job_count: jobs.length,
-    reused_job_count: jobs.filter((j) => j.reused).length,
-    cost_usd_est: round4(jobs.reduce((s, j) => s + j.cost_usd_est, 0)),
   }
 }
-
-/** Copies the run's filter fields onto each job so job queries need no join. */
-export const withRunFields = (jobs, run) =>
-  jobs.map((j) => ({
-    ...j,
-    trigger: run.trigger,
-    branch_class: run.branch_class,
-    pr_number: run.pr_number,
-  }))
-
-const cost = (cls, secs, rate) => (cls.startsWith("gantry") ? round4((secs / 3600) * rate) : 0)
-const round4 = (x) => Math.round(x * 1e4) / 1e4

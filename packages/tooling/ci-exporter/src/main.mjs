@@ -4,10 +4,9 @@ import { parseArgs } from "node:util"
 
 import { request } from "./http.mjs"
 import { checkResponse, encodeLogs } from "./otlp.mjs"
-import { jobRecords, needsPrLookup, resolvePr, runRecord, withRunFields } from "./records.mjs"
+import { jobRecords, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
-const DEFAULT_COST_PER_SELF_HOSTED_HOUR = 0.59
 const DEFAULT_PROJECT = "zkmoney"
 
 function github(repo, token) {
@@ -37,7 +36,7 @@ function github(repo, token) {
   }
 }
 
-export async function collect({ repo, token, runId, attempt, costPerSelfHostedHour, now }) {
+export async function collect({ repo, token, runId, attempt, now }) {
   const gh = github(repo, token)
   const run = await gh.get(`actions/runs/${runId}/attempts/${attempt}`)
   if (run.status !== "completed")
@@ -49,7 +48,7 @@ export async function collect({ repo, token, runId, attempt, costPerSelfHostedHo
     gh.get("actions/cache/usage"),
   ])
   const pr = resolvePr(run, commitPulls)
-  const jobRecs = jobRecords(run, jobs, { repo, costPerSelfHostedHour })
+  const jobRecs = jobRecords(run, jobs, { repo, pr })
   const runRec = runRecord(run, jobRecs, {
     repo,
     pr,
@@ -62,7 +61,7 @@ export async function collect({ repo, token, runId, attempt, costPerSelfHostedHo
     actions_cache_bytes: cache.active_caches_size_in_bytes,
     actions_cache_count: cache.active_caches_count,
   }
-  return [runRec, ...withRunFields(jobRecs, runRec), cacheRec]
+  return [runRec, ...jobRecs, cacheRec]
 }
 
 async function main() {
@@ -86,15 +85,11 @@ async function main() {
     console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
     return
   }
-  const costPerSelfHostedHour = Number(
-    env.CI_COST_PER_SELF_HOSTED_HOUR || DEFAULT_COST_PER_SELF_HOSTED_HOUR,
-  )
   const records = await collect({
     repo,
     token: env.GITHUB_TOKEN,
     runId,
     attempt,
-    costPerSelfHostedHour,
     now: new Date(),
   })
   const payload = encodeLogs(records, { repo, project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT })
