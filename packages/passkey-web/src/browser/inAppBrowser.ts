@@ -1,5 +1,5 @@
 import { currentDevicePosture } from "./devicePosture.js"
-import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
+import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "../refusals/refusalCopy.js"
 import {
   currentUserAgentInfoSync,
   type OsFamily,

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
-import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/ceremony/relyingParty.js"
+import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/rules/relyingParty.js"
 
 describe("deployment RP selection", () => {
   it.each([

@@ -1,7 +1,7 @@
-import type { PhoneReach } from "./passkeyCapabilities.js"
-import type { PasskeyExtension } from "./passkeyTelemetryVocabulary.js"
-import { BACKUP_ADD_SHEET_COPY, PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY } from "./refusalCopy.js"
-import type { OsFamily } from "./userAgentInfo.js"
+import type { PhoneReach } from "../browser/passkeyCapabilities.js"
+import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import { BACKUP_ADD_SHEET_COPY, PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY } from "../refusals/refusalCopy.js"
+import type { OsFamily } from "../browser/userAgentInfo.js"
 
 /** Where the user says the backup passkey will live. */
 export type BackupAddChoice = "1password" | "proton" | "computer" | "phone" | "phone-or-key" | "key"

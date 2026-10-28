@@ -1,11 +1,11 @@
-import type { DevicePosture } from "./devicePosture.js"
-import { TRUSTED_CHROMIUM, trustsAttachmentLabel } from "./passkeyCapabilities.js"
+import type { DevicePosture } from "../browser/devicePosture.js"
+import { TRUSTED_CHROMIUM, trustsAttachmentLabel } from "../browser/passkeyCapabilities.js"
 import {
   type UserAgentInfo,
   atLeast,
   currentUserAgentInfo,
   macosGivesApplePrf,
-} from "./userAgentInfo.js"
+} from "../browser/userAgentInfo.js"
 
 /**
  * Whether a laptop may create the wallet's passkey on its own password manager ("laptop

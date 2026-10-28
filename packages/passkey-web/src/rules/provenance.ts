@@ -7,9 +7,9 @@ import {
   UNKNOWN_PROVENANCE,
   type UserHandleProvenance,
 } from "../ceremony/userHandle.js"
-import type { DevicePosture } from "./devicePosture.js"
-import type { PasskeyMadeOn } from "./passkeyTelemetryVocabulary.js"
-import type { UserAgentInfo } from "./userAgentInfo.js"
+import type { DevicePosture } from "../browser/devicePosture.js"
+import type { PasskeyMadeOn } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { UserAgentInfo } from "../browser/userAgentInfo.js"
 
 /**
  * What the creating page writes into a passkey's handle, from what it knows before the prompt

@@ -1,9 +1,9 @@
 import type { SignInRoute } from "@obsidion/core/types"
-import type { LaptopCreation, LocalManager } from "./laptopCreation.js"
-import type { PhoneReach } from "./passkeyCapabilities.js"
-import type { PasskeyExtension } from "./passkeyTelemetryVocabulary.js"
-import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY, SUPPORTED_NAMES } from "./refusalCopy.js"
-import type { OsFamily, UserAgentInfo } from "./userAgentInfo.js"
+import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
+import type { PhoneReach } from "../browser/passkeyCapabilities.js"
+import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY, SUPPORTED_NAMES } from "../refusals/refusalCopy.js"
+import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 
 /** Where the user says the passkey will live. */
 export type SignUpChoice = "1password" | "computer" | "phone" | "key" | "phone-or-key"

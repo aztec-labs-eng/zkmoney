@@ -1,7 +1,7 @@
 import type { PrfSlot } from "@obsidion/core/types"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "./laptopCreation.js"
-import { DeviceBoundPasskeyError, NoPrfError, SingleSaltProviderError } from "./passkeyErrors.js"
+import { DeviceBoundPasskeyError, NoPrfError, SingleSaltProviderError } from "../refusals/passkeyErrors.js"
 import { slotForAttachment } from "./slotRule.js"
 
 /** What one ceremony attested. Fields are never mixed across two ceremonies. */

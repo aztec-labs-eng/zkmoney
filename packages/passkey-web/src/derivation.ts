@@ -1,5 +1,5 @@
 import { BN254_FR_MODULUS, MSK_PRF_SALT } from "@obsidion/core/constants"
-import { bytesToHex, hexToBytes } from "../ceremony/bytes.js"
+import { bytesToHex, hexToBytes } from "./ceremony/bytes.js"
 
 /**
  * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`: the transform a

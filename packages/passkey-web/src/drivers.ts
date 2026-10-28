@@ -6,9 +6,9 @@ import {
   type PasskeyCreateResult,
   type PasskeyHint,
   extensionAnswersPasskeys,
-} from "../ceremony/passkeyCeremony.js"
-import { bytesToBase64Url } from "../ceremony/bytes.js"
-import type { BackupAddChoice } from "./backupAddOptions.js"
+} from "./ceremony/passkeyCeremony.js"
+import { bytesToBase64Url } from "./ceremony/bytes.js"
+import type { BackupAddChoice } from "./options/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
@@ -17,13 +17,13 @@ import {
   backupCreationFacts,
   backupPrfFrom,
   backupProviderAllowed,
-} from "./backupAdmission.js"
+} from "./rules/backupAdmission.js"
 import { prfSalts } from "./derivation.js"
-import type { DevicePosture } from "./devicePosture.js"
-import type { UserAgentInfo } from "./userAgentInfo.js"
-import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
-import type { LocalManager } from "./laptopCreation.js"
-import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
+import type { DevicePosture } from "./browser/devicePosture.js"
+import type { UserAgentInfo } from "./browser/userAgentInfo.js"
+import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./rules/evidence.js"
+import type { LocalManager } from "./rules/laptopCreation.js"
+import { mislabelledAssertion, mislabelledCreation } from "./browser/passkeyCapabilities.js"
 import {
   BackupPasskeyRefusedError,
   IncompleteCreationError,
@@ -33,7 +33,7 @@ import {
   SecurityKeyNoPrfError,
   UnsupportedProviderError,
   markPasskeyWritten,
-} from "./passkeyErrors.js"
+} from "./refusals/passkeyErrors.js"
 import {
   localManagerFor,
   localProviderVerdict,
@@ -41,9 +41,9 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
-} from "./passkeyProviders.js"
-import { creationProvenanceFor } from "./provenance.js"
-import { bitwardenLineFor } from "./refusalCopy.js"
+} from "./rules/passkeyProviders.js"
+import { creationProvenanceFor } from "./rules/provenance.js"
+import { bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -57,7 +57,7 @@ import {
   residentKeyFor,
   signInHintsFor,
   slotForAttachment,
-} from "./slotRule.js"
+} from "./rules/slotRule.js"
 
 /**
  * The ceremony sequences the web fronts run, written once. Every raw result reaches the consumer's

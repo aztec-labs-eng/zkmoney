@@ -8,8 +8,8 @@ import type {
 } from "../ceremony/passkeyCeremony.js"
 import { preferredSlot } from "./evidence.js"
 import { providerAllowed, providerNameFor, providerSlugFor } from "./passkeyProviders.js"
-import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
-import { type OsFamily, type UserAgentInfo, windowsReleaseFromHints } from "./userAgentInfo.js"
+import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
+import { type OsFamily, type UserAgentInfo, windowsReleaseFromHints } from "../browser/userAgentInfo.js"
 
 /**
  * Which passkeys may become a backup passkey. A backup's PRF opens an envelope holding the master

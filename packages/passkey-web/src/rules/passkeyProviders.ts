@@ -11,7 +11,7 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import type { LocalManager } from "./laptopCreation.js"
-import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
+import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
 
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.

@@ -16,16 +16,16 @@ import type {
 import { type NativeLockCall, nativeLockFor } from "../ceremony/nativeLock.js"
 import { passkeyExtensionFor } from "../ceremony/passkeyCeremony.js"
 import { decodeUserHandleProvenance } from "../ceremony/userHandle.js"
-import { currentDevicePosture } from "./devicePosture.js"
+import { currentDevicePosture } from "../browser/devicePosture.js"
 import {
   type PhoneReach,
   currentPlatformAuthenticator,
   mislabelledAssertion,
   mislabelledCreation,
   safariMislabelsCrossDevice,
-} from "./passkeyCapabilities.js"
-import { providerSlugFor } from "./passkeyProviders.js"
-import { madeOnFor } from "./provenance.js"
+} from "../browser/passkeyCapabilities.js"
+import { providerSlugFor } from "../rules/passkeyProviders.js"
+import { madeOnFor } from "../rules/provenance.js"
 import {
   type PasskeyClassification,
   type PasskeyEnvironmentProps,
@@ -67,7 +67,7 @@ import {
   type PasskeyReason,
   type PasskeyRoute,
 } from "./passkeyTelemetryVocabulary.js"
-import { currentUserAgentInfo, parseUserAgent } from "./userAgentInfo.js"
+import { currentUserAgentInfo, parseUserAgent } from "../browser/userAgentInfo.js"
 
 /** The props of one `passkey_ceremony` event. */
 export type PasskeyCeremonyProps = {

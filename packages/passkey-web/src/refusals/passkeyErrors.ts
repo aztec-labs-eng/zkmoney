@@ -1,10 +1,10 @@
-import type { LocalManager } from "./laptopCreation.js"
-import { PROTON_PASS, WINDOWS_HELLO, localManagersClause } from "./passkeyProviders.js"
+import type { LocalManager } from "../rules/laptopCreation.js"
+import { PROTON_PASS, WINDOWS_HELLO, localManagersClause } from "../rules/passkeyProviders.js"
 import {
   MACOS_APPLE_PRF_FLOOR,
   type UserAgentInfo,
   windowsReleaseFromHints,
-} from "./userAgentInfo.js"
+} from "../browser/userAgentInfo.js"
 
 /**
  * Typed refusals from the passkey policy. Each carries a plain-language message the screens can

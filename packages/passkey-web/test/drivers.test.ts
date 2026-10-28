@@ -27,7 +27,7 @@ import {
   renamePasskey,
   runPasskeyCreation,
 } from "../src/drivers.js"
-import { prfSalts } from "../src/ceremony/derivation.js"
+import { prfSalts } from "../src/derivation.js"
 import { candidatesFrom } from "../src/rules/evidence.js"
 import { type UserAgentInfo, parseUserAgent } from "../src/browser/userAgentInfo.js"
 import {
@@ -1841,9 +1841,9 @@ describe("security keys at creation", () => {
         file.endsWith(".ts"),
       )
       expect(files.filter((file) => read(file).includes("signalUnknownCredential"))).toEqual([
-        join("policy", "drivers.ts"),
+        "drivers.ts",
       ])
-      const drivers = read(join("policy", "drivers.ts"))
+      const drivers = read("drivers.ts")
       expect(drivers.match(/signalUnknownCredential\(/g)).toHaveLength(1)
       // The definition, one call in each creation driver's catch, and the backup driver's call for
       // a creation the browser saved but the wallet could not read.
@@ -1971,9 +1971,9 @@ describe("renamePasskey", () => {
       file.endsWith(".ts"),
     )
     expect(files.filter((file) => read(file).includes("signalCurrentUserDetails"))).toEqual([
-      join("policy", "drivers.ts"),
+      "drivers.ts",
     ])
-    expect(read(join("policy", "drivers.ts")).match(/signalCurrentUserDetails\(/g)).toHaveLength(1)
+    expect(read("drivers.ts").match(/signalCurrentUserDetails\(/g)).toHaveLength(1)
   })
 })
 

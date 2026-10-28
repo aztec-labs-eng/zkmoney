@@ -13,10 +13,10 @@ import {
   isUnsupportedAlgorithmError,
   isWedgedTabError,
 } from "../ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "./devicePosture.js"
-import type { PhoneReach } from "./passkeyCapabilities.js"
-import type { LaptopRefusalKind } from "./passkeyErrors.js"
-import { providerSlugFor } from "./passkeyProviders.js"
+import type { DevicePosture } from "../browser/devicePosture.js"
+import type { PhoneReach } from "../browser/passkeyCapabilities.js"
+import type { LaptopRefusalKind } from "../refusals/passkeyErrors.js"
+import { providerSlugFor } from "../rules/passkeyProviders.js"
 import {
   PASSKEY_BROWSER_FAMILIES,
   PASSKEY_CANCEL_REASONS,
@@ -42,8 +42,8 @@ import {
   type PasskeyRefusalReason,
   type PasskeyRoute,
 } from "./passkeyTelemetryVocabulary.js"
-import { impliedKeyTransports, isSecurityKey } from "./slotRule.js"
-import type { UserAgentInfo } from "./userAgentInfo.js"
+import { impliedKeyTransports, isSecurityKey } from "../rules/slotRule.js"
+import type { UserAgentInfo } from "../browser/userAgentInfo.js"
 
 const listed = <T extends string>(values: readonly T[], value: unknown, fallback: T): T =>
   (values as readonly unknown[]).includes(value) ? (value as T) : fallback
