@@ -785,6 +785,10 @@ describe("verifyPersistedRotation", () => {
       }),
     ).toBe("the record built over names another address")
     expect(await corrupt({ builtOver: { ...RECORD, rollupVersion: 8n } })).toBe("the call data")
+    // No local truth names the operator, so the rebuilt call data is what binds the saved one.
+    expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
+      "the call data",
+    )
     expect(await corrupt({}, TUPLE, { ...TRUTH, publicKey: { x: 1n, y: 2n } })).toBe(
       "the record built over names another public key",
     )
