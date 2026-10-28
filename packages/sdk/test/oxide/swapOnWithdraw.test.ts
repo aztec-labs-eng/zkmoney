@@ -24,7 +24,7 @@ import {
   type LegacySwapEscrowArgs,
   type SwapEscrowCommitment,
   type SwapRecovery,
-} from "../../src/oxide/swapOnWithdraw.js"
+} from "../../src/oxide/escrow/swapOnWithdraw.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70"
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"

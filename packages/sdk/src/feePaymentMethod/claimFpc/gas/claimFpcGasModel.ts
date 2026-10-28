@@ -48,7 +48,7 @@ import {
   PRIVATE_LOG_CIPHERTEXT_LEN,
   PUBLIC_TX_L2_GAS_OVERHEAD,
 } from "@aztec-labs/constants"
-import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
+import { computePublishDaLogEmittedLengths } from "../../../oxide/token/publishDaLogs.js"
 import { SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH } from "./claimFpcOverhead.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 

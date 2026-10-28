@@ -11,7 +11,7 @@ import {
   type Hex,
 } from "viem"
 
-import { classifyPortalCapError } from "../../src/oxide/portalCapError.js"
+import { classifyPortalCapError } from "../../src/oxide/portal/portalCapError.js"
 
 const GLOBAL = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__GlobalLimitSurpassed" })
 const TX = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__TxLimitSurpassed" })

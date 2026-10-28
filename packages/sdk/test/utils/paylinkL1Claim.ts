@@ -20,7 +20,7 @@ import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
-import { recoverBurnWithdrawals } from "../../src/oxide/burnWithdrawals.js"
+import { recoverBurnWithdrawals } from "../../src/oxide/withdrawal/burnWithdrawals.js"
 import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
 import { registerEscrow } from "../../src/services/paylink/paylinkVoucher.js"

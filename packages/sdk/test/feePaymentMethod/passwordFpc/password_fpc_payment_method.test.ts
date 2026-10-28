@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest"
 import { inspect } from "node:util"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { GasSettings } from "@aztec-labs/stdlib/gas"
-import { PasswordFPCPaymentMethod } from "../../src/feePaymentMethod/password_fpc_payment_method.js"
+import { PasswordFPCPaymentMethod } from "../../../src/feePaymentMethod/passwordFpc/password_fpc_payment_method.js"
 
 const SECRET = "s3cr3t-Passw0rd-never-leak-x12y" // 31 printable-ASCII chars
 const FPC = AztecAddress.fromBigIntUnsafe(0x1234n)

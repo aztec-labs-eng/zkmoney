@@ -22,7 +22,7 @@ import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
 import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
-} from "../feePaymentMethod/sponsoredCall.js"
+} from "../feePaymentMethod/claimFpc/sponsoredCall.js"
 import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
 import {
   parseClaimFpcPolicyManifest,

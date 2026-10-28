@@ -13,9 +13,9 @@ The behavior below was verified against
 [`WithdrawalTrackingService`](../../packages/front-core/src/core/services/bridge/WithdrawalTrackingService.ts),
 the persisted [withdrawal types](../../packages/front-core/src/core/services/bridge/types.ts),
 the sdk's
-[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawalFinalization.ts),
-[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/burnWithdrawals.ts), and
-[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
+[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawal/withdrawalFinalization.ts),
+[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/withdrawal/burnWithdrawals.ts), and
+[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawal/withdrawFinalizationCall.ts).
 
 
 ## End-to-end flow

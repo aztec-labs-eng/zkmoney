@@ -34,26 +34,26 @@ import {
   claimFpcCallGas,
   claimFpcGateMarginal,
   claimFpcSponsoredFee,
-} from "../../src/feePaymentMethod/claimFpcBatchGas.js"
-import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
-import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGasBudgets.js"
+} from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { claimFpcRefuelFee } from "../../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
+import { deriveClaimFpcGasBudgets } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasBudgets.js"
 import {
   SPEND_LADDER,
   authorizeIntentsEffects,
   privateSideEffectGas,
-} from "../../src/feePaymentMethod/claimFpcGasModel.js"
-import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
-import { meterClaimFpcOverheadGas } from "../../src/feePaymentMethod/claimFpcOverhead.js"
+} from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
+import { CLAIM_FPC_GAS_TABLE } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.js"
+import { meterClaimFpcOverheadGas } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcOverhead.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
   buildClaimFpcPolicy,
-} from "../../src/feePaymentMethod/claimSponsoredCall.js"
-import { flavorCalls } from "../utils/claimFpcShapes.js"
+} from "../../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { flavorCalls } from "../../../utils/claimFpcShapes.js"
 
 const OXIDE_TOKEN_MAIN = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../../vendor/oxide/noir-projects/oxide_token_contract/src/main.nr",
+  "../../../../../../vendor/oxide/noir-projects/oxide_token_contract/src/main.nr",
 )
 
 const CONFIG_FEE_PER_GAS = CLAIM_FPC_MAX_FEE_PER_GAS

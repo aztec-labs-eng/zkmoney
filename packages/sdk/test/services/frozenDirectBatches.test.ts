@@ -48,10 +48,10 @@ vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
     },
   }),
 }))
-vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async (o: { innerCalls: unknown[] }) => ({ innerCalls: o.innerCalls }),
 }))
-vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
 

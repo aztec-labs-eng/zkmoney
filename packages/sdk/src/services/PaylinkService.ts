@@ -4,7 +4,7 @@ import {
   planWithdrawal,
   type WithdrawalOptions,
 } from "./plainWithdrawal.js"
-import type { WithdrawOperation } from "../oxide/plainWithdrawal.js"
+import type { WithdrawOperation } from "../oxide/withdrawal/plainWithdrawal.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -16,9 +16,9 @@ import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationArgs,
 } from "./sponsoredTeeOperation.js"
-import { MAX_SPONSORED_CALLS } from "../feePaymentMethod/sponsoredCall.js"
+import { MAX_SPONSORED_CALLS } from "../feePaymentMethod/claimFpc/sponsoredCall.js"
 import { sponsoredAccounts } from "./sponsoredAccounts.js"
-import { claimFpcPolicySponsorsAnyCall } from "../feePaymentMethod/claimSponsoredCall.js"
+import { claimFpcPolicySponsorsAnyCall } from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
   type ClaimSponsorContext,
   authorizeSponsoredBatch,

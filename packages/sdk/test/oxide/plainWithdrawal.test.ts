@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 
-import type { Operation } from "../../src/oxide/l2_operations.js"
-import { declaredWithdrawals } from "../../src/oxide/plainWithdrawal.js"
+import type { Operation } from "../../src/oxide/token/l2_operations.js"
+import { declaredWithdrawals } from "../../src/oxide/withdrawal/plainWithdrawal.js"
 
 const withdraw = (amount: bigint) => ({
   kind: "withdraw" as const,

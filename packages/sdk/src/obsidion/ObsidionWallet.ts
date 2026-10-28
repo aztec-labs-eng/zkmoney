@@ -65,7 +65,7 @@ import {
 } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
-import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpcBatchGas.js"
+import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,

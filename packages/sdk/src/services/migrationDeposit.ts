@@ -5,7 +5,7 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { isContractDeployed } from "@oxide/l1-contracts"
 import { notifySipaRecipient, type SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
 import { concat, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
-import { computeStealthRecipientHash } from "../oxide/contentHash.js"
+import { computeStealthRecipientHash } from "../oxide/token/contentHash.js"
 import type { MetadataDestination } from "./metadataMigration.js"
 import {
   assertSubsidySweepsSipa,

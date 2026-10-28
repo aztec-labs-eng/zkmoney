@@ -6,7 +6,7 @@ import { Capsule, HashedValues } from "@aztec-labs/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { computeOuterAuthWitHash } from "@aztec-labs/stdlib/auth-witness"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
-import { CAPSULE_SLOT } from "../utils/constants.js"
+import { CAPSULE_SLOT } from "../../utils/constants.js"
 
 /** Mirrors the FPC's `MAX_SPONSORED_CALLS`. */
 export const MAX_SPONSORED_CALLS = 5

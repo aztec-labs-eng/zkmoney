@@ -14,8 +14,8 @@ import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
-import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
-import { CLAIM_FPC_MAX_FEES_PER_GAS, type claimFpcSponsoredFee } from "./claimFpcBatchGas.js"
+import { CLAIM_FPC_GAS_TABLE } from "./gas/claimFpcGasTable.js"
+import { CLAIM_FPC_MAX_FEES_PER_GAS, type claimFpcSponsoredFee } from "./gas/claimFpcBatchGas.js"
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */

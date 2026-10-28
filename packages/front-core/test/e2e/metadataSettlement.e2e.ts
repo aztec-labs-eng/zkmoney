@@ -53,7 +53,7 @@ import {
   findRegistrationMessage,
   registrationInbox,
 } from "../../../sdk/src/services/registrationMessage.js"
-import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js"
+import { claimFpcSponsoredFee } from "../../../sdk/src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import { readPortalDeposits } from "../../../sdk/src/services/sipaChain.js"
 import {
   migrationDepositCalls,

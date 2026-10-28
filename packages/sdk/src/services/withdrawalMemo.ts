@@ -20,7 +20,7 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
-import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
+import { swapOutputForRoute, swapRouteForOutput } from "../oxide/escrow/swapOnWithdraw.js"
 
 const VERSION = 0x01
 const TYPE_SWAP_ROUTE = 0x01

@@ -44,7 +44,7 @@ import {
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
 import { sameAddress } from "../oxide/address.js"
-import { migrationFeatureFor } from "../oxide/migrationFeature.js"
+import { migrationFeatureFor } from "../oxide/portal/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 import { TokenService } from "./TokenService.js"
 

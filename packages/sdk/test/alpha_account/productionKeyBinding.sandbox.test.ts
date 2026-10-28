@@ -37,7 +37,7 @@ import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySe
 import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
-} from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { ForeignKeyAlphaAuthProvider, SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"

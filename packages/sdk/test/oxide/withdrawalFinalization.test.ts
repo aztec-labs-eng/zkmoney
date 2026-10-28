@@ -14,7 +14,7 @@ import {
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
-import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawalFinalization.js"
+import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withdrawalFinalization.js"
 
 const PORTAL = ("0x" + "1A".repeat(20)) as Hex
 const OTHER_PORTAL = ("0x" + "88".repeat(20)) as Hex

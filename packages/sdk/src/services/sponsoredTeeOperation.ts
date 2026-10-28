@@ -27,7 +27,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import type { PlainWithdrawalContext } from "../oxide/plainWithdrawal.js"
+import type { PlainWithdrawalContext } from "../oxide/withdrawal/plainWithdrawal.js"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   type Operation,

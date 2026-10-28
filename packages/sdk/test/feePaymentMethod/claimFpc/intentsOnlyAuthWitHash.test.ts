@@ -3,7 +3,7 @@
  * rollup version.
  *
  * Run:
- *   pnpm test test/feePaymentMethod/intentsOnlyAuthWitHash.test.ts
+ *   pnpm test test/feePaymentMethod/claimFpc/intentsOnlyAuthWitHash.test.ts
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -12,7 +12,7 @@ import { computeOuterAuthWitHash } from "@aztec-labs/stdlib/auth-witness"
 import {
   computeIntentsOnlyAuthWitHash,
   computeIntentsOnlySignatureHash,
-} from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const ACCOUNT = AztecAddress.fromBigIntUnsafe(0x1234n)
 const CHAIN = { chainId: new Fr(31337), version: new Fr(1) }

@@ -25,8 +25,8 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import type { PlainWithdrawalContext, WithdrawOperation } from "../oxide/plainWithdrawal.js"
-import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
+import type { PlainWithdrawalContext, WithdrawOperation } from "../oxide/withdrawal/plainWithdrawal.js"
+import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/escrow/swapOnWithdraw.js"
 import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<

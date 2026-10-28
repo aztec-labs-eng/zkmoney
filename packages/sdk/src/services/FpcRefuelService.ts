@@ -25,7 +25,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { parseAbiItem, type PublicClient } from "viem"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { claimFpcRefuelFee } from "../feePaymentMethod/claimFpcRefuel.js"
+import { claimFpcRefuelFee } from "../feePaymentMethod/claimFpc/claimFpcRefuel.js"
 
 const log = createLogger("wallet-sdk:fpc-refuel")
 

@@ -23,19 +23,19 @@ vi.mock("@oxide/oxide-client/withdrawal_finalization_request.js", () => ({
     request: async () => ({ calls: [{ name: "broadcast_finalization_request" }] }),
   }),
 }))
-vi.mock("../../src/feePaymentMethod/index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/feePaymentMethod/index.js")>()),
+vi.mock("../../../src/feePaymentMethod/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/feePaymentMethod/index.js")>()),
   buildClaimSponsorPayload: sponsorSpy,
   claimFpcSponsoredFee: feeSpy,
 }))
 
-import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { buildSponsoredTeeOperation } from "../../../src/services/sponsoredTeeOperation.js"
 import {
   KIND_BY_ANY,
   buildClaimFpcPolicy,
   buildClaimSponsorPayload,
-} from "../../src/feePaymentMethod/claimSponsoredCall.js"
-import { buildIntentCapsule } from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
 

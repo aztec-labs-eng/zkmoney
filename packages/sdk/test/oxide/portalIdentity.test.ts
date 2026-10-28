@@ -22,7 +22,7 @@ import {
   L1IdentityUnavailableError,
   PortalIdentityMismatchError,
   readPortalChainIdentity,
-} from "../../src/oxide/portalIdentity.js"
+} from "../../src/oxide/portal/portalIdentity.js"
 
 const PORTAL = ("0x" + "1a".repeat(20)) as Hex
 // Checksummed (mixed-case), so the reader's lower-casing is observable.

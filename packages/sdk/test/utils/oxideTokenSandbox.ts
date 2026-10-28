@@ -54,7 +54,7 @@ import {
 } from "./tee/registerTeeSigner.js"
 import { LocalEnclave } from "./tee/local_enclave.js"
 import { setupTest } from "./helper.js"
-import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
+import { computeStealthRecipientHash } from "../../src/oxide/token/contentHash.js"
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,

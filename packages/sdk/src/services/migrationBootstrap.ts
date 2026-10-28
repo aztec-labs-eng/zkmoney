@@ -13,8 +13,8 @@ import type { Address } from "viem"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-} from "../feePaymentMethod/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
+} from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import type { PreparedRecordUpdate } from "./metadataMigration.js"
 import type { SipaOperationBroadcaster } from "./sipaIntents.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"

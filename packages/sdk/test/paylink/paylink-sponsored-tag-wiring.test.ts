@@ -141,7 +141,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   })),
 }))
 
-vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/sponsoredCall.js", () => ({
   computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
   MAX_SPONSORED_CALLS: 5,
 }))
@@ -152,7 +152,7 @@ vi.mock("@aztec-labs/aztec.js/authorization", () => ({
 
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { ClaimBatchFullError, PaylinkService } from "../../src/services/PaylinkService.js"
-import { KIND_BY_ANY } from "../../src/feePaymentMethod/claimSponsoredCall.js"
+import { KIND_BY_ANY } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import {
   computeEscrowTagSecret,

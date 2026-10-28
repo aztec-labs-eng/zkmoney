@@ -9,7 +9,7 @@ import { OxidePortalAbi } from "@oxide/l1-contracts"
 import {
   PortalCapacityUnsupportedError,
   readPortalCapacity,
-} from "../../src/oxide/portalCapacity.js"
+} from "../../src/oxide/portal/portalCapacity.js"
 
 const portal = `0x${"11".repeat(20)}` as const
 const token = `0x${"22".repeat(20)}` as const

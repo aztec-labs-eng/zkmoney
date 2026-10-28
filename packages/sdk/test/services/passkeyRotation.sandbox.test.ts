@@ -78,7 +78,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { quoteBackupSweep } from "../../src/oxide/l1OperationQuote.js"
+import { quoteBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,

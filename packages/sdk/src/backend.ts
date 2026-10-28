@@ -11,5 +11,5 @@ export {
   PublicKeyRegistry,
   SUPPORTED_OIDC_ISSUERS,
 } from "./email/PublicKeyRegistry.js"
-export { PasswordFPCPaymentMethod } from "./feePaymentMethod/password_fpc_payment_method.js"
+export { PasswordFPCPaymentMethod } from "./feePaymentMethod/passwordFpc/password_fpc_payment_method.js"
 export { createNode } from "./node/createNode.js"

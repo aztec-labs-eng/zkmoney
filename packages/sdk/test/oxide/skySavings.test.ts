@@ -38,12 +38,12 @@ import {
   buildSkyEscrowRunCall,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-} from "../../src/oxide/skySavings.js"
-import { mappingSlot } from "../../src/oxide/swapOnWithdrawSimulator.js"
-import { netOfSubsidy } from "../../src/oxide/tipQuote.js"
+} from "../../src/oxide/escrow/skySavings.js"
+import { mappingSlot } from "../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { netOfSubsidy } from "../../src/oxide/tip/tipQuote.js"
 
-vi.mock("../../src/oxide/tipQuote.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/oxide/tipQuote.js")>()
+vi.mock("../../src/oxide/tip/tipQuote.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/oxide/tip/tipQuote.js")>()
   return { ...actual, netOfSubsidy: vi.fn(actual.netOfSubsidy) }
 })
 

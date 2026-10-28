@@ -43,7 +43,7 @@ import {
   claimFpcPolicySponsorsAnyCall,
   type ClaimFpcGateKind,
   type ClaimFpcPolicy,
-} from "./claimSponsoredCall.js"
+} from "../claimSponsoredCall.js"
 import { deriveClaimFpcGasBudgets } from "./claimFpcGasBudgets.js"
 import { privateSideEffectGas, registrationGateEffects } from "./claimFpcGasModel.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"

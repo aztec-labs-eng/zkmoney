@@ -3,7 +3,7 @@ import { ContractFunctionRevertedError, type PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
 import { pinnedOxideDeployment, SIPA_INTENT_NAMES, sipaIntentRow } from "@obsidion/core/oxide"
 
-import { readDeploymentTable } from "../../src/oxide/deploymentTable.js"
+import { readDeploymentTable } from "../../src/oxide/portal/deploymentTable.js"
 
 const TABLE = `0x${"fb".repeat(20)}`
 const DAI = `0x${"da".repeat(20)}`

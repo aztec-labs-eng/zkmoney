@@ -17,7 +17,7 @@ import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
-import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
+import { MULTICALL3_ADDRESS } from "../../services/sipaClaim.js"
 
 /** The escrow's committed values, re-exported so consumers name the vendored types directly. */
 export type { LegacySwapEscrowArgs, SwapEscrowArgs } from "@oxide/l1-contracts"

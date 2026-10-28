@@ -30,8 +30,8 @@ import {
   type StateOverride,
 } from "viem"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
-import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
-import { quoteL1OperationTip, type RelayerTipEstimate } from "./l1OperationQuote.js"
+import { MULTICALL3_ADDRESS } from "../../services/sipaClaim.js"
+import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
 const MULTICALL3_ETH_BALANCE_ABI = [

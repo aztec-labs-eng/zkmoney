@@ -43,7 +43,7 @@ import {
 } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "./tokenOperationCall.js"
-import type { OxideTokenImmutablesSource } from "../oxide/tokenRegistration.js"
+import type { OxideTokenImmutablesSource } from "../oxide/token/tokenRegistration.js"
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {

@@ -43,7 +43,7 @@ import {
   type SipaRecoveryArgs,
 } from "@oxide/l1-contracts/sipa_recovery.js"
 import { chunkedContractEvents } from "./l1Logs.js"
-import { readSipaPortalTerms, type SipaRoute } from "../oxide/sipaPortalTerms.js"
+import { readSipaPortalTerms, type SipaRoute } from "../oxide/portal/sipaPortalTerms.js"
 import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { OxideTokenContract } from "@obsidion/contracts"

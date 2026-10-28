@@ -6,7 +6,7 @@ import {
   type SwapOnWithdrawSimulator,
   type SwapSimulation,
   type SwapSimulationArgs,
-} from "../../src/oxide/swapOnWithdrawSimulator.js"
+} from "../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { quoteFundedSandboxSwap } from "./quoteFundedSandboxSwap.js"
 
 const DAI = 10n ** 18n

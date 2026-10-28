@@ -12,7 +12,7 @@ vi.mock("@oxide/oxide-client/withdrawal_recovery.js", () => ({
   recoverWithdrawals: async () => ({ withdrawals: recovered.withdrawals, failures: [] }),
 }))
 
-import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
+import { planSwapOnWithdraw } from "../src/oxide/escrow/swapOnWithdraw.js"
 import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
@@ -25,7 +25,7 @@ import {
   swapMemoForEscrow,
 } from "../src/services/withdrawEventSource.js"
 import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
-import type { WithdrawalExecutor } from "../src/oxide/withdrawalExecutor.js"
+import type { WithdrawalExecutor } from "../src/oxide/withdrawal/withdrawalExecutor.js"
 
 const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 

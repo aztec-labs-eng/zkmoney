@@ -37,8 +37,8 @@ import {
   declaredWithdrawals,
   type PlainWithdrawalContext,
   type WithdrawOperation,
-} from "../oxide/plainWithdrawal.js"
-import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
+} from "../oxide/withdrawal/plainWithdrawal.js"
+import { computePublishDaLogEmittedLengths } from "../oxide/token/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
@@ -388,7 +388,7 @@ export async function signTeeBatch(args: {
  *
  * For the `Operation` variants this helper batches (`transfer` / `withdraw` /
  * `outerCall`), see the canonical type definition at
- * `src/oxide/l2_operations.ts` — in particular the `outerCall` JSDoc, which
+ * `src/oxide/token/l2_operations.ts` — in particular the `outerCall` JSDoc, which
  * documents the cross-contract dispatch contract (no `from` field,
  * `additionalScopes` for outer-contract-owned notes, etc.).
  *

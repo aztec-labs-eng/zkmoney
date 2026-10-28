@@ -37,7 +37,7 @@ import {
   SwapTipExceedsInputError,
   findBalanceOfSlot,
   mappingSlot,
-} from "../../src/oxide/swapOnWithdrawSimulator.js"
+} from "../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")

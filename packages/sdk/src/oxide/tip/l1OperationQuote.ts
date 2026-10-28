@@ -12,7 +12,7 @@ import {
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
-import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
+import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
 import {
   PAR_TIP_TOKEN,
   ethUsdFeedOf,

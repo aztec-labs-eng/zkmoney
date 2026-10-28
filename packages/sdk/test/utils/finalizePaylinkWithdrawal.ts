@@ -9,7 +9,7 @@ import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
   buildWithdrawFinalizationCall,
   WithdrawFinalizationError,
-} from "../../src/oxide/withdrawFinalizationCall.js"
+} from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
 import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "./tee/oxidePortalHarness.js"

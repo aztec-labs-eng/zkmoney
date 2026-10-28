@@ -7,7 +7,7 @@ import {
   decodePlainWithdrawalPayload,
 } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
-import type { Operation } from "./l2_operations.js"
+import type { Operation } from "../token/l2_operations.js"
 
 export type { WithdrawOperation }
 

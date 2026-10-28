@@ -34,9 +34,9 @@ vi.mock("@oxide/oxide-client/archive_ref.js", async (importOriginal) => ({
 }))
 
 const { buildWithdrawFinalizationCall, WithdrawFinalizationError } = await import(
-  "../../src/oxide/withdrawFinalizationCall.js"
+  "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 )
-const { computeWithdrawalId } = await import("../../src/oxide/burnWithdrawals.js")
+const { computeWithdrawalId } = await import("../../src/oxide/withdrawal/burnWithdrawals.js")
 
 const PORTAL = ("0x" + "11".repeat(20)) as Hex
 const EXECUTOR = ("0x" + "e0".repeat(20)) as Hex

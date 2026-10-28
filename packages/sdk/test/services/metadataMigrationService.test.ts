@@ -38,11 +38,11 @@ vi.mock("../../src/services/migrationDeposit.js", async (original) => ({
   resolveMigrationDeposit: async () => ({}),
   migrationDepositCalls: async () => [],
 }))
-vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
-vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", async (original) => ({
-  ...(await original<typeof import("../../src/feePaymentMethod/claimSponsoredCall.js")>()),
+vi.mock("../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", async (original) => ({
+  ...(await original<typeof import("../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js")>()),
   buildClaimSponsorPayload: async () => ({}),
   buildClaimSubscribePayload: async () => ({}),
 }))

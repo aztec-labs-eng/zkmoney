@@ -14,8 +14,8 @@ import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import type { WithdrawalExecutor } from "../oxide/withdrawalExecutor.js"
-import { predictSwapEscrow, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
+import type { WithdrawalExecutor } from "../oxide/withdrawal/withdrawalExecutor.js"
+import { predictSwapEscrow, swapRouteForOutput } from "../oxide/escrow/swapOnWithdraw.js"
 import {
   decodeWithdrawalMemo,
   type SkyWithdrawalMemo,

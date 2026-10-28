@@ -6,9 +6,9 @@ import { expect, it } from "vitest"
 import {
   CLAIM_FPC_MAX_FEES_PER_GAS as CAP,
   claimFpcSponsoredFee,
-} from "../../src/feePaymentMethod/claimFpcBatchGas.js"
-import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
-import { KIND_BY_ANY, buildClaimFpcPolicy } from "../../src/feePaymentMethod/claimSponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
+import { KIND_BY_ANY, buildClaimFpcPolicy } from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 

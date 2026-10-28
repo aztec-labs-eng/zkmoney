@@ -31,8 +31,8 @@ import {
   UnprofitableSweepError,
   assertBackupSweepProfitable,
   quoteBackupSweep,
-} from "../../src/oxide/l1OperationQuote.js"
-import { mappingSlot } from "../../src/oxide/swapOnWithdrawSimulator.js"
+} from "../../src/oxide/tip/l1OperationQuote.js"
+import { mappingSlot } from "../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const EXECUTOR = addr("e0")

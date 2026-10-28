@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
 
-import { readSipaPortalTerms } from "../../src/oxide/sipaPortalTerms.js"
+import { readSipaPortalTerms } from "../../src/oxide/portal/sipaPortalTerms.js"
 
 const forwardingTable = `0x${"aa".repeat(20)}` as const
 const portal = `0x${"11".repeat(20)}` as const

@@ -35,11 +35,11 @@ const chain = vi.hoisted(() => ({
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
   sponsor: vi.fn(async (args) => ({ calls: args.innerCalls })),
 }))
-vi.mock("../../../sdk/src/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../../sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSubscribePayload: chain.subscribe,
   buildClaimSponsorPayload: chain.sponsor,
 }))
-vi.mock("../../../sdk/src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../../sdk/src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
 vi.mock("../../../sdk/src/services/claimSponsor.js", () => ({

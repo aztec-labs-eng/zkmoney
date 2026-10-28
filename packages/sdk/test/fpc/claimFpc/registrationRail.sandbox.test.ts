@@ -29,7 +29,7 @@ import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migrationBootstrap.js"
-import { bootstrapKeyProof } from "../../../src/feePaymentMethod/bootstrapKeyWitness.js"
+import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
   fixtureVkeyHash,

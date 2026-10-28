@@ -25,8 +25,8 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
-import { quoteL1OperationTip, type RelayerTipEstimate } from "./l1OperationQuote.js"
+import { MULTICALL3_ADDRESS } from "../../services/sipaClaim.js"
+import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
 import {
@@ -36,7 +36,7 @@ import {
   tipQuote,
   withTipMargin,
   type TipTokenPrice,
-} from "./tipQuote.js"
+} from "../tip/tipQuote.js"
 
 /** The run opens neither commitment; both only need to be nonzero and field-sized. */
 const SIMULATION_COMMITMENT = `0x00${keccak256(

@@ -116,7 +116,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   })),
 }))
 
-vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/sponsoredCall.js", () => ({
   computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 
@@ -131,7 +131,7 @@ import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOpera
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { paylinkL1Caller } from "../../src/services/paylink/paylinkL1Claim.js"
 import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
-import type { WithdrawOperation } from "../../src/oxide/plainWithdrawal.js"
+import type { WithdrawOperation } from "../../src/oxide/withdrawal/plainWithdrawal.js"
 
 function makeAccount() {
   const account = Object.create(ObsidionAccount.prototype) as ObsidionAccount

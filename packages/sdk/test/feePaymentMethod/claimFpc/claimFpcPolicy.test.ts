@@ -18,9 +18,9 @@ import {
   parseClaimFpcPolicyManifest,
   railByName,
   serializeClaimFpcPolicyManifest,
-} from "../../src/feePaymentMethod/claimSponsoredCall.js"
-import { loadClaimFpcPolicy } from "../../src/services/claimSponsor.js"
-import { buildSponsoredCallBatch } from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { loadClaimFpcPolicy } from "../../../src/services/claimSponsor.js"
+import { buildSponsoredCallBatch } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const entries = [
   { kind: KIND_BY_ADDRESS, target: new Fr(0x101n), selector: new Fr(0x201n), max_fee: 11n },

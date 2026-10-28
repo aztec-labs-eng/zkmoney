@@ -10,8 +10,8 @@ import { GasSettings } from "@aztec-labs/stdlib/gas"
 import {
   computeFpcPasswordHash,
   FPC_PASSWORD_MAX_LENGTH,
-} from "../../src/feePaymentMethod/password_fpc_hash.js"
-import { PasswordFPCBootstrapPaymentMethod } from "../../src/feePaymentMethod/password_fpc_bootstrap_payment_method.js"
+} from "../../../src/feePaymentMethod/passwordFpc/password_fpc_hash.js"
+import { PasswordFPCBootstrapPaymentMethod } from "../../../src/feePaymentMethod/passwordFpc/password_fpc_bootstrap_payment_method.js"
 
 const PINNED_PASSWORD = "spike-password-do-not-ship"
 const PINNED_HASH = "0x175f163047d921f09550e454fb6c604b232bab71fd827240e5962292ed6f624a"

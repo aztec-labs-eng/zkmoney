@@ -82,7 +82,7 @@ vi.mock("./paylinkSpendMetadata.js", () => ({
 }))
 
 const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
-const { assertWalletWithdrawals } = await import("../../oxide/plainWithdrawal.js")
+const { assertWalletWithdrawals } = await import("../../oxide/withdrawal/plainWithdrawal.js")
 
 const RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const EXECUTOR = EthAddress.fromString("0x3333333333333333333333333333333333333333")

@@ -6,7 +6,7 @@ import {
   assertExecutorServesPortal,
   readExecutorSubsidy,
   readWithdrawalExecutor,
-} from "../../src/oxide/withdrawalExecutor.js"
+} from "../../src/oxide/withdrawal/withdrawalExecutor.js"
 
 const EXECUTOR = getAddress(`0x${"44".repeat(20)}`)
 const PORTAL = getAddress(`0x${"55".repeat(20)}`)

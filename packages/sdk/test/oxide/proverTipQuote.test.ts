@@ -3,8 +3,8 @@ import { ProverSubsidyAbi } from "@oxide/l1-contracts"
 import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
-import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/oxide/proverTipQuote.js"
-import { ethUsdFeedOf } from "../../src/oxide/tipQuote.js"
+import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/oxide/tip/proverTipQuote.js"
+import { ethUsdFeedOf } from "../../src/oxide/tip/tipQuote.js"
 
 const SUBSIDY = `0x${"22".repeat(20)}` as const
 const NOW = 1_800_000_000n

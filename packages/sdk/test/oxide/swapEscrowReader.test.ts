@@ -19,7 +19,7 @@ import {
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
 } from "@oxide/l1-contracts"
-import { L1SwapEscrowReader } from "../../src/oxide/swapEscrowReader.js"
+import { L1SwapEscrowReader } from "../../src/oxide/escrow/swapEscrowReader.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70"
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"

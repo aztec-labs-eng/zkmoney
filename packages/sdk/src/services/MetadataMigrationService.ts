@@ -37,8 +37,8 @@ import {
   buildClaimSubscribePayload,
   buildClaimSponsorPayload,
   type RegistrationWitness,
-} from "../feePaymentMethod/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
+} from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import { claimFpcSubscriptionUses, hasClaimFpcSubscription } from "./claimSponsor.js"
 import { findRegistrationMessage, registrationInbox } from "./registrationMessage.js"
 import {

@@ -13,7 +13,7 @@ import {
   assertProvenGasWithinLimits,
   priceDeclaredEffectDeltas,
 } from "../../src/obsidion/stagedExecution.js"
-import { computePublishDaLogEmittedLengths } from "../../src/oxide/publishDaLogs.js"
+import { computePublishDaLogEmittedLengths } from "../../src/oxide/token/publishDaLogs.js"
 
 // pnpm test -- test/obsidion-wallet/stagedExecution.test.ts
 //

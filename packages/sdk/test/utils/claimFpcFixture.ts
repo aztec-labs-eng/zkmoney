@@ -35,7 +35,7 @@ import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "./helper.js"
-import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
+import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import {
   ANVIL_TEST_MNEMONIC,
@@ -59,8 +59,8 @@ import {
   gateSelector,
   padClaimFpcRails,
   railByName,
-} from "../../src/feePaymentMethod/claimSponsoredCall.js"
-import { bootstrapKeyProof } from "../../src/feePaymentMethod/bootstrapKeyWitness.js"
+} from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { bootstrapKeyProof } from "../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,

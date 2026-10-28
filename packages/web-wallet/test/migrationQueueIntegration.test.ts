@@ -99,10 +99,10 @@ vi.mock("../../sdk/dist/services/migrationDeposit.js", () => ({
   }),
   migrationDirectAnnouncementCalls: async () => [],
 }))
-vi.mock("../../sdk/dist/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../sdk/dist/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async (o: { innerCalls: unknown[] }) => ({ refund: o.innerCalls[0] }),
 }))
-vi.mock("../../sdk/dist/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../sdk/dist/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
 import { FrozenMetadataMigrationSource } from "../../sdk/dist/services/FrozenMetadataMigrationSource.js"

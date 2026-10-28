@@ -6,7 +6,7 @@ import {
   bootstrapKeyProof,
   bootstrapKeyWitness,
   KEY_PROOF_Z,
-} from "../../src/feePaymentMethod/bootstrapKeyWitness.js"
+} from "../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 
 // Same fixtures as claim_fpc's bootstrap_key.nr tests: key 1's witness is -2z/r - 1, key 2's is 2.
 const KEY_ONE_LOW = 0xd931f7b72d72ecffd88650190529c1105a3e85b5c3152395c086ee90df9c1f04n

@@ -24,8 +24,8 @@ import type {
 } from "./MetadataMigrationService.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { TokenService } from "./TokenService.js"
-import { buildClaimSponsorPayload } from "../feePaymentMethod/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
+import { buildClaimSponsorPayload } from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import {
   ApprovalNeededError,
   ApprovalSavedError,

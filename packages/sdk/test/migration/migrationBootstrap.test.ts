@@ -11,11 +11,11 @@ vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: vi.fn(() => ({ request: async () => ({ calls: [{ to: "broadcast" }] }) })),
 }))
 vi.mock("../../src/services/claimSponsor.js", () => ({ hasClaimFpcSubscription: vi.fn() }))
-vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSubscribePayload: vi.fn(async () => ({ rail: "subscribe" })),
   buildClaimSponsorPayload: vi.fn(async () => ({ rail: "sponsor" })),
 }))
-vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: vi.fn(() => ({})),
 }))
 
@@ -23,7 +23,7 @@ import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-} from "../../src/feePaymentMethod/claimSponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { hasClaimFpcSubscription } from "../../src/services/claimSponsor.js"
 import type { PreparedRecordUpdate } from "../../src/services/metadataMigration.js"
 import {

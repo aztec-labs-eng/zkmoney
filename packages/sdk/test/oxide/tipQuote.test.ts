@@ -9,7 +9,7 @@ import {
   readTipPrices,
   tipQuote,
   type TipTokenPrice,
-} from "../../src/oxide/tipQuote.js"
+} from "../../src/oxide/tip/tipQuote.js"
 
 const NOW = 1_800_000_000n
 const ETH_FEED = ethUsdFeedOf({ chainId: 1n }).toLowerCase()

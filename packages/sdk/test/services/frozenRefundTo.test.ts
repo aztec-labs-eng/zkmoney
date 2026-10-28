@@ -7,13 +7,13 @@ const m = vi.hoisted(() => ({ sponsor: vi.fn() }))
 vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
   broadcastL1Operation: () => ({ request: async () => ({ calls: ["broadcast"] }) }),
 }))
-vi.mock("../../src/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async (o: unknown) => {
     m.sponsor(o)
     return { sponsored: true }
   },
 }))
-vi.mock("../../src/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
 
