@@ -9,11 +9,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContactsDirectory: () => ({ contacts: [] }),
-  useStore: (store: { get(): unknown }) => store.get(),
 }))
-vi.mock("../src/platform/session", () => ({ useSession: () => ({ contactActivity: { get: () => ({}) } }) }))
 vi.mock("../src/features/contacts/recentPeople", () => ({ recentPeople: () => [] }))
 const deps = vi.hoisted(() => ({ current: undefined as object | undefined }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps.current }))
@@ -21,6 +20,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ voucherAvailable: v
 
 const { SendScreen } = await import("../src/features/contacts/SendScreen")
 const { voucherAvailable } = await import("../src/features/paylink/sponsoredPaylink")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 
 const TITLE = "Send funds via paylink"
 
@@ -51,12 +51,14 @@ describe("SendScreen paylink explainer", () => {
     vi.clearAllMocks()
     localStorage.clear()
     deps.current = undefined
+    openSession(activeAccount())
     await mount()
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
   })
 
   it("never swaps the paylink copy while the allowance read is in flight", async () => {

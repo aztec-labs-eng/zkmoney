@@ -1,12 +1,11 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
   sendTx: vi.fn(),
   enabled: true,
-  setShortLink: vi.fn(async (_id: string, _url: string) => {}),
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
@@ -17,9 +16,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: wallet }),
   useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
-}))
-vi.mock("../src/platform/session", () => ({
-  session: () => ({ requests: { setShortLink: h.setShortLink } }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -50,6 +46,7 @@ const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../src/features/requests/shortRequestLink")
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { operationEntry } = await import("./support/operations")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 
 /** The bell's record of the latest publish. */
 const lastPublish = () =>
@@ -65,6 +62,7 @@ let CODE = {
   expiresAt: 0,
 }
 let requests = 0
+let setShortLink: MockInstance
 
 /** The seed a short URL carries, as the announce sees it. */
 function seedOf(url: string): string {
@@ -91,6 +89,11 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
+    setShortLink = vi.spyOn(openSession(activeAccount()).requests, "setShortLink")
+  })
+  afterEach(() => {
+    setShortLink.mockRestore()
+    closeSession()
   })
 
   it("shares the code's own link, and publishes nothing, on a deployment with no locator", async () => {
@@ -157,7 +160,7 @@ describe("useShortRequestLink", () => {
     expect(hook().status).toBe("ready")
     expect(hook().qrUrl).toBe(hook().url)
     expect(hook().qrUrl).not.toBe(CODE.url)
-    expect(h.setShortLink).toHaveBeenLastCalledWith(CODE.requestId, hook().url)
+    expect(setShortLink).toHaveBeenLastCalledWith(CODE.requestId, hook().url)
     expect(operationEntry(lastPublish())).toMatchObject({
       title: "Request link ready",
       description: "Request for any amount",
