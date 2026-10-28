@@ -15,6 +15,7 @@ import { App, type ActiveTabBoot } from "./App"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
+import { loadWalletIdentity } from "./features/identity/walletIdentity"
 import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
@@ -85,7 +86,11 @@ async function openPxeStore(
   return retry(
     () => {
       pxeOpenAttempts++
-      return createPxeStore(identity.rollupAddress, nodeDigest).catch((e: unknown) => {
+      return createPxeStore(
+        identity.rollupAddress,
+        nodeDigest,
+        loadWalletIdentity()?.address,
+      ).catch((e: unknown) => {
         throw isBusy(e) ? new NoRetryError(String(e), { cause: e }) : e
       })
     },

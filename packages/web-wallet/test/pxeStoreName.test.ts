@@ -1,6 +1,11 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const { open } = vi.hoisted(() => ({ open: vi.fn(async (..._args: unknown[]) => ({})) }))
+const { open } = vi.hoisted(() => ({
+  open: vi.fn(async (..._args: unknown[]) =>
+    (await import("@aztec-labs/kv-store/lmdb")).openTmpStore(true),
+  ),
+}))
 vi.mock("@aztec-labs/kv-store/sqlite-opfs", () => ({ AztecSQLiteOPFSStore: { open } }))
 vi.mock("@aztec-labs/foundation/log", () => ({ createLogger: () => ({ warn: vi.fn() }) }))
 
@@ -34,7 +39,7 @@ describe("pxeStoreNames", () => {
       configurable: true,
     })
     Object.defineProperty(navigator, "locks", { value: { request: vi.fn() }, configurable: true })
-    await createPxeStore(ROLLUP, DIGEST)
+    await createPxeStore(ROLLUP, DIGEST, undefined)
     expect(open.mock.calls[0]!.slice(1)).toEqual([
       `pxe_data_${ROLLUP}_${DIGEST}`,
       false,

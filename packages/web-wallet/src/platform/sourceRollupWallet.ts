@@ -63,7 +63,11 @@ async function open(nodeUrl: string, account: ObsidionAccount): Promise<SourceRo
   const { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest } = getConfig()
   const node = createNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
-  const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
+  const store = await createPxeStore(
+    rollupAddress.toString(),
+    sourceNodeEndpointDigest,
+    account.getAddress().toString(),
+  )
   try {
     const wallet = await ObsidionWallet.create(
       node,

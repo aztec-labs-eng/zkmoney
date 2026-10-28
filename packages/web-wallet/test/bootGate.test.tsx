@@ -180,7 +180,7 @@ describe("BootGate", () => {
     expect(container.textContent).toContain("Wallet ready")
     expect(cleanup).toHaveBeenCalledTimes(1)
     expect(h.createPxeStore).toHaveBeenCalledTimes(1)
-    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", undefined)
+    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", undefined, undefined)
     expect(h.readPortal).toHaveBeenCalledTimes(1)
     expect(h.app).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -472,7 +472,7 @@ describe("BootGate", () => {
     h.nodeDigest = "0123456789abcdef0123456789abcdef"
     await render()
     expect(container.textContent).toContain("Wallet ready")
-    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", h.nodeDigest)
+    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", h.nodeDigest, undefined)
   })
 
   it("names a refused configuration URL and links the desktop settings page, without the wallet", async () => {

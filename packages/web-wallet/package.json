@@ -44,6 +44,7 @@
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/key-store": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
     "@aztec-foundation/l1-artifacts": "v6.0.0",
     "@aztec-foundation/noir-acvm_js": "v6.0.0",
