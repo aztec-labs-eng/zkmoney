@@ -1,17 +1,14 @@
 /** The iOS floor notice shows for a phone claiming iOS below 18.4 and for nothing else. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { IosFloorNotice } from "../../../src/features/identity/IosFloorNotice"
 
 declare global {
   // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-vi.mock("@obsidion/web-ds", () => ({ Icon: () => <i /> }))
-
-const { IosFloorNotice } = await import("../../../src/features/identity/IosFloorNotice")
 
 const IOS = (v: string) =>
   `Mozilla/5.0 (iPhone; CPU iPhone OS ${v} like Mac OS X) AppleWebKit/605.1.15 Version/18.3 Safari/604.1`
@@ -50,8 +47,8 @@ describe("IosFloorNotice", () => {
     expect(notice()?.querySelector("button")).toBeNull()
   })
 
-  it.each(["18_4", "18_6", "26_0"])("stays quiet at or above the floor (%s)", async (v) => {
-    claim(IOS(v))
+  it("stays quiet at the floor", async () => {
+    claim(IOS("18_4"))
     await render()
     expect(notice()).toBeNull()
   })

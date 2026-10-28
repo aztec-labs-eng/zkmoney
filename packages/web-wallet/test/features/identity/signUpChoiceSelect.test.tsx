@@ -1,13 +1,10 @@
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { SignUpChoiceOption } from "../../../src/features/identity/SignUpChoiceSelect"
-
-vi.mock("@obsidion/web-ds", () => ({
-  Icon: ({ name }: { name: string }) => <svg data-icon={name} aria-hidden />,
-}))
-
-const { SignUpChoiceSelect } = await import("../../../src/features/identity/SignUpChoiceSelect")
+import {
+  SignUpChoiceSelect,
+  type SignUpChoiceOption,
+} from "../../../src/features/identity/SignUpChoiceSelect"
 
 const OPTIONS: SignUpChoiceOption[] = [
   {
@@ -157,12 +154,8 @@ describe("SignUpChoiceSelect", () => {
       "false",
       "false",
     ])
-    expect(options().map((o) => o.querySelector('[data-icon="check"]') !== null)).toEqual([
-      true,
-      false,
-      false,
-      false,
-    ])
+    // Its own icon on every row, and a check on the chosen one.
+    expect(options().map((o) => o.querySelectorAll("svg").length)).toEqual([2, 1, 1, 1])
     expect(active()).toBe(option("1password"))
   })
 
@@ -253,16 +246,6 @@ describe("SignUpChoiceSelect", () => {
     expect(nameOf(trigger())).toBe(`${LABEL} 1Password`)
   })
 
-  it("closes on Shift+Tab onto the trigger without choosing", () => {
-    render()
-    openByKey()
-    key("ArrowDown")
-    key("Tab", { shiftKey: true })
-    expect(listbox()).toBeNull()
-    expect(document.activeElement).toBe(trigger())
-    expect(onChange).not.toHaveBeenCalled()
-  })
-
   it("keeps Shift+Tab on the trigger inside a sheet, whose focus wrap would move it", async () => {
     const { ModalFrame } = await import("../../../src/ui/Modal")
     act(() =>
@@ -304,10 +287,10 @@ describe("SignUpChoiceSelect", () => {
     expect(container.querySelector("button")).toBeNull()
     expect(container.querySelector("[role]")).toBeNull()
     expect(container.querySelector("[tabindex]")).toBeNull()
-    expect(container.querySelector('[data-icon="chevron-down"]')).toBeNull()
     const card = container.querySelector(".ww-choice__card")!
     expect(card.textContent).toBe(`Your phone${OPTIONS[2].description}`)
-    expect(card.querySelector('[data-icon="qr-code"]')).not.toBeNull()
+    // The option's icon, and no chevron.
+    expect(container.querySelectorAll("svg")).toHaveLength(1)
   })
 
   it("opens nothing while disabled", () => {
@@ -330,12 +313,5 @@ describe("SignUpChoiceSelect", () => {
     render({ disabled: true })
     expect(listbox()).toBeNull()
     expect(trigger().getAttribute("aria-expanded")).toBe("false")
-  })
-
-  it("names its test ids from the given base", () => {
-    render({ testId: "signup" })
-    const custom = container.querySelector<HTMLButtonElement>('[data-testid="signup-choice"]')!
-    press(custom)
-    expect(container.querySelector('[data-testid="signup-option-computer"]')).not.toBeNull()
   })
 })

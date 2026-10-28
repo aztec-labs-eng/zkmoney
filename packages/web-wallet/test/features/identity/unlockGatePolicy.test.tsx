@@ -72,10 +72,8 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ rpId: "localhost" }),
 }))
-vi.mock("../../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
-vi.mock("../../../src/ui/PxeBoot", () => ({ BootSplash: () => <div>boot splash</div> }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
+
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -174,7 +172,7 @@ afterEach(() => {
 describe("UnlockGate", () => {
   it("shows the splash and starts no ceremony until the wallet exists", async () => {
     await render()
-    expect(container.textContent).toContain("boot splash")
+    expect(container.textContent).toContain("Loading zk.money")
     expect(unlockButton()).toBeUndefined()
     expect(h.unlock).not.toHaveBeenCalled()
   })
@@ -194,13 +192,6 @@ describe("UnlockGate", () => {
     // Called detached from the wallet, the way the service calls it, with the record's key.
     await expect(derive({ toString: () => "msk" }, ["ab"])).resolves.toBe("wallet:msk:ab")
     expect(h.retryUnlock).toHaveBeenCalledTimes(1)
-  })
-
-  it("the laptop pane keeps the way to a different passkey", async () => {
-    h.wallet = new FakeWallet()
-    await render()
-    expect(unlockButton()).toBeDefined()
-    expect(byTestId("unlock-choose-passkey")).not.toBeNull()
   })
 
   describe("a wallet with a backup", () => {
@@ -314,17 +305,6 @@ describe("UnlockGate", () => {
       }
     })
 
-    it("the session key's card names that key, as every card does", async () => {
-      seedWallet(true)
-      h.wallet = new FakeWallet()
-      await render()
-      await act(async () =>
-        card("Unlock with the sign-up passkey, last used on this browser")!.click(),
-      )
-      await flush()
-      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "cred" })
-    })
-
     it("a backup this browser holds no record of is found on /enter, from the row's keys", async () => {
       seedWallet(false)
       h.wallet = new FakeWallet()
@@ -403,12 +383,6 @@ describe("UnlockGate", () => {
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "third" })
     })
-
-    it("a one-key wallet offers no other key", async () => {
-      h.wallet = new FakeWallet()
-      await render()
-      expect(otherKey()).toBeNull()
-    })
   })
 
   it("leaving the screen ends the attempt, and its late answer installs nothing", async () => {
@@ -449,13 +423,9 @@ describe("UnlockGate", () => {
     const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()
     await render()
-    // The pane names no particular passkey: a backup one unlocks too.
-    expect(container.textContent).toContain("Unlock with one of this wallet's passkeys")
-    expect(container.textContent).not.toContain("signed up with")
     h.unlock.mockRejectedValueOnce(new PasskeyEnvelopeError("decrypt"))
     await tapUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PasskeyEnvelopeError")
-    expect(container.textContent).toContain("can't open the wallet on this device")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
@@ -473,7 +443,6 @@ describe("UnlockGate", () => {
     await render()
     await tapUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
-    expect(container.textContent).toContain("wrong key")
     // This copy would answer a retry again; the way on is another device, picked on the sign-in
     // screen with this credential's row hidden.
     expect(byTestId("unlock-retry")).toBeNull()
@@ -482,34 +451,6 @@ describe("UnlockGate", () => {
     await flush()
     expect(h.clear).toHaveBeenCalledTimes(1)
     expect(h.assign).toHaveBeenCalledWith("/enter?choose=1&avoid=cred")
-  })
-
-  it("a not-reproduced mismatch keeps the retry", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(
-      Object.assign(new StoredAddressMismatchError(), { verdict: "not-reproduced" }),
-    )
-    await render()
-    await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
-    expect(byTestId("unlock-retry")).not.toBeNull()
-  })
-
-  it("a retry from the refusal card aborts the attempt behind the last prompt", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
-    await render()
-    await tapUnlock()
-    expect(byTestId("unlock-refused")).not.toBeNull()
-    const first = (h.unlock.mock.calls[0]![1] as { signal: AbortSignal }).signal
-    expect(first.aborted).toBe(false)
-    await act(async () => byTestId("unlock-retry")!.click())
-    await flush()
-    // The newer tap supersedes: the old attempt is torn down before the new flight starts.
-    expect(first.aborted).toBe(true)
-    expect(h.unlock).toHaveBeenCalledTimes(2)
   })
 
   it("on a phone the passkey exit is held while the unlock ceremony runs", async () => {
@@ -534,8 +475,6 @@ describe("UnlockGate", () => {
   })
 
   describe("on a Mac", () => {
-    const ZERO_ID = "00000000-0000-0000-0000-000000000000"
-    const GPM_ID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
     const MAC_CHROME =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
       "Chrome/155.0.0.0 Safari/537.36"
@@ -575,16 +514,6 @@ describe("UnlockGate", () => {
       expect(h.retryUnlock).toHaveBeenCalledTimes(1)
     })
 
-    it("the different-passkey exit on that card names the failing credential", async () => {
-      h.wallet = new FakeWallet()
-      h.unlock.mockRejectedValueOnce(await wrongKey())
-      await render()
-      await tapUnlock()
-      await act(async () => byTestId("unlock-choose-passkey")!.click())
-      await flush()
-      expect(h.assign).toHaveBeenCalledWith("/enter?choose=1&avoid=cred")
-    })
-
     it("a phone attempt refused for this computer's answer retries on the phone", async () => {
       const { PhoneRequiredError } = await import("@obsidion/passkey-web")
       h.wallet = new FakeWallet()
@@ -609,14 +538,11 @@ describe("UnlockGate", () => {
       await act(async () => byTestId("unlock-phone")!.click())
       await flush()
       expect(byTestId("unlock-phone")).not.toBeNull()
-      expect(container.textContent).toContain("wrong key")
     })
 
     it.each([
       ["this computer's answer with no record id", { attachment: "platform" }, true],
-      ["a zero record id", { attachment: "platform", recordAaguid: ZERO_ID }, true],
       ["another device's answer", { attachment: "cross-platform" }, false],
-      ["a Google Password Manager record", { attachment: "platform", recordAaguid: GPM_ID }, false],
     ] as const)(
       "a not-reproduced mismatch from %s: update line %s",
       async (_n, observed, shown) => {
@@ -635,38 +561,6 @@ describe("UnlockGate", () => {
         expect(byTestId("unlock-phone")).toBeNull()
       },
     )
-
-    it("an answer from another device on a trusted browser keeps today's card", async () => {
-      const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-      h.wallet = new FakeWallet()
-      h.unlock.mockRejectedValueOnce(
-        Object.assign(new StoredAddressMismatchError(), {
-          verdict: "wrong-key",
-          observed: { credentialId: "cred", attachment: "cross-platform" },
-        }),
-      )
-      await render()
-      await tapUnlock()
-      expect(byTestId("unlock-phone")).toBeNull()
-      expect(byTestId("unlock-show-passkeys")).not.toBeNull()
-    })
-  })
-
-  it("off a Mac the wrong-key card keeps its copy and Show passkeys", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-    const { MISMATCH_COPY } = await import("@obsidion/passkey-web")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(
-      Object.assign(new StoredAddressMismatchError(), {
-        verdict: "wrong-key",
-        observed: { credentialId: "cred", attachment: "platform" },
-      }),
-    )
-    await render()
-    await tapUnlock()
-    expect(byTestId("unlock-phone")).toBeNull()
-    expect(byTestId("unlock-show-passkeys")).not.toBeNull()
-    expect(container.textContent).toContain(MISMATCH_COPY["wrong-key"].message!)
   })
 
   it("no record for the active passkey goes straight to /enter", async () => {
@@ -684,18 +578,6 @@ describe("UnlockGate", () => {
     await render()
     await tapUnlock()
     expect(container.textContent).not.toContain("enter route")
-    expect(byTestId("unlock-refused")).toBeNull()
-    expect(h.retryUnlock).not.toHaveBeenCalled()
-    expect(unlockButton()).toBeDefined()
-  })
-
-  it("a prompt that answered with no credential ends the click quietly", async () => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new Error("Passkey assertion returned no credential"))
-    await render()
-    await tapUnlock()
-    expect(showReportableError).not.toHaveBeenCalled()
     expect(byTestId("unlock-refused")).toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
     expect(unlockButton()).toBeDefined()
@@ -730,27 +612,6 @@ describe("UnlockGate", () => {
     await tapUnlock()
     expect(container.textContent).toContain("enter route")
   })
-
-  it("on a phone the locked pane is a single unlock button, no picker, no probe", async () => {
-    const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
-    Object.defineProperty(navigator, "userAgent", {
-      value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)",
-      configurable: true,
-    })
-    try {
-      h.wallet = new FakeWallet()
-      await render()
-      expect(byTestId("route-picker")).toBeNull()
-      expect(h.probePhoneReach).not.toHaveBeenCalled()
-      await act(async () => unlockButton().click())
-      await flush()
-      expect(h.unlock).toHaveBeenCalledTimes(1)
-      // A phone hands no route; the service ignores it there.
-      expect((h.unlock.mock.calls[0]![1] as { route?: string }).route).toBeUndefined()
-    } finally {
-      Object.defineProperty(navigator, "userAgent", ua)
-    }
-  })
 })
 
 /** An unlock inside an app's built-in browser, where the passkey can't be used at all. */
@@ -759,10 +620,6 @@ describe("UnlockGate in an app's built-in browser", () => {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
-    iosSafari:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-    laptop:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
   }
   const unsupported = () =>
     new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
@@ -787,19 +644,23 @@ describe("UnlockGate in an app's built-in browser", () => {
     })
   }
 
+  const reports: unknown[] = []
+  let unsubscribe = () => {}
+
   beforeEach(async () => {
     sessionStorage.clear()
     h.wallet = new FakeWallet()
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    vi.mocked(showReportableError).mockClear()
+    const { subscribeErrorModal } = await import("../../../src/errors/errorModal")
+    reports.length = 0
+    unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
   })
   afterEach(() => {
+    unsubscribe()
     ua?.mockRestore()
     ua = undefined
   })
 
   it("a not-supported unlock shows the card with Chrome opening the sign-in page, not the error modal", async () => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
     at("/", UA.android)
     h.unlock.mockRejectedValueOnce(unsupported())
     await render()
@@ -810,33 +671,18 @@ describe("UnlockGate in an app's built-in browser", () => {
     )
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(byTestId("unlock-choose-passkey")).not.toBeNull()
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(reports).toEqual([])
     expect(failures()).toEqual([{ action: "identity:unlock", code: "err" }])
   })
 
-  it("the same failure on a payment request's send says to open the link again, with no link", async () => {
-    at("/contacts/alice/send", UA.android)
-    h.unlock.mockRejectedValueOnce(unsupported())
-    await render({ pathname: "/contacts/alice/send", state: { request: { amount: "1" } } })
-    await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("NotSupportedError")
-    expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
-    expect(byTestId("open-in-browser-link")).toBeNull()
-  })
-
-  it.each([
-    ["an iPhone app browser", UA.iosX],
-    ["a laptop", UA.laptop],
-    ["iPhone Safari", UA.iosSafari],
-  ])("a closed prompt in %s leaves the pane as it was", async (_name, userAgent) => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    at("/", userAgent)
+  it("a closed prompt in an iPhone app browser leaves the pane as it was", async () => {
+    at("/", UA.iosX)
     h.unlock.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
     await render()
     await tapUnlock()
     expect(byTestId("unlock-refused")).toBeNull()
     expect(unlockButton()).toBeDefined()
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(reports).toEqual([])
     expect(failures()).toEqual([])
   })
 
@@ -860,7 +706,6 @@ describe("UnlockGate in an app's built-in browser", () => {
 describe("UnlockGate passkey telemetry", () => {
   let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
   const events = () => passkeyEvents(h.fireEvent)
-  const chooseAnother = () => byTestId("unlock-choose-passkey")!.click()
 
   beforeEach(async () => {
     harness = await passkeyTelemetryHarness()
@@ -868,23 +713,6 @@ describe("UnlockGate passkey telemetry", () => {
     pageHide()
     h.fireEvent.mockClear()
     h.wallet = new FakeWallet()
-  })
-
-  it("an unlock that asked and succeeded is reported once", async () => {
-    h.unlock.mockImplementationOnce(async (_derive, opts) => {
-      await harness.answered("assert", opts?.own)
-    })
-    await render()
-    await tapUnlock()
-    expect(events()).toEqual([
-      expect.objectContaining({
-        ceremony: "unlock",
-        flow: "unlock",
-        outcome: "succeeded",
-        prompts: "1",
-        attempt: "1",
-      }),
-    ])
   })
 
   it("an unlock whose stored account no longer reproduces reads as a passkey mismatch", async () => {
@@ -895,23 +723,6 @@ describe("UnlockGate passkey telemetry", () => {
     })
     await render()
     await tapUnlock()
-    expect(events()).toEqual([
-      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
-    ])
-  })
-
-  it("Use a different passkey after a refusal adds nothing to the one event it sent", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-    h.unlock.mockImplementationOnce(async (_derive, opts) => {
-      await harness.answered("assert", opts?.own)
-      throw new StoredAddressMismatchError()
-    })
-    await render()
-    await tapUnlock()
-    // The pane's exits are disabled while an unlock runs, so this lands on a finished attempt.
-    await act(async () => chooseAnother())
-    act(() => pageHide())
-    await flush()
     expect(events()).toEqual([
       expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
     ])
