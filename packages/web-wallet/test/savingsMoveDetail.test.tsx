@@ -286,7 +286,7 @@ describe("SavingsMoveDetailModal, failed", () => {
     expect(reason()).toBe("Withdrawal failed")
   })
 
-  it("says nothing moved when the burn was never sent, naming the account the funds stayed in", () => {
+  it("says the move was not sent when the burn has no hash, naming the account the funds stayed in", () => {
     const neverSent = {
       ...burn("failed"),
       l2TxHash: undefined,
@@ -297,7 +297,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
     )
     expect(reason()).toBe(
-      "This move didn't start, so nothing moved. Your funds are still in Main Account.",
+      "This move wasn't sent. Your funds are still in Main Account.",
     )
     expect(host.textContent).not.toContain("withdrawal")
     act(() =>
@@ -310,7 +310,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "This move didn't start, so nothing moved. Your funds are still in Savings.",
+      "This move wasn't sent. Your funds are still in Savings.",
     )
 
     const takenOver = {
@@ -321,7 +321,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
     )
     expect(reason()).toBe(
-      "Another zk.money tab took over before this move was sent, so nothing moved. Your funds are still in Main Account.",
+      "Another zk.money tab took over before this move was sent. Your funds are still in Main Account.",
     )
     act(() =>
       root.render(
@@ -333,10 +333,10 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "Another zk.money tab took over before this move was sent, so nothing moved. Your funds are still in Savings.",
+      "Another zk.money tab took over before this move was sent. Your funds are still in Savings.",
     )
     expect(host.textContent).not.toContain("revoked")
-    // A burn without a hash but with no error at all reads the same: it never started.
+    // A burn without a hash but with no error at all reads the same: it was never sent.
     act(() =>
       root.render(
         <SavingsMoveDetailModal
@@ -347,7 +347,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "This move didn't start, so nothing moved. Your funds are still in Main Account.",
+      "This move wasn't sent. Your funds are still in Main Account.",
     )
   })
 })
