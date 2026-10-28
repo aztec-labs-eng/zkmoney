@@ -279,7 +279,7 @@ describe("BootPriority", () => {
     expect(progress()).toBe(1)
   })
 
-  it("keeps progress below 1 while the SIPA pass has not reported", () => {
+  it("keeps progress below 1 while the SIPA pass has not reported, and never lowers it", () => {
     const catchUp = catchUpSource()
     const boot = new BootPriority({ catchUp })
     const progress = () => boot.balanceSync.get().progress
@@ -288,7 +288,9 @@ describe("BootPriority", () => {
     boot.oldVersionsRead()
     expect(progress()).toBe(2 / 3) // an unreported pass counts as one unit
     boot.depositProgress(1, 4)
-    expect(progress()).toBe(3 / 6)
+    expect(progress()).toBe(2 / 3) // 3/6 would go down
+    boot.depositProgress(3, 4)
+    expect(progress()).toBe(5 / 6)
   })
 
   it("never holds a warm start whose catch-up begins after settle", async () => {

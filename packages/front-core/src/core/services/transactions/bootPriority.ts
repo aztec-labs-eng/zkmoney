@@ -245,9 +245,15 @@ export class BootPriority {
     return (deposits.done + old.done) / (deposits.total + old.total)
   }
 
-  /** Ignored unless the boot sync is open. */
+  /** Ignored unless the boot sync is open. Never goes down within one sync. */
   private publishProgress(): void {
-    if (this.syncing) this.sync.set({ syncing: true, progress: this.progress() })
+    if (!this.syncing) return
+    const next = this.progress()
+    const shown = this.sync.get().progress
+    this.sync.set({
+      syncing: true,
+      progress: next === null || shown === null ? next : Math.max(next, shown),
+    })
   }
 
   /** Resolves when `reader` may start: its stage was reached, or each stage's wait gave up. */
