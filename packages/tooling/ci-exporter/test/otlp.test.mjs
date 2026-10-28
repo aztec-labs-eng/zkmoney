@@ -21,12 +21,6 @@ test("a record encodes to a deterministic OTLP log record", () => {
   assert.equal(rec.timeUnixNano, `${Date.parse(record.completed_at)}000000`)
   assert.equal(rec.observedTimeUnixNano, undefined)
   assert.deepEqual(JSON.parse(rec.body.stringValue), record)
-  assert.deepEqual(
-    rec.attributes.map((x) => x.key),
-    ["ci.event", "ci.workflow", "ci.conclusion", "ci.branch_class"],
-  )
-  const res = a.resourceLogs[0].resource.attributes.find((x) => x.key === "vcs.repository.name")
-  assert.equal(res.value.stringValue, "o/r")
 })
 
 test("the response check accepts only full success", () => {

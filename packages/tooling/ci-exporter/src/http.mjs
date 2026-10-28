@@ -8,11 +8,6 @@ const rateLimited = (res) =>
   res.status === 403 &&
   (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after"))
 
-/**
- * @param {string} url
- * @param {RequestInit} init
- * @param {{ attempts?: number, timeoutMs?: number, fetchImpl?: typeof fetch }} [opts]
- */
 export async function request(
   url,
   init,

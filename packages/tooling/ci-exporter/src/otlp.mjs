@@ -8,10 +8,8 @@ const INDEXED = ["event", "workflow", "conclusion", "branch_class", "runner_clas
 
 /**
  * Encodes records as one OTLP logs request. The body is the record as JSON and the timestamp is
- * its completion time, with no observed timestamp, so re-sending a record repeats the same line
- * and timestamp, which Loki drops as a duplicate.
- * @param {Record<string, unknown>[]} records
- * @param {{ repo: string }} resource
+ * its completion time, with no observed timestamp, so a re-sent record repeats the same line and
+ * timestamp and Loki can drop it as a duplicate.
  */
 export function encodeLogs(records, { repo }) {
   return {
@@ -44,8 +42,6 @@ export function encodeLogs(records, { repo }) {
 /**
  * Throws unless the collector accepted every record. A 2xx response can still report rejected
  * records through `partialSuccess`.
- * @param {number} status
- * @param {string} text
  */
 export function checkResponse(status, text) {
   if (status < 200 || status > 299)

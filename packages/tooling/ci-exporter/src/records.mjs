@@ -2,7 +2,6 @@
 
 const LONG_LIVED = new Set(["next", "v6", "main", "alpha"])
 
-/** @param {string[] | undefined} labels */
 export function runnerClass(labels) {
   const all = (labels ?? []).join(" ")
   if (all.includes("ondemand")) return "gantry-ondemand"
@@ -11,10 +10,6 @@ export function runnerClass(labels) {
   return "other"
 }
 
-/**
- * @param {{ event: string, head_branch: string | null }} run
- * @param {number | null} pr
- */
 export function branchClass(run, pr) {
   if (run.event === "push" && run.head_branch && LONG_LIVED.has(run.head_branch))
     return run.head_branch
