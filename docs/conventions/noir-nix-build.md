@@ -61,7 +61,7 @@ Measured on an 8-core Linux VM with Aztec 6.0.0, `pnpm build-contracts` with `SK
 | Empty Nix volume, all sixteen from Nimbus | 58 | 28 |
 | All sixteen in the local store | 31 | 2 |
 
-The rest runs on the host: codegen and the transform, about 2.5 s a contract, and the two verification-key pins, about 0.1 s each. On an empty volume Docker first copies the image's `/nix` into it, about 10 s of the Nix step.
+The rest runs on the host: codegen and the transform, about 2.5 s a contract, and the two verification-key pins, about 0.1 s each. `CODEGEN_JOBS=<n>` above 1 finishes up to n contracts in the background while the next package compiles; with 4, which `pnpm bootstrap` sets, this part takes about 12 s on the same VM. On an empty volume Docker first copies the image's `/nix` into it, about 10 s of the Nix step.
 
 ## Updating
 
