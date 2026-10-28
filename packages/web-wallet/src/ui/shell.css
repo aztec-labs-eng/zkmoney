@@ -4660,6 +4660,12 @@
   box-shadow: inset 0 0 0 1px #3a3a3a, 0 8px 24px rgba(0, 0, 0, 0.4);
   cursor: default;
 }
+/* Spans the gap above the popover, so the pointer keeps the hover on its way in. */
+.ww-privacy__pop::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 100%;
+}
 .ww-privacy:hover .ww-privacy__pop,
 .ww-privacy:focus-within .ww-privacy__pop {
   display: flex;

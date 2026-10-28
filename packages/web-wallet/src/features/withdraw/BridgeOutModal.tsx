@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   useContractServiceContext,
@@ -50,23 +50,19 @@ const RELEASING = new Set([
 
 /**
  * Withdraw to another chain: the private balance's DAI leaves through an Across escrow and lands as
- * USDC or USDT on the chain picked, at the wallet the user connected. Ethereum hands back to the
- * plain withdrawal.
+ * USDC or USDT on the chain picked, at the address typed. Ethereum hands back to the plain
+ * withdrawal.
  */
 export function BridgeOutModal({
   routes,
-  recipient,
-  walletName,
   l1ChainId,
   onEthereum,
   onFresh,
   onClose,
 }: {
   routes: BridgeOutChain[]
-  recipient: Address
-  walletName: string
   l1ChainId: number
-  onEthereum: () => void
+  onEthereum: (recipient?: Address) => void
   onFresh?: () => void
   onClose: () => void
 }) {
@@ -77,7 +73,9 @@ export function BridgeOutModal({
   const balances = session.balances
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
-  const { screener } = useScreenedAddress(recipient, "withdraw")
+  const [address, setAddress] = useState("")
+  const recipient = isAddress(address) ? getAddress(address) : undefined
+  const { screener } = useScreenedAddress(recipient ?? null, "withdraw")
   const { records } = useWithdrawals()
 
   const [step, setStep] = useState<Step>("amount")
@@ -127,7 +125,7 @@ export function BridgeOutModal({
       : undefined
 
   const send = async () => {
-    if (!quote || !route || !symbol) return
+    if (!quote || !route || !symbol || !recipient) return
     setSending(true)
     try {
       const record = await submitBridgeOut(
@@ -140,7 +138,6 @@ export function BridgeOutModal({
         },
         {
           recipient,
-          recipientAlias: walletName,
           amountDisplay: amount,
           chain: route.chain,
           token: symbol,
@@ -158,7 +155,12 @@ export function BridgeOutModal({
   }
 
   const record: WithdrawalRecord | undefined = records.find((r) => r.localId === localId)
-  const to = `${walletName} · ${shortL1Addr(recipient)}`
+  const to = recipient ? shortL1Addr(recipient) : "Your address"
+  const paste = () =>
+    navigator.clipboard
+      .readText()
+      .then((text) => setAddress(text.trim()))
+      .catch(() => {})
   const back =
     step === "chain" || step === "token" || step === "review" ? () => setStep("amount") : undefined
 
@@ -184,7 +186,41 @@ export function BridgeOutModal({
             <GradientText size={24} weight={700}>
               Bridge out
             </GradientText>
-            <p>To {to}</p>
+          </div>
+          <div className="ww-fund__fields">
+            <label className="ww-withdraw__field">
+              <span>Destination address</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder="Paste an address"
+                  spellCheck={false}
+                  data-testid="bridge-out-address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value.trim())}
+                />
+                {address ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__clear"
+                    aria-label="Clear address"
+                    onClick={() => setAddress("")}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__paste"
+                    onClick={paste}
+                  >
+                    Paste <Icon name="copy" size={12} />
+                  </button>
+                )}
+              </span>
+            </label>
+            {address && !recipient && (
+              <span className="ww-pay__error">Enter a valid 0x address</span>
+            )}
           </div>
           <TransferWidget
             from={{
@@ -247,7 +283,7 @@ export function BridgeOutModal({
           <PrimaryGradientButton
             title="Review"
             testId="bridge-out-review"
-            isDisabled={!quote || burn === undefined || burn > balance}
+            isDisabled={!quote || !recipient || burn === undefined || burn > balance}
             onClick={() => setStep("review")}
             className="ww-deposit-sheet__cta"
           />
@@ -278,7 +314,7 @@ export function BridgeOutModal({
               })),
             ]}
             onPick={(id) => {
-              if (Number(id) === l1ChainId) return onEthereum()
+              if (Number(id) === l1ChainId) return onEthereum(recipient)
               const next = routes.find((r) => r.chain.chainId === Number(id))
               setChainId(Number(id))
               if (!next?.tokens.some((t) => t.symbol === symbol)) setSymbol(next?.tokens[0]?.symbol)
@@ -314,7 +350,7 @@ export function BridgeOutModal({
         </>
       )}
 
-      {step === "review" && quote && output && burn !== undefined && received && (
+      {step === "review" && quote && output && burn !== undefined && received && recipient && (
         <>
           <div className="ww-deposit-sheet__head">
             <span className="ww-deposit-coin__icon" aria-hidden>
@@ -325,7 +361,7 @@ export function BridgeOutModal({
             </GradientText>
           </div>
           <MoveReview
-            to={walletName}
+            to={to}
             toDetail={recipient}
             token={`${output.symbol} · ${chainName}`}
             send={`${tokenFigure(amount, "DAI")} ≈ ${tokenFigure(received, output.symbol)}`}
@@ -353,7 +389,7 @@ export function BridgeOutModal({
         <BridgeOutStatus
           record={record}
           chainName={chainName}
-          walletName={walletName}
+          recipient={to}
           onAgain={() => setStep("amount")}
           onFresh={onFresh}
         />
@@ -365,13 +401,13 @@ export function BridgeOutModal({
 function BridgeOutStatus({
   record,
   chainName,
-  walletName,
+  recipient,
   onAgain,
   onFresh,
 }: {
   record?: WithdrawalRecord
   chainName: string
-  walletName: string
+  recipient: string
   onAgain: () => void
   onFresh?: () => void
 }) {
@@ -389,7 +425,7 @@ function BridgeOutStatus({
             {received} sent
           </GradientText>
           <p>
-            Your funds left zk.money privately and reached {walletName} on {chainName}.
+            Your funds left zk.money privately and reached {recipient} on {chainName}.
           </p>
         </div>
         <div className="ww-deposit-sheet__status ww-deposit-sheet__status--spotted">
@@ -452,7 +488,7 @@ function BridgeOutStatus({
           Withdrawing to {chainName}
         </GradientText>
         <p>
-          Leaving zk.money privately, then Ethereum → {chainName} → {walletName}.
+          Leaving zk.money privately, then Ethereum → {chainName} → {recipient}.
         </p>
       </div>
       <WaitingBlock

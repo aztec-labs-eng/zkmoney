@@ -22,10 +22,6 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: env.network, l1ChainId: 1 }),
 }))
-// No WagmiProvider in the test tree; bridging out is offered only with a profile bridge.
-vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({ account: null, pickerOpen: false, connect: vi.fn() }),
-}))
 const RAINBOW = "0x5c1A4e9D8b2F71c0a6E3d5B9f8C2e4A7d1b37e02"
 const saved = vi.hoisted(() => ({ wallets: [] as object[] }))
 vi.mock("../../../src/features/withdraw/WithdrawScreen", () => ({
@@ -45,6 +41,13 @@ vi.mock("../../../src/features/withdraw/useWalletPrivacy", () => ({
         },
       ],
     ]),
+}))
+const bridge = vi.hoisted(() => ({ routes: [] as object[] }))
+vi.mock("../../../src/features/withdraw/bridgeOut", () => ({
+  bridgeOutChains: () => bridge.routes,
+}))
+vi.mock("../../../src/features/withdraw/BridgeOutModal", () => ({
+  BridgeOutModal: () => <div data-bridge-out />,
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
@@ -96,6 +99,7 @@ describe("WithdrawMethodScreen", () => {
     env.network = Network.SANDBOX
     env.tuple = () => Promise.resolve(STACK)
     saved.wallets = []
+    bridge.routes = []
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -122,6 +126,14 @@ describe("WithdrawMethodScreen", () => {
     await click(button("Coinbase"))
     expect(text()).toContain("Open Coinbase Wallet and tap the account name at the top.")
     expect(text()).not.toContain("Open MetaMask")
+  })
+
+  it("opens bridge-out at once, with no wallet to connect", async () => {
+    bridge.routes = [{ chain: { chainId: 8453, name: "Base", etaMinutes: 2 }, tokens: [] }]
+    await render()
+    expect(container.querySelector("[data-bridge-out]")).toBeNull()
+    await click(container.querySelector("[data-testid='withdraw-bridge-out']")!)
+    expect(container.querySelector("[data-bridge-out]")).not.toBeNull()
   })
 
   it("rates each saved wallet and goes straight on with the one picked", async () => {

@@ -14,7 +14,6 @@ import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
 import { BridgeOutModal } from "./BridgeOutModal"
 import { bridgeOutChains } from "./bridgeOut"
 import { useOxideTuple } from "./useOxideTuple"
-import { useL1Wallet } from "../deposit/l1Wallet"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
 
@@ -112,22 +111,7 @@ export function WithdrawMethodScreen() {
   const [ratedOpen, setRatedOpen] = useState(false)
   const tuple = useOxideTuple()
   const routes = tuple ? bridgeOutChains(tuple) : []
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const [bridgingOut, setBridgingOut] = useState(false)
-  // Bridging out pays the connected wallet; a click while disconnected waits for the pick.
-  const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
-  const beginBridgeOut = () => {
-    if (l1.account) return setBridgingOut(true)
-    setBridgeOnConnect(true)
-    void l1.connect()
-  }
-  useEffect(() => {
-    if (!bridgeOnConnect) return
-    if (l1.account) {
-      setBridgeOnConnect(false)
-      setBridgingOut(true)
-    } else if (!l1.pickerOpen) setBridgeOnConnect(false)
-  }, [bridgeOnConnect, l1.account, l1.pickerOpen])
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
   const pickerReported = useRef(false)
@@ -166,7 +150,7 @@ export function WithdrawMethodScreen() {
                     title="Bridge out privately"
                     body="Exit to another chain. Choose the token and the network it lands on."
                     testId="withdraw-bridge-out"
-                    onOpen={beginBridgeOut}
+                    onOpen={() => setBridgingOut(true)}
                   >
                     <IconStack>
                       <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={26} />
@@ -185,16 +169,14 @@ export function WithdrawMethodScreen() {
               {available && <FreshAddressHowTo />}
             </div>
           )}
-          {bridgingOut && l1.account && (
+          {bridgingOut && (
             <BridgeOutModal
               routes={routes}
-              recipient={l1.account}
-              walletName={l1.walletName ?? "Wallet"}
               l1ChainId={config.l1ChainId}
-              onEthereum={() => {
+              onEthereum={(recipient) => {
                 setBridgingOut(false)
                 navigate("/withdraw/existing", {
-                  state: { recipient: l1.account, alias: l1.walletName ?? undefined, go: true },
+                  state: recipient ? { recipient, go: true } : undefined,
                 })
               }}
               onFresh={available ? () => navigate("/withdraw/fresh") : undefined}
