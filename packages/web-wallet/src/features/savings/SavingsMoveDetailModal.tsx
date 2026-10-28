@@ -54,7 +54,7 @@ function burnFailureReason(
   direction: SavingsDirection,
 ): string | undefined {
   if (burn.phase !== "failed") return undefined
-  const kept = `Your funds are still in ${direction === "in" ? "Main Account" : "Savings"}.`
+  const kept = `Funds still in ${direction === "in" ? "Main Account" : "Savings"}.`
   if (burn.droppedBurn) return `${REORGED_ERROR} ${kept}`
   const code = burn.failure?.code
   const dropped =
@@ -65,7 +65,7 @@ function burnFailureReason(
     const why =
       code === "withdrawal.inactiveTab"
         ? "Another zk.money tab took over before this move was sent."
-        : "This move wasn't sent."
+        : "Transaction not sent."
     return `${why} ${kept}`
   }
   const failure = withdrawalFailureText(burn)

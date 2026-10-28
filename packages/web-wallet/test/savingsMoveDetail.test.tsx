@@ -254,7 +254,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={reorged} onClose={() => {}} />),
     )
     expect(host.querySelector(".ww-status-reason b")?.textContent).toContain("Failed")
-    expect(reason()).toBe("Reverted by the network. Your funds are still in Main Account.")
+    expect(reason()).toBe("Reverted by the network. Funds still in Main Account.")
     expect(host.querySelectorAll(".ww-sheet__note")).toHaveLength(0)
     expect(host.textContent).not.toContain("Check again")
 
@@ -297,7 +297,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
     )
     expect(reason()).toBe(
-      "This move wasn't sent. Your funds are still in Main Account.",
+      "Transaction not sent. Funds still in Main Account.",
     )
     expect(host.textContent).not.toContain("withdrawal")
     act(() =>
@@ -310,7 +310,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "This move wasn't sent. Your funds are still in Savings.",
+      "Transaction not sent. Funds still in Savings.",
     )
 
     const takenOver = {
@@ -321,7 +321,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
     )
     expect(reason()).toBe(
-      "Another zk.money tab took over before this move was sent. Your funds are still in Main Account.",
+      "Another zk.money tab took over before this move was sent. Funds still in Main Account.",
     )
     act(() =>
       root.render(
@@ -333,7 +333,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "Another zk.money tab took over before this move was sent. Your funds are still in Savings.",
+      "Another zk.money tab took over before this move was sent. Funds still in Savings.",
     )
     expect(host.textContent).not.toContain("revoked")
     // A burn without a hash but with no error at all reads the same: it was never sent.
@@ -347,7 +347,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ),
     )
     expect(reason()).toBe(
-      "This move wasn't sent. Your funds are still in Main Account.",
+      "Transaction not sent. Funds still in Main Account.",
     )
   })
 })
