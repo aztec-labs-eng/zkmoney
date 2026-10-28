@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
-import { faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
+import { faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/docs/faq"
 
 const PRODUCTION = { showDrafts: false }
 const PREVIEW = { showDrafts: true }

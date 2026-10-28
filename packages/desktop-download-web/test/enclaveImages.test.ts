@@ -10,7 +10,7 @@ import {
   parsePcr0,
   parsePin,
   sourcesFor,
-} from "../src/enclaveImages"
+} from "../src/docs/enclaveImages"
 
 const SHA_A = "a".repeat(64)
 const SHA_B = "b".repeat(64)

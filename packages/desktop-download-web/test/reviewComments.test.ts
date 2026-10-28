@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "../src/reviewComments"
+import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "../src/build/reviewComments"
 
 describe("findReviewComments", () => {
   it("reports every comment opener as path:line, in file order", () => {

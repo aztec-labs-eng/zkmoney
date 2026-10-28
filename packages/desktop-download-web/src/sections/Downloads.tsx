@@ -8,8 +8,8 @@ import {
   useLatestVersion,
   type Asset,
   type PlatformKey,
-} from "../releases"
-import { DEVICE_LABELS, PLATFORM_LABELS } from "../platform"
+} from "../lib/releases"
+import { DEVICE_LABELS, PLATFORM_LABELS } from "../lib/platform"
 
 type Build = { platform: PlatformKey; asset: Asset }
 

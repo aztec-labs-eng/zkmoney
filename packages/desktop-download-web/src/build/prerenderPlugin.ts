@@ -81,7 +81,7 @@ export function prerender(): Plugin {
         define,
       })
       try {
-        const mod = await server.ssrLoadModule("/src/prerenderEntry.tsx")
+        const mod = await server.ssrLoadModule("/src/build/prerenderEntry.tsx")
         const routes = mod.prerenderRoutes() as {
           path: string
           page: { title: string; markdown: string; nav: { group: string; label: string } }

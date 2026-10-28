@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { prerenderHome, prerenderRoutes } from "../src/prerenderEntry"
+import { prerenderHome, prerenderRoutes } from "../src/build/prerenderEntry"
 
 const PUBLIC_REPO = "https://github.com/aztec-labs-eng/zkmoney-public"
 const DOWNLOAD_PREFIX = `${PUBLIC_REPO}/releases/latest/download/`

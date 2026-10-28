@@ -14,7 +14,7 @@ pnpm typecheck  # tsc --noEmit
 ## Where the installer links come from
 
 The page's links are **fully static** — installers are GitHub release assets, and the buttons embed
-GitHub's stable permalinks (`src/releases.ts`):
+GitHub's stable permalinks (`src/lib/releases.ts`):
 
 ```
 https://github.com/aztec-labs-eng/zkmoney-public/releases/latest/download/<asset-name>
@@ -26,7 +26,7 @@ works because the artifact names carry no version (`zkmoney-desktop-mac-arm64.dm
 `zkmoney-desktop-mac-x64.dmg`, `zkmoney-desktop-windows-setup.exe`,
 `zkmoney-desktop-linux-x86_64.AppImage` — see the desktop package.json's `build.*.artifactName`, and
 the explicit `--arm64`/`--x64` flags in the release workflow's matrix that pin the `${arch}` half).
-Renaming an artifact is a breaking change to this page: update `src/releases.ts` in the same PR.
+Renaming an artifact is a breaking change to this page: update `src/lib/releases.ts` in the same PR.
 macOS ships two installers and the browser cannot tell Apple Silicon from Intel (Safari reports
 "MacIntel" on both), so the page leads with Apple Silicon and links the Intel build beside it. One
 display-only fetch decorates the buttons: the latest version number from GitHub's `releases/latest`
@@ -36,7 +36,7 @@ offline, rate-limited (60/hr per visitor IP, unauthenticated) or blocked, the la
 off to GitHub's releases page for that.
 
 The primary button is chosen from `navigator.userAgentData?.platform ?? navigator.platform`
-(`src/platform.ts`). Mobile and unrecognised platforms deliberately resolve to "unknown", which
+(`src/lib/platform.ts`). Mobile and unrecognised platforms deliberately resolve to "unknown", which
 offers every build with equal weight rather than guessing.
 
 ## Local development
@@ -95,7 +95,7 @@ One-time setup:
 
 ## Routing and the sidebar
 
-`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname and a hostname to one of
+`src/docs/docs.ts` holds the whole route table. `resolveRoute` maps a pathname and a hostname to one of
 three outcomes: the download page at `/`, a bundled doc at its own path, or not-found. One deploy
 serves an environment's two hosts: on a `docs.` host the root is the docs index, and the sidebar's
 download link leaves for the `download.` host beside it (`docs.zk.money` for `download.zk.money`,
@@ -126,7 +126,7 @@ The docs are static markdown behind a client-rendered app, which for a long time
 served the same empty shell titled "Download zk.money Desktop". Anything that does not run
 JavaScript — most LLM crawlers, link unfurlers, a share of search indexing — saw no documentation at
 all. `prerender()` in `vite.config.ts` fixes that after the client build: it loads
-`src/prerenderEntry.tsx` through Vite's SSR loader (so `?raw` imports resolve exactly as they do in
+`src/build/prerenderEntry.tsx` through Vite's SSR loader (so `?raw` imports resolve exactly as they do in
 the browser build), renders each route with `renderToStaticMarkup`, and writes it into the built
 shell with its own `<title>`, description and canonical link. React replaces `#root` on mount, so
 this changes nothing for people with JavaScript.
@@ -139,7 +139,7 @@ simply has no FAQ line in the sitemap.
 Descriptions are derived from each page's opening paragraph rather than authored, so adding a page
 still needs no second piece of copy and a description cannot drift from its page. The trade is that
 a page whose first paragraph does not stand alone gets a weak description; `describe()` in
-`src/prerenderEntry.tsx` is where to change that if it becomes worth authoring them.
+`src/build/prerenderEntry.tsx` is where to change that if it becomes worth authoring them.
 
 The rewrite and the prerender are coupled: pointing the fallback at `not-found.html` is only safe
 because the real routes exist as files. So the plugin throws when the route table renders nothing,
@@ -148,6 +148,7 @@ which fails the build rather than shipping a site where every path falls through
 ## Docs content
 
 Product documentation lives in `content/` as plain markdown and is bundled at build time (`?raw`).
+Each subfolder holds one sidebar group: `using/`, `about/`, `run-locally/` and `legal/`. The Overview pages (`index.md`, `faq.json`) sit at the top. A page's folder does not set its URL; `src/docs/docs.ts` does.
 `marked` runs with no sanitizer because every source document is committed to this repository.
 Anything bundled here must stay repository-committed for that to hold.
 
@@ -158,11 +159,11 @@ so on). They do not show on the page but they ship in its source, so the product
 while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
 `VERCEL_ENV=production` (set only by the `main` deploy's `vercel build --target=production`) and any
 file under `content/` contains `<!--`, listing every site. PR previews, the staging slot, CI's own
-build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
+build check and local builds are unaffected. `src/build/reviewComments.ts` holds the logic;
 `test/reviewComments.test.ts` pins it.
 
 The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
-`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
+`{ id, status, question, answer }` entries; `src/docs/faq.ts` checks the shape (non-empty list, kebab-case
 unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
 through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
 a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
@@ -176,14 +177,14 @@ path is not-found, which keeps the rule that no page exists unlisted. `test/faq.
 
 ## The desktop app pages
 
-`content/desktop.md` and `content/how-it-works.md` used to live in `packages/web-wallet-desktop/` as
+`content/run-locally/desktop.md` and `content/run-locally/how-it-works.md` used to live in `packages/web-wallet-desktop/` as
 USER-GUIDE.md and HOW-IT-WORKS.md, imported here verbatim. They moved because this site was their
 only reader: the installer's `build.files` and `extraResources` never included them, and nothing in
 the app links to them. Keeping them there meant no user-facing copy could be edited without touching
 another package.
 
-The download-verification commands in `content/desktop.md` are pinned to `verifyCommand()` in
-`src/platform.ts` and must stay byte-identical; the page is the canonical copy.
+The download-verification commands in `content/run-locally/desktop.md` are pinned to `verifyCommand()` in
+`src/lib/platform.ts` and must stay byte-identical; the page is the canonical copy.
 
 ## Measuring readership
 

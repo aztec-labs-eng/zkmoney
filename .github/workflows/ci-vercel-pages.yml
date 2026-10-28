@@ -17,7 +17,7 @@ on:
       - "packages/desktop-download-web/**"
       # The page bundles the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
-      # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
+      # desktop-download-web/src/docs/docs.ts bundles the desktop user docs verbatim.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"

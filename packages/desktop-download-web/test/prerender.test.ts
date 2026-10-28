@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { describe as describeMarkdown } from "../src/prerenderEntry"
-import { renderShell } from "../src/prerenderPlugin"
-import { DOC_PAGES } from "../src/docs"
+import { describe as describeMarkdown } from "../src/build/prerenderEntry"
+import { renderShell } from "../src/build/prerenderPlugin"
+import { DOC_PAGES } from "../src/docs/docs"
 
 const TEMPLATE = `<!DOCTYPE html>
 <html lang="en">
@@ -77,7 +77,7 @@ describe("the prerendered shell", () => {
 describe("the prerender entry", () => {
   it("renders every route, the home page and not-found without a window", async () => {
     const { prerenderHome, prerenderNotFound, prerenderRoutes } = await import(
-      "../src/prerenderEntry"
+      "../src/build/prerenderEntry"
     )
     const routes = prerenderRoutes()
     expect(routes.map((r) => r.path)).toEqual(Object.keys(DOC_PAGES))

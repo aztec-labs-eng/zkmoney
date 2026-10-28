@@ -7,9 +7,9 @@ import {
   docNav,
   downloadPageHref,
   resolveRoute,
-} from "../src/docs"
+} from "../src/docs/docs"
 import { SHOW_DRAFTS } from "../src/env"
-import { type FaqEntry, parseFaq, visibleFaq } from "../src/faq"
+import { type FaqEntry, parseFaq, visibleFaq } from "../src/docs/faq"
 
 /** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
 const FAQ_LIVE = visibleFaq(parseFaq(faqJson), { showDrafts: SHOW_DRAFTS }).length > 0

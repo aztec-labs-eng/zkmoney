@@ -1,25 +1,25 @@
-import docsCliMd from "../content/cli.md?raw"
-import docsDepositMd from "../content/deposit.md?raw"
-import docsDesktopMd from "../content/desktop.md?raw"
-import docsFaqJson from "../content/faq.json?raw"
-import docsGetStartedMd from "../content/get-started.md?raw"
-import docsGlossaryMd from "../content/glossary.md?raw"
-import docsHowItWorksMd from "../content/how-it-works.md?raw"
-import docsIndexMd from "../content/index.md?raw"
-import docsLimitsMd from "../content/limits.md?raw"
-import docsPasskeysMd from "../content/passkeys.md?raw"
-import docsPrivacyMd from "../content/privacy.md?raw"
-import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
-import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
-import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
-import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
-import docsSavingsMd from "../content/savings.md?raw"
-import docsSettingsMd from "../content/settings.md?raw"
-import docsTermsMd from "../content/terms.md?raw"
-import docsTrustMd from "../content/trust.md?raw"
-import docsExitMd from "../content/exit.md?raw"
-import docsWithdrawMd from "../content/withdraw.md?raw"
-import { SHOW_DRAFTS } from "./env"
+import docsCliMd from "../../content/run-locally/cli.md?raw"
+import docsDepositMd from "../../content/using/deposit.md?raw"
+import docsDesktopMd from "../../content/run-locally/desktop.md?raw"
+import docsFaqJson from "../../content/faq.json?raw"
+import docsGetStartedMd from "../../content/using/get-started.md?raw"
+import docsGlossaryMd from "../../content/about/glossary.md?raw"
+import docsHowItWorksMd from "../../content/run-locally/how-it-works.md?raw"
+import docsIndexMd from "../../content/index.md?raw"
+import docsLimitsMd from "../../content/about/limits.md?raw"
+import docsPasskeysMd from "../../content/about/passkeys.md?raw"
+import docsPrivacyMd from "../../content/about/privacy.md?raw"
+import docsPrivacyPolicyMd from "../../content/legal/privacy-policy.md?raw"
+import docsReceiveAndSendMd from "../../content/using/receive-and-send.md?raw"
+import docsRunAnEnclaveMd from "../../content/run-locally/run-an-enclave.md?raw"
+import docsRunARelayerMd from "../../content/run-locally/run-a-relayer.md?raw"
+import docsSavingsMd from "../../content/using/savings.md?raw"
+import docsSettingsMd from "../../content/using/settings.md?raw"
+import docsTermsMd from "../../content/legal/terms.md?raw"
+import docsTrustMd from "../../content/about/trust.md?raw"
+import docsExitMd from "../../content/about/exit.md?raw"
+import docsWithdrawMd from "../../content/using/withdraw.md?raw"
+import { SHOW_DRAFTS } from "../env"
 import { type FaqEntry, type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
 
 export type DocPage = {
@@ -47,7 +47,7 @@ export type NavGroup = { group: string; items: NavItem[] }
  * Every page the site serves, in sidebar order. Every entry is product documentation written in
  * this package; content/ is the only source.
  *
- * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
+ * The FAQ is structured entries in content/faq.json, rendered to markdown by src/docs/faq.ts. Its route
  * exists only while at least one entry renders — every entry on a preview build, `published` ones
  * otherwise. With none, the page is not-found and the sidebar has no link, which keeps the rule
  * that no page can exist unlisted.

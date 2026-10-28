@@ -1,5 +1,5 @@
-import { SHA256SUMS_URL, type PlatformKey } from "../releases"
-import { verifyCommand } from "../platform"
+import { SHA256SUMS_URL, type PlatformKey } from "../lib/releases"
+import { verifyCommand } from "../lib/platform"
 
 /**
  * Checksum verification is a Linux-only instruction: the macOS and Windows installers are

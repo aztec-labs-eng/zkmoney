@@ -241,7 +241,7 @@ To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOST
 ## Security notes
 
 User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
-`desktop-download-web/content/desktop.md`. The developer-relevant ones:
+`desktop-download-web/content/run-locally/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -341,8 +341,8 @@ A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optio
 on the Vercel project — no AWS) and not set up yet.
 
 One maintenance note: the download-verification commands live in two places —
-`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
-and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
+`packages/desktop-download-web/content/run-locally/desktop.md` ("Verifying your download", the canonical copy)
+and `packages/desktop-download-web/src/lib/platform.ts` — and must stay identical.
 
 ## Follow-ups
 

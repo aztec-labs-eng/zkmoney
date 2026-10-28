@@ -4,8 +4,8 @@
  * imported by browser code, so `react-dom/server` stays out of the bundle.
  */
 import { renderToStaticMarkup } from "react-dom/server"
-import { App } from "./App"
-import { DOC_PAGES, type DocPage } from "./docs"
+import { App } from "../App"
+import { DOC_PAGES, type DocPage } from "../docs/docs"
 
 export type PrerenderRoute = { path: string; page: DocPage; description: string; html: string }
 

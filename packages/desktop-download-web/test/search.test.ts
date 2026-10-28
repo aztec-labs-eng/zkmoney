@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { searchDocs } from "../src/search"
+import { searchDocs } from "../src/docs/search"
 
 describe("searchDocs", () => {
   it("says nothing until the query is worth running", () => {

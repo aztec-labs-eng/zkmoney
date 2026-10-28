@@ -1,12 +1,12 @@
 import { useMemo } from "react"
-import { DocView } from "./DocView"
-import { NotFound } from "./NotFound"
-import { currentHostname, resolveRoute } from "./docs"
+import { DocView } from "./docs/DocView"
+import { NotFound } from "./docs/NotFound"
+import { currentHostname, resolveRoute } from "./docs/docs"
 import { Downloads } from "./sections/Downloads"
 import { Hero } from "./sections/Hero"
 import { SmallPrint } from "./sections/SmallPrint"
 import { Verify } from "./sections/Verify"
-import { detectPlatform } from "./platform"
+import { detectPlatform } from "./lib/platform"
 
 function DownloadPage() {
   const detected = useMemo(detectPlatform, [])
