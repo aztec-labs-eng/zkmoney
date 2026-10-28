@@ -199,7 +199,7 @@ case "${layer} ${action}" in
     [ "${skip_backend}" = true ] || [ "${dry_run}" = true ] || need docker
 
     # Assert the expensive prerequisites before the first mutation, not 20 minutes into an apply.
-    if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
+    if [ "${skip_contracts}" != true ]; then
       [ -d packages/contracts/src/artifacts/target ] ||
         die "no compiled contract artifacts — run 'pnpm build-contracts && pnpm codegen' first"
     fi

@@ -114,8 +114,7 @@ The ECS services read their running image back from ECS, which fails before any 
 iac/scripts/tf.sh $ENV zkmoney-app init
 iac/scripts/tf.sh $ENV zkmoney-app apply \
   -var account_service_track_deployed_image=false \
-  -var zkmoney_api_track_deployed_image=false \
-  -var oidc_jwk_cron_track_deployed_image=false
+  -var zkmoney_api_track_deployed_image=false
 ```
 
 On dev you can do this from CI instead: dispatch **Deploy zkMoney** with `target=dev`, only `infra` ticked, and `bootstrap_infra=true`.
@@ -195,7 +194,6 @@ Passkeys bind to the relying party for the tier (`auth.zk.money` on prod, `stagi
 curl -sI https://wallet.$ZONE/ | grep -iE 'cross-origin-(opener|embedder)-policy'
 curl -sI https://wallet.$ZONE/assets/sqlite3.wasm | grep -i content-type    # application/wasm
 curl -sI https://wallet.$ZONE/assets/missing.wasm | head -1                 # 404, not index.html
-aws logs tail /ecs/obsidion-$ENV-oidc-jwk-cron --region $AWS_REGION --since 2h
 ```
 
 In a browser: `crossOriginIsolated` is `true`, onboarding completes, one proof runs, and an analytics event reaches zkmoney-api. The full checklist is in [Web wallet hosting](web-wallet-hosting.md#verify-a-publish).

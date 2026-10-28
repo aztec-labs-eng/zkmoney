@@ -14,7 +14,6 @@ variable "profile_generation" {
 }
 variable "deployment_listener_priority" { type = number }
 variable "account_service_track_deployed_image" { default = true }
-variable "oidc_jwk_cron_track_deployed_image" { default = true }
 variable "zkmoney_api_track_deployed_image" { default = true }
 data "aws_ssm_parameter" "foundation" {
   name            = "/obsidion/plyg/facts/foundation"
@@ -59,7 +58,6 @@ module "app_tier" {
   l2_network                           = "testnet"
   account_service_chain_id             = "11155111"
   address_registry_bucket_name         = "obsidion-plyg-${var.deployment}-address-registry"
-  enable_oidc_jwk_cron                 = false
   enable_zkmoney_api                   = false
   enable_config_service                = true
   web_wallet_proxy_lambda_zip_path     = "../../scripts/lambda-stub.zip"
@@ -72,6 +70,5 @@ module "app_tier" {
   config_profile_generation            = var.profile_generation
   config_expected_profile_id           = "plyg-${var.deployment}-${var.profile_generation}"
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  oidc_jwk_cron_track_deployed_image   = var.oidc_jwk_cron_track_deployed_image
   zkmoney_api_track_deployed_image     = var.zkmoney_api_track_deployed_image
 }

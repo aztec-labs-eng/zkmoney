@@ -91,7 +91,8 @@ on:
         type: boolean
         default: true
       contracts:
-        description: "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
+        description:
+          "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
@@ -317,7 +318,6 @@ jobs:
         if: inputs.infra
         run: |
           if [ "${{ inputs.bootstrap_infra }}" = true ]; then
-            export TF_VAR_oidc_jwk_cron_track_deployed_image=false
             export TF_VAR_account_service_track_deployed_image=false
             export TF_VAR_zkmoney_api_track_deployed_image=false
           fi
@@ -349,13 +349,13 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
-  # Credential-free, so it runs alongside the environment-bound prepare job. The image and
-  # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
+  # Credential-free, so it runs alongside the environment-bound prepare job. The
+  # contracts and wallet jobs unpack the artifact over their checkout.
   toolchain:
     name: Compile contracts
     needs: guard
-    # Every layer but infra consumes the compiled artifacts.
-    if: (inputs.contracts || inputs.backend || inputs.web_wallet)
+    # Backend images build without compiled wallet contracts.
+    if: (inputs.contracts || inputs.web_wallet)
     runs-on: >-
       ${{ inputs.target == 'prod' &&
       fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
@@ -430,15 +430,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
-  # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
-  # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
-  # One runner, one buildx instance, every service image. The images share the manifests, fetch,
-  # deps and compile stages byte for byte, so a matrix paid for three identical computations of all
-  # four; sequential builds on one builder hit its local cache instead. The roll below stays a matrix.
+  # ── Stage 2a: backend images ────────────────────────────────────────────────
+  # One runner shares the dependency and compile layers across both images.
   build-images:
     name: Build images (${{ inputs.target }})
-    needs: [prepare, toolchain]
+    needs: prepare
     if: inputs.backend
     # The On-Demand Aztec class also has Docker and the 100 GB disk needed for image builds.
     runs-on: >-
@@ -468,11 +464,6 @@ jobs:
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: contract-artifacts
-          path: packages/contracts/src/artifacts
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
