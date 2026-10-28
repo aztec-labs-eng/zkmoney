@@ -1,4 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { GetPublicKeyCommand, SignCommand, type KMSClient } from "@aws-sdk/client-kms"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import {
   keccak256,
@@ -9,43 +10,35 @@ import {
   type TransactionSerializable,
 } from "viem"
 
-// Mutable control surface for the mocked KMS client (hoisted above the mock).
-const kms = vi.hoisted(() => ({
+import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
+import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
+
+// What the fake KMS answers; each test starts from a valid secp256k1 signing key.
+const kms = {
   spki: null as Buffer | null,
   keySpec: "ECC_SECG_P256K1" as string | undefined,
   keyUsage: "SIGN_VERIFY" as string | undefined,
   signingAlgorithms: ["ECDSA_SHA_256"] as string[] | undefined,
   signDigest: null as ((digest: Uint8Array) => Uint8Array) | null,
-}))
+}
 
-vi.mock("@aws-sdk/client-kms", () => {
-  class GetPublicKeyCommand {
-    constructor(public input: unknown) {}
-  }
-  class SignCommand {
-    constructor(public input: { Message: Uint8Array }) {}
-  }
-  class KMSClient {
-    async send(command: unknown) {
-      if (command instanceof GetPublicKeyCommand) {
-        return {
-          PublicKey: kms.spki,
-          KeySpec: kms.keySpec,
-          KeyUsage: kms.keyUsage,
-          SigningAlgorithms: kms.signingAlgorithms,
-        }
+/** A KMS client that answers from `kms`, signing locally with a known key. */
+const client = {
+  async send(command: unknown) {
+    if (command instanceof GetPublicKeyCommand) {
+      return {
+        PublicKey: kms.spki,
+        KeySpec: kms.keySpec,
+        KeyUsage: kms.keyUsage,
+        SigningAlgorithms: kms.signingAlgorithms,
       }
-      if (command instanceof SignCommand) {
-        return { Signature: kms.signDigest!(command.input.Message) }
-      }
-      throw new Error("unexpected KMS command")
     }
-  }
-  return { KMSClient, GetPublicKeyCommand, SignCommand }
-})
-
-import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
-import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
+    if (command instanceof SignCommand) {
+      return { Signature: kms.signDigest!(command.input.Message!) }
+    }
+    throw new Error("unexpected KMS command")
+  },
+} as unknown as KMSClient
 
 // Standard secp256k1 SubjectPublicKeyInfo DER prefix (the verifier reads the
 // trailing 04||X||Y, but a realistic SPKI exercises the real extraction).
@@ -99,7 +92,7 @@ beforeEach(() => {
 
 describe("createKmsAccount", () => {
   it("derives the address and produces a recoverable message signature", async () => {
-    const account = await createKmsAccount({ keyArn: "arn:test" })
+    const account = await createKmsAccount({ keyArn: "arn:test", client })
     expect(account.address.toLowerCase()).toBe(expectedAddress)
 
     const sig = await account.signMessage({ message: "hello kms" })
@@ -109,7 +102,7 @@ describe("createKmsAccount", () => {
 
   it("normalizes a high-s KMS signature to low-s and still recovers", async () => {
     kms.signDigest = signWith(PRIV, true) // KMS returns the high-s half
-    const account = await createKmsAccount({ keyArn: "arn:test" })
+    const account = await createKmsAccount({ keyArn: "arn:test", client })
     const sig = await account.signMessage({ message: "high-s" })
 
     const recovered = await recoverMessageAddress({ message: "high-s", signature: sig })
@@ -120,7 +113,7 @@ describe("createKmsAccount", () => {
   })
 
   it("signs a transaction whose recovered sender is the derived address", async () => {
-    const account = await createKmsAccount({ keyArn: "arn:test" })
+    const account = await createKmsAccount({ keyArn: "arn:test", client })
     const tx: TransactionSerializable = {
       type: "eip1559",
       chainId: 31337,
@@ -140,22 +133,24 @@ describe("createKmsAccount", () => {
 
   it("rejects a non-secp256k1 KMS key at construction", async () => {
     kms.keySpec = "ECC_NIST_P256"
-    await expect(createKmsAccount({ keyArn: "arn:test" })).rejects.toThrow(/ECC_SECG_P256K1/)
+    await expect(createKmsAccount({ keyArn: "arn:test", client })).rejects.toThrow(
+      /ECC_SECG_P256K1/,
+    )
   })
 
   it("rejects a KMS key whose usage is not SIGN_VERIFY", async () => {
     kms.keyUsage = "ENCRYPT_DECRYPT"
-    await expect(createKmsAccount({ keyArn: "arn:test" })).rejects.toThrow(/SIGN_VERIFY/)
+    await expect(createKmsAccount({ keyArn: "arn:test", client })).rejects.toThrow(/SIGN_VERIFY/)
   })
 
   it("rejects a key that doesn't advertise ECDSA_SHA_256", async () => {
     kms.signingAlgorithms = ["ECDSA_SHA_384"]
-    await expect(createKmsAccount({ keyArn: "arn:test" })).rejects.toThrow(/ECDSA_SHA_256/)
+    await expect(createKmsAccount({ keyArn: "arn:test", client })).rejects.toThrow(/ECDSA_SHA_256/)
   })
 
   it("throws when the signature recovers to neither v=27 nor v=28 (key mismatch)", async () => {
     kms.signDigest = signWith(WRONG_PRIV, false) // signs with a different key than GetPublicKey returned
-    const account = await createKmsAccount({ keyArn: "arn:test" })
+    const account = await createKmsAccount({ keyArn: "arn:test", client })
     await expect(account.signMessage({ message: "mismatch" })).rejects.toThrow(/recovery failed/)
   })
 })
@@ -165,6 +160,7 @@ describe("OperatorSigner via KMS", () => {
     const signer = await OperatorSigner.fromKeyMaterial({
       label: "domainOwner",
       kmsKeyArn: "arn:test",
+      kmsClient: client,
     })
     expect(signer.address.toLowerCase()).toBe(expectedAddress)
 
