@@ -194,4 +194,4 @@ JWK, audience, and freshness.
 | Registry-check iface | `packages/front-core/src/core/services/zkJwt/IZkJwtRegistryCheck.ts`          |
 | Claim flow           | `packages/web-wallet/src/features/paylink/emailClaim.ts`                       |
 | Registry allowlist   | `packages/sdk/src/services/oidc/OidcKeyRegistryService.ts`                         |
-| Email claim service  | `packages/sdk/src/services/paylink/claimServices/PaylinkEmailClaimService.ts` |
+| Email claim service  | `packages/sdk/src/services/paylink/claim/claimServices/PaylinkEmailClaimService.ts` |

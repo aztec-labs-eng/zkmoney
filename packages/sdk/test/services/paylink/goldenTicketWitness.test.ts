@@ -10,7 +10,7 @@ const OLDER_DIRECT = new Fr(0x01d0n)
 const OLDER_EMAIL = new Fr(0x01e0n)
 const h = vi.hoisted(() => ({ registerEscrow: vi.fn() }))
 
-vi.mock("../../../src/services/paylink/paylinkVoucher", () => ({ registerEscrow: h.registerEscrow }))
+vi.mock("../../../src/services/paylink/claim/paylinkVoucher", () => ({ registerEscrow: h.registerEscrow }))
 // A stub artifact names its class; the current direct and email artifacts carry theirs.
 vi.mock("@aztec-labs/stdlib/contract", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@aztec-labs/stdlib/contract")>()),
@@ -26,8 +26,8 @@ const {
   paylinkClassIds,
   prepareGoldenTicketWitness,
 } = await import("../../../src/services/paylink/goldenTicket")
-const { registerEscrow } = await import("../../../src/services/paylink/escrowRegistration")
-const { LINK_CLASS_REFUSAL } = await import("../../../src/services/paylink/paylinkInlineCodec")
+const { registerEscrow } = await import("../../../src/services/paylink/escrow/escrowRegistration")
+const { LINK_CLASS_REFUSAL } = await import("../../../src/services/paylink/link/paylinkInlineCodec")
 const { AztecAddress } = await import("@aztec-labs/stdlib/aztec-address")
 
 const AMOUNT = 3n * 10n ** 18n

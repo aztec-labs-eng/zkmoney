@@ -1,7 +1,7 @@
 import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
-import { derivePaylinkKeys } from "../../../src/services/paylink/paylinkKeys.js"
+import { derivePaylinkKeys } from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import { buildTransferMeta, buildTransferMetaForSend } from "../../../src/services/token/transferMeta.js"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"

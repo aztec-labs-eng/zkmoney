@@ -38,7 +38,7 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 const SENT_HUMAN = "3"

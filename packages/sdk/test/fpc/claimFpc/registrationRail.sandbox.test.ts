@@ -65,12 +65,12 @@ import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../../src/services/paylink/linkLocator.js"
+} from "../../../src/services/paylink/link/linkLocator.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,

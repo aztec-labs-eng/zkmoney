@@ -54,7 +54,7 @@ import {
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "../../src/services/paylink/paylinkVoucher.js"
+} from "../../src/services/paylink/claim/paylinkVoucher.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
@@ -71,7 +71,7 @@ import {
   type ZkJwtFixture,
 } from "../utils/jwt/zkJwtFixtureHelpers.js"
 import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
-import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
+import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/claim/paylinkL1Claim.js"
 import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,

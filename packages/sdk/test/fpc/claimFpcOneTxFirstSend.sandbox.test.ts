@@ -24,11 +24,11 @@ import {
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
-import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
+import { buildOperationCall } from "../../src/services/paylink/claim/paylinkClaimSubmit.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../src/services/paylink/paylinkKeys.js"
+} from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"

@@ -24,7 +24,7 @@ import {
   escrowInstancesForKnownClasses,
   paylinkEscrowInstance,
   paylinkTypeOf,
-} from "../paylink/paylinkEscrow.js"
+} from "../paylink/escrow/paylinkEscrow.js"
 
 /** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {

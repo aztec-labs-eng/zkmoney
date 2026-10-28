@@ -59,7 +59,7 @@ import { waitForSandboxL1ToL2Message, warpSandboxTimeTo } from "../../../src/uti
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,

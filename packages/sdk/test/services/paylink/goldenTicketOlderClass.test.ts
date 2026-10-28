@@ -27,7 +27,7 @@ import {
 } from "../../../../backend/account-service/src/goldenTicket/verifier.js"
 
 const h = vi.hoisted(() => ({ escrows: new Map<string, unknown>() }))
-vi.mock("../../../src/services/paylink/paylinkVoucher", () => ({
+vi.mock("../../../src/services/paylink/claim/paylinkVoucher", () => ({
   registerEscrow: async (_deps: unknown, params: { classId: Fr }) =>
     h.escrows.get(params.classId.toString()),
 }))
@@ -39,9 +39,9 @@ const {
   prepareGoldenTicketWitness,
 } = await import("../../../src/services/paylink/goldenTicket")
 const { escrowInstancesForClasses, paylinkEscrowInstance } = await import(
-  "../../../src/services/paylink/paylinkEscrow"
+  "../../../src/services/paylink/escrow/paylinkEscrow"
 )
-const { derivePaylinkKeys } = await import("../../../src/services/paylink/paylinkKeys")
+const { derivePaylinkKeys } = await import("../../../src/services/paylink/escrow/paylinkKeys")
 
 const CIRCUIT_PATH = resolve(
   __dirname,

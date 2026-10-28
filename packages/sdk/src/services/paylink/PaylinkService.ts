@@ -28,14 +28,14 @@ import {
   giftVoucherInteraction,
   linkChainInfo,
 } from "../claimFpc/claimSponsor.js"
-import { buildOperationCall } from "./paylinkClaimSubmit.js"
+import { buildOperationCall } from "./claim/paylinkClaimSubmit.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
 import type { Operation } from "../../oxide/index.js"
-import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
-import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
+import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./claim/paylinkL1Claim.js"
+import { makePaylinkSpendMetadataResolver } from "./claim/paylinkSpendMetadata.js"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { MethodOptions, ServiceBase } from "../ServiceBase.js"
-import { prepareDepositSubmit } from "./paylinkDepositSubmit.js"
+import { prepareDepositSubmit } from "./create/paylinkDepositSubmit.js"
 import { TokenService } from "../token/TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec-labs/aztec.js/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -73,8 +73,8 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec-labs/stdlib/hash"
 import { epochDay } from "../../utils/helper.js"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
-import { PaylinkProcessorFactory } from "./PaylinkProcessorFactory.js"
-import type { DepositArg } from "./processors/BasePaylinkProcessor.js"
+import { PaylinkProcessorFactory } from "./create/PaylinkProcessorFactory.js"
+import type { DepositArg } from "./create/processors/BasePaylinkProcessor.js"
 import {
   CommitmentInput,
   ClaimInput,
@@ -83,13 +83,13 @@ import {
   type ZkProofClaimInput,
   PaylinkWindow,
 } from "./types.js"
-import { preparePaylinkClaimSubmit } from "./paylinkClaimSubmit.js"
+import { preparePaylinkClaimSubmit } from "./claim/paylinkClaimSubmit.js"
 import {
   assertLinkChain,
   encodePaylinkInline,
   decodePaylinkInline,
   encodePaylinkLocatorPayload,
-} from "./paylinkInlineCodec.js"
+} from "./link/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "../index.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -102,30 +102,30 @@ import {
   findPaylinkKeysForDay,
   MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkKeyMaterial,
-} from "./paylinkKeys.js"
+} from "./escrow/paylinkKeys.js"
 import {
   assertPaylinkTerms,
   buildPaylinkNoteView,
   claimTermsArgs,
   paylinkTerms,
   type PaylinkNoteView,
-} from "./paylinkNoteData.js"
+} from "./escrow/paylinkNoteData.js"
 import {
   escrowInstancesForClasses,
   escrowInstancesForKnownClasses,
   linkEscrow,
   paylinkEscrowInstance,
   paylinkTypeOf,
-} from "./paylinkEscrow.js"
-import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./escrowRegistration.js"
-import { LinkKind, linkAnnounceInteraction, shortLinksEnabled } from "./linkLocator.js"
+} from "./escrow/paylinkEscrow.js"
+import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./escrow/escrowRegistration.js"
+import { LinkKind, linkAnnounceInteraction, shortLinksEnabled } from "./link/linkLocator.js"
 import {
   findDepositTxHash,
   PAYLINK_NONCE_EPOCH_DAY,
   scanPaylinkEscrows,
-} from "./paylinkRecovery.js"
+} from "./escrow/paylinkRecovery.js"
 
-export type { PaylinkNoteView } from "./paylinkNoteData.js"
+export type { PaylinkNoteView } from "./escrow/paylinkNoteData.js"
 
 // Paylink claim-link domain. Prod default; override per environment via the
 // PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the

@@ -104,7 +104,7 @@ vi.mock("@aztec-labs/stdlib/contract", async (importActual) => {
   }
 })
 
-vi.mock("../../../src/services/paylink/paylinkKeys.js", () => ({
+vi.mock("../../../src/services/paylink/escrow/paylinkKeys.js", () => ({
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   derivePaylinkKeys: vi.fn(async () => paylinkKeyMaterial()),
   deriveDeterministicPaylinkKeys: vi.fn(async () => paylinkKeyMaterial()),
@@ -113,7 +113,7 @@ vi.mock("../../../src/services/paylink/paylinkKeys.js", () => ({
 }))
 
 // The funding tx, located from the escrow's init nullifier; a claim anchors its spend on it.
-vi.mock("../../../src/services/paylink/paylinkRecovery.js", () => ({
+vi.mock("../../../src/services/paylink/escrow/paylinkRecovery.js", () => ({
   findEscrowDepositTx: vi.fn(async () => ({ txHash: { __fake: "depositTx" }, l2BlockNumber: 3 })),
 }))
 
@@ -157,7 +157,7 @@ import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAcc
 import {
   computeEscrowTagSecret,
   registerEscrowTagSecret,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { authorizeSponsoredBatch, giftVoucherInteraction } from "../../../src/services/claimFpc/claimSponsor.js"

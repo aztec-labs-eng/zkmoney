@@ -61,14 +61,14 @@ import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/paylink/linkLocator.js"
+} from "../../src/services/paylink/link/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
-import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
-import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
+import { buildOperationCall } from "../../src/services/paylink/claim/paylinkClaimSubmit.js"
+import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/claim/paylinkSpendMetadata.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../src/services/paylink/paylinkKeys.js"
+} from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"

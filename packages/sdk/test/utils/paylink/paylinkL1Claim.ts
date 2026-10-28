@@ -23,7 +23,7 @@ import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_t
 import { recoverBurnWithdrawals } from "../../../src/oxide/withdrawal/burnWithdrawals.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
-import { registerEscrow } from "../../../src/services/paylink/paylinkVoucher.js"
+import { registerEscrow } from "../../../src/services/paylink/claim/paylinkVoucher.js"
 import type { TokenService } from "../../../src/services/token/TokenService.js"
 import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
 

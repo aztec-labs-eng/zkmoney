@@ -35,15 +35,15 @@ import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/paylink/linkLocator.js"
-import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/paylinkNoteData.js"
-import { encodePaylinkInline } from "../../src/services/paylink/paylinkInlineCodec.js"
-import { scanPaylinkEscrows } from "../../src/services/paylink/paylinkRecovery.js"
-import { resolveShortPaylink } from "../../src/services/paylink/shortPaylink.js"
+} from "../../src/services/paylink/link/linkLocator.js"
+import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/escrow/paylinkNoteData.js"
+import { encodePaylinkInline } from "../../src/services/paylink/link/paylinkInlineCodec.js"
+import { scanPaylinkEscrows } from "../../src/services/paylink/escrow/paylinkRecovery.js"
+import { resolveShortPaylink } from "../../src/services/paylink/link/shortPaylink.js"
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "../../src/services/paylink/paylinkVoucher.js"
+} from "../../src/services/paylink/claim/paylinkVoucher.js"
 import { epochDay } from "../../src/index.js"
 import { TIMEOUT, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import {
