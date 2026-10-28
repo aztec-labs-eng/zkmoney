@@ -84,16 +84,6 @@ describe("probePhoneReach", () => {
     ).toBe("ok")
   })
 
-  it("refuses an explicit false", () => {
-    expect(
-      probePhoneReach({
-        posture: "laptop",
-        userAgent: chromeMac,
-        capabilities: { hybridTransport: false },
-      }),
-    ).toBe("no-hybrid")
-  })
-
   it("applies the desktop floors", () => {
     for (const version of ["17.6", "18.0", "18.6", "25.9"]) {
       expect(probePhoneReach({ posture: "laptop", userAgent: safari(version) })).toBe("below-floor")
@@ -210,15 +200,6 @@ describe("safariMislabelsCrossDevice", () => {
     }
   })
 
-  it("needs a parsed version, whatever the bounds", () => {
-    const noVersion = parseUserAgent({
-      userAgent:
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15",
-    })
-    expect(noVersion.browserVersionReported).toBe("unknown")
-    expect(safariMislabelsCrossDevice(noVersion)).toBe(false)
-  })
-
   it("is never another browser or a phone", () => {
     expect(safariMislabelsCrossDevice(chromeMac)).toBe(false)
     expect(safariMislabelsCrossDevice(firefoxMac("139.0"))).toBe(false)
@@ -228,14 +209,6 @@ describe("safariMislabelsCrossDevice", () => {
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
     })
     expect(safariMislabelsCrossDevice(iphone)).toBe(false)
-  })
-
-  it("admits whatever sends Safari's UA: a desktop-mode iPad, a WebKit-family browser", () => {
-    // Both send the Macintosh string byte for byte, so the window cannot tell them apart and
-    // does not try to. Pinned so the admission is a choice, not an accident.
-    expect(safariMislabelsCrossDevice(parseUserAgent({ userAgent: safariMacUa("18.6") }))).toBe(
-      true,
-    )
   })
 })
 

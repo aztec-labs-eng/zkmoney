@@ -55,7 +55,7 @@ describe("the checker", () => {
       }),
     )
     expect(findings).toHaveLength(1)
-    expect(findings[0]!.problem).toMatch(/allowlist: @aztec-labs\/aztec\.js\/fields/)
+    expect(findings[0]!.problem).toMatch(/@aztec-labs\/aztec\.js\/fields$/)
   })
 
   it("reads triple-slash type references from the declarations", () => {
@@ -67,7 +67,7 @@ describe("the checker", () => {
       }),
     )
     expect(findings).toHaveLength(1)
-    expect(findings[0]!.problem).toMatch(/allowlist: node/)
+    expect(findings[0]!.problem).toMatch(/\bnode$/)
   })
 
   it.each([

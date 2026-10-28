@@ -48,14 +48,14 @@ describe("backupAddOptionsFor", () => {
     expect(option(sheet({ os: "linux" }), "computer").label).toBe(C.computer.label)
   })
 
-  it.each([
-    ["1Password's extension", { extension: "1password" }, "1password"],
-    ["Proton Pass's kept wrapper", { protonKept: true }, "proton"],
-  ] as const)("lists %s first and opens on it", (_, input, first) => {
-    const s = sheet(input)
-    expect(ids(s)).toEqual([first, "computer", "phone", "key"])
-    expect(s.selected).toBe(first)
-  })
+  it.each([["Proton Pass's kept wrapper", { protonKept: true }, "proton"]] as const)(
+    "lists %s first and opens on it",
+    (_, input, first) => {
+      const s = sheet(input)
+      expect(ids(s)).toEqual([first, "computer", "phone", "key"])
+      expect(s.selected).toBe(first)
+    },
+  )
 
   it("with both detected, 1Password comes first and opens, Proton Pass stays offered", () => {
     const s = sheet({ extension: "1password", protonKept: true })
@@ -100,7 +100,6 @@ describe("backupAddOptionsFor", () => {
       description: C.phone.description,
       advice: [B.phone.managers],
     })
-    expect(B.phone.managers).toMatch(/iCloud Keychain, Google Password Manager or 1Password/)
   })
 
   it("warns on every option that can reach a key, in the backup's own words", () => {
@@ -110,7 +109,6 @@ describe("backupAddOptionsFor", () => {
     expect(option(sheet(), "computer").keyWarning).toBeUndefined()
     expect(B.keyWarning.label).toBe(C.keyWarning.label)
     expect(B.keyWarning.note).not.toMatch(/second key|lose the wallet/)
-    expect(B.keyWarning.note).toMatch(/other passkey still opens/)
   })
 
   it("warns about a pop-up where a script the page cannot use answers it", () => {

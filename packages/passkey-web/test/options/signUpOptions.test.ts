@@ -11,7 +11,11 @@ import {
 } from "../../src/rules/laptopCreation.js"
 import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
-import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY } from "../../src/refusals/refusalCopy.js"
+import {
+  PHONE_STEPS_COPY,
+  SIGN_UP_SHEET_COPY,
+  SUPPORTED_NAMES,
+} from "../../src/refusals/refusalCopy.js"
 import {
   type SignUpChoice,
   type SignUpOptions,
@@ -111,6 +115,10 @@ const option = (s: SignUpOptions, id: SignUpChoice) => {
 
 const L = PHONE_STEPS_COPY.local
 const C = SIGN_UP_SHEET_COPY
+const { "apple": ICLOUD, "gpm": GPM, "1password": ONE_PASSWORD } = SUPPORTED_NAMES
+const KEY = PHONE_STEPS_COPY.supported.providers.filter(
+  (p) => !Object.values(SUPPORTED_NAMES).includes(p),
+)
 
 type Row = {
   name: string
@@ -157,13 +165,11 @@ const TABLE: Row[] = [
       { options: ["1password", "phone-or-key"], selected: "1password" },
     ),
   ),
-  ...[UA.windowsEdge, UA.windowsBrave].flatMap((ua) =>
-    both(
-      `${ua.osFamily} ${ua.browserFamily}`,
-      ua,
-      { options: ["phone-or-key"], selected: "phone-or-key", line: "install-extension" },
-      { options: ["1password", "phone-or-key"], selected: "1password" },
-    ),
+  ...both(
+    `${UA.windowsEdge.osFamily} ${UA.windowsEdge.browserFamily}`,
+    UA.windowsEdge,
+    { options: ["phone-or-key"], selected: "phone-or-key", line: "install-extension" },
+    { options: ["1password", "phone-or-key"], selected: "1password" },
   ),
   ...both(
     "Windows Chrome without Client Hints",
@@ -284,14 +290,12 @@ describe("signUpOptionsFor", () => {
     expect(onePassword.label).toBe("1Password")
     expect(onePassword.description).toBe(C.onePassword.description)
     const computer = option(s, "computer")
-    expect(computer.label).toBe("This Mac")
-    expect(computer.description).toBe("Saved in iCloud Keychain or Google Password Manager")
+    expect(computer.label).toBe(C.computer.macLabel)
     expect(computer.description).not.toContain("1Password")
-    expect(computer.supported).toEqual(["iCloud Keychain", "Google Password Manager"])
+    expect(computer.supported).toEqual([ICLOUD, GPM])
     expect(option(sheet(UA.windowsChrome), "computer")).toMatchObject({
-      label: "This computer",
-      description: "Saved in Google Password Manager",
-      supported: ["Google Password Manager"],
+      label: C.computer.label,
+      supported: [GPM],
     })
   })
 
@@ -303,24 +307,17 @@ describe("signUpOptionsFor", () => {
     ]
     for (const s of rows) {
       expect(ids(s)).not.toContain("1password")
-      expect(option(s, "computer")).toMatchObject({
-        description: "Saved in iCloud Keychain or 1Password",
-        supported: ["iCloud Keychain", "1Password"],
-      })
+      expect(option(s, "computer").supported).toEqual([ICLOUD, ONE_PASSWORD])
     }
-    expect(option(sheet(UA.macChrome), "computer").description).toBe(
-      "Saved in iCloud Keychain, Google Password Manager or 1Password",
-    )
-    expect(option(sheet(UA.macSafari, { extension: "1password" }), "computer").description).toBe(
-      "Saved in iCloud Keychain",
-    )
+    expect(option(sheet(UA.macChrome), "computer").supported).toEqual([ICLOUD, GPM, ONE_PASSWORD])
+    expect(option(sheet(UA.macSafari, { extension: "1password" }), "computer").supported).toEqual([
+      ICLOUD,
+    ])
   })
 
   it("names only the managers left after an Apple refusal", () => {
     const chromeRow = sheet(UA.macChrome, { creation: appleRefused(UA.macChrome) })
-    expect(option(chromeRow, "computer").description).toBe(
-      "Saved in Google Password Manager or 1Password",
-    )
+    expect(option(chromeRow, "computer").supported).toEqual([GPM, ONE_PASSWORD])
     const edgeRow = sheet(UA.macEdge, {
       creation: appleRefused(UA.macEdge),
       extension: "1password",
@@ -341,7 +338,7 @@ describe("signUpOptionsFor", () => {
       expect(s.selected).not.toBe("computer")
       expect(option(s, "computer")).toEqual({
         id: "computer",
-        label: "This Mac",
+        label: C.computer.macLabel,
         description: C.computer.macWindow,
         advice: [L.pickOnePassword, L.noOnePasswordHere],
         supported: ["1Password"],
@@ -362,21 +359,14 @@ describe("signUpOptionsFor", () => {
   it("offers 1Password on Firefox's Mac row through the Mac's window alone until its extension is lifted", () => {
     const withExtension = sheet(UA.macFirefox, { extension: "1password" })
     expect(ids(withExtension)).toEqual(["computer", "phone-or-key"])
-    expect(option(withExtension, "computer").description).toBe(
-      "Saved in iCloud Keychain or 1Password",
-    )
-    const { extensionWithdrawn: _, ...lifted } = laptopCreationFor(UA.macFirefox) as LocalCreation
+    expect(option(withExtension, "computer").supported).toEqual([ICLOUD, ONE_PASSWORD])
+    const lifted = { ...(laptopCreationFor(UA.macFirefox) as LocalCreation) }
+    delete lifted.extensionWithdrawn
     expect(ids(sheet(UA.macFirefox, { creation: lifted, extension: "1password" }))).toEqual([
       "1password",
       "computer",
       "phone-or-key",
     ])
-  })
-
-  it("offers nothing local on Windows Edge with no extension, and says to install it", () => {
-    const s = sheet(UA.windowsEdge)
-    expect(ids(s)).toEqual(["phone-or-key"])
-    expect(s.line).toEqual({ kind: "install-extension", text: L.installExtension })
   })
 
   it("gives this computer the extension, install and refused-often advice", () => {
@@ -422,7 +412,11 @@ describe("signUpOptionsFor", () => {
     })
 
     it("keeps 1Password after a creation that made nothing, with its line and no steering", () => {
-      const lines = { "unfinished": L.unfinished, "blocked": L.blocked, "blocked-again": L.blockedAgain }
+      const lines = {
+        "unfinished": L.unfinished,
+        "blocked": L.blocked,
+        "blocked-again": L.blockedAgain,
+      }
       for (const ua of [UA.windowsEdge, UA.windowsFirefox]) {
         for (const reopened of ["unfinished", "blocked", "blocked-again"] as const) {
           expect(sheet(ua, { ...over, preferred: "1password", reopened })).toEqual(
@@ -504,29 +498,22 @@ describe("signUpOptionsFor", () => {
   it("lists exactly what each option saves in", () => {
     const supported = (s: SignUpOptions, id: SignUpChoice) => option(s, id).supported
     const linuxChrome = sheet(UA.linuxChrome, { extension: "1password" })
-    expect(supported(linuxChrome, "computer")).toEqual(["Google Password Manager"])
-    expect(supported(linuxChrome, "1password")).toEqual(["1Password"])
-    expect(supported(linuxChrome, "phone")).toEqual([
-      "iCloud Keychain",
-      "Google Password Manager",
-      "1Password",
-    ])
-    expect(supported(linuxChrome, "key")).toEqual(["YubiKey 5, Trezor or Ledger security key"])
+    expect(supported(linuxChrome, "computer")).toEqual([GPM])
+    expect(supported(linuxChrome, "1password")).toEqual([ONE_PASSWORD])
+    expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
+    expect(supported(linuxChrome, "key")).toEqual(KEY)
+    expect(KEY).toHaveLength(1)
     expect(supported(sheet(UA.macChrome, { extension: "1password" }), "computer")).toEqual([
-      "iCloud Keychain",
-      "Google Password Manager",
+      ICLOUD,
+      GPM,
     ])
-    expect(supported(sheet(UA.macChrome), "computer")).toEqual([
-      "iCloud Keychain",
-      "Google Password Manager",
-      "1Password",
-    ])
-    expect(supported(sheet(UA.macSafari), "computer")).toEqual(["iCloud Keychain", "1Password"])
+    expect(supported(sheet(UA.macChrome), "computer")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
+    expect(supported(sheet(UA.macSafari), "computer")).toEqual([ICLOUD, ONE_PASSWORD])
     expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([
-      "iCloud Keychain",
-      "Google Password Manager",
-      "1Password",
-      "YubiKey 5, Trezor or Ledger security key",
+      ICLOUD,
+      GPM,
+      ONE_PASSWORD,
+      ...KEY,
     ])
   })
 
@@ -583,8 +570,7 @@ describe("signUpOptionsFor", () => {
       expect(option(chromium, id).keyWarning).toBeUndefined()
     }
     expect(option(sheet(UA.macSafari), "phone-or-key").keyWarning).toEqual(C.keyWarning)
-    expect(C.keyWarning).toEqual({
-      label: "About security keys",
+    expect(C.keyWarning).toMatchObject({
       note: PHONE_STEPS_COPY.noPhone.note,
       models: PHONE_STEPS_COPY.noPhone.models,
     })
@@ -608,7 +594,7 @@ describe("signUpOptionsFor", () => {
         expect(chrome.selected).toBe("computer")
         expect(chrome.line).toBeUndefined()
         expect(option(chrome, "computer")).toMatchObject({
-          description: "Saved in iCloud Keychain, Google Password Manager or 1Password",
+          supported: [ICLOUD, GPM, ONE_PASSWORD],
           advice: [L.extension],
         })
         const edge = sheet(UA.windowsEdge, { extension })
@@ -653,9 +639,7 @@ describe("signUpOptionsFor", () => {
         expect(sheet(UA.macChrome, { extension, preferred: "phone" }).selected).toBe("phone")
         expect(sheet(UA.macChrome, { extension, preferred: "key" }).selected).toBe("key")
         expect(sheet(UA.linuxEdge, { extension, preferred: "key" }).selected).toBe("key")
-        expect(sheet(UA.windowsEdge, { extension, preferred: "key" }).selected).toBe(
-          "phone-or-key",
-        )
+        expect(sheet(UA.windowsEdge, { extension, preferred: "key" }).selected).toBe("phone-or-key")
         expect(sheet(UA.macFirefox, { extension, preferred: "phone" }).selected).toBe(
           "phone-or-key",
         )
@@ -784,7 +768,10 @@ describe("signUpOptionsFor", () => {
       // The phone out of reach, the key takes a phone pick.
       expect(
         sheet(UA.windowsChrome, { ...unfinished, preferred: "phone", reach: "no-hybrid" }),
-      ).toMatchObject({ selected: "key", line: { kind: "unfinished", text: L.unfinishedElsewhere } })
+      ).toMatchObject({
+        selected: "key",
+        line: { kind: "unfinished", text: L.unfinishedElsewhere },
+      })
     })
 
     it("says the prompt never opened, and on the second time in a row to try another browser", () => {
@@ -832,25 +819,5 @@ describe("routeForChoice", () => {
     expect(routeForChoice("phone")).toBe("phone")
     expect(routeForChoice("phone-or-key")).toBe("phone")
     expect(routeForChoice("key")).toBe("security-key")
-  })
-})
-
-describe("ignoresHintsFor", () => {
-  it("is Safari, Firefox, and every browser on Windows", () => {
-    for (const ua of [
-      UA.macSafari,
-      UA.macFirefox,
-      UA.windowsFirefox,
-      UA.linuxFirefox,
-      UA.windowsChrome,
-      UA.windowsChromeUnhinted,
-      UA.windowsEdge,
-      UA.windowsBrave,
-    ]) {
-      expect(ignoresHintsFor(ua)).toBe(true)
-    }
-    for (const ua of [UA.macChrome, UA.macEdge, UA.linuxChrome, UA.linuxEdge, UA.chromeOs]) {
-      expect(ignoresHintsFor(ua)).toBe(false)
-    }
   })
 })

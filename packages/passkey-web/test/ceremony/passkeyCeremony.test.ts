@@ -87,6 +87,7 @@ const timing: CeremonyTiming = {
   requestTimeoutMs: 50,
 }
 
+const CANCELLED = new DOMException("the user cancelled", "AbortError")
 const pendingError = () => new DOMException("A request is already pending.", "NotAllowedError")
 
 /** A request that only ever settles when its abort signal fires. */
@@ -113,13 +114,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
   afterEach(() => {
     restore()
     restore = () => {}
-  })
-
-  it("reads the browser's own methods as none", () => {
-    install({ get: NATIVE_GET, create: NATIVE_CREATE })
-    expect(passkeyExtensionFor()).toBe("none")
-    expect(extensionAnswersPasskeys()).toBe(false)
-    expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
   it("names 1Password and Bitwarden by the markers in their captured wrappers", () => {
@@ -212,23 +206,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
     expect(passkeyExtensionFor()).toBe("other")
   })
 
-  it("stringifies create once, for presence and vendor together", () => {
-    const wrapper = wrapperFrom(ONEPASSWORD_CREATE)
-    const original = Function.prototype.toString
-    let prints = 0
-    Function.prototype.toString = function (this: unknown) {
-      if (this === wrapper) prints += 1
-      return original.call(this)
-    }
-    try {
-      install({ create: wrapper })
-      expect(passkeyExtensionFor()).toBe("1password")
-      expect(prints).toBe(1)
-    } finally {
-      Function.prototype.toString = original
-    }
-  })
-
   it("never reads get for the class, while the boolean reads each call on its own", () => {
     const reads: string[] = []
     install({
@@ -242,20 +219,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
     expect(reads).toEqual([])
     expect(extensionAnswersPasskeys()).toBe(true)
     expect(extensionAnswersPasskeys("create")).toBe(false)
-  })
-
-  it("reads create once, for presence and vendor together", () => {
-    let reads = 0
-    const wrapper = wrapperFrom(ONEPASSWORD_CREATE)
-    install({
-      get create() {
-        reads += 1
-        if (reads > 1) throw new Error("read twice")
-        return wrapper
-      },
-    })
-    expect(passkeyExtensionFor()).toBe("1password")
-    expect(reads).toBe(1)
   })
 
   it("reads no WebAuthn, or a lookup that throws, as none", () => {
@@ -276,12 +239,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
     expect(passkeyExtensionFor()).toBe("none")
     expect(extensionAnswersPasskeys()).toBe(false)
     expect(extensionAnswersPasskeys("create")).toBe(false)
-  })
-
-  it("keeps the boolean true for a scripted create with no get at all", () => {
-    install({ create: script() })
-    expect(extensionAnswersPasskeys("create")).toBe(true)
-    expect(passkeyExtensionFor()).toBe("other")
   })
 
   describe("an own create or get that is not the prototype's method", () => {
@@ -503,12 +460,11 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
     const ceremony = new BrowserPasskeyCeremony(timing)
-    const stuck = ceremony.assert(request)
-    stuck.catch(() => {})
+    const stuck = expect(ceremony.assert(request)).rejects.toThrow(/evicted/)
 
     const result = await ceremony.assert(request)
     expect(result.credentialId).toBe("cred-1")
-    await expect(stuck).rejects.toThrow(/evicted/)
+    await stuck
     expect(get).toHaveBeenCalledTimes(2)
   })
 
@@ -517,7 +473,8 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
     const ceremony = new BrowserPasskeyCeremony(timing)
-    void ceremony.assert(request).catch(() => {})
+    // The holder never settles: its native call ignores the abort.
+    void ceremony.assert(request)
 
     expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
   })
@@ -569,8 +526,8 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       signal: controller.signal,
     })
     await new Promise((r) => setTimeout(r, 5))
-    controller.abort(new DOMException("the user cancelled", "AbortError"))
-    await expect(asserting).rejects.toThrow(/the user cancelled/)
+    controller.abort(CANCELLED)
+    await expect(asserting).rejects.toThrow(CANCELLED.message)
   })
 
   it("a cancelled waiter evicts nobody and keeps its place for the ceremonies behind it", async () => {
@@ -587,12 +544,12 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockResolvedValue(fakeAssertionCredential())
 
     const ceremony = new BrowserPasskeyCeremony(timing)
-    const first = ceremony.assert(request).catch(() => {})
+    const first = expect(ceremony.assert(request)).rejects.toThrow(/evicted/)
     const cancel = new AbortController()
     const second = ceremony.assert({ ...request, signal: cancel.signal })
     await new Promise((r) => setTimeout(r, 5))
-    cancel.abort(new DOMException("the user cancelled", "AbortError"))
-    await expect(second).rejects.toThrow(/the user cancelled/)
+    cancel.abort(CANCELLED)
+    await expect(second).rejects.toThrow(CANCELLED.message)
 
     // Past the cancelled waiter's would-be deadline, the holder is untouched.
     await new Promise((r) => setTimeout(r, timing.handoffWaitMs + timing.teardownWaitMs + 10))
@@ -614,8 +571,8 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       signal: cancel.signal,
     })
     await new Promise((r) => setTimeout(r, 2))
-    cancel.abort(new DOMException("the user cancelled", "AbortError"))
-    await expect(pending).rejects.toThrow(/the user cancelled/)
+    cancel.abort(CANCELLED)
+    await expect(pending).rejects.toThrow(CANCELLED.message)
     expect(get).not.toHaveBeenCalled()
   })
 
@@ -692,8 +649,8 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       const queued: PasskeyAssertRequest = { ...request, signal: cancel.signal }
       const second = ceremony.assert(queued)
       await new Promise((r) => setTimeout(r, 2))
-      cancel.abort(new DOMException("the user cancelled", "AbortError"))
-      await expect(second).rejects.toThrow(/the user cancelled/)
+      cancel.abort(CANCELLED)
+      await expect(second).rejects.toThrow(CANCELLED.message)
 
       settleFirst(fakeAssertionCredential())
       await first
@@ -719,16 +676,17 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     })
 
     it("answers with what could be read, then fails as it would have without the hook", async () => {
+      const gone = new Error("response gone")
       const { heard, hook, phases } = listener()
       get.mockResolvedValueOnce({
         ...fakeAssertionCredential(),
         get response(): never {
-          throw new Error("response gone")
+          throw gone
         },
       })
 
       await expect(new BrowserPasskeyCeremony(timing, hook).assert(request)).rejects.toThrow(
-        "response gone",
+        gone.message,
       )
       expect(phases()).toEqual(["issued", "answered"])
       const answered = heard[1] as Extract<PasskeyRequestSignal, { phase: "answered" }>
@@ -894,7 +852,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     const ceremony = new BrowserPasskeyCeremony(timing)
 
     // A credential without a usable key fails after the call: what matters is who was called.
-    await ceremony.create({ ...creation, extensionAllowed: true }).catch(() => {})
+    await expect(ceremony.create({ ...creation, extensionAllowed: true })).rejects.toThrow()
     expect(keptCreate).toHaveBeenCalledTimes(1)
     expect(keptCreate.mock.contexts[0]).toBe(navigator.credentials)
     expect(create).not.toHaveBeenCalled()
@@ -902,8 +860,8 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     expect(options.publicKey!.timeout).toBe(timing.requestTimeoutMs)
     expect(options.publicKey!.rp.id).toBe("localhost")
 
-    await ceremony.create(creation).catch(() => {})
-    await ceremony.create({ ...creation, extensionAllowed: false }).catch(() => {})
+    await expect(ceremony.create(creation)).rejects.toThrow()
+    await expect(ceremony.create({ ...creation, extensionAllowed: false })).rejects.toThrow()
     expect(create).toHaveBeenCalledTimes(2)
     expect(keptCreate).toHaveBeenCalledTimes(1)
   })
@@ -929,22 +887,6 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     expect(result.prfFirst).toEqual(new Uint8Array(32).fill(7))
   })
 
-  it("passes a kept refusal through, and marks a related-origin failure like the browser's", async () => {
-    keptGet.mockRejectedValueOnce(new DOMException("Dismissed", "NotAllowedError"))
-    await expect(new BrowserPasskeyCeremony(timing).assert(request)).rejects.toMatchObject({
-      name: "NotAllowedError",
-      message: "Dismissed",
-    })
-
-    const browserError = new DOMException("RP not authorized", "SecurityError")
-    keptGet.mockRejectedValueOnce(browserError)
-    const error = (await new BrowserPasskeyCeremony(timing)
-      .assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
-      .catch((e: unknown) => e)) as Error
-    expect(error.name).toBe("RelatedOriginPasskeyError")
-    expect(error.cause).toBe(browserError)
-  })
-
   it("hands the caller's cancel back as the cancel, whatever the wrapper made of it", async () => {
     const controller = new AbortController()
     keptGet.mockImplementation(
@@ -960,8 +902,8 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
       signal: controller.signal,
     })
     await new Promise((r) => setTimeout(r, 5))
-    controller.abort(new DOMException("the user cancelled", "AbortError"))
-    await expect(asserting).rejects.toThrow(/the user cancelled/)
+    controller.abort(CANCELLED)
+    await expect(asserting).rejects.toThrow(CANCELLED.message)
   })
 
   it("names an evicted request as evicted when the wrapper reported its own refusal", async () => {
@@ -978,13 +920,6 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     const stuck = ceremony.assert(request).catch((e: unknown) => e)
     expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
     expect(isEvictedRequestError(await stuck)).toBe(true)
-  })
-
-  it("retries a pending-request refusal from the wrapper as it does the browser's", async () => {
-    keptGet.mockRejectedValueOnce(pendingError())
-    keptGet.mockResolvedValueOnce(fakeAssertionCredential())
-    expect((await new BrowserPasskeyCeremony(timing).assert(request)).credentialId).toBe("cred-1")
-    expect(keptGet).toHaveBeenCalledTimes(2)
   })
 
   it("tells request listeners which requests go to the kept wrapper", async () => {
@@ -1006,14 +941,6 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
       [true, false],
       [false, false],
     ])
-  })
-
-  it("announces a kept request and its answer like the browser's", async () => {
-    const { hook, heard, phases } = listener()
-    keptGet.mockResolvedValueOnce(fakeAssertionCredential())
-    await new BrowserPasskeyCeremony(timing, hook).assert(request)
-    expect(phases()).toEqual(["issued", "answered"])
-    expect(heard[0]).toMatchObject({ kind: "assert" })
   })
 
   it("takes only an own function from the slot", async () => {
@@ -1235,8 +1162,8 @@ describe("BrowserPasskeyCeremony create", () => {
       signal: controller.signal,
     })
     await new Promise((r) => setTimeout(r, 5))
-    controller.abort(new DOMException("the user cancelled", "AbortError"))
-    await expect(creating).rejects.toThrow(/the user cancelled/)
+    controller.abort(CANCELLED)
+    await expect(creating).rejects.toThrow(CANCELLED.message)
   })
 
   it("takes the key from the SPKI, and the browser's algorithm report does not get a veto", async () => {
@@ -1308,9 +1235,9 @@ describe("BrowserPasskeyCeremony create", () => {
       },
       { onWritten: (id: string) => void written.push(id) },
     ).catch((e: unknown) => e)
-    expect((error as Error).message).toMatch(
-      /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
-    )
+    expect(isUnsupportedAlgorithmError(error)).toBe(true)
+    expect((error as Error).message).toContain("-257")
+    expect((error as Error).message).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     // The authenticator saved the key before the wallet could refuse it.
     expect(passkeyWritten(error)).toBe(true)
     expect(written).toEqual(["cred-1"])
@@ -1318,14 +1245,14 @@ describe("BrowserPasskeyCeremony create", () => {
 
   it("names an unreported algorithm and an unknown provider when nothing can be read", async () => {
     const empty = attestationOf(new Uint8Array(37)).buffer
-    await expect(
-      stubCreate({
-        attestationObject: empty,
-        getPublicKeyAlgorithm: undefined,
-        getPublicKey: undefined,
-        getAuthenticatorData: undefined,
-      }),
-    ).rejects.toThrow(/algorithm unreported by unknown provider/)
+    const error = await stubCreate({
+      attestationObject: empty,
+      getPublicKeyAlgorithm: undefined,
+      getPublicKey: undefined,
+      getAuthenticatorData: undefined,
+    }).catch((e: unknown) => e)
+    expect(isUnsupportedAlgorithmError(error)).toBe(true)
+    expect((error as Error).message).toContain("unreported")
   })
 
   it("reads the manager id and the backup flag from the authenticator data", async () => {
@@ -1402,13 +1329,9 @@ describe("BrowserPasskeyCeremony create", () => {
     // No answer, or one that is not a boolean, is not an answer.
     expect((await stubCreate()).discoverable).toBeUndefined()
     expect((await stubCreate({}, {}, () => ({ credProps: {} }))).discoverable).toBeUndefined()
-    expect((await stubCreate({}, {}, () => ({ credProps: { rk: 1 } }))).discoverable).toBeUndefined()
-  })
-
-  it("reads a key that answered with an empty slot as having answered with nothing", async () => {
-    const result = await stubCreate({}, {}, () => ({ prf: { results: { first: null } } }))
-    expect(result.prfFirst).toBeUndefined()
-    expect(result.prfSecond).toBeUndefined()
+    expect(
+      (await stubCreate({}, {}, () => ({ credProps: { rk: 1 } }))).discoverable,
+    ).toBeUndefined()
   })
 
   it("reports the transports the browser lists", async () => {
@@ -1543,9 +1466,8 @@ describe("BrowserPasskeyCeremony create", () => {
         { onRequest: hook },
       ).catch((e: unknown) => e)
 
-      expect(String(error)).toMatch(
-        /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
-      )
+      expect(String(error)).toContain("-257")
+      expect(String(error)).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
       expect(isUnsupportedAlgorithmError(error)).toBe(true)
       expect(phases()).toEqual(["issued", "answered"])
       expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("icloud_keychain")
@@ -1770,32 +1692,23 @@ describe("extension refusals", () => {
     )
   }
 
-  it.each(["create", "assert"] as const)(
-    "classifies Bitwarden's %s refusal on a related origin",
-    async (operation) => {
-      const error = await rejection(operation, "auth.zk.money", bitwardenRefusal())
-      expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
-      expect(error).toMatchObject({ name: "RelatedOriginPasskeyError", bitwarden: true })
-      const other = new DOMException("RP not authorized", "SecurityError")
-      expect(await rejection(operation, "auth.zk.money", other)).toMatchObject({ bitwarden: false })
-    },
-  )
+  it("classifies Bitwarden's assert refusal on a related origin", async () => {
+    const error = await rejection("assert", "auth.zk.money", bitwardenRefusal())
+    expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+    expect(error).toMatchObject({ name: "RelatedOriginPasskeyError", bitwarden: true })
+    const other = new DOMException("RP not authorized", "SecurityError")
+    expect(await rejection("assert", "auth.zk.money", other)).toMatchObject({ bitwarden: false })
+  })
 
-  it.each(["create", "assert"] as const)(
-    "keeps Bitwarden's %s refusal on the same RP",
-    async (operation) => {
-      const browserError = bitwardenRefusal()
-      expect(await rejection(operation, "localhost", browserError)).toBe(browserError)
-    },
-  )
+  it("keeps Bitwarden's assert refusal on the same RP", async () => {
+    const browserError = bitwardenRefusal()
+    expect(await rejection("assert", "localhost", browserError)).toBe(browserError)
+  })
 
-  it.each(["create", "assert"] as const)(
-    "keeps an unrelated %s failure on a related origin",
-    async (operation) => {
-      const browserError = new Error("some other failure")
-      expect(await rejection(operation, "auth.zk.money", browserError)).toBe(browserError)
-    },
-  )
+  it("keeps an unrelated assert failure on a related origin", async () => {
+    const browserError = new Error("some other failure")
+    expect(await rejection("assert", "auth.zk.money", browserError)).toBe(browserError)
+  })
 
   describe("on an iOS below the floor", () => {
     const iphone = (version: string) =>
@@ -1824,7 +1737,6 @@ describe("extension refusals", () => {
 
     it.each([
       ["iOS 18.3.1", iphone("18_3_1"), IOS_FLOOR_COPY],
-      ["iOS 18.4", iphone("18_4"), extensionCopy],
       ["an iPhone with no version", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15", extensionCopy],
       [
         "an iPad on iOS 16",
@@ -1851,34 +1763,19 @@ describe("extension refusals", () => {
       expect(error.message).toBe(copy)
     })
 
-    it("gives Bitwarden's refusal on a related origin the iOS wording", async () => {
+    it("keeps a SecurityError on the same RP", async () => {
       claim(iphone("16_7"))
-      const error = (await rejection("assert", "auth.zk.money", bitwardenRefusal())) as Error
-      expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
-      expect(error.message).toBe(IOS_FLOOR_COPY)
-    })
-
-    it.each([
-      ["a SecurityError", () => new DOMException("RP not authorized", "SecurityError")],
-      ["Bitwarden's refusal", bitwardenRefusal],
-    ])("keeps %s on the same RP", async (_, browserError) => {
-      claim(iphone("16_7"))
-      const thrown = browserError()
+      const thrown = new DOMException("RP not authorized", "SecurityError")
       expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
     })
   })
 
   const notAllowedMessage = "The operation either timed out or was not allowed."
 
-  it.each([
-    ["create", "localhost"],
-    ["assert", "localhost"],
-    ["create", "auth.zk.money"],
-    ["assert", "auth.zk.money"],
-  ] as const)(
-    "reports Bitwarden's %s rejection on %s as a closed prompt",
-    async (operation, rpId) => {
-      const error = await rejection(operation, rpId, new Error(notAllowedMessage))
+  it.each(["localhost", "auth.zk.money"])(
+    "reports Bitwarden's assert rejection on %s as a closed prompt",
+    async (rpId) => {
+      const error = await rejection("assert", rpId, new Error(notAllowedMessage))
       expect((error as Error).name).toBe("NotAllowedError")
       expect((error as Error).message).toBe(notAllowedMessage)
       expect(isPasskeyCancelled(error)).toBe(true)

@@ -786,9 +786,15 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)

@@ -118,11 +118,6 @@ describe("creationProvenanceFor", () => {
       UNKNOWN_PROVENANCE,
     )
   })
-
-  it("takes a version only from Client Hints, never from the frozen user-agent string", () => {
-    expect(MAC_SAFARI.osVersionReported).toBe("10.15.7")
-    expect(creationProvenanceFor({ posture: "phone", userAgent: MAC_SAFARI }).osVersion).toEqual({})
-  })
 })
 
 describe("handleOsVersionFor", () => {

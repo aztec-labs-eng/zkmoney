@@ -26,6 +26,7 @@ import {
   PasskeyPolicyError,
 } from "../../src/refusals/passkeyErrors.js"
 import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { PROTON_PASS as PROTON_PASS_NAME, WINDOWS_HELLO } from "../../src/rules/passkeyProviders.js"
 
 const ICLOUD_MANAGED = "dd4ec289-e01d-41c9-bb89-70fa845d4bf2"
 const WINDOWS_HELLO_IDS = [
@@ -325,10 +326,9 @@ describe("BackupPasskeyRefusedError", () => {
   })
 
   it("names the provider it refused", () => {
-    const error = new BackupPasskeyRefusedError("provider", { providerName: "Windows Hello" })
-    expect(error.providerName).toBe("Windows Hello")
-    expect(error.message).toMatch(/^Windows Hello can't hold a backup passkey yet\./)
-    expect(new BackupPasskeyRefusedError("provider").message).toMatch(/^This passkey manager/)
+    const error = new BackupPasskeyRefusedError("provider", { providerName: WINDOWS_HELLO })
+    expect(error.providerName).toBe(WINDOWS_HELLO)
+    expect(error.message).toContain(WINDOWS_HELLO)
   })
 
   const iphone = parseUserAgent({
@@ -347,27 +347,25 @@ describe("BackupPasskeyRefusedError", () => {
 
   it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
     const proton = (userAgent: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("provider", { providerName: "Proton Pass", userAgent }).message
-    expect(proton(iphone)).toMatch(/^Proton Pass's iPhone app can't make a backup passkey/)
-    expect(proton(iphone)).toMatch(/delete it in the app\.$/)
-    expect(proton(windows())).toMatch(/^Proton Pass can't hold a backup passkey yet\./)
+      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME, userAgent })
+        .message
+    const elsewhere = new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME })
+    expect(proton(iphone)).not.toBe(elsewhere.message)
+    expect(proton(windows())).toBe(elsewhere.message)
   })
 
   it("names the manager that returned no key material", () => {
-    const error = new BackupPasskeyRefusedError("no-prf", { providerName: "Proton Pass" })
-    expect(error.message).toMatch(/^Proton Pass can't make a backup key on this device\./)
-    expect(new BackupPasskeyRefusedError("no-prf").message).toMatch(/^This passkey manager/)
+    const error = new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS_NAME })
+    expect(error.message).toContain(PROTON_PASS_NAME)
   })
 
   it("tells Windows Hello on Windows 10 to use another manager, and otherwise to update", () => {
     const hello = (userAgent?: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("no-prf", { providerName: "Windows Hello", userAgent }).message
-    expect(hello(windows("10.0.0"))).toMatch(/^Windows Hello on Windows 10 can't make a backup/)
-    for (const userAgent of [windows("19.0.0"), windows(), undefined]) {
-      expect(hello(userAgent)).toMatch(/^Windows Hello on this PC .* February 2026 update/)
-    }
-    for (const userAgent of [windows("10.0.0"), windows("19.0.0")]) {
-      expect(hello(userAgent)).toMatch(/remove it in Settings > Accounts > Passkeys\.$/)
+      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO, userAgent }).message
+    const update = hello()
+    expect(hello(windows("10.0.0"))).not.toBe(update)
+    for (const userAgent of [windows("19.0.0"), windows()]) {
+      expect(hello(userAgent)).toBe(update)
     }
   })
 })

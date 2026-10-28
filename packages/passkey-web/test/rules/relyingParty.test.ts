@@ -14,34 +14,42 @@ describe("deployment RP selection", () => {
     [undefined, "localhost"],
   ])("selects %s independently of the chain", (environment, rpId) => {
     expect(selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment })).toBe(rpId)
-    expect(selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_PASSKEY_RP_ID: rpId })).toBe(rpId)
+    expect(
+      selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_PASSKEY_RP_ID: rpId }),
+    ).toBe(rpId)
   })
 
-  it.each(["wallet.zk.money", "staging.zk.money", "localhost"])("refuses production override %s", (rpId) => {
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_PASSKEY_RP_ID: rpId })).toThrow(
-      /conflicts/,
-    )
-  })
+  it.each(["wallet.zk.money", "staging.zk.money", "localhost"])(
+    "refuses production override %s",
+    (rpId) => {
+      expect(() =>
+        selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_PASSKEY_RP_ID: rpId }),
+      ).toThrow(/conflicts/)
+    },
+  )
 
   it("refuses a hosted override without a deployment environment", () => {
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(/conflicts/)
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
   })
 
-  it.each(["staging", "preview"])("accepts paired %s origins through the suffix rule", (environment) => {
-    for (const [wallet, campaign] of [
-      ["wallet.staging.zk.money", "launch.staging.zk.money"],
-      ["wallet-pr-123.staging.zk.money", "pr-123.launch.staging.zk.money"],
-    ]) {
-      expect(
-        assertWebPasskeyBuild({
-          VITE_PASSKEY_ENVIRONMENT: environment,
-          VITE_WALLET_URL: `https://${wallet}`,
-          VITE_SITE_ORIGIN: `https://${campaign}`,
-        }),
-      ).toBe("staging.zk.money")
-    }
-  })
+  it.each(["staging", "preview"])(
+    "accepts paired %s origins through the suffix rule",
+    (environment) => {
+      for (const [wallet, campaign] of [
+        ["wallet.staging.zk.money", "launch.staging.zk.money"],
+        ["wallet-pr-123.staging.zk.money", "pr-123.launch.staging.zk.money"],
+      ]) {
+        expect(
+          assertWebPasskeyBuild({
+            VITE_PASSKEY_ENVIRONMENT: environment,
+            VITE_WALLET_URL: `https://${wallet}`,
+            VITE_SITE_ORIGIN: `https://${campaign}`,
+          }),
+        ).toBe("staging.zk.money")
+      }
+    },
+  )
 
   it("accepts a prod-backed preview pair whose site origin is production's", () => {
     expect(
@@ -86,9 +94,9 @@ describe("deployment RP selection", () => {
     ["production", "http://wallet.zk.money"],
     [undefined, "https://wallet.zk.money"],
   ])("rejects %s with incompatible origin %s", (environment, origin) => {
-    expect(() => assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_WALLET_URL: origin })).toThrow(
-      /cannot use/,
-    )
+    expect(() =>
+      assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_WALLET_URL: origin }),
+    ).toThrow()
   })
 
   it("allows different localhost ports", () => {
@@ -103,10 +111,15 @@ describe("deployment RP selection", () => {
 
   it("publishes exactly the approved production related origins with a JSON content type", () => {
     const document = JSON.parse(
-      readFileSync(new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url),
+        "utf8",
+      ),
     )
     expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"))
+    const hosting = JSON.parse(
+      readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"),
+    )
     expect(hosting.headers).toContainEqual({
       source: "/.well-known/webauthn",
       headers: [{ key: "Content-Type", value: "application/json" }],

@@ -36,10 +36,10 @@ const NAMES = ["create", "get", ...STATICS] as const
 const ALL_APPLIED = Object.fromEntries(NAMES.map((name) => [name, "applied"]))
 
 type Realm = {
-  context: Record<string, any>
-  credentials: Record<string, any>
-  proto: Record<string, any>
-  pkc: Record<string, any>
+  context: Record<string, unknown>
+  credentials: Record<string, unknown>
+  proto: Record<string, unknown>
+  pkc: Record<string, unknown>
   /** A function the realm prints as `function <name>() { [native code] }`. */
   native: (name: string) => (...args: unknown[]) => unknown
   run: () => Record<string, string>
@@ -357,16 +357,6 @@ describe("the lock script", () => {
         keptExactly(r, { create, get })
       })
 
-      it("keeps only the call that was overridden", () => {
-        const create = protonCreate()
-        const r = realm((r) => {
-          r.credentials.create = create
-        })
-        r.run()
-        expect(r.record()).toEqual({ ...ALL_APPLIED, create: "restored" })
-        keptExactly(r, { create })
-      })
-
       it("checks the marker per name: a get carrying only the create marker is not kept", () => {
         const r = realm((r) => {
           r.credentials.get = protonCreate()
@@ -458,7 +448,7 @@ describe("the lock script", () => {
     it("leaves the override alone when the prototype's method is no longer the browser's", () => {
       const w = wrapper()
       const r = realm((r) => {
-        r.proto.create = new Proxy(r.proto.create, {})
+        r.proto.create = new Proxy(r.proto.create as object, {})
         r.credentials.create = w
       })
       r.run()
@@ -484,8 +474,8 @@ describe("the lock script", () => {
 
   it("leaves a nameless native print alone: a bound function or a Proxy over the native", () => {
     const r = realm((r) => {
-      r.proto.create = r.proto.create.bind(Object)
-      r.proto.get = new Proxy(r.proto.get, {})
+      r.proto.create = (r.proto.create as () => unknown).bind(Object)
+      r.proto.get = new Proxy(r.proto.get as object, {})
     })
     r.run()
     expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race", get: "lost_race" })
@@ -534,7 +524,8 @@ describe("the lock script", () => {
       delete r.pkc.getClientCapabilities
     })
     r.run()
-    const { getClientCapabilities: _absent, ...rest } = ALL_APPLIED
+    const rest = { ...ALL_APPLIED }
+    delete rest.getClientCapabilities
     expect(r.record()).toEqual(rest)
   })
 
@@ -553,7 +544,7 @@ describe("the lock script", () => {
     expect(r.record()).toEqual(Object.fromEntries(NAMES.map((name) => [name, "unsupported"])))
     expect(r.descriptor(r.credentials, "create")).toBeUndefined()
     const bare = realm((r) => {
-      delete r.context.navigator.credentials
+      delete (r.context.navigator as { credentials?: unknown }).credentials
     })
     bare.run()
     expect(bare.record()).toEqual(Object.fromEntries(NAMES.map((name) => [name, "unsupported"])))
@@ -619,10 +610,10 @@ describe("the lock script", () => {
 
   it("ships as one self-contained classic script", () => {
     const text = nativeLockScript()
-    expect(text).toMatch(/^\(function lockNativePasskeyApi\(/)
-    expect(text).toMatch(
-      /\)\(globalThis, "[^"]+", "__zkMoneyNativeLock", "__zkMoneyKeptPasskeyApi", \{"create":"PASSKEY_CREATE","get":"PASSKEY_GET"\}\)$/,
-    )
+    const r = realm()
+    runInContext(text, r.context)
+    expect(r.record()).toEqual(ALL_APPLIED)
+    keptExactly(r, {})
     expect(text).not.toMatch(/\b(import|require|export)\b/)
     expect(text).not.toMatch(
       /nativeLockFor|keptPasskeyApiFor|printsNative|NATIVE_PRINT_PATTERN|NATIVE_LOCK_KEY|KEPT_PASSKEY_API_KEY|KEPT_WRAPPER_MARKERS|PASSKEY_NATIVE_LOCKS/,

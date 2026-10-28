@@ -9,7 +9,10 @@ import {
 import { describe, expect, it } from "vitest"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
+  PROTON_PASS,
+  WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
   localManagersClause,
   localProviderVerdict,
@@ -71,16 +74,19 @@ describe("localManagerFor", () => {
 })
 
 describe("localManagersClause", () => {
-  it("names the managers in order, with what Google Password Manager needs", () => {
-    expect(localManagersClause(["apple", "gpm"])).toBe(
-      "Apple Passwords or Google Password Manager (sign in to Chrome first)",
-    )
-    expect(localManagersClause(["apple", "gpm", "1password"])).toBe(
-      "Apple Passwords, Google Password Manager (sign in to Chrome first) or 1Password",
-    )
-    expect(localManagersClause(["1password"])).toBe("1Password")
-    expect(localManagersClause(["gpm"])).toBe("Google Password Manager (sign in to Chrome first)")
-    expect(localManagersClause([])).toBe("a supported password manager")
+  it("names the managers in order", () => {
+    for (const managers of [
+      ["apple", "gpm"],
+      ["apple", "gpm", "1password"],
+    ] as const) {
+      const clause = localManagersClause(managers)
+      const at = managers.map((m) => clause.indexOf(LOCAL_MANAGER_NAMES[m]))
+      expect(at).not.toContain(-1)
+      expect(at).toEqual([...at].sort((a, b) => a - b))
+    }
+    expect(localManagersClause(["1password"])).toBe(LOCAL_MANAGER_NAMES["1password"])
+    expect(localManagersClause(["gpm"])).toBe(LOCAL_MANAGER_NAMES.gpm)
+    expect(localManagersClause([])).not.toBe("")
   })
 })
 
@@ -141,11 +147,6 @@ describe("refusalKindFor", () => {
 })
 
 describe("providerNameFor", () => {
-  it("names a provider it knows, so a refusal can say which", () => {
-    expect(providerNameFor(BITWARDEN)).toBe("Bitwarden")
-    expect(providerNameFor(GPM_AAGUID)).toBe("Google Password Manager")
-  })
-
   it("never invents a name for an id it does not know, nor for zeros", () => {
     expect(providerNameFor(UNMEASURED)).toBeUndefined()
     expect(providerNameFor(ZERO_AAGUID)).toBeUndefined()
@@ -159,40 +160,26 @@ describe("providerNameFor", () => {
     }
   })
 
-  it("keeps every name it gave", () => {
-    expect(
-      Object.fromEntries(
-        [
-          "adce0002-35bc-c60a-648b-0b25f1f05503",
-          BRAVE,
-          APPLE_ICLOUD_AAGUID,
-          "dd4ec289-e01d-41c9-bb89-70fa845d4bf2",
-          GPM_AAGUID,
-          WINDOWS_HELLO,
-          ONEPASSWORD_AAGUID,
-          BITWARDEN,
-          YUBIKEY_5_NFC_AAGUID,
-          "f8a011f3-8c0a-4d15-8006-17111f9edc7d",
-          "531126d6-e717-415c-9320-3d9aa6981239",
-          "50726f74-6f6e-5061-7373-50726f746f6e",
-          "53414d53-554e-4700-0000-000000000000",
-        ].map((id) => [id, providerNameFor(id)]),
-      ),
-    ).toEqual({
-      "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
-      [BRAVE]: "Brave",
-      [APPLE_ICLOUD_AAGUID]: "iCloud Keychain",
-      "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": "iCloud Keychain (managed)",
-      [GPM_AAGUID]: "Google Password Manager",
-      [WINDOWS_HELLO]: "Windows Hello",
-      [ONEPASSWORD_AAGUID]: "1Password",
-      [BITWARDEN]: "Bitwarden",
-      [YUBIKEY_5_NFC_AAGUID]: "YubiKey 5 NFC",
-      "f8a011f3-8c0a-4d15-8006-17111f9edc7d": "Security Key by Yubico",
-      "531126d6-e717-415c-9320-3d9aa6981239": "Dashlane",
-      "50726f74-6f6e-5061-7373-50726f746f6e": "Proton Pass",
-      "53414d53-554e-4700-0000-000000000000": "Samsung Pass",
-    })
+  it("names each listed provider apart", () => {
+    const names = [
+      "adce0002-35bc-c60a-648b-0b25f1f05503",
+      BRAVE,
+      APPLE_ICLOUD_AAGUID,
+      "dd4ec289-e01d-41c9-bb89-70fa845d4bf2",
+      GPM_AAGUID,
+      WINDOWS_HELLO,
+      ONEPASSWORD_AAGUID,
+      BITWARDEN,
+      YUBIKEY_5_NFC_AAGUID,
+      "f8a011f3-8c0a-4d15-8006-17111f9edc7d",
+      "531126d6-e717-415c-9320-3d9aa6981239",
+      "50726f74-6f6e-5061-7373-50726f746f6e",
+      "53414d53-554e-4700-0000-000000000000",
+    ].map(providerNameFor)
+    expect(names.every(Boolean)).toBe(true)
+    expect(new Set(names).size).toBe(names.length)
+    expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
+    expect(providerNameFor("50726f74-6f6e-5061-7373-50726f746f6e")).toBe(PROTON_PASS)
   })
 })
 

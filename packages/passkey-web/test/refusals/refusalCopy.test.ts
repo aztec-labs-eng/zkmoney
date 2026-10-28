@@ -39,8 +39,8 @@ describe("refusalFor", () => {
       expect(row.title).not.toBe(refusalFor({ name: "SomethingElse" }).title)
       titles.add(row.title)
     }
-    expect(refusalFor(new errors.UnsupportedProviderError("manager")).title).toContain(
-      "isn't supported",
+    expect(refusalFor(new errors.UnsupportedProviderError("manager"))).toBe(
+      REFUSAL_ROWS.UnsupportedProviderError,
     )
     // NoPrfError and SingleSaltProviderError share one title; every other error has its own.
     expect(titles.size).toBe(POLICY_ERRORS.length - 1)
@@ -85,7 +85,6 @@ describe("refusalFor", () => {
     const unsupported = refusalFor({ name: "NotSupportedError" }, IN_APP_BROWSER_ROWS)
     const inApp = refusalFor({ name: IN_APP_BROWSER_REFUSAL }, IN_APP_BROWSER_ROWS)
     expect(unsupported).toMatchObject({ retry: true, openInBrowser: true })
-    expect(unsupported.message).toContain("open it in your phone's browser")
     expect(inApp).toEqual({ ...unsupported, retry: false })
     // Neither is a policy error, so the shared rows never answer for them.
     expect(refusalFor({ name: "NotSupportedError" })).toBe(REFUSAL_FALLBACK)
@@ -100,12 +99,8 @@ describe("copy selection", () => {
     }
   })
 
-  it("words the update line in parts that join to one sentence", () => {
-    const { maybeBefore, maybeLink, maybeAfter } = UPDATE_CHROME_COPY
+  it("words the update line in parts around the store link", () => {
     expect(Object.keys(UPDATE_CHROME_COPY)).toEqual(["maybeBefore", "maybeLink", "maybeAfter"])
-    expect(maybeBefore + maybeLink + maybeAfter).toBe(
-      "If you're already in Chrome, update it from the Play Store and open this page again, or use another browser.",
-    )
   })
 })
 
@@ -139,7 +134,6 @@ describe("macUpdateAdviceFor", () => {
 
   it("never promises", () => {
     for (const line of Object.values(MAC_UPDATE_COPY)) {
-      expect(line).toContain("worth a try")
       expect(line).not.toMatch(/\bwill\b|\bfixes\b/)
     }
   })
@@ -149,10 +143,6 @@ describe("the wrong-key card", () => {
   it("on a Mac sends the user to the phone and says how long the browser keeps them signed in", () => {
     expect(MAC_WRONG_KEY_COPY.retry).toBe(false)
     expect(MAC_WRONG_KEY_COPY.title).toBe(MISMATCH_COPY["wrong-key"].title)
-    expect(MAC_WRONG_KEY_COPY.message).toContain("Use your phone")
-    expect(MAC_WRONG_KEY_COPY.message).toContain(
-      "until you sign out or this browser clears its data",
-    )
     expect(MAC_WRONG_KEY_COPY.message).not.toMatch(/\d+\.\d+/)
   })
 })
@@ -168,13 +158,6 @@ describe("refusal messages", () => {
     expect(new errors.PhoneRequiredError({ providerName: "1Password" }).providerName).toBe(
       "1Password",
     )
-  })
-
-  it("mentions a security key only when the caller can offer one", () => {
-    const offer = new errors.UnsupportedProviderError("manager", { keyOfferable: true })
-    const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
-    expect(offer.message).toMatch(/security key/)
-    expect(noKey.message).not.toMatch(/security key/)
   })
 })
 

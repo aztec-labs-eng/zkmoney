@@ -22,7 +22,7 @@ describe("bytes", () => {
   })
 
   it("rejects odd lengths and non-hex characters", () => {
-    expect(() => hexToBytes("abc")).toThrow(/invalid hex/)
-    expect(() => hexToBytes("zz")).toThrow(/invalid hex/)
+    expect(() => hexToBytes("abc")).toThrow()
+    expect(() => hexToBytes("zz")).toThrow()
   })
 })

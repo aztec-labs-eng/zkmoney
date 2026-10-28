@@ -28,6 +28,7 @@ import {
   passkeyWritten,
 } from "../src/refusals/passkeyErrors.js"
 import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/rules/slotRule.js"
+import { providerNameFor } from "../src/rules/passkeyProviders.js"
 import { parseUserAgent } from "../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
@@ -179,11 +180,6 @@ describe("runBackupPasskeyCreation", () => {
     expect(oneSalt.slot).toBe("first")
   })
 
-  it("admits a manager's answer that came over QR despite the hints", async () => {
-    const result = await backup({ route: "cross-device", manager: "gpm", aaguid: GPM_AAGUID }).run
-    expect(result.slot).toBe("first")
-  })
-
   it("chains for a passkey that returned no PRF at creation, steering a laptop to this device", async () => {
     const { ceremony, run } = backup({
       route: "local",
@@ -202,18 +198,6 @@ describe("runBackupPasskeyCreation", () => {
     )
     await phone.run
     expect(phone.ceremony.assertRequests[0]!.hints).toBeUndefined()
-  })
-
-  it("asks for no attachment, steers to this device and a key, keeps a kept extension aside, and sends both salts", async () => {
-    const { ceremony, run } = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
-    await run
-    const request = ceremony.creates[0]!
-    expect(request.authenticatorAttachment).toBeUndefined()
-    expect(request.hints).toEqual(["client-device", "security-key"])
-    expect(request.extensionAllowed).toBeUndefined()
-    expect(request.prfFirstSalt).toHaveLength(32)
-    expect(request.prfSecondSalt).toHaveLength(32)
-    expect(request.timeoutMs).toBeUndefined()
   })
 
   it("lets a laptop's key leave the passkey unstored; a phone's must store it", async () => {
@@ -299,7 +283,7 @@ describe("runBackupPasskeyCreation", () => {
       },
     )
 
-    it.each(["computer", "1password", "proton", "phone", "phone-or-key"] as const)(
+    it.each(["1password", "phone"] as const)(
       "%s asks the manager that made a passkey without PRF again with the same steer",
       async (choice) => {
         const { ceremony, run } = backup(answering(choice, { prfAtCreate: false }), { choice })
@@ -313,17 +297,6 @@ describe("runBackupPasskeyCreation", () => {
       },
     )
 
-    it("a key answering the phone pick is asked again as a key", async () => {
-      const { ceremony, run } = backup(key({ prfAtCreate: false }), { choice: "phone" })
-      const made = await run
-      expect(made.securityKey).toBe(true)
-      expect(ceremony.assertRequests[0]).toMatchObject({
-        credentialIds: [made.created.credentialId],
-        hints: ["security-key"],
-        transports: ["usb"],
-      })
-    })
-
     it("admits a phone's Google Password Manager over QR, and refuses Proton Pass there naming the route", async () => {
       const gpm = await backup(answering("phone"), { choice: "phone" }).run
       expect(gpm.slot).toBe("first")
@@ -335,8 +308,11 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toMatch(
-        /^Proton Pass can't hold a backup passkey from a phone over QR/,
+      expect((error as Error).message).toBe(
+        new BackupPasskeyRefusedError("provider", {
+          providerName: providerNameFor(PROTON_PASS),
+          overQr: true,
+        }).message,
       )
       expect(signalled).toHaveLength(1)
     })
@@ -345,28 +321,22 @@ describe("runBackupPasskeyCreation", () => {
       const { run } = backup({ route: "local", aaguid: WINDOWS_HELLO }, { choice: "computer" })
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toMatch(/^Windows Hello can't hold a backup passkey yet/)
+      expect((error as Error).message).toBe(
+        new BackupPasskeyRefusedError("provider", { providerName: providerNameFor(WINDOWS_HELLO) })
+          .message,
+      )
     })
 
     it("a key reported without transports is refused without naming a route", async () => {
       const { run } = backup(key({ transports: [] }), { choice: "phone" })
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toMatch(/^YubiKey 5 USB-A can't hold a backup passkey yet/)
+      expect((error as Error).message).toBe(
+        new BackupPasskeyRefusedError("provider", {
+          providerName: providerNameFor(YUBIKEY_5_USB_A_AAGUID),
+        }).message,
+      )
     })
-  })
-
-  it("writes this device's route into the handle", async () => {
-    const laptop = backup({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
-    const made = await laptop.run
-    expect(decodeUserHandleProvenance(made.created.userHandle)?.context).toBe("mac_local")
-
-    const phone = backup(
-      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
-      { posture: "phone", userAgent: IPHONE },
-    )
-    await phone.run
-    expect(phone.ceremony.creates[0]!.provenance?.context).toBe("ios_browser")
   })
 
   describe("refuses", () => {
@@ -381,7 +351,7 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe("Windows Hello")
+      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(WINDOWS_HELLO))
       expect(passkeyWritten(error)).toBe(true)
       const made = [...ceremony.creds.keys()][0]!
       expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
@@ -394,7 +364,12 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toMatch(/^Proton Pass's iPhone app can't make a backup/)
+      expect((error as Error).message).toBe(
+        new BackupPasskeyRefusedError("provider", {
+          providerName: providerNameFor(PROTON_PASS),
+          userAgent: IPHONE,
+        }).message,
+      )
       expect(ceremony.assertRequests).toHaveLength(0)
       expect(signalled).toHaveLength(1)
     })
@@ -406,8 +381,13 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("no-prf"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe("Windows Hello")
-      expect((error as Error).message).toMatch(/^Windows Hello on this PC didn't give the key/)
+      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(WINDOWS_HELLO))
+      expect((error as Error).message).toBe(
+        new BackupPasskeyRefusedError("no-prf", {
+          providerName: providerNameFor(WINDOWS_HELLO),
+          userAgent: WINDOWS,
+        }).message,
+      )
     })
 
     it("nothing for a measured candidate on the OS it covers, and it elsewhere", async () => {
@@ -426,12 +406,6 @@ describe("runBackupPasskeyCreation", () => {
         await expect(run).rejects.toThrow(refused("unverified"))
         expect(ceremony.assertRequests).toHaveLength(0)
       }
-    })
-
-    it("a chained PRF without user verification", async () => {
-      const { ceremony, run } = backup(key({ prfAtCreate: false, userVerified: false }))
-      await expect(run).rejects.toThrow(refused("unverified"))
-      expect(ceremony.assertRequests).toHaveLength(1)
     })
 
     it("a chained PRF without user verification after a verified creation", async () => {

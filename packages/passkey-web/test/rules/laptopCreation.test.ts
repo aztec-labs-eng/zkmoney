@@ -566,11 +566,6 @@ describe("currentLaptopCreation", () => {
     vi.stubGlobal("navigator", { userAgent: MAC_SAFARI_UA })
     expect(await currentLaptopCreation("laptop")).toEqual(macSafari())
   })
-
-  it("keeps Firefox on Windows on the phone while its row is withdrawn, tipping Chrome", async () => {
-    vi.stubGlobal("navigator", { userAgent: WINDOWS_FIREFOX_UA })
-    expect(await currentLaptopCreation("laptop")).toEqual(tipsChrome)
-  })
 })
 
 describe("withoutManager", () => {

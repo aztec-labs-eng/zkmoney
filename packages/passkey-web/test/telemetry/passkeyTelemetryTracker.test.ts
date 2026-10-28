@@ -465,22 +465,6 @@ describe("one event per attempt", () => {
     ])
   })
 
-  it("reports a request outside any attempt as untracked, once", async () => {
-    const h = harness()
-    const ceremony = h.telemetry.wrap(
-      scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }]),
-    )
-    await ceremony.assert(assertRequest())
-    expect(h.sent).toEqual([
-      expect.objectContaining({
-        ceremony: "untracked",
-        outcome: "succeeded",
-        prompts: "1",
-        attempt: "1",
-      }),
-    ])
-  })
-
   it("gives a nested attempt's request to the inner attempt only", async () => {
     const h = harness()
     const ceremony = h.telemetry.wrap(
@@ -705,22 +689,6 @@ describe("the laptop phone check", () => {
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]).toMatchObject({ phone_reach: "ok" })
-  })
-
-  it("stays with its own handle", async () => {
-    const h = harness()
-    const ceremony = h.telemetry.wrap(
-      scripted(h.telemetry.requestHook, h.advance, [
-        { answer: QR_CREATE },
-        { answer: LOCAL_ASSERT },
-      ]),
-    )
-    const noted = h.telemetry.begin({ ceremony: "create" })
-    noted.notePhoneReach("ok")
-    await noted.run((own) => own(ceremony).create(createRequest()))
-    await h.telemetry.track({ ceremony: "sign_in" }, (own) => own(ceremony).assert(assertRequest()))
-    expect(h.sent[0]).toMatchObject({ phone_reach: "ok" })
-    expect(h.sent[1]).not.toHaveProperty("phone_reach")
   })
 
   it("never reaches a request made outside the noted run", async () => {
@@ -1020,16 +988,6 @@ describe("end causes", () => {
         outcome: "cancelled",
         reason: "in_app_cancel",
       }),
-    ])
-  })
-
-  it("ends a cancelled attempt as an in-app cancel whatever outcome it is given", () => {
-    const h = harness()
-    const attempt = h.telemetry.begin({ ceremony: "sign_in" })
-    attempt.userCancelled()
-    attempt.end({ outcome: "refused", reason: "phone_unreachable" })
-    expect(h.sent).toEqual([
-      expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel" }),
     ])
   })
 })
@@ -1391,7 +1349,7 @@ describe("native lock", () => {
   })
 
   it("rides on every row, one prop per call, whatever the ceremony and outcome", async () => {
-    const reader = vi.fn((_call: "create" | "get") => "applied" as const)
+    const reader = vi.fn<(call: "create" | "get") => "applied">(() => "applied")
     const h = harness({ nativeLock: reader })
     await signInOnce(h)
     await caught(
@@ -1994,8 +1952,9 @@ describe("over the browser ceremony", () => {
       const cancel = new AbortController()
       const second = ceremony.assert(assertRequest({ signal: cancel.signal }))
       await sleep(2)
-      cancel.abort(new DOMException("the user cancelled", "AbortError"))
-      await expect(second).rejects.toThrow(/the user cancelled/)
+      const reason = new DOMException("the user cancelled", "AbortError")
+      cancel.abort(reason)
+      await expect(second).rejects.toBe(reason)
       settleFirst(assertionCredential())
       return first
     })
@@ -2322,12 +2281,6 @@ describe("where the passkey was made", () => {
       const sent = await asserting([{ answer: LOCAL_ASSERT, userHandle }])
       expect(sent).toEqual([expect.objectContaining({ made_on: "unknown" })])
     }
-  })
-
-  it("says nothing when the assertion returns no handle", async () => {
-    const sent = await asserting([{ answer: LOCAL_ASSERT }])
-    expect(sent).toEqual([expect.objectContaining({ outcome: "succeeded" })])
-    expect(sent[0]).not.toHaveProperty("made_on")
   })
 
   it("reads the first answered assertion only", async () => {

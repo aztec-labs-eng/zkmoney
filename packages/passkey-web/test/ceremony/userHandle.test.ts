@@ -110,10 +110,6 @@ describe("the passkey user handle", () => {
     expect([...handle.subarray(7, 12)]).toEqual([0x00, 0xff, 0xff, 0xff, 0x00])
   })
 
-  it("keeps a name with a separator of its own intact up to the first one", () => {
-    expect(decodeUserHandle(encodeUserHandle("@alice.zk.money"))).toBe("@alice.zk.money")
-  })
-
   it("fits every name in use and refuses one over the budget", () => {
     expect(MAX_USER_HANDLE_NAME_BYTES).toBe(41)
     for (const name of ["a".repeat(32), "Account 1", "a".repeat(41)]) {

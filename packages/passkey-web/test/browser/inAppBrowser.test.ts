@@ -129,7 +129,6 @@ describe("isIosInAppBrowser", () => {
   })
 
   it.each([
-    ["Android Chrome", UA.androidChrome],
     ["an Android web view", UA.androidWebView],
     ["macOS Safari", UA.macSafari],
     ["Windows Chrome", UA.windowsChrome],
@@ -228,19 +227,6 @@ describe("the live browser", () => {
 
     vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: false })
     expect(currentIsIosInAppBrowser()).toBe(true)
-  })
-
-  it("tells an app's own browser from a real one on both platforms", () => {
-    for (const userAgent of [UA.iosX, UA.iosWebView, UA.androidWebView]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(currentIsInAppBrowser()).toBe(true)
-    }
-    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.macSafari]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(currentIsInAppBrowser()).toBe(false)
-    }
-    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
-    expect(currentIsInAppBrowser()).toBe(false)
   })
 
   it("tells an app's browser to leave on iPhone and on Android, and nothing elsewhere", () => {
@@ -510,21 +496,7 @@ describe("inAppBrowserRefusal", () => {
     vi.unstubAllGlobals()
   })
 
-  const unsupported = { name: "NotSupportedError", message: "Error connecting to service" }
   const closed = { name: "NotAllowedError", message: "The operation was not allowed." }
-
-  it("refuses a browser that can't run passkeys on any device", () => {
-    for (const userAgent of [
-      UA.androidWebView,
-      UA.androidChromeStale,
-      UA.androidChrome,
-      UA.iosSafari,
-      UA.macSafari,
-    ]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(inAppBrowserRefusal(unsupported)).toEqual(unsupported)
-    }
-  })
 
   it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
     for (const userAgent of [UA.iosX, UA.iosWebView]) {

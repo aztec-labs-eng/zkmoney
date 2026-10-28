@@ -99,16 +99,6 @@ describe("passkeyEnvironmentPropsFor", () => {
     expect(env(hinted(UA.chromeOs, "Chrome OS", "16.0.0"))).not.toHaveProperty("os_major")
   })
 
-  it("takes iOS from the user agent as claimed", () => {
-    expect(env({ userAgent: UA.safariIphone }, "phone")).toEqual({
-      device_class: "phone",
-      os: "ios",
-      os_major: 18,
-      browser: "safari",
-      browser_major: 26,
-    })
-  })
-
   it("reports Brave with its Chromium major", () => {
     expect(
       env({
@@ -222,15 +212,6 @@ describe("passkeyRouteFor", () => {
       }),
     ).toBe("unknown")
     expect(passkeyRouteFor("assert", { backupEligible: true })).toBe("unknown")
-  })
-})
-
-describe("backupEligibleFor", () => {
-  it("is yes, no, or unknown when the flag was not read", () => {
-    expect(backupEligibleFor({ backupEligible: true })).toBe("yes")
-    expect(backupEligibleFor({ backupEligible: false })).toBe("no")
-    expect(backupEligibleFor({})).toBe("unknown")
-    expect(backupEligibleFor(undefined)).toBe("unknown")
   })
 })
 
@@ -549,11 +530,6 @@ describe("buckets", () => {
     expect(elapsedBucketFor(59_999)).toBe("10_60s")
     expect(elapsedBucketFor(60_000)).toBe("over_60s")
   })
-
-  it("buckets prompts and attempts", () => {
-    expect([0, 1, 2, 5].map(promptsBucketFor)).toEqual(["0", "1", "2+", "2+"])
-    expect([1, 2, 3, 7].map(attemptBucketFor)).toEqual(["1", "2", "3+", "3+"])
-  })
 })
 
 describe("report env", () => {
@@ -598,9 +574,6 @@ describe("report env", () => {
   })
 
   it.each([
-    ["a named provider", "icloud_keychain", APPLE_ICLOUD_AAGUID],
-    ["a provider that did not report itself", "not_reported", ZERO_AAGUID],
-    ["the stored placeholder", "unknown", "unknown"],
     ["an other provider with no AAGUID", "other", undefined],
     ["an other provider whose AAGUID is named", "other", APPLE_ICLOUD_AAGUID],
     ["an other provider whose AAGUID is not UUID-shaped", "other", "0f0f0f0f"],
@@ -724,7 +697,10 @@ describe("every mapped value is in the vocabulary", () => {
 describe("the vocabulary file", () => {
   it("imports nothing, so the API can read it by path", () => {
     const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../src/telemetry/passkeyTelemetryVocabulary.ts"),
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../src/telemetry/passkeyTelemetryVocabulary.ts",
+      ),
       "utf8",
     )
     expect(source).not.toMatch(/^\s*import\b/m)

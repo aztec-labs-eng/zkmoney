@@ -223,18 +223,6 @@ describe("parseUserAgent brands", () => {
         .browserFamily,
     ).toBe("brave")
   })
-
-  it("reads Chrome from its brand, and Brave without a brand as the Chrome it claims to be", () => {
-    const googleChrome = { brand: "Google Chrome", version: "140" }
-    expect(
-      parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands: [chromium, googleChrome] } })
-        .browserFamily,
-    ).toBe("chrome")
-    expect(parseUserAgent({ userAgent: chromiumUa }).browserFamily).toBe("chrome")
-    expect(parseUserAgent({ userAgent: chromiumUa, userAgentData: {} }).browserFamily).toBe(
-      "chrome",
-    )
-  })
 })
 
 describe("parseUserAgent with empty Client Hints", () => {

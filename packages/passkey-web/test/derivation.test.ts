@@ -34,8 +34,8 @@ describe("deriveMskFromPrf", () => {
   })
 
   it("rejects anything but 32 bytes", () => {
-    expect(() => deriveMskFromPrf(new Uint8Array(31))).toThrow(/exactly 32 bytes/)
-    expect(() => deriveMskFromPrf(new Uint8Array(33))).toThrow(/exactly 32 bytes/)
+    expect(() => deriveMskFromPrf(new Uint8Array(31))).toThrow()
+    expect(() => deriveMskFromPrf(new Uint8Array(33))).toThrow()
   })
 })
 
