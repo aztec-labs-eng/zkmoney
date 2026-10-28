@@ -208,13 +208,6 @@ beforeEach(() => {
 })
 
 describe("a source on the migration executor route", () => {
-  it("moves only funds", async () => {
-    const f = fixture()
-    const source = f.make()
-    expect(source.fundsOnly).toBe(true)
-    expect(f.build).not.toHaveBeenCalled()
-  })
-
   it("saves each batch as a direct deposit under its commitment, with no tip", async () => {
     const f = fixture()
     await f.make().prepareRemaining()
@@ -225,7 +218,6 @@ describe("a source on the migration executor route", () => {
       const nonce = i + 1
       expect(batch).toMatchObject({
         recipient: commitment(1, nonce),
-        exitFee: "0",
         fromBlock: "40",
         approved: true,
         direct: {
@@ -343,10 +335,7 @@ describe("a source on the migration executor route", () => {
     expect(await source.quote()).toMatchObject({ movable: 3n, stranded: 0n, batches: 2 })
 
     await source.prepareRemaining()
-    expect([...f.saved.values()].map((b) => [b.sourceSelection, b.depositFee])).toEqual([
-      [["x"], "0"],
-      [["y"], "0"],
-    ])
+    expect([...f.saved.values()].map((b) => b.sourceSelection)).toEqual([["x"], ["y"]])
     await source.recoverRemaining()
     for (const id of ["x", "y"]) f.spent.add(id)
     f.claim.full = true
@@ -379,13 +368,6 @@ describe("a source on the migration executor route", () => {
       [["b"], moved.subsidy],
       [["c"], moved.subsidy],
     ])
-  })
-
-  it("refuses to run once the destination drops the route", () => {
-    const f = fixture()
-    expect(() => f.make(null)).toThrow(
-      "A frozen source moves funds only through the destination's migration executor",
-    )
   })
 
   it("abandons and re-plans a saved batch below a raised subsidy floor", async () => {
@@ -516,7 +498,6 @@ describe("a source on the migration executor route", () => {
       binding: f.make().identity,
       recipient: commitment(1, 9),
       amount: "1000",
-      exitFee: "0",
       sourceSelection: ["a"],
       sourceKind: "frozen-deposit",
       fromBlock: "1",

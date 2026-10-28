@@ -53,10 +53,6 @@ export interface MigrationFundingBatch {
   /** The deposit address the refund pays. On a `direct` batch, its `recipientCommitment`. */
   recipient: string
   amount: string
-  /** What the source withholds before the recipient: 0, since a frozen batch pays no tip and no fee. */
-  exitFee: string
-  /** What its deposit pays on the destination, so activity can show what lands. */
-  depositFee?: string
   fromBlock: string
   /** When it was planned, and when its carrier was sent: activity orders by them. */
   createdAt?: number

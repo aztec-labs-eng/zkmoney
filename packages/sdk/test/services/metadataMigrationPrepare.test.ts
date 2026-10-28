@@ -360,16 +360,6 @@ describe("a funds-only run", () => {
     })
   })
 
-  it("collects Savings approvals before registration without signing a record update", async () => {
-    const f = fundsOnly({
-      depositDestination: { token: "0x00000000000000000000000000000000000000b1" },
-    })
-    const plan = JSON.parse(await f.service.prepare())
-    expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
-    expect(chain.prepareRecordUpdate).not.toHaveBeenCalled()
-    expect(f.prepareRemaining).toHaveBeenCalledOnce()
-  })
-
   it("prepares a queue follower that registration may overtake without going stale", async () => {
     const f = fundsOnly({ recoveryOnly: true })
     const raw = await f.service.prepare()

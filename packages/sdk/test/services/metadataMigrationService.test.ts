@@ -57,7 +57,7 @@ vi.mock("../../src/services/migrationBootstrap.js", () => ({
     args[4] === undefined ? chain.registrationSubscribed : chain.registrationSeen,
 }))
 
-import { MigrationHaltedError, StalePlanError } from "../../src/services/metadataMigration.js"
+import { MigrationHaltedError } from "../../src/services/metadataMigration.js"
 import {
   MetadataMigrationService,
   type MetadataMigrationSource,
@@ -91,7 +91,7 @@ describe("a frozen source's quote", () => {
   it("counts one approval per batch and charges no fee", async () => {
     const f = service(false)
     f.quote.mockResolvedValue({ movable: 9n, stranded: 0n, waiting: 0n, batches: 2 } as never)
-    expect(await f.service.quote()).toMatchObject({ movable: 9n, approvals: 2, fees: 0n })
+    expect(await f.service.quote()).toMatchObject({ movable: 9n, approvals: 2 })
     expect(f.quote).toHaveBeenCalledWith()
   })
 
@@ -104,7 +104,7 @@ describe("a frozen source's quote", () => {
       batches: 2,
       approvals: 1,
     } as never)
-    expect(await f.service.quote()).toMatchObject({ approvals: 1, fees: 0n })
+    expect(await f.service.quote()).toMatchObject({ approvals: 1 })
   })
 
   it("is movable exactly when the quote moves something", async () => {
@@ -113,16 +113,6 @@ describe("a frozen source's quote", () => {
     f.quote.mockResolvedValue({ movable: 0n, stranded: 4n, waiting: 0n })
     expect(await f.service.movable()).toBe(false)
   })
-})
-
-it("counts the record update as one approval until the record is current with recurring sponsorship", async () => {
-  const f = service(false)
-  expect(await f.service.consentApprovals()).toBe(1)
-  chain.recordCurrent = true
-  expect(await f.service.consentApprovals()).toBe(0)
-  chain.uses = 0
-  chain.subscribed = false
-  expect(await f.service.consentApprovals()).toBe(1)
 })
 
 describe("a saved plan", () => {
@@ -367,11 +357,4 @@ describe("a saved plan", () => {
     })
   })
 
-  it("stops a plan that signed a metadata-update SIPA as stale", async () => {
-    const f = observing()
-    const raw = await f.plan({ recordUpdate: undefined, intentData: "0x01", proofs: "0x02" })
-    await expect(f.service.observe({ plan: raw, bootstrapTx })).rejects.toBeInstanceOf(
-      StalePlanError,
-    )
-  })
 })

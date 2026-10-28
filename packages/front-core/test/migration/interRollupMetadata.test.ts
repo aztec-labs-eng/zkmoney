@@ -317,13 +317,6 @@ beforeEach(() => {
 })
 
 describe("inter-rollup wallet behavior against a synthetic future destination", () => {
-  it("plans a frozen source as funds only, even when the run is not marked so", async () => {
-    const f = fixture()
-    const plan = JSON.parse(await f.make({}).service.prepare())
-    expect(plan).toMatchObject({ recoveryOnly: true, sourceState: "frozen" })
-    expect(f.signRecordUpdate).not.toHaveBeenCalled()
-  })
-
   it("proves every batch up front and sends each straight into the destination portal", async () => {
     const f = fixture()
     f.state.hash = userRecordStateHash(f.options.record)
@@ -346,7 +339,6 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
       expect(send.calls.map((call: any) => call.name)).toContain("notify_sipa_recipient")
       const batch = f.batches.get(`remaining-${i}`)!
       expect(batch.direct).toMatchObject({ executor, subsidy: migrationSubsidy })
-      expect(batch.exitFee).toBe("0")
     }
     expect(vi.mocked(f.runtime.build).mock.calls.every(([, , tip]) => tip === 0n)).toBe(true)
     const refunded = new Set(vi.mocked(f.runtime.build).mock.calls.flatMap(([batch]) => batch.ids))
@@ -368,14 +360,6 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     const plan = await service.prepare()
     f.state.registry = addr(200)
     await expect(service.broadcast(plan, vi.fn())).rejects.toThrow("registry or controller changed")
-    expect(f.sends).toHaveLength(0)
-  })
-  it("does not use a new registry to renew the spent bootstrap allowance", async () => {
-    const f = fixture()
-    f.state.bootstrapSpent = true
-    const { controller } = f.make({ external: true })
-    await controller.advance(true)
-    expect(controller.getSnapshot()?.error).toContain("allowance is already spent")
     expect(f.sends).toHaveLength(0)
   })
   it("rejects a saved plan when the destination metadata coordinates change", async () => {

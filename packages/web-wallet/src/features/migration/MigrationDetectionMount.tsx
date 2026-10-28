@@ -1082,8 +1082,8 @@ export function MigrationDetectionMount() {
   const queuesUpdateOnly = metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
   const singleSummary: MetadataMigrationSummary | undefined =
-    sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
-      ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }
+    sourceQuote && sourceQuote.approvals !== undefined
+      ? { approvals: sourceQuote.approvals }
       : undefined
   // The registration run has no quote: it asks the record update's approval and moves nothing. A
   // resumed one shows what its start was quoted.
@@ -1101,13 +1101,8 @@ export function MigrationDetectionMount() {
   const quotedSummary =
     (upgradeSources.length > 1 || registers) &&
     registrationApprovals !== undefined &&
-    queueQuotes.every(
-      (entry) => entry?.quote?.approvals !== undefined && entry.quote.fees !== undefined,
-    )
+    queueQuotes.every((entry) => entry?.quote?.approvals !== undefined)
       ? {
-          fees: queueQuotes
-            .reduce((total, entry) => total + valueOf(entry!.r, entry!.quote!.fees!), 0n)
-            .toString(),
           approvals: queueQuotes.reduce(
             (total, entry) => total + entry!.quote!.approvals!,
             registrationApprovals,
@@ -1118,13 +1113,13 @@ export function MigrationDetectionMount() {
     upgradeSources.length === 1 && resumeSource && metadataRecord
       ? metadataRecord.summary
       : quotedSummary
-  // Each account holds what will land, less its fees, dust and deposits waiting on the old network.
+  // Each account holds what will land, less its dust and deposits waiting on the old network.
   const lost = { main: 0n, savings: 0n }
   for (const r of residuals) {
     const q = quoteOf(r)
     if (q) {
       const account = destinationOf(r.tuple) === current ? "main" : "savings"
-      lost[account] += valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting)
+      lost[account] += valueOf(r, q.stranded + q.waiting)
     }
   }
   const landing =
@@ -1420,10 +1415,10 @@ export function MigrationDetectionMount() {
       controller: session.controller,
       summary: registration
         ? registers && registrationApprovals !== undefined
-          ? { fees: "0", approvals: registrationApprovals }
+          ? { approvals: registrationApprovals }
           : undefined
-        : quote?.fees !== undefined && quote.approvals !== undefined
-        ? { fees: valueOf(residual!, quote.fees).toString(), approvals: quote.approvals }
+        : quote?.approvals !== undefined
+        ? { approvals: quote.approvals }
         : undefined,
     }
   }
@@ -1721,8 +1716,8 @@ export function MigrationDetectionMount() {
     main: held?.main ?? heldMain,
     savings: held?.savings ?? heldSavings ?? savings.position?.value,
   }
-  // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
-  // leaves them out. A deposit or Savings source it cannot value leaves it loading.
+  // Before the quotes, the probe's figure, without deposits still waiting, as `lost` leaves them
+  // out. A deposit or Savings source it cannot value leaves it loading.
   const counted = residuals.filter((r) => !liveSource(r) && !r.awaitingFeature && holdsFunds(r))
   const probeBalance =
     probed &&

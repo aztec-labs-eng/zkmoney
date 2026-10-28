@@ -168,7 +168,6 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await waitForNode(DESTINATION_NODE, 300_000)
     stamp("destination rollup up")
     run("roll-portal", "pnpm oxide:sandbox:roll-portal", {
-      OXIDE_SANDBOX_METADATA_MIGRATION: "1",
       AZTEC_NODE_URL: DESTINATION_NODE,
       AZTEC_NODE_ADMIN_URL: DESTINATION_ADMIN,
     })
