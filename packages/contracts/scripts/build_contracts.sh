@@ -327,8 +327,6 @@ finish_contract() {
 }
 
 CODEGEN_LOGS=$(mktemp -d)
-# A failed build first waits for the contracts still finishing, so none writes into the next run.
-trap 'wait; rm -rf "$CODEGEN_LOGS"' EXIT
 CODEGEN_PIDS=()
 CODEGEN_REAPED=0
 CODEGEN_FAILED=0
@@ -336,6 +334,17 @@ reap_codegen() {
   wait "${CODEGEN_PIDS[$CODEGEN_REAPED]}" || CODEGEN_FAILED=1
   CODEGEN_REAPED=$((CODEGEN_REAPED + 1))
 }
+# Prints the background contracts' logs not yet printed, in build order.
+replay_codegen_logs() {
+  local i
+  for i in "${!CODEGEN_PIDS[@]}"; do
+    [[ -f "$CODEGEN_LOGS/$i.log" ]] || continue
+    cat "$CODEGEN_LOGS/$i.log"
+    rm "$CODEGEN_LOGS/$i.log"
+  done
+}
+# A failed build first waits for the contracts still finishing, so none writes into the next run.
+trap 'wait; replay_codegen_logs; rm -rf "$CODEGEN_LOGS"' EXIT
 
 for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
   PKG_TYPE=$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")
@@ -439,7 +448,7 @@ done
 
 # The background contracts' output in build order. A failed copy fails the build, as it does inline.
 while ((CODEGEN_REAPED < ${#CODEGEN_PIDS[@]})); do reap_codegen; done
-for i in "${!CODEGEN_PIDS[@]}"; do cat "$CODEGEN_LOGS/$i.log"; done
+replay_codegen_logs
 if [[ "$CODEGEN_FAILED" == "1" ]]; then
   echo "ERROR: finishing a contract failed (see above)"
   exit 1

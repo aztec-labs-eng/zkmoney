@@ -70,7 +70,8 @@ describe("build_contracts.sh", () => {
     write(
       "packages/sdk/scripts/generate-vk.mjs",
       'import { appendFileSync } from "node:fs"\n' +
-        'appendFileSync(process.env.LOG, ["generate-vk", ...process.argv.slice(2)].join(" ") + "\\n")\n',
+        'appendFileSync(process.env.LOG, ["generate-vk", ...process.argv.slice(2)].join(" ") + "\\n")\n' +
+        "if (process.env.FAIL_VK) process.exit(1)\n",
     )
     // `aztec compile` writes an artifact; with BLOCK_COPY, codegen puts a file where its copy goes.
     const stubs = {
@@ -138,6 +139,13 @@ describe("build_contracts.sh", () => {
     const output = result.stdout + result.stderr
     expect(output).toContain(`${artifacts()}/target/app`)
     expect(output).toContain(message)
+  })
+
+  it("prints a background contract's log when a later package fails", () => {
+    const result = build({ CODEGEN_JOBS: "4", FAIL_VK: "1" })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain("golden_ticket VK generation failed")
+    expect(result.stdout).toContain("Running codegen for: packages/contracts/contracts/app")
   })
 
   it("refuses a CODEGEN_JOBS that is not a positive integer before compiling", () => {
