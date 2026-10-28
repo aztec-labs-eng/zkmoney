@@ -74,6 +74,8 @@ The human-readable output is useful locally. The JSON form is the stable hand-of
 - `capabilities`: environment-backed suites selected from affected package owners;
 - `requirements`: heavyweight prerequisites such as the Oxide build boundary and compiled contract artifacts.
 
+The executor reads only `version` and `tasks`. CI passes those two fields as `CI_PLAN_VERSION` and `CI_PLAN_TASKS`, not the whole plan: a plan's file lists grow with the diff and can pass Linux's 128 KB limit on one env string. Locally, pass the whole plan with `pnpm ci:run-plan --plan <path>`.
+
 Repository invariants run on every CI run that passes the existing draft guard, including documentation-only changes. They build core for the manifest-factory and publication checks' parser CLI. They are unconditional workflow work, not a planner capability. Files without a package owner or explicit external mapping add no package tasks or environment capabilities. There is no global-input category, repository-only allowlist, or unknown-input fallback to the complete graph. Root manifests, lockfiles, scripts, configuration and `.github/` changes therefore do not widen package or environment selection, alone or alongside a package change; CODEOWNERS review protects `.github/`.
 
 A small number of sources outside package directories retain explicit ownership: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also selects the Terraform target. These are explicit exceptions to ordinary directory ownership; pnpm derives their consumers from declared dependencies.
