@@ -33,6 +33,8 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.attribution",
   // An invite link's code, until the signup it brought names its inviter.
   "webwallet.inbound-invite",
+  // The Home survey, once answered or dismissed.
+  "webwallet.survey-2026-11",
 ])
 
 /** Families older builds kept wallet state under, at the top level and in partitions. */
