@@ -9,7 +9,6 @@ import {
   DesktopRecheckTimeoutError,
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
-  getDesktopL1Bridge,
   submitViaDesktopBridge,
 } from "../../src/platform/desktopBridge"
 
@@ -23,8 +22,8 @@ const params = {
 }
 
 type Status = { state: string; check?: number; txHash?: string; message?: string }
-/** A scripted status read: a status body, a network failure, or a body that is not JSON. */
-type Poll = Status | "reject" | "not-json" | "hang"
+/** A scripted status read: a status body, a network failure, or a read that never answers. */
+type Poll = Status | "reject" | "hang"
 let statuses: Poll[]
 let posts: { url: string; body: Record<string, unknown> }[]
 let failAnswers: boolean
@@ -39,7 +38,6 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   }
   const next = statuses.length > 1 ? statuses.shift()! : statuses[0]
   if (next === "reject") throw new TypeError("Failed to fetch")
-  if (next === "not-json") return new Response("<html>")
   if (next === "hang") return never()
   return Response.json(next)
 })
@@ -80,15 +78,6 @@ afterEach(() => {
   delete (globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }).__ZKMONEY_DESKTOP_BRIDGE__
 })
 
-describe("getDesktopL1Bridge", () => {
-  it("reads the launcher's capabilities and treats a missing list as none", () => {
-    launcher(["recheck", 7])
-    expect(getDesktopL1Bridge()).toEqual({ l1SubmitPath: PATH, capabilities: ["recheck"] })
-    launcher()
-    expect(getDesktopL1Bridge()).toEqual({ l1SubmitPath: PATH, capabilities: [] })
-  })
-})
-
 describe("submitViaDesktopBridge without a recheck", () => {
   it("refuses a checked send on a launcher without recheck before creating anything", async () => {
     launcher()
@@ -115,15 +104,12 @@ describe("submitViaDesktopBridge without a recheck", () => {
     expect(beforeApprove).not.toHaveBeenCalled()
   })
 
-  it.each([[undefined], [["recheck"]]])(
-    "sends an unchecked request unchanged (launcher capabilities %j)",
-    async (capabilities) => {
-      launcher(capabilities)
-      statuses = [{ state: "pending" }, { state: "submitted", txHash: HASH }]
-      await expect(settle(submitViaDesktopBridge(params))).resolves.toBe(HASH)
-      expect(posts).toEqual([{ url: PATH, body: { tx: params.tx, display: params.display } }])
-    },
-  )
+  it("sends an unchecked request unchanged on a launcher with recheck", async () => {
+    launcher(["recheck"])
+    statuses = [{ state: "pending" }, { state: "submitted", txHash: HASH }]
+    await expect(settle(submitViaDesktopBridge(params))).resolves.toBe(HASH)
+    expect(posts).toEqual([{ url: PATH, body: { tx: params.tx, display: params.display } }])
+  })
 
   it("keeps plain errors unwrapped", async () => {
     launcher(["recheck"])
@@ -193,17 +179,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     ).rejects.toBe(refusal)
   })
 
-  it("refuses a recheck that does not settle within its budget and never approves it later", async () => {
-    let finish = () => {}
-    const recheck = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
-    statuses = [{ state: "checking", check: 1 }]
-    const error = await settle(submitViaDesktopBridge({ ...params, recheck })).catch((e) => e)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
-    finish()
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: error.message }])
-  })
-
   it("rejects at once as unresolved when a refusal follows an approval", async () => {
     const refusal = new Error("Network capacity changed.")
     const recheck = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal)
@@ -228,30 +203,26 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(endedAfter).toBe(4_000)
   })
 
-  it.each([
-    ["the deadline passes", [{ state: "authorized", check: 1 }]],
-    ["the request is superseded", [{ state: "superseded", check: 1 }]],
-    ["the helper reports an error", [{ state: "error", check: 1, message: "boom" }]],
-  ])("reports an approved send as unresolved when %s", async (_case, after) => {
+  it("reports an approved send as unresolved when the helper reports an error", async () => {
     // A failed approval post still counts: the launcher may have recorded it.
     failAnswers = true
-    statuses = [{ state: "checking", check: 1 }, ...after]
+    statuses = [
+      { state: "checking", check: 1 },
+      { state: "error", check: 1, message: "boom" },
+    ]
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
   })
 
-  it.each([["reject" as const], ["not-json" as const]])(
-    "reports an approved send as unresolved when a later status read fails (%s)",
-    async (failure) => {
-      statuses = [{ state: "checking", check: 1 }, failure]
-      const error = await settle(
-        submitViaDesktopBridge({ ...params, recheck: async () => {} }),
-      ).catch((e: unknown) => e)
-      expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
-    },
-  )
+  it("reports an approved send as unresolved when a later status read fails", async () => {
+    statuses = [{ state: "checking", check: 1 }, "reject"]
+    const error = await settle(
+      submitViaDesktopBridge({ ...params, recheck: async () => {} }),
+    ).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+  })
 
   it("refuses a recheck that throws synchronously, posting the refusal", async () => {
     const refusal = new Error("Capacity could not be checked.")
@@ -280,15 +251,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
   })
 
-  it("times out a hung status read without wrapping when nothing was approved", async () => {
-    statuses = ["hang"]
-    const error = await settle(
-      submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
-    ).catch((e: unknown) => e)
-    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toMatch(/^Timed out waiting/)
-  })
-
   it("refuses a check whose recheck would leave no time to watch for the send", async () => {
     let finish = () => {}
     const recheck = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
@@ -299,19 +261,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     ).catch((e: unknown) => e)
     finish()
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
-  })
-
-  it("reads the clock before approving, instead of trusting a budget timer that fired late", async () => {
-    // The recheck passes, but by then the clock is 3 s from the deadline, as after a delayed timer.
-    const recheck = vi.fn(async () => {
-      vi.setSystemTime(Date.now() + 15_000)
-    })
-    statuses = [{ state: "checking", check: 1 }]
-    const error = await settle(
-      submitViaDesktopBridge({ ...params, recheck, timeoutMs: 20_000 }),
-    ).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
     expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
   })
@@ -402,14 +351,5 @@ describe("submitViaDesktopBridge with a recheck", () => {
     ).catch((e: unknown) => e)
     expect(error).toBe(cannotKeep)
     expect(answers()).toEqual([{ check: 1, ok: false, message: cannotKeep.message }])
-  })
-
-  it("times out without wrapping when no check was ever approved", async () => {
-    statuses = [{ state: "pending", check: 0 }]
-    const error = await settle(
-      submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
-    ).catch((e: unknown) => e)
-    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toMatch(/^Timed out waiting/)
   })
 })

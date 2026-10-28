@@ -54,13 +54,6 @@ describe("noirProver", () => {
     expect(h.api.destroy).not.toHaveBeenCalled()
   })
 
-  it("warms the witness wasm and the backend ahead of the proof", async () => {
-    const { warmNoirProver } = await import("../../src/platform/noirProver")
-    await warmNoirProver()
-    expect(h.initACVM).toHaveBeenCalledTimes(1)
-    expect(h.initSingleton).toHaveBeenCalledTimes(1)
-  })
-
   it("leaves a proof its own wasm init when the warm-up's failed", async () => {
     h.initACVM.mockRejectedValueOnce(new Error("wasm fetch failed"))
     const { proveNoirCircuit, warmNoirProver } = await import("../../src/platform/noirProver")

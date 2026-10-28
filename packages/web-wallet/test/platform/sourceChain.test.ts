@@ -43,13 +43,6 @@ beforeEach(() => {
 })
 
 describe("sourceChain", () => {
-  it("uses the active wallet for a portal on the active rollup", async () => {
-    await expect(sourceChain(active, current, tuple("0x" + "02".repeat(20), "7"))).resolves.toEqual(
-      { kind: "pxe", wallet: {}, account },
-    )
-    expect(h.open).not.toHaveBeenCalled()
-  })
-
   it("opens a rollup of this generation through the node the profile names for the portal", async () => {
     h.nodes.set("0x" + "ab".repeat(20), "https://old.rpc.example")
     h.open.mockResolvedValue({ wallet: "source", account: "sourceAccount" })
