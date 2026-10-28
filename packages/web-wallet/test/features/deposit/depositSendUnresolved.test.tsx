@@ -29,7 +29,6 @@ const feed = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useCachedRecords: () => ({ records: feed.records }),
 }))
@@ -43,7 +42,9 @@ const gateway = {
       : new Promise<never>(() => {})
   }),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 const loadDepositDisplayFacts = vi.hoisted(() =>
   vi.fn(async () => ({
     fee: "0.25",
@@ -60,7 +61,9 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/deposit/depositTarget").DepositTarget | undefined,
+  target: undefined as
+    | import("../../../src/features/deposit/depositTarget").DepositTarget
+    | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -215,8 +218,9 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
@@ -437,7 +441,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
       throw Object.assign(new Error("disk full"), { name: "SQLiteError" })
     }
     await click("approve")
-    const { UnresolvedSendStorageError } = await import("../../../src/features/deposit/unresolvedSend")
+    const { UnresolvedSendStorageError } = await import(
+      "../../../src/features/deposit/unresolvedSend"
+    )
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
     dbs.onApply = undefined

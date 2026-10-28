@@ -9,8 +9,9 @@ import { trackWithdrawalSubmission } from "../../src/core/services/bridge/Withdr
 const hash = `0x${"11".repeat(32)}` as const
 let store: Withdrawals
 beforeEach(async () => {
-  store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+  store = createWithdrawals({ db: openDatabase(memoryBackend()) })
   await store.create({
+    networkId: "0xnet",
     localId: "test",
     recipient: `0x${"22".repeat(20)}`,
     recipientProvenance: "saved-recipient",

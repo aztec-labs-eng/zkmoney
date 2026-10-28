@@ -4,7 +4,7 @@
  * earlier page left unfinished.
  */
 import { useEffect } from "react"
-import { useAfter, useAztecContext, type After } from "@obsidion/front-core"
+import { useAfter, type After, useResource } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../platform/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
@@ -15,7 +15,7 @@ import { rotationExecutor } from "./rotationBroadcastExecutor"
 
 const AFTER: After = { firstBalance: true }
 export function BroadcastsMount(): null {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
   const ready = useAfter(useSession().milestones, AFTER)
   useEffect(() => {

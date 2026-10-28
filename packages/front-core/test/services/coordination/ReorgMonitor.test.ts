@@ -3,7 +3,6 @@ import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { AccountStorage } from "../../../src/core/storages/AccountStorage"
 import { NetworkStorage } from "../../../src/core/storages/NetworkStorage"
-import { getActiveNetworkId } from "../../../src/core/activeNetworkId"
 import { createActivity, type Activity } from "../../../src/engine/activity"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
@@ -33,6 +32,7 @@ vi.mock("@aztec-labs/aztec.js/node", async (importOriginal) => {
 const TX = "0x" + "ab".repeat(32)
 const TX2 = "0x" + "cd".repeat(32)
 const TX3 = "0x" + "ef".repeat(32)
+const NET = "net-A"
 /** The monitor's settle window for a withdrawal burn that reads dropped. */
 const BURN_SETTLE_MS = 5 * 60_000
 
@@ -96,7 +96,7 @@ async function seedRow(
     to: "0xr",
     blockNumber: opts.blockNumber,
     blockHash: opts.blockHash,
-    networkId: opts.networkId,
+    networkId: opts.networkId ?? NET,
     ...(status === "pending"
       ? {}
       : {
@@ -118,7 +118,7 @@ function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
   AccountStorage.get(adapter)
-  activity = createActivity({ db: openDatabase(memoryBackend()), networkId: getActiveNetworkId })
+  activity = createActivity({ db: openDatabase(memoryBackend()) })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: ReorgMonitorDeps = {
@@ -163,6 +163,7 @@ describe("ReorgMonitor.runPass", () => {
         token: sampleToken(),
         timestamp: Date.now(),
         blockNumber: 42,
+        networkId: NET,
       }),
     )
     chain.script(TX, { status: "dropped" })
@@ -253,6 +254,7 @@ describe("ReorgMonitor.runPass", () => {
     const { chain, deps } = setup()
     await activity.insertPending({
       id: TX,
+      networkId: NET,
       action: "faucet",
       token: sampleToken(),
       amountAtomic: 0n,
@@ -262,6 +264,7 @@ describe("ReorgMonitor.runPass", () => {
     })
     await activity.insertPending({
       id: TX2,
+      networkId: NET,
       amountAtomic: 0n,
       timestamp: Date.now(),
       status: "success",
@@ -290,6 +293,7 @@ describe("ReorgMonitor.runPass", () => {
     ] as const) {
       await activity.insertPending({
         id,
+        networkId: NET,
         action: "send",
         token: sampleToken(),
         amountAtomic: 0n,
@@ -570,12 +574,10 @@ describe("ReorgMonitor.runPass", () => {
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
     const { chain, outcomes, deps } = setup()
     const adapter = new InMemoryStorageAdapter()
-    const withdrawals = createWithdrawals({
-      db: openDatabase(memoryBackend()),
-      networkId: () => undefined,
-    })
+    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
     await withdrawals.create({
       localId: "wdraw_1",
+      networkId: NET,
       recipient: "0x" + "11".repeat(20),
       recipientProvenance: "saved-recipient",
       amount: "1",
@@ -600,6 +602,7 @@ describe("ReorgMonitor.runPass", () => {
         recipientHash: "0x2",
         recoveryAddress: "0x3",
         l1ChainId: 1,
+        networkId: NET,
         amount: "1",
         tokenSymbol: "DAI",
         startTime: 1,
@@ -662,10 +665,7 @@ describe("ReorgMonitor withdrawal burns", () => {
   /** One mined withdrawal and a monitor over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
-    const withdrawals = createWithdrawals({
-      db: openDatabase(memoryBackend()),
-      networkId: () => undefined,
-    })
+    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
     await withdrawals.create({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
@@ -674,7 +674,7 @@ describe("ReorgMonitor withdrawal burns", () => {
       tokenSymbol: "DAI",
       phase: "submitting",
       startTime: 1,
-      networkId: opts.networkId,
+      networkId: opts.networkId ?? NET,
     } as Parameters<typeof withdrawals.create>[0])
     await withdrawals.apply("wdraw_1", {
       type: "mined",

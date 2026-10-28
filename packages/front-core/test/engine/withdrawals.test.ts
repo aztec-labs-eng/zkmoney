@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { OnNetwork } from "../../src/types/networkStamp"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord } from "../../src/engine/persistentStore"
@@ -14,8 +15,9 @@ import {
 
 const HASH = `0x${"ab".repeat(32)}` as const
 
-const withdrawal = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> => ({
   localId: "wdraw_a",
+  networkId: "0xnet",
   recipient: "0x0000000000000000000000000000000000000001",
   recipientProvenance: "saved-recipient",
   amount: "1",
@@ -68,7 +70,7 @@ const FIXTURE_BLOB = JSON.stringify({
 })
 
 const open = (backend: MemoryBackend = memoryBackend()) =>
-  createWithdrawals({ db: openDatabase(backend), networkId: () => "0xnet" })
+  createWithdrawals({ db: openDatabase(backend) })
 
 /** Every record, newest first, once loaded. */
 const listed = async (store: ReturnType<typeof open>) =>
@@ -174,7 +176,7 @@ describe("withdrawalFailure", () => {
 })
 
 describe("withdrawals: reads and writes", () => {
-  it("creates at the current record version, on the active network, newest first", async () => {
+  it("creates at the current record version, on its network, newest first", async () => {
     const store = open()
     await store.create(withdrawal({ localId: "wdraw_old", startTime: 1 }))
     const created = await store.create(withdrawal({ localId: "WDRAW_New", startTime: 2 }))
@@ -184,8 +186,8 @@ describe("withdrawals: reads and writes", () => {
     expect(await listed(store)).toEqual(["WDRAW_New", "wdraw_old"])
   })
 
-  it("keeps the network a record names", async () => {
-    expect((await open().create(withdrawal({ networkId: "0xother" }))).networkId).toBe("0xother")
+  it("stamps the network a record names, lowercase", async () => {
+    expect((await open().create(withdrawal({ networkId: "0xOther" }))).networkId).toBe("0xother")
   })
 
   it("stamps endTime on a record created terminal", async () => {

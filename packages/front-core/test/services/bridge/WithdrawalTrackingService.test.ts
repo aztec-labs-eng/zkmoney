@@ -34,6 +34,7 @@ import type {
   WithdrawalDeployment,
   WithdrawalRecord,
 } from "../../../src/core/services/bridge/types"
+import type { OnNetwork } from "../../../src/types/networkStamp"
 
 const mockFetch = vi.hoisted(() => vi.fn())
 vi.mock("@obsidion/sdk", () => ({
@@ -118,14 +119,15 @@ function resetSingletons() {
 }
 
 async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
   await store.ready
   return store
 }
 
-function submittingRecord(localId: string): WithdrawalRecord {
+function submittingRecord(localId: string): OnNetwork<WithdrawalRecord> {
   return {
     localId,
+    networkId: "0xnet",
     recipient: RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "1.0",
@@ -1303,16 +1305,13 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
 
   it("resolves once the hash persisted", async () => {
     const backend = memoryBackend()
-    const store = createWithdrawals({ db: openDatabase(backend), networkId: () => undefined })
+    const store = createWithdrawals({ db: openDatabase(backend) })
     await store.ready
     await store.create(submittingRecord("w1"))
     const submission = trackWithdrawalSubmission(store, "w1", "op")
     try {
       await submission.stamp(L2TX_1)
-      const reopened = createWithdrawals({
-        db: openDatabase(backend),
-        networkId: () => undefined,
-      })
+      const reopened = createWithdrawals({ db: openDatabase(backend) })
       expect((await reopened.get("w1"))?.l2TxHash).toBe(L2TX_1)
       expect([...backend.entries.values()].some((raw) => raw.includes(L2TX_1))).toBe(true)
     } finally {
@@ -1323,7 +1322,7 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
   // Nothing reached the node, so the burn is not in flight.
   it("rejects a hash that did not persist, and leaves nothing to recover", async () => {
     const backend = memoryBackend()
-    const store = createWithdrawals({ db: openDatabase(backend), networkId: () => undefined })
+    const store = createWithdrawals({ db: openDatabase(backend) })
     await store.ready
     await store.create(submittingRecord("w1"))
     backend.failing.commits = true

@@ -25,13 +25,14 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
@@ -103,8 +104,9 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen — funding click held across the wallet picker", () => {

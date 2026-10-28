@@ -21,7 +21,6 @@ import {
   type ConfirmationOutcome,
 } from "../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
-import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -156,6 +155,7 @@ describe("reorg e2e (sandbox)", () => {
     const monitor = new ReorgMonitor({
       node: receiptNode,
       transactionStorage: storage,
+      networkId: rollupAddress,
       pollIntervalMs: 400,
       graceWindowMs,
     })
@@ -290,14 +290,10 @@ describe("reorg e2e (sandbox)", () => {
 
     const info = await node.getNodeInfo()
     rollupAddress = String(info.l1ContractAddresses.rollupAddress)
-    setActiveNetworkId(rollupAddress)
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
-    storage = createActivity({
-      db: openDatabase(memoryBackend()),
-      networkId: () => rollupAddress,
-    })
+    storage = createActivity({ db: openDatabase(memoryBackend()) })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
@@ -323,6 +319,7 @@ describe("reorg e2e (sandbox)", () => {
     if (kind === "send") {
       await storage.insertPending({
         id: hash,
+        networkId: rollupAddress,
         action: "send",
         token: tokenInTx(25),
         amountAtomic: 25n,
@@ -342,6 +339,7 @@ describe("reorg e2e (sandbox)", () => {
           token: tokenInTx(25),
           timestamp: Date.now(),
           blockNumber,
+          networkId: rollupAddress,
         }),
       )
     }

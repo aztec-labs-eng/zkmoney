@@ -102,6 +102,7 @@ import {
   directDepositSettled,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  type SIPADepositFields,
   type SIPADepositRecord,
   type SIPAPendingSweep,
   type SIPASweep,
@@ -232,6 +233,8 @@ export interface SipaDepositSyncDeps {
   /** A row portal's `TX_AMOUNT_CAP()` when the caller keeps it across runs; read once per run and row without it. */
   txAmountCap?: (row: SipaRow) => Promise<bigint>
   l1ChainId: number
+  /** The wallet's network, stamped on the records the pass creates. */
+  networkId: string
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
    * hook for saving deposit-attested contacts. Wallet identity fields are set
@@ -715,6 +718,7 @@ async function recordDirectAnnouncements(
           recipientHash: commitment,
           recoveryAddress: "",
           l1ChainId: deps.l1ChainId,
+          networkId: deps.networkId,
           amount: "0",
           tokenSymbol: row.token.symbol,
           tokenAddress: row.token.address,
@@ -824,6 +828,7 @@ async function adoptStrays(
               recipientHash: deposit.recipientCommitment,
               recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
               l1ChainId: deps.l1ChainId,
+              networkId: deps.networkId,
               amount: "0",
               tokenSymbol: defaultRow(deps, intent).token.symbol,
               startTime: Date.now(),
@@ -865,7 +870,7 @@ function markForRescan(deps: SipaDepositSyncDeps, sipaAddress: Address, fromBloc
 async function attributeFunding(
   deps: SipaDepositSyncDeps,
   sipaAddress: Address,
-  fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+  fallback: SIPADepositFields,
   run: SyncRunContext,
   inflows: readonly TokenTransfer[],
 ): Promise<bigint | undefined> {
@@ -1386,13 +1391,14 @@ async function finishEvent(
       : undefined
   result.discovered += 1
 
-  const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
+  const fallback: SIPADepositFields = {
     recipientL2Address: deps.recipient.toString(),
     messageSecret: sharedSecretSalt.toString(),
     recipientHash: recipientCommitment.toString(),
     recoveryAddress: accountProtocol ? "" : recoveryAddress.toString(),
     origin,
     l1ChainId: deps.l1ChainId,
+    networkId: deps.networkId,
     amount: "0",
     tokenSymbol: defaultRow(deps, intent).token.symbol,
     startTime: Date.now(),

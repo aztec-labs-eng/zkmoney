@@ -7,11 +7,11 @@ import { useEffect } from "react"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import {
   bestEffort,
-  useAztecContext,
   useStore,
   type Activity,
   type Database,
   type Withdrawals,
+  useResource,
 } from "@obsidion/front-core"
 import { openedSession } from "../../platform/session"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
@@ -103,9 +103,9 @@ export function OperationsMount({
   node: AztecNode
   activeSince: number
 }): null {
-  const { obsidionWallet } = useAztecContext()
   const ready = usePxeBoot().bootStatus === "ready"
   const open = useStore(openedSession)
+  const obsidionWallet = useResource(open?.wallet)
 
   useEffect(() => {
     if (!ready || !open || swept) return

@@ -46,8 +46,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -113,8 +111,15 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   }),
   peekAuthService: () => undefined,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [], get: () => null }),
+vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  // The session's feed reads the rest.
+  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+  getPendingStore: () => ({
+    list: () => [],
+    get: () => null,
+    load: async () => {},
+    onListChanged: () => () => {},
+  }),
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
@@ -281,7 +286,9 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
+vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({
+  InvitationStep: () => null,
+}))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
 vi.mock("../../../src/features/onboarding/steps/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
@@ -315,8 +322,29 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 const policyErrors = () => import("@obsidion/passkey-web")
 
+/**
+ * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
+ * session the screen's sign-in opens reads the same wallet.
+ */
+async function openPage() {
+  const { activateTab } = await import("../../../src/platform/storage/activeTab")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  activateTab()
+  const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
+  const wallet = startPageWallet(
+    {} as never,
+    target,
+    async () => ({ wallet: true, node: {} } as never),
+  )
+  wallet.demand()
+  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
+  switchSession(namespaceOf(null))
+}
+
 async function render(path = "/enter", strictMode = false) {
   const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  await openPage()
   const tree = (
     <MemoryRouter initialEntries={[path]}>
       <EnterAppScreen />
@@ -1368,7 +1396,9 @@ describe("Show passkeys and the cancels", () => {
   })
 
   it("a passkey whose account holds more keys than the sign-in could read is sent to the tag field, no retry", async () => {
-    const { PasskeySetUnreadError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeySetUnreadError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     await arrive()
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeySetUnreadError())
     await click("sign-in-show-passkeys")
@@ -2049,7 +2079,9 @@ describe("the pinned sign-in", () => {
 
   it("a passkey that answered but is not the tag's keeps its row, Back, and is counted as the wrong credential", async () => {
     await reachFound()
-    const { PasskeyMismatchError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeyMismatchError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeyMismatchError())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyMismatchError")
@@ -2306,7 +2338,9 @@ describe("the reload guard", () => {
 
 describe("the code table", () => {
   it("the by-tag codes are distinct; the annotation pins each to FailureCode at typecheck", async () => {
-    const { BY_TAG_FAILURE_CODES } = await import("../../../src/features/onboarding/findPasskeyByTag")
+    const { BY_TAG_FAILURE_CODES } = await import(
+      "../../../src/features/onboarding/findPasskeyByTag"
+    )
     type FailureCode = import("../../../src/lib/analytics").FailureCode
     const codes: FailureCode[] = [...Object.values(BY_TAG_FAILURE_CODES), "passkey_prompt_closed"]
     expect(new Set(codes).size).toBe(codes.length)

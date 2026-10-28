@@ -4,14 +4,12 @@ import {
   SavingsProvider,
   isSavingsMovePending,
   needsVaultFigures,
-  useAccountContext,
-  useAssetContext,
   useAfter,
-  useAztecContext,
   useCachedRecords,
   useContractServiceContext,
   useStore,
   type After,
+  useResource,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { createSavingsSource, getSavingsTuple, savingsRescanToken } from "./savingsGateway"
@@ -40,9 +38,11 @@ const LOOKUP_AFTER: After = { firstBalance: true }
 const MOVES_AFTER: After = { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } }
 
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { obsidionWallet, currentNetwork } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const { network } = useSession()
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const balances = useSession().balances
   const { contractService } = useContractServiceContext()
   // Undefined until read; null where the profile has no sUSDS deployment.
   const [savings, setSavings] = useState<OxideEnvTuple | null>()
@@ -68,33 +68,19 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const source = useMemo(
     () =>
-      ready &&
-      savings &&
-      obsidionWallet &&
-      obsidionAccount &&
-      tokenService &&
-      contractService &&
-      currentNetwork
+      ready && savings && obsidionWallet && obsidionAccount && tokenService && contractService
         ? createSavingsSource(
             {
               wallet: obsidionWallet,
               account: obsidionAccount,
               contractService,
               tokenService,
-              network: currentNetwork.type,
+              network,
             },
             savings,
           )
         : null,
-    [
-      ready,
-      savings,
-      obsidionWallet,
-      obsidionAccount,
-      tokenService,
-      contractService,
-      currentNetwork,
-    ],
+    [ready, savings, obsidionWallet, obsidionAccount, tokenService, contractService, network],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const { records: burns, hydrated: burnsLoaded } = useStore(withdrawals.list)

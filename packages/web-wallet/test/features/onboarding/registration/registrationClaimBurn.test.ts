@@ -10,7 +10,11 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
 import { saveRegistrationTerms } from "../../../../src/features/onboarding/registrationTerms"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../../support/submitBoundary"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Below the field modulus, as a real L2 tx hash is. */
@@ -104,10 +108,10 @@ const { getOperationStore, getOperationsInProgress } = await import(
   "../../../../src/features/operations/operations"
 )
 const { trackBackgroundProve } = await import("../../../../src/features/provingGate")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 const account = `0x${"aa".repeat(20)}`
@@ -115,7 +119,7 @@ const l2Address = `0x${"bb".repeat(32)}` as const
 const sipaAddress = `0x${"cc".repeat(20)}` as const
 const deps = {
   account: { getAddress: () => ({ toString: () => l2Address }) },
-  wallet: { node: { getTxReceipt: h.getTxReceipt } },
+  wallet: { networkId: "0xnet", node: { getTxReceipt: h.getTxReceipt } },
   contractService: {},
   tokenService: {
     fetchTokenInformation: async () => ({
@@ -248,7 +252,9 @@ describe("a registration-funding claim's burn record", () => {
 
   it("tells the activation surfaces the funding is on its way, with the link's stash gone", async () => {
     const { ticketActivation } = await import("../../../../src/features/paylink/ticketContinuation")
-    const { loadRegistrationTerms } = await import("../../../../src/features/onboarding/registrationTerms")
+    const { loadRegistrationTerms } = await import(
+      "../../../../src/features/onboarding/registrationTerms"
+    )
     expect(await fund()).toBe(HASH)
     // Home clears the stash as the claim settles; the record, not the stash, says the burn is out.
     sessionStorage.clear()

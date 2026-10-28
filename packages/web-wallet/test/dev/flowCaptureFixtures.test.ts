@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession, session } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -74,7 +74,7 @@ describe("capture service boundary contracts", () => {
     ContactStorage.get(adapter)
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
-    openSession(activeAccount())
+    switchSession(activeNamespace())
   })
 
   afterEach(() => {
@@ -160,7 +160,7 @@ describe("capture service boundary contracts", () => {
 
   it("a later capture send failure updates only its own operation id", async () => {
     await session().activity.insertPending({
-      id: "unrelated-send", operationId: "unrelated-send", action: "send",
+      id: "unrelated-send", operationId: "unrelated-send", networkId: "0xnet", action: "send",
       token: { address: "unrelated", name: "DAI", symbol: "DAI", decimals: 18, amount: 7, price: 1, logo: "" },
       amountAtomic: 7n, timestamp: Date.now(), status: "pending", txHash: "", to: "other",
     })

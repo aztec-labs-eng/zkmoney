@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
@@ -9,7 +9,6 @@ import {
   KEY_SIPA_DEPOSITS,
   retiredDatabaseOf,
   SavingsMoveStorage,
-  setActiveNetworkId,
   SIPADepositStore,
   TRANSACTIONS_STORAGE_KEY,
   TRANSFER_SCAN_CURSOR_PREFIX,
@@ -124,15 +123,9 @@ function setup() {
   resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
   const storage = new InMemoryStorageAdapter()
   AccountStorage.get(storage)
-  const transactions = createActivity({
-    db: openDatabase(memoryBackend()),
-    networkId: () => ACTIVE,
-  })
+  const transactions = createActivity({ db: openDatabase(memoryBackend()) })
   const sipaDeposits = SIPADepositStore.get(storage)
-  const withdrawals = createWithdrawals({
-    db: openDatabase(memoryBackend()),
-    networkId: () => ACTIVE,
-  })
+  const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
   const savingsMoves = new SavingsMoveStorage(storage)
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
@@ -145,8 +138,6 @@ function setup() {
   })
   return { storage, transactions, sipaDeposits, withdrawals, savingsMoves, deps }
 }
-
-beforeEach(() => setActiveNetworkId(ACTIVE))
 
 describe("importHistoricActivity", () => {
   it("carries rows and settled deposits and withdrawals over, stamped with the retired network", async () => {
@@ -221,6 +212,7 @@ describe("importHistoricActivity", () => {
         token,
         amountAtomic: 5_000_000n,
         timestamp: 5,
+        networkId: ACTIVE,
       }),
     )
     await sipaDeposits.create("0xsipa1", { ...deposit({ amount: "1" }), networkId: ACTIVE })
@@ -421,9 +413,10 @@ describe("importHistoricActivity from a source generation", () => {
   it("files a database held as entries under its own marker, beside this browser's import", async () => {
     const { storage, transactions, withdrawals, deps } = setup()
     const burn = "0x" + "b1".repeat(32)
-    await withdrawals.create(
-      withdrawal({ localId: "here", l2TxHash: burn as never, networkId: OLD }),
-    )
+    await withdrawals.create({
+      ...withdrawal({ localId: "here", l2TxHash: burn as never }),
+      networkId: OLD,
+    })
     const db = database("7", {
       scanned: [OLD],
       rows: [row({})],

@@ -10,29 +10,32 @@ const h = vi.hoisted(() => ({
   watching: Promise.resolve() as Promise<void>,
 }))
 
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await import("@obsidion/front-core/dist/engine/legacyStore.js")),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   SIPADepositStore: { get: () => ({}) },
   BOOT_WAIT_MS: 300_000,
   reconcileSipaRequestFulfillments: async () => undefined,
-  useAztecContext: () => ({ obsidionWallet: {} }),
-  useAssetContext: () => ({ tokenService: {} }),
   useCachedRecords: () => ({ records: [] }),
 }))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../../src/platform/visibilityScheduler", () => ({ whenVisibilityChanges: () => () => {} }))
+vi.mock("../../../../src/platform/visibilityScheduler", () => ({
+  whenVisibilityChanges: () => () => {},
+}))
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: () => undefined }))
 const gateway = {
   warm: async () => undefined,
   sync: vi.fn(() => new Promise((resolve) => h.passes.push(resolve))),
-  resolverPayments: vi.fn((onFunded: () => void) => {
+  resolverPayments: vi.fn((_networkId: string, onFunded: () => void) => {
     h.onFunded = onFunded
     return { tick: async () => 12_000 }
   }),
 }
-vi.mock("../../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 
 const { useSipaDeposits } = await import("../../../../src/features/deposit/useSipaDeposits")
+const { openTestSession } = await import("../../../support/session")
 
 const IDLE = { active: 0, failed: 0 }
 
@@ -61,6 +64,7 @@ describe("useSipaDeposits wake", () => {
     h.onFunded = undefined
     gateway.sync.mockClear()
     gateway.resolverPayments.mockClear()
+    openTestSession({ wallet: {}, token: {} })
     vi.useFakeTimers()
     container = document.createElement("div")
     root = createRoot(container)

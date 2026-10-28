@@ -19,7 +19,12 @@ import {
 import { clearActiveStorage, setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
 import { getOperationStore } from "../../../src/features/operations/operations"
-import { activeAccount, closeSession, openSession, session } from "../../../src/platform/session"
+import {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  session,
+} from "../../../src/platform/session"
 import { operationEntry } from "../../support/operations"
 import { NotificationsPanel, useNotificationList } from "../../../src/ui/NotificationsPanel"
 
@@ -62,7 +67,7 @@ function Unread() {
 
 // Opened as late as a boot would: the records an earlier page left are saved by then.
 const renderPanel = () => {
-  openSession(activeAccount())
+  switchSession(activeNamespace())
   return act(async () =>
     root.render(
       <MemoryRouter>
@@ -174,7 +179,7 @@ describe("the panel", () => {
     await act(async () => getOperationStore().markSent("op-dropped", hash))
     await act(async () => getOperationStore().fail("op-dropped", "boom"))
     const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
-    await act(async () => openSession(activeAccount()).notifications.record(notice))
+    await act(async () => switchSession(activeNamespace()).notifications.record(notice))
     await renderPanel()
     expect(items()).toHaveLength(1)
     await click(items()[0].querySelector('[aria-label="Dismiss"]'))

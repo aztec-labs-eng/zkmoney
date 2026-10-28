@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useRef } from "react"
-import {
-  SIPADepositStore,
-  useAssetContext,
-  useAztecContext,
-  useCachedRecords,
-} from "@obsidion/front-core"
+import { SIPADepositStore, useCachedRecords, useResource } from "@obsidion/front-core"
 import type {
   After,
   Milestones,
@@ -18,6 +13,7 @@ import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { fireEvent } from "../../lib/analytics"
 import { notePassLanded, observeDeposits } from "./depositPasses"
 import { getSipaDepositGateway } from "./sipaGateway"
+import { useSession } from "../../platform/session"
 
 /** The SIPA pass; its first clean run is `depositsReplayed`. */
 const SYNC_AFTER: After = { firstBalance: true }
@@ -129,7 +125,7 @@ export function startResolverPaymentLoop(
  * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
  * on an interval. Records render cache-first — the persisted store hydrates
  * immediately and the sync pass overwrites it as fresh chain state lands.
- * Balance is NOT read here — a claim credits the shared asset layer, the pass
+ * Balance is NOT read here — a claim credits the session's balances, the pass
  * refreshes the chain view through `refreshBalance`, and the balances store
  * renders the result.
  * Sync is a no-op while the wallet is locked (the claim path needs the
@@ -139,8 +135,8 @@ export function startResolverPaymentLoop(
  * and one that lands runs a pass at once.
  */
 export function useSipaDeposits(milestones: Pick<Milestones, "after" | "progress" | "mark">): void {
-  const { obsidionWallet } = useAztecContext()
-  const { tokenService } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const tokenService = useResource(useSession().token)
   const gateway = getSipaDepositGateway()
 
   const store = useMemo(() => SIPADepositStore.get(webStorage), [])
@@ -248,7 +244,9 @@ export function useSipaDeposits(milestones: Pick<Milestones, "after" | "progress
     let stop: (() => void) | undefined
     void milestones.after(RESOLVER_AFTER).then((over) => {
       if (over && !cancelled)
-        stop = startResolverPaymentLoop(gateway.resolverPayments(() => wakeSync.current()))
+        stop = startResolverPaymentLoop(
+          gateway.resolverPayments(obsidionWallet.networkId, () => wakeSync.current()),
+        )
     })
     return () => {
       cancelled = true
@@ -261,10 +259,10 @@ export function useSipaDeposits(milestones: Pick<Milestones, "after" | "progress
  * Signup's deposit loop while `recipient`'s registration holds custody: observe-only passes that
  * keep the registration address's record current with L1 reads alone. No PXE work, so the sponsored
  * account setup it runs beside is never starved; the full loop claims once the wallet routes mount.
- * Outside the asset layer, which signup stays out of for the same reason.
+ * It needs no token, which signup never starts for the same reason.
  */
 export function useSignupDeposits(recipient: string | null): void {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   useEffect(
     () =>
       obsidionWallet && recipient

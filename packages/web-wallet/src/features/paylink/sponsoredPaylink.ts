@@ -281,6 +281,7 @@ export async function startPaylinkRow(
   await session().activity.insertPending({
     id: operationId,
     operationId,
+    networkId: deps.wallet.networkId,
     action,
     emailPaymentAction: action,
     flavor: opts?.flavor ?? "direct",
@@ -1258,6 +1259,7 @@ async function seedRegistrationBurn(
   await store.create({
     localId,
     operationId,
+    networkId: deps.wallet.networkId,
     recipient: getAddress(slice.l1Recipient.toString()),
     recipientProvenance: "saved-recipient",
     source: "paylink",

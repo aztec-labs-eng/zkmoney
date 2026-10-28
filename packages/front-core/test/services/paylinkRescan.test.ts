@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
-import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { deriveNotifications } from "../../src/engine/notificationFeed"
@@ -337,10 +336,6 @@ describe("paylink rescan cursor", () => {
 })
 
 describe("paylink rescan ownership", () => {
-  afterEach(() => {
-    setActiveNetworkId(undefined)
-  })
-
   it.each(["send-first", "paylink-first"])("keeps one complete PAY row when %s", async (order) => {
     const { deps } = makeDeps([event({})])
     const storage = seededActivity()
@@ -453,20 +448,14 @@ describe("paylink rescan ownership", () => {
     expect((rows[0] as { paylink?: string }).paylink).toBeUndefined()
   })
 
-  it("persists the source network even if the active network changes during discovery", async () => {
-    const { deps } = makeDeps([event({})], {
-      sync_note: vi.fn(async () => {
-        setActiveNetworkId("network-B")
-        return { claimableFrom: 100, claimableUntil: 200, refundableUntil: 200 }
-      }),
-    })
+  it("persists the source network", async () => {
+    const { deps } = makeDeps([event({})])
     const storage = seededActivity()
-    setActiveNetworkId("network-A")
 
     await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
 
     expect(await storage.all()).toEqual([
-      expect.objectContaining({ txHash: "0x1", networkId: "network-A" }),
+      expect.objectContaining({ txHash: "0x1", networkId: "network-a" }),
     ])
   })
 

@@ -140,6 +140,7 @@ describe("TransferEventScanner", () => {
         token: { ...TOKEN, name: "DAI", logo: "", amount: 5, price: 1 },
         amountAtomic: 5_000_000n,
         timestamp: 10_000,
+        networkId: "net",
       }),
     )
     h.adds.length = 0

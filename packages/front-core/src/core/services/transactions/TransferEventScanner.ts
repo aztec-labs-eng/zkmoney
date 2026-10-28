@@ -46,6 +46,7 @@
 
 import type { TokenInTxService } from "../../../types/tokens"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../../types/transactions"
+import type { OnNetwork } from "../../../types/networkStamp"
 import type {
   ScannedTransferEvent,
   TransferEventSource,
@@ -548,7 +549,7 @@ export class TransferEventScanner {
 type Filing = (w: Write) => Promise<Transaction | undefined>
 
 /** The row a scanned transfer files. */
-export function scannedRow(input: NewIncomingTokenTx): TokenTransaction {
+export function scannedRow(input: NewIncomingTokenTx): OnNetwork<TokenTransaction> {
   return {
     id: input.txHash.toLowerCase(),
     action: input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE,
@@ -568,7 +569,7 @@ export function scannedRow(input: NewIncomingTokenTx): TokenTransaction {
 }
 
 /** The claim or refund row a paylink escrow's payout to this account files. */
-export function payoutRow(input: NewPaylinkPayoutTx): PaylinkTransaction {
+export function payoutRow(input: NewPaylinkPayoutTx): OnNetwork<PaylinkTransaction> {
   return {
     ...input,
     id: input.txHash.toLowerCase(),

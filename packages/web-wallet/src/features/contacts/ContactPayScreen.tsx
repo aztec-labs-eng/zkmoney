@@ -7,13 +7,12 @@ import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
   exceedsBalance,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   useStore,
   TxInFlightError,
   type Contact,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
@@ -42,6 +41,7 @@ import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking } from "./PayWorking"
 import { sendLimitError } from "../limits/withdrawalLimit"
+import { useSession } from "../../platform/session"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -86,9 +86,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
   const request = routerState?.request
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const balances = useSession().balances
   const { contractService } = useContractServiceContext()
   const balance = useStore(balances.view)
   const main = balance.main
@@ -141,7 +142,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const decimals = main?.decimals ?? DEFAULT_DECIMALS
+  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const overspent =
     isSend && exceedsBalance(balance, validAmount ? parseUnits(amount, decimals) : undefined)
   // A request over the limit is one its payer can't send.
@@ -220,17 +221,25 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       const tag = targetTag
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
       const senderTag = loadWalletIdentity()?.handle
-      if (!tag || !senderTag) throw new Error("Contact or wallet identity unavailable")
+      // The confirm CTA gates on `ready`, so the wallet, account and services are present here.
+      if (
+        !tag ||
+        !senderTag ||
+        !obsidionWallet ||
+        !obsidionAccount ||
+        !tokenService ||
+        !contractService
+      )
+        throw new WalletError("contact.unavailable")
       const result = await runContactPay(
         isSend
           ? {
               mode: "send",
-              // The confirm CTA gates on `ready`, so the four context values are present here.
               deps: {
-                wallet: obsidionWallet!,
-                account: obsidionAccount!,
-                tokenService: tokenService!,
-                contractService: contractService!,
+                wallet: obsidionWallet,
+                account: obsidionAccount,
+                tokenService,
+                contractService,
               },
               tag,
               senderTag,
@@ -241,7 +250,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           : {
               mode: "request",
-              deps: { tokenService: tokenService! },
+              deps: { tokenService, wallet: obsidionWallet },
               tag,
               senderTag,
               amountDisplay: amount,
@@ -361,8 +370,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               amount={amount}
               note={note}
               isSend={isSend}
-              walletBalance={fixedCents(main)}
-              maxAmount={main ? floorToCents(main.atomic, main.decimals) : undefined}
+              walletBalance={fixedCents(main && { ...main, decimals })}
+              maxAmount={main ? floorToCents(main.atomic, decimals) : undefined}
               overspent={overspent}
               limitError={limitError}
               validAmount={validAmount}

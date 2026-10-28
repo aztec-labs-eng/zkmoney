@@ -38,6 +38,7 @@ export interface RederiveOptions {
 /** Seeds the registration addresses `keep` picks for `handle`; returns how many. */
 export async function seedRederivedRegistrations(
   config: WebWalletConfig,
+  networkId: string,
   secret: Fr,
   handle: string,
   l2Address: Hex,
@@ -49,6 +50,7 @@ export async function seedRederivedRegistrations(
     secret,
     l2Address,
     config,
+    networkId,
     l1MulticallClient(config),
   )
   const [owner, scheduleFee, { resolver }] = await Promise.all([
@@ -91,6 +93,7 @@ const runs = new Map<string, Promise<number>>()
  */
 export async function discoverRegistrationDeposits(
   config: WebWalletConfig,
+  networkId: string,
   milestones: Pick<Milestones, "after">,
 ): Promise<number> {
   const identity = loadWalletIdentity()
@@ -100,7 +103,15 @@ export async function discoverRegistrationDeposits(
   if (walletStorage.getItem(key)) return 0
   let run = runs.get(key)
   if (!run) {
-    run = discover(config, milestones, secret, identity.handle, identity.address as Hex, key)
+    run = discover(
+      config,
+      networkId,
+      milestones,
+      secret,
+      identity.handle,
+      identity.address as Hex,
+      key,
+    )
     runs.set(key, run)
   }
   return run
@@ -108,6 +119,7 @@ export async function discoverRegistrationDeposits(
 
 async function discover(
   config: WebWalletConfig,
+  networkId: string,
   milestones: Pick<Milestones, "after">,
   secret: Fr,
   handle: string,
@@ -120,7 +132,7 @@ async function discover(
     (t) => t.address,
   )
   // The seeder leaves an address already tracked as it is, so every candidate is checked.
-  const seeded = await seedRederivedRegistrations(config, secret, handle, l2Address, {
+  const seeded = await seedRederivedRegistrations(config, networkId, secret, handle, l2Address, {
     keep: async (found) => {
       const sipas = found.map((f) => f.derivation.sipaAddress)
       const [balances, deployed] = await Promise.all([

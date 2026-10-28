@@ -1,35 +1,52 @@
 /**
- * The account's stores, built once per page and handed down by `useSession`. A page serves one
- * account: another account's sign-in reloads the page (`reloadIfSessionSwitched`), so nothing here
- * follows an account change. A page with no account, such as a link's visitor, runs on the
- * anonymous namespace until its first sign-in replaces it; its views and their watchers start only
- * once something reads them.
+ * The account's stores and resources, built once per page and handed down by `useSession`. A page
+ * serves one account: another account's sign-in reloads the page (`reloadIfSessionSwitched`), so
+ * nothing here follows an account change. A page with no account, such as a link's visitor, runs on
+ * the anonymous namespace until its first sign-in replaces it; its views and their watchers start
+ * only once something reads them.
  */
 import {
-  ContactStorage,
   WalletError,
+  accountResource,
   createActivity,
+  createBalances,
   createMilestones,
   createNotifications,
   createRequests,
   createWithdrawals,
   derived,
-  getActiveNetworkId,
   memoryStore,
-  openDatabase,
-  syncCatchUp,
+  teeSignerResource,
+  tokenResource,
   useStore,
   watchNotifications,
   watchPayerApprovals,
+  type AccountResource,
+  type AccountStorage,
   type Activity,
+  type Balances,
+  type BalanceSource,
+  type CatchUp,
+  type ContactStorage,
   type Database,
   type Milestones,
   type Notifications,
   type ReadonlyStore,
+  type Resource,
   type SipaProcessingObserver,
+  type TeeSignerSource,
+  type TokenStorage,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
+import type {
+  AlphaAuthService,
+  ContractService,
+  Network,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
+} from "@obsidion/sdk"
+import { useEffect } from "react"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
 import { wallClock } from "../lib/clock"
@@ -41,26 +58,49 @@ import {
   feedSources,
   registrationRecords,
 } from "../ui/activity/feedSources"
+import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
-import { contactsWriteLock } from "./storage/contactsLock"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { opfsBackend } from "./storage/walletStorage"
-import { webStorage } from "./storage/WebStorageAdapter"
-
-/** The page's one `Database` over the wallet database: its writes run one at a time. */
-const walletDatabase = openDatabase(opfsBackend)
 
 /** `id` is null for the namespace a page with no account writes under. */
-export type Account = { readonly id: string | null; readonly prefix: string }
+export type Namespace = { readonly id: string | null; readonly prefix: string }
 
-const accountOf = (id: string | null): Account => ({
+export const namespaceOf = (id: string | null): Namespace => ({
   id,
   prefix: WEB_STORAGE_PREFIX + (id ? `${id}.` : ""),
 })
 
-/** The committed account, or the anonymous namespace when there is none. */
-export const activeAccount = (): Account => accountOf(getActiveStorageId())
+/** The committed account's namespace, or the anonymous one when there is none. */
+export const activeNamespace = (): Namespace => namespaceOf(getActiveStorageId())
+
+/** What an account's session reads beside what every session does. */
+export interface SignInDeps {
+  storageId: string
+  accounts: AccountStorage
+  balances: BalanceSource
+  tokens: TokenStorage
+  contacts: ContactStorage
+  auth(wallet: ObsidionWallet): AlphaAuthService
+  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  /** The account a sign-in just built: the unlock returns it. */
+  handoff?: ObsidionAccount
+}
+
+export interface SessionDeps {
+  namespace: Namespace
+  database: Database
+  /** The page's: it outlives every session. */
+  wallet: Resource<ObsidionWallet>
+  /** The page's, over `wallet`. */
+  contractService: Resource<ContractService>
+  network: Network
+  catchUp: CatchUp
+  teeSignerSource: TeeSignerSource
+  sipaObserver?: SipaProcessingObserver
+  /** An account's session only. */
+  signIn?: SignInDeps
+}
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
@@ -102,42 +142,62 @@ function views(
   }
 }
 
-function build(account: Account, database: Database) {
+const NO_BALANCES: BalanceSource = {
+  load: async () => {},
+  list: () => [],
+  onListChanged: () => () => {},
+}
+const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
+const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
+
+/** Builds a session from its deps; `switchSession` makes one current. */
+export function openSession(deps: SessionDeps) {
+  const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
-  const db = database.scoped(account.prefix, ended.signal)
-  const activity = createActivity({ db, networkId: getActiveNetworkId })
-  const withdrawals = createWithdrawals({ db, networkId: getActiveNetworkId })
+  const db = deps.database.scoped(namespace.prefix, ended.signal)
+  const activity = createActivity({ db })
+  const withdrawals = createWithdrawals({ db })
   const notifications = createNotifications(db)
-  const milestones = createMilestones({ catchUp: syncCatchUp })
+  const milestones = createMilestones({ catchUp: deps.catchUp })
+  const teeSigner = teeSignerResource(deps.teeSignerSource)
+  const account: AccountResource | null = signIn
+    ? accountResource({
+        wallet,
+        contractService,
+        accounts: signIn.accounts,
+        auth: signIn.auth,
+        handoff: signIn.handoff,
+      })
+    : null
+  const token: Resource<TokenService> | null =
+    signIn && account
+      ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
+      : null
+  let balances: Balances | undefined
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(
-      db,
-      activity,
-      withdrawals,
-      notifications,
-      account.id ? sipaProcessingObserver() : undefined,
-      milestones,
-    )
+    built = views(db, activity, withdrawals, notifications, deps.sipaObserver, milestones)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
-    if (account.id) {
-      const contacts = ContactStorage.get(webStorage, contactsWriteLock)
+    if (signIn) {
       // The payer of each paid request becomes a full contact.
       stops.push(
         watchPayerApprovals({
           requests: built.requests,
           rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => contacts.approveAutoAdded(address),
+          approve: (address) => signIn.contacts.approveAutoAdded(address),
         }),
       )
     }
     return built
   }
-  if (account.id) open()
+  if (signIn) open()
   return {
-    account,
+    namespace,
+    get network() {
+      return deps.network
+    },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
     activity,
@@ -145,6 +205,30 @@ function build(account: Account, database: Database) {
     withdrawals,
     notifications,
     milestones,
+    wallet,
+    contractService,
+    /** Null for a visitor. */
+    account,
+    /** Null for a visitor; built once a route that needs assets demands it. */
+    token,
+    teeSigner,
+    /** Main's balance: cached until the token is built, then live. */
+    get balances() {
+      return (balances ??= createBalances(
+        signIn?.balances ?? NO_BALANCES,
+        {
+          network: deps.network,
+          account: signIn?.accounts.current ?? NOTHING_STORED,
+          tokens: signIn?.tokens.rows ?? NO_ROWS,
+          activeToken: token
+            ? derived([token], (s) =>
+                s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
+              )
+            : memoryStore(null).readonly,
+        },
+        milestones.sync,
+      ))
+    },
     get requests() {
       return open().requests
     },
@@ -177,16 +261,19 @@ function build(account: Account, database: Database) {
     get bell() {
       return open().bell
     },
-    /** Stops the session's watchers; its namespace stops hearing commits. */
+    /** Stops the session's watchers and resources; its namespace stops hearing commits. */
     close: () => {
       milestones.stop()
       for (const stop of stops) stop()
+      token?.close()
+      account?.close()
+      teeSigner.close()
       ended.abort()
     },
   }
 }
 
-export type Session = ReturnType<typeof build>
+export type Session = ReturnType<typeof openSession>
 
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
@@ -202,21 +289,30 @@ export function servesAnotherAccount(): boolean {
 }
 
 /**
- * The account's session, opened at boot, on sign-in and by the demo seed. The same account returns
- * the open session; an open account's session stays until it closes. Another account's never opens
- * on this page: its sign-in reloads first, and reaching here instead is a bug.
+ * Makes the namespace's session current: at boot, on sign-in and from the demo seed. The same
+ * namespace keeps the open session, which takes `handoff` as its account; an open account's session
+ * stays until it closes. Another account's never opens on this page: its sign-in reloads first, and
+ * reaching here instead is a bug.
  */
-export function openSession(account: Account, database: Database = walletDatabase): Session {
+export function switchSession(namespace: Namespace, handoff?: ObsidionAccount): Session {
   const open = current.get()
-  if (account.id !== null && (pageAccount ??= account.id) !== account.id) {
+  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? openSession(accountOf(null), database)
+    return open ?? switchSession(namespaceOf(null))
   }
-  if (open && (open.account.id === account.id || open.account.id !== null)) return open
+  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
+    if (handoff) open.account?.handOff(handoff)
+    return open
+  }
   open?.close()
-  const session = build(account, database)
+  const session = openSession(pageSessionDeps(namespace, handoff))
   current.set(session)
   return session
+}
+
+/** Gives the account a sign-in built to the committed account's session. */
+export function handOffAccount(account: ObsidionAccount): void {
+  switchSession(activeNamespace(), account)
 }
 
 export function closeSession(): void {
@@ -226,9 +322,9 @@ export function closeSession(): void {
 
 /** Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. */
 export function followSavedSession(): void {
-  const account = activeAccount()
-  if (account.id === null) closeSession()
-  openSession(account)
+  const namespace = activeNamespace()
+  if (namespace.id === null) closeSession()
+  switchSession(namespace)
 }
 
 function opened(open: Session | null): Session {
@@ -239,3 +335,13 @@ function opened(open: Session | null): Session {
 export const session = (): Session => opened(current.get())
 
 export const useSession = (): Session => opened(useStore(current.readonly))
+
+/** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
+export function useAssetDemand(ready: boolean): void {
+  const { token, teeSigner } = useSession()
+  useEffect(() => {
+    if (!ready) return
+    token?.demand()
+    teeSigner.demand()
+  }, [ready, token, teeSigner])
+}

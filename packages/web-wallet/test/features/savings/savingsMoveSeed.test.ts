@@ -31,10 +31,10 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../../../src/features/savings/SavingsMoveRow")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 
@@ -71,7 +71,7 @@ const moveOf = (record: WithdrawalRecord): SavingsMoveRecord => ({
 
 describe("a Savings move's row during its burn", () => {
   const op = { operationId: "op-1", leaveToChain: vi.fn() } as never
-  const wallet = { node: {} } as never
+  const wallet = { networkId: "0xnet", node: {} } as never
   let moves: SavingsMoveStorage
   beforeEach(async () => {
     moves = new SavingsMoveStorage(new InMemoryStorageAdapter())

@@ -115,7 +115,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   const scanContext = {
     accountAddress: wallet.l2Address,
     accountTag: identity.persisted.tag,
-    networkId: opts.config.network,
+    networkId: wallet.backend.networkId,
   }
   const runtime = startRuntime(
     [transferScanTask((pass) => pipeline.scanner.pass(scanContext, pass))],

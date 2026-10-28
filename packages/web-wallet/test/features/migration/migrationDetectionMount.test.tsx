@@ -3,7 +3,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../../support/balances"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import { startTabBoundOperation } from "../../support/operations"
@@ -98,15 +97,27 @@ vi.mock("../../../src/platform/session", async () => {
     mark: (m: string) => void (m === "oldVersionsRead" && h.oldVersionsRead()),
     progress: () => {},
   }
-  return { useSession: () => ({ notifications: bell, milestones }) }
+  const { balancesOf } = await import("../../support/balances")
+  // The page's wallet, the account, the token and the balances, read at each render.
+  return {
+    useSession: () => ({
+      notifications: bell,
+      milestones,
+      wallet: core.fixed("wallet", h.aztec.obsidionWallet),
+      account: core.fixed("account", h.account.obsidionAccount),
+      token: core.fixed("token", h.asset.current.tokenService),
+      balances: balancesOf(h.balance),
+    }),
+  }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...real,
-    useAztecContext: () => h.aztec,
-    useAccountContext: () => h.account,
-    useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
+    // A sync the mount asks for lands in the test's `loadAssets`.
+    WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
+      refresh: () => h.asset.current.loadAssets(),
+    }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
     checkSpentViaPaylinkService: () => async () => new Map(),

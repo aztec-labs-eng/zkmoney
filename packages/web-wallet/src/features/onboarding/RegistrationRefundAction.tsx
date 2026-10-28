@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import {
-  useAztecContext,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
+  useResource,
 } from "@obsidion/front-core"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -17,6 +17,7 @@ import { reloadIfSessionSwitched } from "./sessionReload"
 import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { askedTotal } from "./registrationAsk"
 import { formatDepositDue } from "./steps/DepositTermsRows"
+import { useSession } from "../../platform/session"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
@@ -35,7 +36,7 @@ export function RegistrationRefundAction({
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
@@ -58,7 +59,8 @@ export function RegistrationRefundAction({
       const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else setDeposit(await prepareRegistrationRefund(record, getConfig()))
+      else
+        setDeposit(await prepareRegistrationRefund(record, getConfig(), obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })

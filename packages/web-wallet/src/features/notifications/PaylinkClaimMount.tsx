@@ -11,16 +11,14 @@ import {
   PaylinkClaimReconciler,
   checkSpentViaPaylinkService,
   createTransferEventSource,
-  getActiveNetworkId,
   rebuildPaylinks,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   type After,
+  useResource,
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useSession } from "../../platform/session"
 import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
 
@@ -35,9 +33,9 @@ export function recheckPaylinkClaim(txHash: string): Promise<void> {
 }
 
 export function PaylinkClaimMount(): null {
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount, getSecretKey } = useAccountContext()
-  const { tokenService } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
   const { contractService } = useContractServiceContext()
   const { activity, db, milestones } = useSession()
 
@@ -61,14 +59,10 @@ export function PaylinkClaimMount(): null {
     const rescan = async (): Promise<boolean> => {
       if (!(await milestones.after(RESCAN_AFTER, controller.signal))) return false
       // Cached once the account is unlocked; a locked wallet skips this pass.
-      const masterSecret = await getSecretKey()
+      const masterSecret = await getAuthService().getSecretKey()
       if (!masterSecret || controller.signal.aborted) return false
-      // Stamped from the pinned identity at boot; the rows this rebuild writes are scoped to it.
-      const networkId = getActiveNetworkId()
-      if (!networkId) {
-        console.warn("[PaylinkClaimMount] no active network id; paylink rebuild skipped")
-        return false
-      }
+      // The rows this rebuild writes are scoped to the wallet's network.
+      const { networkId } = obsidionWallet
       const token = await tokenService.fetchTokenInformation()
       const { complete } = await rebuildPaylinks({
         source: createTransferEventSource({
@@ -100,7 +94,7 @@ export function PaylinkClaimMount(): null {
         .then((complete) => {
           if (controller.signal.aborted) return
           markPaylinksRescanned(accountAddress, complete)
-          return reconciler.reconcile()
+          return reconciler.reconcile(obsidionWallet.networkId)
         })
     }
     const withdrawRescan = providePaylinkRescan(run)

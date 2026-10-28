@@ -10,7 +10,7 @@ import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/
 import { logout } from "../features/identity/logout"
 import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
-import { openedSession } from "../platform/session"
+import { openedSession, useSession } from "../platform/session"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
@@ -25,13 +25,7 @@ import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
-import {
-  ContactStorage,
-  nameL1ContactsByEns,
-  useAccountContext,
-  useAztecContext,
-  useStore,
-} from "@obsidion/front-core"
+import { ContactStorage, nameL1ContactsByEns, useStore, useResource } from "@obsidion/front-core"
 import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
@@ -165,14 +159,14 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const finishLogout = useCallback(
     () => logout(() => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
     [obsidionWallet],
   )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
-  const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+  const unlocked = !!useResource(useSession().account) || isDemoMode()
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =

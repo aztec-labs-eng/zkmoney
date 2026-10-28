@@ -1,8 +1,8 @@
 import {
   AccountStorage,
   compAddrToAztecAddrStr,
-  useAztecContext,
-  type UseAuthenticator,
+  valueOf,
+  type Resource,
   type WebAuthnData,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
@@ -12,7 +12,7 @@ import {
   DEFAULT_CEREMONY_TIMING,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { followSavedSession } from "../session"
@@ -108,22 +108,27 @@ export async function writeStoredSigner(signer: WebAuthnData): Promise<void> {
 }
 
 /**
- * `UseAuthenticator` for front-core's `AccountProvider`/`useAccount`. Web has
- * no biometric unlock modal — a locked MSK surfaces through `useAccount`'s
- * `unlockError`/`retryUnlock` flow instead (recover → verify → commit). The
- * wallet's address derivation and the stored account are handed to the service
- * in the same render front-core's account effect depends on, so a cached key
- * can be proved before that effect asks for it.
+ * The auth service over `wallet`: its address derivation and the stored account, so a cached key
+ * can be proved before the account's unlock asks for it.
  */
-export const useAuthenticator: UseAuthenticator = () => {
-  const { obsidionWallet } = useAztecContext()
+export function walletAuth(wallet: ObsidionWallet): WebAlphaAuthService {
   const service = getAuthService()
-  if (obsidionWallet) {
-    service.setAddressDeriver(async (msk, passkeys) =>
-      (await obsidionWallet.deriveAccountAddress(msk, passkeys)).toString(),
-    )
-    service.setAccountReader(readStoredAccount)
-    service.setSignerWriter(writeStoredSigner)
+  service.setAddressDeriver(async (msk, passkeys) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+  )
+  service.setAccountReader(readStoredAccount)
+  service.setSignerWriter(writeStoredSigner)
+  return service
+}
+
+/** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
+export function bindWalletAuth(wallet: Resource<ObsidionWallet>): void {
+  const bind = () => {
+    const ready = valueOf(wallet)
+    if (!ready) return
+    off()
+    walletAuth(ready)
   }
-  return { showUnlockModal: false, authService: service }
+  const off = wallet.subscribe(bind)
+  bind()
 }

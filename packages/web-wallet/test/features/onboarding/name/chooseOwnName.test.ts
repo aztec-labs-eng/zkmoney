@@ -55,10 +55,10 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
   })
 }
 
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("chooseOwnName", () => {
@@ -131,6 +131,7 @@ describe("chooseOwnName", () => {
   it("reads the burns before it decides: a ticket's burn to the address keeps the name", async () => {
     await seed()
     await session().withdrawals.create({
+      networkId: "0xnet",
       localId: "w1",
       recipient: `0x${"5a".repeat(20)}`,
       recipientProvenance: "saved-recipient",
@@ -142,7 +143,7 @@ describe("chooseOwnName", () => {
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeSession()
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     expect(session().withdrawals.list.get().hydrated).toBe(false)
     await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
     expect(h.claimTag).not.toHaveBeenCalled()

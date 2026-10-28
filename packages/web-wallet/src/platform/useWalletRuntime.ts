@@ -7,13 +7,10 @@ import {
   createTagForwardResolver,
   createTransferScan,
   createWalletSyncSource,
-  getActiveNetworkId,
   oldVersionWithdrawalTask,
   startRuntime,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
+  useResource,
   WalletSyncCoordinator,
   within,
   type ReadonlyStore,
@@ -49,17 +46,17 @@ const documentVisible: ReadonlyStore<boolean> = {
  * for the account on retired rollups. They stop on lock or teardown.
  */
 export function useWalletRuntime(enabled: boolean): void {
-  const { tokenService } = useAssetContext()
-  const { obsidionWallet, currentNetwork } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, reads, withdrawals, db, milestones } = useSession()
+  const session = useSession()
+  const { activity, reads, withdrawals, db, milestones, network } = session
+  const tokenService = useResource(session.token)
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
 
   useEffect(() => {
     const identity = loadWalletIdentity()
-    const networkId = getActiveNetworkId()
-    if (!enabled || !tokenService || !obsidionWallet || !obsidionAccount) return
-    if (!identity || !networkId || !currentNetwork) return
+    if (!enabled || !tokenService || !obsidionWallet || !obsidionAccount || !identity) return
+    const { networkId } = obsidionWallet
 
     const scan = createTransferScan({
       context: {
@@ -95,10 +92,7 @@ export function useWalletRuntime(enabled: boolean): void {
           token,
           balance: {
             store: BalanceStorage.get(webStorage),
-            scope: balanceScope(
-              currentNetwork.type,
-              obsidionAccount.getCompleteAddress().toString(),
-            ),
+            scope: balanceScope(network, obsidionAccount.getCompleteAddress().toString()),
             tokenAddress: token.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
@@ -162,7 +156,7 @@ export function useWalletRuntime(enabled: boolean): void {
     tokenService,
     obsidionWallet,
     obsidionAccount,
-    currentNetwork,
+    network,
     contractService,
     activity,
     reads,

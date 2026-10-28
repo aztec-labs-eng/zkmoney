@@ -427,6 +427,7 @@ export function sandboxDepositRail(
       publicClient: publicClient as never,
       node: o.wallet.node as never,
       wallet: o.wallet as never,
+      networkId: o.wallet.networkId,
       tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
       tuple,

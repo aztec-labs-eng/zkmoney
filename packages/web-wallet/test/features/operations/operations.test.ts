@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TRANSACTIONS_STORAGE_KEY, TxInFlightError, trackSubmission } from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession } from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -35,7 +35,7 @@ afterEach(() => {
   closeSession()
 })
 
-const opened = () => openSession(activeAccount())
+const opened = () => switchSession(activeNamespace())
 const activity = () => opened().activity
 
 describe("runOperation", () => {
@@ -333,6 +333,7 @@ describe("recoverInterrupted", () => {
   async function sendRow(operationId: string, txHash = "") {
     const rows = activity()
     await rows.insertPending({
+      networkId: "0xnet",
       id: operationId,
       operationId,
       action: "send",
@@ -359,6 +360,7 @@ describe("recoverInterrupted", () => {
     const seed = (localId: string, l2TxHash?: string) =>
       withdrawals.create({
         localId,
+        networkId: "0xnet",
         recipient: `0x${"22".repeat(20)}`,
         recipientProvenance: "saved-recipient",
         amount: "12.1",
@@ -416,6 +418,7 @@ describe("recoverInterrupted", () => {
     await withdrawals.create({
       localId: "rep-burn",
       operationId: "rep",
+      networkId: "0xnet",
       recipient: `0x${"22".repeat(20)}`,
       recipientProvenance: "saved-recipient",
       amount: "1",
@@ -439,6 +442,7 @@ describe("recoverInterrupted", () => {
     await withdrawals.create({
       localId: "pair-burn",
       operationId: "pair",
+      networkId: "0xnet",
       recipient: `0x${"22".repeat(20)}`,
       recipientProvenance: "saved-recipient",
       amount: "1",

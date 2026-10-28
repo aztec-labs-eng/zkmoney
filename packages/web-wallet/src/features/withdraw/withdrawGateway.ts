@@ -231,6 +231,7 @@ async function rescanToken(
     store: session().withdrawals,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
+    networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
@@ -334,7 +335,12 @@ export async function runBurn<R extends BurnResult>(
   const store = session().withdrawals
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId()
-  const record = await store.create({ ...input.record, localId, operationId: op.operationId })
+  const record = await store.create({
+    ...input.record,
+    localId,
+    operationId: op.operationId,
+    networkId: wallet.networkId,
+  })
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
   let result: R
   try {

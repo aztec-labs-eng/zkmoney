@@ -29,6 +29,7 @@ import {
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { ObsidionWallet, type TxHashCallback } from "../../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
@@ -230,6 +231,13 @@ export class TokenService extends ServiceContractBase {
    */
   public get tokenAddressOrNull(): AztecAddress | null {
     return this.contractAddress ?? null
+  }
+
+  /** The token's address, name, symbol and decimals; throws before `fetchTokenInformation` reads them. */
+  public get metadata(): Token {
+    if (!this.tokenInfo)
+      throw new WalletError("invariant", `Token ${this.contractName} metadata not read`)
+    return this.tokenInfo
   }
 
   public async setAccount(account: Account) {

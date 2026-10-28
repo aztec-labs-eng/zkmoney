@@ -25,6 +25,7 @@ import {
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
 import { memoryStore, derived } from "../../src/engine/store"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
+import type { OnNetwork } from "../../src/types/networkStamp"
 
 const NOW = 1_800_000_000_000
 const OLD = NOW - NOTIFICATION_WINDOW_MS - 1
@@ -586,7 +587,7 @@ describe("watchNotifications", () => {
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const activity = createActivity({ db: openDatabase(backend) })
     await activity.ready
     const n = await open()
     const sources = derived([activity.view], (rows) => quiet(rows.records))
@@ -601,6 +602,7 @@ describe("watchNotifications", () => {
           token,
           amountAtomic: 1n,
           timestamp: Date.now(),
+          networkId: "net",
         }),
       )
     backend.failing.commits = true
@@ -618,9 +620,10 @@ describe("watchNotifications", () => {
 
   it("reports a claim reversal only once the demote is saved, and only once", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const activity = createActivity({ db: openDatabase(backend) })
     await activity.record({
       id: "0xp",
+      networkId: "net",
       action: PaylinkActionEnum.PAY,
       emailPaymentAction: PaylinkActionEnum.PAY,
       status: "success",
@@ -632,7 +635,7 @@ describe("watchNotifications", () => {
       payToEmailSecret: "0xs",
       paylink: "url",
       isClaimed: true,
-    } as PaylinkTransaction)
+    } as OnNetwork<PaylinkTransaction>)
     const n = await open()
     const stop = watchNotifications(
       derived([activity.view], (rows) => quiet(rows.records)),

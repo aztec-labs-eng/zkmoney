@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest"
 import { ObsidionWalletBackend } from "../../src/obsidion/ObsidionWalletBackend.js"
 
 function makeBackend(): ObsidionWalletBackend {
-  return new ObsidionWalletBackend({} as never, {} as never)
+  return new ObsidionWalletBackend({} as never, {} as never, "0xrollup")
 }
 
 describe("ObsidionWalletBackend.getDefaultSendOptions", () => {

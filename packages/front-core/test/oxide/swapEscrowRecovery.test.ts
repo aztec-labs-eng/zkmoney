@@ -20,6 +20,7 @@ vi.mock("@obsidion/sdk", () => ({
 import { runSwapEscrowExecute, runSwapEscrowRecovery } from "../../src/oxide/swapEscrowRecovery"
 import { createWithdrawals } from "../../src/engine/withdrawals"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { OnNetwork } from "../../src/types/networkStamp"
 
 const ESCROW = "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
 const FACTORY = "0xfafafafafafafafafafafafafafafafafafafafa"
@@ -43,7 +44,7 @@ const DEADLINE = 1_800_003_600n
 const RECOVERY_NONCE = `0x${"07".repeat(32)}` as const
 
 async function makeDeps(overrides: Record<string, unknown> = {}) {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
   const reader = {
     daiBalance: vi.fn(async () => 95n * 10n ** 18n),
     isDeployed: vi.fn(async () => false),
@@ -80,7 +81,11 @@ async function makeDeps(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
   const seeded = { amount: "95", tokenSymbol: "DAI", tokenDecimals: 18, startTime: 1 }
-  await store.create({ ...seeded, ...deps.record } as WithdrawalRecord)
+  await store.create({
+    ...seeded,
+    ...deps.record,
+    networkId: "0xnet",
+  } as OnNetwork<WithdrawalRecord>)
   return { deps: deps as never, store, reader, channel, signAccount }
 }
 

@@ -11,14 +11,18 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContactsDirectory: () => ({ contacts }),
 }))
-vi.mock("../../../src/features/contacts/recentPeople", () => ({ recentPeople: (c: unknown[]) => c }))
+vi.mock("../../../src/features/contacts/recentPeople", () => ({
+  recentPeople: (c: unknown[]) => c,
+}))
 vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
   loadWalletIdentity: () => ({ handle: "river" }),
 }))
 
 const { RequestContactPicker } = await import("../../../src/features/receive/RequestContactPicker")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
 
 describe("RequestContactPicker", () => {
   let container: HTMLDivElement
@@ -36,7 +40,7 @@ describe("RequestContactPicker", () => {
     })
 
   beforeEach(async () => {
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
