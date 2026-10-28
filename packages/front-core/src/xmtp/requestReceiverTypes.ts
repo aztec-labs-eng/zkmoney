@@ -19,8 +19,8 @@ export interface RequestStoreWrites {
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
   /** The invitee joined; `patch` carries the joiner's pot-signing pubkey and account address.
-   * `applied: false` = missing row or not pending. */
-  accept(
+   * `applied: false` = missing row or not pending. Absent where pots are not received. */
+  accept?(
     requestId: string,
     patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }>

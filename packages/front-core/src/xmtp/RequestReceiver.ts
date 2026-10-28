@@ -177,6 +177,7 @@ export class RequestReceiver {
           content.signingPubkey || joinerL2Address
             ? { signingPubkey: content.signingPubkey, joinerL2Address }
             : undefined
+        if (!this.store.accept) return { status: "ignored", reason: "no-matching-request" }
         const { applied } = await this.store.accept(content.requestId, patch)
         return applied
           ? { status: "accepted", kind: "request-accepted" }

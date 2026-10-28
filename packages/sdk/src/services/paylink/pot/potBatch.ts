@@ -31,7 +31,7 @@ export const POT_SLOT_FRAME = 5
 // DA per component. The push and handshake figures are measured by the sponsored sandbox case's
 // 10-member close (pushes of 1 and 2 slots, with and without a handshake); it fails if a batch costs
 // more than this model says.
-const DA_FPC_ENTRYPOINT = 640
+const DA_FPC_ENTRYPOINT = 1_900
 const DA_AUTHORIZE_INTENTS = 608
 /** What an attested burn publishes. Not measured; an attested transfer adds none. */
 const DA_PUBLISH = 1_200
@@ -41,7 +41,7 @@ const DA_NULLIFIER = 32
 /** One token transfer out of the pot. */
 const DA_LEG = 2_370
 /** First payment to a recipient: the tag handshake. Every payout push is priced as one. */
-const DA_HANDSHAKE = 1_696
+const DA_HANDSHAKE = 1_086
 /** One burn out of the pot: the withdraw, its change note and logs. */
 const DA_BURN = DA_LEG
 /** One L1 broadcast riding a burn. Not measured. */

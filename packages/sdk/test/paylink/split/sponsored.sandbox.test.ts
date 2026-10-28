@@ -436,7 +436,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     )
     const inner = await poseidon2HashWithSeparator(
       [slot, secret],
-      DomainSeparator.INITIALIZATION_NULLIFIER,
+      DomainSeparator.PRIVATE_INITIALIZATION_NULLIFIER,
     )
     const expected = await siloNullifier(userAddr, inner)
     const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [expected])

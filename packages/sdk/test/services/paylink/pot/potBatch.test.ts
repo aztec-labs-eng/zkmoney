@@ -86,9 +86,9 @@ describe("potBatch", () => {
 
   it("sizes a sponsored push batch under the DA cap", () => {
     const n = maxPotPushes({ memberCount: 10, sponsored: true })
-    expect(n).toBe(2)
-    expect(estimatePotPush([0, 1], { memberCount: 10, sponsored: true }).fits).toBe(true)
-    expect(estimatePotPush([0, 1, 2], { memberCount: 10, sponsored: true }).problem).toMatch(
+    expect(n).toBe(3)
+    expect(estimatePotPush([0, 1, 2], { memberCount: 10, sponsored: true }).fits).toBe(true)
+    expect(estimatePotPush([0, 1, 2, 3], { memberCount: 10, sponsored: true }).problem).toMatch(
       /DA gas/,
     )
   })
@@ -164,7 +164,7 @@ describe("potBatch", () => {
     expect(signed.calls).toBe(2)
     expect(credit.calls).toBe(1)
     expect(push.calls).toBe(2)
-    const unsignedFpc = 640 + 32
+    const unsignedFpc = 1_900 + 32
     expect(credit.daGas).toBe(unsignedFpc + 608 + 632)
   })
 
@@ -177,7 +177,7 @@ describe("potBatch", () => {
     })
     expect(est.fits).toBe(true)
     expect(est.calls).toBe(3)
-    expect(est.daGas).toBe(12_992)
+    expect(est.daGas).toBe(14_252)
     expect(est.frames[0]).toEqual({ fn: "credit", nullifiers: 8, noteHashes: 8, logs: 8, calls: 0 })
     const bare = estimatePotBatch(close, { memberCount: 10, sponsored: true })
     expect(est.daGas - bare.daGas).toBe(608 * 4 + 632 * 4)

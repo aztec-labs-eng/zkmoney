@@ -12,7 +12,6 @@ import {
   bodyText,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  readAccountStorage,
   walletEntries,
 } from "../support/browser"
 import { mineBlocks } from "../support/chain"
@@ -31,7 +30,6 @@ export const DELIVERY = 240_000
 /** A pot's status is read every POT_STATUS_POLL_MS (60s); a proposal runs a proof. */
 export const CHAIN_SYNC = 300_000
 
-const NOTIFICATIONS_KEY = "@obsidion/app-notifications/records"
 /** Wallet storage keys worth dumping when a step fails. */
 const STORE_KEYS = /notif|pot|group|request|ledger|split|link|xmtp|contact/i
 /** Bell entries that mean a payment went wrong. */
@@ -138,9 +136,18 @@ export async function step(name: string, members: Member[], fn: () => Promise<vo
 }
 
 /** Every notification the bell holds, as text. */
+/** What the bell panel lists: the bell keeps no entries of its own, only what each one read. */
 async function bellRecords(m: Member): Promise<string> {
-  const records = await readAccountStorage<unknown>(m.page, NOTIFICATIONS_KEY)
-  return JSON.stringify(records ?? [])
+  const bell = m.page.getByRole("button", { name: /^Notifications/ }).first()
+  if (!(await bell.isVisible())) return ""
+  await bell.click()
+  const panel = m.page.getByRole("dialog", { name: "Notifications" })
+  const text = await panel.innerText({ timeout: 10_000 }).catch(() => "")
+  const close = m.page.getByRole("button", { name: "Close notifications" })
+  if (await close.isVisible()) await close.click()
+  else await m.page.keyboard.press("Escape")
+  if (await panel.isVisible()) await bell.click()
+  return text.replace(/\s+/g, " ")
 }
 
 /** The bell holds an entry matching `pattern`, read from the store and from the panel. */
