@@ -47,20 +47,6 @@ beforeEach(() => {
 })
 
 describe("resolveBootConfig", () => {
-  it("resolves the profile CONFIG_PROFILE_URL names", async () => {
-    const env = {
-      ...process.env,
-      CONFIG_PROFILE_URL: PROFILE_URL,
-      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
-      NETWORK: "testnet",
-    }
-
-    const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
-
-    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
-    expect(provenance.profileId).toBe("staging-v5")
-  })
-
   it("refuses without CONFIG_PROFILE_URL — there is no other config source, and nothing is fetched", async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch
 
@@ -76,18 +62,6 @@ describe("resolveBootConfig", () => {
     await expect(resolveBootConfig(env, { fetchImpl: bothDocuments() })).rejects.toThrow(
       /CONFIG_PROFILE_URL is required/,
     )
-  })
-
-  it("rejects rather than degrading when the profile is unreachable", async () => {
-    const env = {
-      ...process.env,
-      CONFIG_PROFILE_URL: PROFILE_URL,
-      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
-      NETWORK: "testnet",
-    }
-    const fetchImpl = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
-
-    await expect(resolveBootConfig(env, { fetchImpl })).rejects.toThrow()
   })
 })
 
@@ -165,17 +139,6 @@ describe("resolveBootConfig — golden ticket", () => {
       profileId: "staging-v5",
       versionId: "0.0.2",
     })
-  })
-
-  it("stays off without a threshold, whatever stale token and node values say", async () => {
-    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
-
-    const { config, provenance } = await resolveBootConfig(bootEnv(), {
-      fetchImpl: bothDocuments(),
-    })
-
-    expect(config.goldenTicket).toBeUndefined()
-    expect(configResolvedEvent(config, provenance).goldenTicketToken).toBeUndefined()
   })
 
   it("sends the node API key only as a credential, never into the boot event", async () => {

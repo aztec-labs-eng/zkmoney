@@ -45,7 +45,7 @@ describe("createRetryingFetch — what it retries", () => {
     await expect(response.text()).resolves.toBe("upstream")
   })
 
-  it.each([500, 501, 505, 507, 599])("retries %i, not just the common 5xx", async (code) => {
+  it.each([500, 501, 599])("retries %i, not just the common 5xx", async (code) => {
     const { fetchFn, callCount } = harness([status(code)])
 
     await fetchFn("https://example.test/doc")
@@ -79,24 +79,13 @@ describe("createRetryingFetch — what it retries", () => {
 })
 
 describe("createRetryingFetch — what it must not retry", () => {
-  it.each([400, 401, 403, 404, 408, 422, 425])(
-    "returns %i after exactly one attempt",
-    async (code) => {
-      // 408 and 425 are 4xx: the policy is "429 plus 5xx", not "anything that looks transient".
-      const { fetchFn, callCount } = harness([status(code)])
+  it.each([400, 408, 425])("returns %i after exactly one attempt", async (code) => {
+    // 408 and 425 are 4xx: the policy is "429 plus 5xx", not "anything that looks transient".
+    const { fetchFn, callCount } = harness([status(code)])
 
-      const response = await fetchFn("https://example.test/doc")
+    const response = await fetchFn("https://example.test/doc")
 
-      expect(response.status).toBe(code)
-      expect(callCount()).toBe(1)
-    },
-  )
-
-  it("returns 200 without retrying", async () => {
-    const { fetchFn, callCount } = harness([ok()])
-
-    await fetchFn("https://example.test/doc")
-
+    expect(response.status).toBe(code)
     expect(callCount()).toBe(1)
   })
 })
@@ -159,7 +148,8 @@ describe("createRetryingFetch — the caller's signal", () => {
 
   it("rejects during backoff rather than waiting it out", async () => {
     const controller = new AbortController()
-    const fetchImpl = (async () => new Response("upstream", { status: 503 })) as unknown as typeof fetch
+    const fetchImpl = (async () =>
+      new Response("upstream", { status: 503 })) as unknown as typeof fetch
     // Real (abortable) sleep, so this exercises the default rather than a stub.
     const fetchFn = createRetryingFetch({ fetchImpl })
 

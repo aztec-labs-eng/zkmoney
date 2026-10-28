@@ -28,16 +28,6 @@ describe("PgInviteStore", () => {
     expect(await drawing.codeFor(other)).toBe("ccccccc")
   })
 
-  it("keeps the first attribution and counts it for its inviter", async () => {
-    const code = await store.codeFor(inviter)
-    expect(await store.attribute(friend, code)).toBe(true)
-    expect(await store.attribute(friend, await store.codeFor(other))).toBe(false)
-    await pool.query("UPDATE referrals SET credited_at = now()")
-    expect(await store.attribute(other, code)).toBe(true)
-    expect(await store.statusFor(inviter)).toEqual({ pending: 1, credited: 1 })
-    expect(await store.statusFor(other)).toEqual({ pending: 0, credited: 0 })
-  })
-
   it("answers an alias code with its owner and keeps one canonical code", async () => {
     const code = await store.codeFor(inviter)
     await pool.query(

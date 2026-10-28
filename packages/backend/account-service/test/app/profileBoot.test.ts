@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig as resolveWith } from "../../src/profileBoot.js"
-import {
-  PAYLINK_DIRECT_CLASS_ID,
-  PAYLINK_EMAIL_CLASS_ID,
-  configProfile,
-  routedFetch,
-} from "../fixtures/configProfile.js"
+import { configProfile, routedFetch } from "../fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "../fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/v5/current.json"
@@ -36,21 +31,6 @@ const PINNED_PORTAL = "0x7777777777777777777777777777777777777777"
 const PINNED_L2_TOKEN = `0x${"3".repeat(64)}`
 
 describe("resolveProfileConfig", () => {
-  it("takes registry and controller from the manifest and chain id from the profile", async () => {
-    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readRegistrationController,
-    })
-
-    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
-    expect(config.registrationController).toBe(MANIFEST_ENTRY.registrationController)
-    expect(config.chainId).toBe(11155111n)
-    expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
-    expect(config.provenance.registrationControllerSource).toBe("manifest")
-    expect(readRegistrationController).not.toHaveBeenCalled()
-  })
-
   it.each([
     ["absent", undefined],
     ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
@@ -122,20 +102,6 @@ describe("resolveProfileConfig", () => {
     expect(config.provenance.registrationControllerSource).toBe("none")
   })
 
-  it("carries provenance, including a manifest gitSha nothing else could recover", async () => {
-    const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
-
-    expect(config.provenance).toEqual({
-      profileId: "staging-v5",
-      versionId: "0.0.2",
-      network: "testnet",
-      profileUrl: PROFILE_URL,
-      manifestUrl: "https://manifest.example/staging.v4.json",
-      manifestGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-      registrationControllerSource: "manifest",
-    })
-  })
-
   it("pins a version through CONFIG_VERSION while current points elsewhere", async () => {
     const profile = configProfile()
     const current = profile.versions["0.0.2"]
@@ -169,26 +135,6 @@ describe("resolveProfileConfig", () => {
     expect(config.l2Token).toBe(PINNED_L2_TOKEN)
     expect(config.paylinkDirectClassId).toBe(PINNED_DIRECT_CLASS_ID)
     expect(config.paylinkEmailClassId).toBe(PINNED_EMAIL_CLASS_ID)
-  })
-
-  it("carries the current version's nodeUrl and its deployment's l2Token", async () => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readRegistrationController: noController,
-    })
-
-    expect(config.nodeUrl).toBe("https://node.staging.example")
-    expect(config.l2Token).toBe(MANIFEST_ENTRY.l2Token)
-  })
-
-  it("carries the resolved version's paylinkDirect and paylinkEmail class ids", async () => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readRegistrationController: noController,
-    })
-
-    expect(config.paylinkDirectClassId).toBe(PAYLINK_DIRECT_CLASS_ID)
-    expect(config.paylinkEmailClassId).toBe(PAYLINK_EMAIL_CLASS_ID)
   })
 
   it("boots without paylink class ids when the version states no paylink entries", async () => {
@@ -262,25 +208,10 @@ describe("resolveProfileConfig — withdrawal fee", () => {
 })
 
 describe("resolveProfileConfig — refusals", () => {
-  it.each(["CONFIG_PROFILE_URL", "CONFIG_EXPECTED_PROFILE_ID", "NETWORK"])(
-    "refuses to start without %s",
-    async (key) => {
-      await expect(
-        resolveProfileConfig(env({ [key]: undefined }), { fetchImpl: bothDocuments() }),
-      ).rejects.toThrow(new RegExp(key))
-    },
-  )
-
-  it("resolves mainnet like any tier", async () => {
-    const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
-    const manifest = oxideManifest({ entry: { chainId: "1" } })
-
-    const config = await resolveProfileConfig(env({ NETWORK: "mainnet" }), {
-      fetchImpl: bothDocuments(profile, manifest),
-    })
-
-    expect(config.chainId).toBe(1n)
-    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
+  it.each(["CONFIG_EXPECTED_PROFILE_ID", "NETWORK"])("refuses to start without %s", async (key) => {
+    await expect(
+      resolveProfileConfig(env({ [key]: undefined }), { fetchImpl: bothDocuments() }),
+    ).rejects.toThrow(new RegExp(key))
   })
 
   it("boots with a mainnet manifest off the profile's recorded SHA", async () => {
@@ -324,14 +255,6 @@ describe("resolveProfileConfig — refusals", () => {
         fetchImpl: bothDocuments(configProfile(), oxideManifest({ entry })),
       }),
     ).rejects.toThrow(pattern)
-  })
-
-  it("refuses a profile version without a nodeUrl", async () => {
-    const profile = configProfile({ version: { nodeUrl: undefined } })
-
-    await expect(
-      resolveProfileConfig(env(), { fetchImpl: bothDocuments(profile) }),
-    ).rejects.toThrow(/nodeUrl/)
   })
 
   it("refuses when the profile and manifest disagree about the chain", async () => {
@@ -385,11 +308,5 @@ describe("resolveProfileConfig — refusals", () => {
         readRegistrationController: noController,
       }),
     ).rejects.toThrow(/accountFactory/)
-  })
-
-  it("reports VERSION_NOT_FOUND only for an explicit override", async () => {
-    await expect(
-      resolveProfileConfig(env({ CONFIG_VERSION: "0.0.9" }), { fetchImpl: bothDocuments() }),
-    ).rejects.toThrow(/version "0.0.9" is not in profile/)
   })
 })

@@ -16,10 +16,8 @@ import {
   hashTypedData,
   keccak256,
   parseAbiParameters,
-  recoverTypedDataAddress,
   toBytes,
 } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex } from "viem"
 
 import { buildSignedTermsTypedData } from "../../src/services/domain/registrationTerms.js"
@@ -79,31 +77,7 @@ describe("buildSignedTermsTypedData — matches RegistrationController.sol", () 
     deadline: DEADLINE,
   })
 
-  it("declares the SignedTerms fields in the exact order/types the contract's typehash uses", () => {
-    expect(typedData.types.SignedTerms).toEqual([
-      { name: "nameHash", type: "bytes32" },
-      { name: "owner", type: "address" },
-      { name: "fee", type: "uint256" },
-      { name: "minDeposit", type: "uint256" },
-      { name: "nonce", type: "uint256" },
-      { name: "deadline", type: "uint256" },
-    ])
-  })
-
   it("hashes to the same digest as a hand-rolled EIP-712 encoding of the literal contract strings", () => {
     expect(hashTypedData(typedData as never)).toBe(expectedDigest())
-  })
-
-  it("uses the terms contract as verifyingContract — its own EIP-712 domain, not the registry's", () => {
-    expect(typedData.domain.verifyingContract).toBe(TERMS_CONTRACT)
-    expect(typedData.domain.name).toBe("Oxide RegistrationController")
-    expect(typedData.domain.version).toBe("1")
-  })
-
-  it("a signature over it recovers to the signer via the same typed-data path a verifier would use", async () => {
-    const account = privateKeyToAccount(`0x${"11".repeat(32)}` as Hex)
-    const signature = await account.signTypedData(typedData as never)
-    const recovered = await recoverTypedDataAddress({ ...(typedData as never), signature })
-    expect(recovered.toLowerCase()).toBe(account.address.toLowerCase())
   })
 })

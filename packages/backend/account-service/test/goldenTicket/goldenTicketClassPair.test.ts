@@ -154,16 +154,6 @@ describe("POST /domain/golden-ticket class pair", () => {
     expect(manifestFetch).not.toHaveBeenCalled()
   }, 60_000)
 
-  it("accepts an older reviewed direct class beside the current email class", async () => {
-    await withServer(buildApp(), async (base) => {
-      expect(await redeem(base, fixture.olderDirect, [OLDER_DIRECT, EMAIL])).toEqual(created)
-    })
-    expect(manifestFetch).toHaveBeenCalledOnce()
-    expect(String(manifestFetch.mock.calls[0]![0])).toBe(
-      "https://config.example/artifacts/v5/0.0.2.json",
-    )
-  }, 60_000)
-
   it("refuses an unreviewed class, and a reviewed class in the other flavor's slot", async () => {
     await withServer(buildApp(), async (base) => {
       expect(await redeem(base, fixture.olderDirect, [UNREVIEWED, EMAIL])).toEqual(

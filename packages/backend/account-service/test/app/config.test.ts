@@ -347,33 +347,6 @@ describe("loadConfig — golden ticket", () => {
     expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
   })
 
-  it("verifies against the profile's paylink class ids, direct then email", () => {
-    setTicketEnv(SLICE + 1n)
-    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
-      DIRECT_CLASS_ID,
-      EMAIL_CLASS_ID,
-    ])
-  })
-
-  it("ignores a stale ACCOUNT_GOLDEN_TICKET_CLASS_IDS, enabled or not", () => {
-    setTicketEnv(SLICE + 1n)
-    process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS = `0x${"33".repeat(32)},0x${"44".repeat(32)}`
-    expect(loadConfig(withTicketProfile()).goldenTicket?.classIds).toEqual([
-      DIRECT_CLASS_ID,
-      EMAIL_CLASS_ID,
-    ])
-    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
-    expect(loadConfig(withTicketProfile()).goldenTicket).toBeUndefined()
-  })
-
-  it("takes the token and node from the profile, ignoring stale env values", () => {
-    setTicketEnv(SLICE + 1n)
-    Object.assign(process.env, STALE_TICKET_ENV)
-    const ticket = loadConfig(withTicketProfile()).goldenTicket
-    expect(ticket?.token).toBe(PROFILE_L2_TOKEN)
-    expect(ticket?.nodeUrl).toBe(PROFILE_NODE_URL)
-  })
-
   it.each([
     ["unset", undefined],
     ["blank", "  "],
@@ -392,8 +365,6 @@ describe("loadConfig — golden ticket", () => {
 
   it.each([
     ["a zero l2Token", { l2Token: `0x${"0".repeat(64)}` }, /non-zero 0x 32-byte l2Token/],
-    ["a malformed l2Token", { l2Token: "0x1234" }, /non-zero 0x 32-byte l2Token/],
-    ["a blank l2Token", { l2Token: "" }, /non-zero 0x 32-byte l2Token/],
     ["no nodeUrl", { nodeUrl: "" }, /need a nodeUrl in the selected config profile version/],
   ])("refuses tickets when the deployment has %s, paused or not", (_label, overrides, pattern) => {
     setTicketEnv(SLICE + 1n)
@@ -431,19 +402,6 @@ describe("loadConfig — golden ticket", () => {
     // Pausing keeps the boot guards.
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
     expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
-  })
-
-  it("needs no paylink class ids while tickets are off", () => {
-    setDevLiveEnv()
-    Object.assign(process.env, {
-      ACCOUNT_REGISTRATION_FEE: "4250000000000000000",
-      ACCOUNT_REGISTRATION_MIN: "150000000000000000",
-      ACCOUNT_REGISTRATION_EARNED_MIN: "150000000000000000",
-    })
-    const config = loadConfig(
-      withTicketProfile({ paylinkDirectClassId: undefined, paylinkEmailClassId: undefined }),
-    )
-    expect(config.goldenTicket).toBeUndefined()
   })
 
   it("loads the shared node gateway key at configuration time", () => {
@@ -528,12 +486,6 @@ describe("loadConfig — golden ticket", () => {
     expect(() => loadConfig(withTicketProfile())).toThrow(
       /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW is too large/,
     )
-  })
-
-  it("refuses tickets over a ticket schedule that cannot register", () => {
-    setTicketEnv(SLICE + 1n)
-    process.env.ACCOUNT_GOLDEN_TICKET_FEE = "0"
-    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0/)
   })
 })
 

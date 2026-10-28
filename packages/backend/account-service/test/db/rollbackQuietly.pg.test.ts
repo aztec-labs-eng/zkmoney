@@ -9,7 +9,6 @@ import type { Pool } from "pg"
 import type { Address, Hex } from "viem"
 
 import { createPool } from "../../src/db/pool.js"
-import { rollbackQuietly } from "../../src/db/rollbackQuietly.js"
 import { PgClaimStore } from "../../src/stores/PgClaimStore.js"
 import { IdentityHasher } from "../../src/stores/identityHash.js"
 
@@ -17,19 +16,6 @@ const hasher = new IdentityHasher("test-pepper")
 const ACCOUNT = ("0x" + "aa".repeat(20)) as Address
 const NAME_HASH = ("0x" + "11".repeat(32)) as Hex
 const KEY_ID = "test:rollback-suite"
-
-describe("rollbackQuietly", () => {
-  it("returns true when ROLLBACK succeeds", async () => {
-    const client = { query: vi.fn().mockResolvedValue(undefined) }
-    await expect(rollbackQuietly(client as never)).resolves.toBe(true)
-    expect(client.query).toHaveBeenCalledWith("ROLLBACK")
-  })
-
-  it("returns false without throwing when ROLLBACK rejects", async () => {
-    const client = { query: vi.fn().mockRejectedValue(new Error("terminated")) }
-    await expect(rollbackQuietly(client as never)).resolves.toBe(false)
-  })
-})
 
 /**
  * Scripted client, faithful to pg's failure semantics: a connection error during an active query

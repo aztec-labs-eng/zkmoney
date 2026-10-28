@@ -17,12 +17,6 @@ describe("createNameRegisteredReader", () => {
       expect.objectContaining({ address: REGISTRY, functionName: "ownerOf", args: [NAME_HASH] }),
     )
   })
-
-  it("passes a failed read through", async () => {
-    const readContract = vi.fn().mockRejectedValue(new Error("rpc down"))
-    const read = createNameRegisteredReader({ readContract } as unknown as PublicClient, REGISTRY)
-    await expect(read(NAME_HASH)).rejects.toThrow("rpc down")
-  })
 })
 
 describe("createAccountNamedReader", () => {

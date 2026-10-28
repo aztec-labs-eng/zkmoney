@@ -3,6 +3,7 @@ import type { Address, Hex } from "viem"
 
 import { createApp } from "../../app.js"
 import { createPool } from "../../src/db/pool.js"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "../../src/gating/bootstrapKeyCredential.js"
 import { ONBOARDING_GATED_MAX } from "../../src/gating/rateLimiting.js"
 import { domainOnlyConfig } from "../harness/config.js"
 import { resetLimiterCounters } from "../harness/limiters.js"
@@ -66,12 +67,27 @@ describe("client IP resolution behind CloudFront → ALB", () => {
       await shutdown()
     }
   })
+})
 
-  it("falls back to the socket address when no proxy header is present", async () => {
+// A browser refuses to send a header the preflight omits, so the credential never reaches the gate.
+describe("CORS preflight", () => {
+  it("allows the bootstrap-key signature header", async () => {
     const { app, shutdown } = await createApp(config())
     try {
       await withServer(app, async (base) => {
-        expect((await sign(base)).status).toBe(401)
+        const res = await fetch(`${base}/domain/sign`, {
+          method: "OPTIONS",
+          headers: {
+            "Origin": "https://wallet.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": `content-type,${BOOTSTRAP_SIGNATURE_HEADER}`,
+          },
+        })
+        expect(res.status).toBe(204)
+        const allowed = (res.headers.get("access-control-allow-headers") ?? "")
+          .split(",")
+          .map((h) => h.trim().toLowerCase())
+        expect(allowed).toContain(BOOTSTRAP_SIGNATURE_HEADER.toLowerCase())
       })
     } finally {
       await shutdown()

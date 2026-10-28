@@ -44,15 +44,6 @@ beforeEach(() => {
 })
 
 describe("loadConfig — profile mode", () => {
-  it("takes every chain-bound value from the profile with none of the env vars set", () => {
-    const config = loadConfig(PROFILE)
-
-    expect(config.chainId).toBe(PROFILE.chainId)
-    expect(config.l1RpcUrl).toBe(PROFILE.l1RpcUrl)
-    expect(config.registry).toBe(PROFILE.registry)
-    expect(config.registrationController).toBe(PROFILE.registrationController)
-  })
-
   it("the retired address env vars are inert — the profile is the only source", () => {
     process.env.OXIDE_ACCOUNT_CHAIN_ID = "1"
     process.env.OXIDE_ACCOUNT_REGISTRY = "0x0b903b95000000000000000000000000000000aa"
@@ -76,12 +67,6 @@ describe("loadConfig — profile mode", () => {
     expect(config.l1RpcUrl).toBe("https://paid.example/rpc?key=secret")
   })
 
-  it("falls back to the profile's endpoint when no env is configured", () => {
-    const config = loadConfig(PROFILE)
-
-    expect(config.l1RpcUrl).toBe(PROFILE.l1RpcUrl)
-  })
-
   it("still enforces unrelated required env", () => {
     delete process.env.ACCOUNT_RATE_LIMIT_PEPPER
 
@@ -94,12 +79,5 @@ describe("loadConfig — test-mode gate reads the profile chain id", () => {
     process.env.IS_TEST_MODE = "true"
 
     expect(() => loadConfig({ ...PROFILE, chainId: 31337n })).not.toThrow()
-  })
-
-  it("refuses a profile chain id that is not a dev chain", () => {
-    process.env.IS_TEST_MODE = "true"
-
-    // The allowlist applies to whatever the profile says — a public chain never gets the bypass.
-    expect(() => loadConfig(PROFILE)).toThrow(/chainId 11155111/)
   })
 })

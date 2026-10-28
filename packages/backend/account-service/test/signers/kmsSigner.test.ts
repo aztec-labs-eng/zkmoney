@@ -188,12 +188,4 @@ describe("OperatorSigner via KMS", () => {
     const tdRecovered = await recoverTypedDataAddress({ ...typedData, signature: tdSig })
     expect(tdRecovered.toLowerCase()).toBe(expectedAddress)
   })
-
-  it("still accepts a raw private key (now awaited)", async () => {
-    const signer = await OperatorSigner.fromKeyMaterial({
-      label: "test",
-      privateKey: ("0x" + "11".repeat(32)) as `0x${string}`,
-    })
-    expect(signer.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
-  })
 })

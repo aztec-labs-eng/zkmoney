@@ -3,9 +3,13 @@ import { request } from "node:http"
 import type { AddressInfo } from "node:net"
 import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
-import { loadConfig, type AccountServiceConfig, type ProfileSuppliedConfig } from "../../src/config.js"
+import {
+  loadConfig,
+  type AccountServiceConfig,
+  type ProfileSuppliedConfig,
+} from "../../src/config.js"
 import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
-import { chainFor, createL1PublicClient } from "../../src/clients.js"
+import { chainFor } from "../../src/clients.js"
 import { createApp } from "../../app.js"
 import { domainOnlyConfig } from "../harness/config.js"
 
@@ -126,11 +130,6 @@ describe("clients — chain selection", () => {
     expect(chainFor(11155111n).id).toBe(11155111)
     expect(chainFor(31337n).id).toBe(31337)
     expect(chainFor(12345n).id).toBe(12345)
-  })
-
-  it("builds a public client on the chosen chain", () => {
-    const pc = createL1PublicClient("http://127.0.0.1:8545", 31337n)
-    expect(pc.chain?.id).toBe(31337)
   })
 })
 

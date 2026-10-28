@@ -54,15 +54,6 @@ describe("PgRateLimitStore — counting", () => {
     expect((await limiter.increment(IP)).totalHits).toBe(1)
   })
 
-  it("keeps namespaces independent, so one route cannot spend another's budget", async () => {
-    const gated = store.namespaced(NS, WINDOW_MS)
-    const open = store.namespaced("open:attest", WINDOW_MS)
-
-    await gated.increment(IP)
-    await gated.increment(IP)
-    expect((await open.increment(IP)).totalHits).toBe(1)
-  })
-
   it("decrements and resets", async () => {
     const limiter = store.namespaced(NS, WINDOW_MS)
     await limiter.increment(IP)

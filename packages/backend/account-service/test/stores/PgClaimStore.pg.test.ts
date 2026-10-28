@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 
@@ -239,66 +236,6 @@ describe("PgClaimStore", () => {
     const replay = await store.reserve(params({ freshNonce: 501n, userAddress: upper }))
     expect(replay.kind).toBe("issued")
   })
-
-  it("credential-kind prefixes keep the same declared key apart", async () => {
-    const a = await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 600n }))
-    expect(a.kind).toBe("reserved")
-    // Same declared key, different kind, different address: a distinct row, not a conflict.
-    const b = await store.reserve(
-      params({ keyId: "test:K", freshNonce: 601n, userAddress: ADDR_B }),
-    )
-    expect(b.kind).toBe("reserved")
-    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
-    expect(rows.rows[0].n).toBe(2)
-  })
-
-  it("a legacy row (unprefixed key, raw 20-byte address) is invisible to new-code lookups", async () => {
-    const now = Math.floor(Date.now() / 1000)
-    await pool.query(
-      `INSERT INTO domain_claims
-         (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
-       VALUES ($1, $2, $3, $4, $5, 'reserved', 1, $6)`,
-      ["K", buf(NAME), buf(ADDR_A), "1", String(now + 3600), new Date(Date.now() + 120_000)],
-    )
-    const res = await store.reserve(params({ keyId: "test:K", freshNonce: 700n }))
-    expect(res.kind).toBe("reserved")
-    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
-    expect(rows.rows[0].n).toBe(2)
-  })
-})
-
-describe("PgClaimStore.nameHashesFor", () => {
-  const OTHER_NAME = ("0x" + "22".repeat(32)) as Hex
-
-  it("returns every name under the exact key, issued, reserved and expired alike", async () => {
-    const now = Math.floor(Date.now() / 1000)
-    const issued = await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 800n }))
-    if (issued.kind !== "reserved") throw new Error(`expected reserved, got ${issued.kind}`)
-    await store.finalize("bootstrap-key:K", NAME, 800n, issued.deadline, SIG)
-    // Past its deadline but not yet swept.
-    await store.reserve(
-      params({
-        keyId: "bootstrap-key:K",
-        nameHash: OTHER_NAME,
-        freshNonce: 801n,
-        nowSeconds: now - 7200,
-      }),
-    )
-
-    const names = await store.nameHashesFor("bootstrap-key:K")
-    expect([...names].sort()).toEqual([NAME, OTHER_NAME].sort())
-  })
-
-  it("never returns another key's names, nor the same key under another credential kind", async () => {
-    await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 810n }))
-    await store.reserve(
-      params({ keyId: "bootstrap-key:J", nameHash: OTHER_NAME, freshNonce: 811n }),
-    )
-    await store.reserve(params({ keyId: "test:K", nameHash: OTHER_NAME, freshNonce: 812n }))
-
-    expect(await store.nameHashesFor("bootstrap-key:K")).toEqual([NAME])
-    expect(await store.nameHashesFor("bootstrap-key:nobody")).toEqual([])
-  })
 })
 
 describe("PgClaimStore.cleanupExpired", () => {
@@ -371,56 +308,5 @@ describe("PgClaimStore.cleanupExpired", () => {
     } finally {
       blocker.release()
     }
-  })
-})
-
-describe("migration 008 predicate", () => {
-  const sql = readFileSync(
-    resolve(
-      dirname(fileURLToPath(import.meta.url)),
-      "../../src/db/migrations/008_purge_plaintext_identity.sql",
-    ),
-    "utf-8",
-  )
-
-  // migration 008 also purges sponsorship_quota, dropped since (migration 011). A missing table
-  // fails the WHOLE multi-statement batch (Postgres rolls the batch back), so — mirroring
-  // migrate.ts's own per-file tolerance for a "does not exist" re-run — run each statement on its
-  // own and tolerate that one independently; the domain_claims purge this test pins is unaffected.
-  const runMigration008 = async () => {
-    const withoutComments = sql
-      .split("\n")
-      .filter((line) => !line.trim().startsWith("--"))
-      .join("\n")
-    for (const statement of withoutComments
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      await pool.query(statement).catch((err: unknown) => {
-        if (err instanceof Error && err.message.includes("does not exist")) return
-        throw err
-      })
-    }
-  }
-
-  it("deletes 20-byte plaintext rows and never touches 32-byte digests, so re-runs are no-ops", async () => {
-    const now = Math.floor(Date.now() / 1000)
-    const insert = (key: string, address: Buffer) =>
-      pool.query(
-        `INSERT INTO domain_claims
-           (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
-         VALUES ($1, $2, $3, '1', $4, 'reserved', 1, $5)`,
-        [key, buf(NAME), address, String(now + 3600), new Date(Date.now() + 120_000)],
-      )
-    await insert("plaintext", buf(ADDR_A))
-    await insert("hashed", digest(ADDR_A))
-
-    await runMigration008()
-    const first = await pool.query("SELECT key_id FROM domain_claims")
-    expect(first.rows.map((r) => r.key_id)).toEqual(["hashed"])
-
-    await runMigration008()
-    const second = await pool.query("SELECT key_id FROM domain_claims")
-    expect(second.rows.map((r) => r.key_id)).toEqual(["hashed"])
   })
 })

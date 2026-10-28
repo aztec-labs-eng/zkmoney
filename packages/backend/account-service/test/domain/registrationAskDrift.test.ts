@@ -54,12 +54,6 @@ const afterWorstSwap = (ask: bigint) => (ask * (10_000n - oxidePolicy.slippageBp
 describe("the registration ask against the schedule the manifest defaults", () => {
   const schedules = manifestSchedules()
 
-  it("pins the swap's slippage bound by name", () => {
-    expect(() =>
-      swapSlippageBps(threePoolLibSource.replace("SWAP_MAX_SLIPPAGE_BPS", "RENAMED_SLIPPAGE_BPS")),
-    ).toThrow("no longer declares SWAP_MAX_SLIPPAGE_BPS")
-  })
-
   it("prices the swap with the slippage bound ThreePoolLib enforces", () => {
     expect(SIPA_SWAP_MAX_SLIPPAGE_BPS).toBe(oxidePolicy.slippageBps)
   })

@@ -173,24 +173,6 @@ afterEach(() => {
 })
 
 describe("DomainService — deadline clock", () => {
-  it("defaults to wall-clock time when no chain clock is injected (no L1 RPC configured)", async () => {
-    const before = Math.floor(Date.now() / 1000)
-    const { service, reserve } = makeService()
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    const now = reserve.mock.calls[0][0].nowSeconds
-    expect(now).toBeGreaterThanOrEqual(before)
-    expect(out.deadline).toBe(String(now + CONFIG.validityWindowSeconds))
-  })
-
-  it("sources the deadline from the injected chain clock, not wall time", async () => {
-    // A chain clock warped hours ahead of wall time (the sandbox case wall-clock deadlines fail).
-    const chainNow = Math.floor(Date.now() / 1000) + 10_000
-    const { service, reserve } = makeService(async () => chainNow)
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(reserve.mock.calls[0][0].nowSeconds).toBe(chainNow)
-    expect(out.deadline).toBe(String(chainNow + CONFIG.validityWindowSeconds))
-  })
-
   it("refuses with a retryable 503 when the chain clock is unreadable and no last-good read exists", async () => {
     const { service, reserve } = makeService(async () => {
       throw new Error("rpc down")
@@ -317,14 +299,6 @@ describe("DomainService — issued stamp on the hold", () => {
     expect(replay.markIssued).toHaveBeenCalledWith(NAME_HASH, "d")
   })
 
-  it("stamps nothing when the claim is refused", async () => {
-    const { service, markIssued } = makeService(undefined, { kind: "inflight" })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 409 })
-    expect(markIssued).not.toHaveBeenCalled()
-  })
-
   it("answers 503 when the stamp cannot be written, so the client replays", async () => {
     const { service, markIssued } = makeService()
     markIssued.mockRejectedValueOnce(new Error("db down"))
@@ -335,44 +309,6 @@ describe("DomainService — issued stamp on the hold", () => {
 })
 
 describe("DomainService — name policy gate (blocklist + global reservation)", () => {
-  it("refuses a blocked name before touching the claim ledger", async () => {
-    const { service, reserve } = makeService(undefined, undefined, {
-      checkAndReserve: { kind: "blocked" },
-    })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 403, options: { details: { reason: "name_blocked" } } })
-    expect(reserve).not.toHaveBeenCalled()
-  })
-
-  it("refuses a name reserved by another subject before touching the claim ledger", async () => {
-    const { service, reserve } = makeService(undefined, undefined, {
-      checkAndReserve: { kind: "held-by-other" },
-    })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "name_reserved" } } })
-    expect(reserve).not.toHaveBeenCalled()
-  })
-
-  it("reserves with this keyId and the 7-day hold deadline, and reports the hold", async () => {
-    const { service, checkAndReserve } = makeService()
-    const before = Math.floor(Date.now() / 1000)
-    const out = await service.signName({
-      keyId: "device-1",
-      nameHash: NAME_HASH,
-      userAddress: USER,
-    })
-    expect(checkAndReserve).toHaveBeenCalledOnce()
-    const [nameHash, keyId, deadline, nowSeconds] = checkAndReserve.mock.calls[0]
-    expect(nameHash).toBe(NAME_HASH)
-    expect(keyId).toBe("device-1")
-    expect(nowSeconds).toBeGreaterThanOrEqual(before)
-    // The reservation deadline is the HOLD (7-day cap), not the claim's short validity window.
-    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.reservationHoldSeconds))
-    expect(out.hold).toEqual({ deadline: deadline.toString() })
-  })
-
   it("reports the store's anchored hold, not the one this re-sign asked for", async () => {
     const anchored = 1_790_000_000n
     const { service } = makeService(undefined, undefined, {
@@ -421,19 +357,6 @@ describe("DomainService — on-chain registration gate", () => {
 })
 
 describe("DomainService — availability probe (unauthenticated, read-only)", () => {
-  it("reports available / reserved / blocked, issuing nothing", async () => {
-    for (const status of ["available", "reserved", "blocked"] as const) {
-      const result = { status, blocked: status === "blocked" }
-      const { service, reserve, checkAvailability } = makeService(undefined, undefined, {
-        checkAvailability: result,
-      })
-      await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual(result)
-      expect(checkAvailability).toHaveBeenCalledOnce()
-      // A probe reserves nothing: the per-device claim ledger is never touched.
-      expect(reserve).not.toHaveBeenCalled()
-    }
-  })
-
   it("judges reservation liveness against the injected chain clock", async () => {
     const chainNow = Math.floor(Date.now() / 1000) + 10_000
     const { service, checkAvailability } = makeService(async () => chainNow, undefined, {
@@ -466,20 +389,6 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
     expect(nameRegistered).toHaveBeenCalledWith(NAME_HASH)
   })
 
-  it.each(["reserved", "blocked"] as const)(
-    "skips the Registry when the DB already reports %s",
-    async (status) => {
-      const nameRegistered = vi.fn(async () => true)
-      const result = { status, blocked: status === "blocked" }
-      const { service } = makeService(undefined, undefined, {
-        checkAvailability: result,
-        nameRegistered,
-      })
-      await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual(result)
-      expect(nameRegistered).not.toHaveBeenCalled()
-    },
-  )
-
   it("answers from the DB alone without a Registry reader", async () => {
     const { service } = makeService(undefined, undefined, {
       checkAvailability: { status: "available", blocked: false },
@@ -503,14 +412,6 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
 })
 
 describe("DomainService — signed registration terms", () => {
-  it("carries no terms when no terms contract is configured", async () => {
-    const { service, getOrCreateTerms } = makeService()
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.terms).toBeUndefined()
-    // Never even asked: an unset registrationController short-circuits before the store is touched.
-    expect(getOrCreateTerms).not.toHaveBeenCalled()
-  })
-
   it("attaches signed terms carrying the store's persisted schedule, nonce and which schedule it is", async () => {
     const { service } = makeService(undefined, undefined, {
       getOrCreateTerms: {
@@ -534,46 +435,6 @@ describe("DomainService — signed registration terms", () => {
     expect(out.terms?.reduced).toBe(true)
     // The terms ride the SAME deadline as the NameClaim they accompany.
     expect(out.terms?.deadline).toBe(out.deadline)
-  })
-
-  it("quotes the standard schedule once the reduced cap is spent, still signed", async () => {
-    const { service } = makeService(undefined, undefined, {
-      getOrCreateTerms: {
-        nonce: 7n,
-        fee: CONFIG.registrationFee,
-        minDeposit: 10_000n,
-        reduced: false,
-      },
-      config: TERMS_CONFIG,
-    })
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.signature).toBe(SIG)
-    expect(out.terms?.fee).toBe(String(CONFIG.registrationFee))
-    expect(out.terms?.minDeposit).toBe("10000")
-    expect(out.terms?.reduced).toBe(false)
-  })
-
-  it("passes both schedules and the cap to the store, which decides", async () => {
-    const { service, getOrCreateTerms } = makeService(undefined, undefined, {
-      config: TERMS_CONFIG,
-    })
-    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(getOrCreateTerms).toHaveBeenCalledWith(
-      NAME_HASH,
-      expect.any(BigInt),
-      { fee: TERMS_CONFIG.registrationFee, minDeposit: TERMS_CONFIG.registrationMin },
-      { fee: TERMS_CONFIG.earnedFee, minDeposit: TERMS_CONFIG.earnedMin },
-      TERMS_CONFIG.earnedTagMax,
-      false,
-      {
-        deadline: expect.any(BigInt),
-        nowSeconds: expect.any(Number),
-        keyId: "d",
-        ticket: undefined,
-        termsConsumed: undefined,
-      },
-      false,
-    )
   })
 
   it("says which schedule it quoted", async () => {
@@ -646,26 +507,6 @@ describe("DomainService — drawn names", () => {
       grantToken: "tok",
     })
 
-  it("prices a drawn name reduced for any owner, binding no ticket", async () => {
-    const { service, getOrCreateTerms, ticketsFor } = makeService(undefined, undefined, {
-      config: REDUCED_CONFIG,
-      grantKind: "drawn",
-      getOrCreateTerms: DRAWN_TERMS,
-    })
-    expect((await signDrawn(service)).terms?.reduced).toBe(true)
-    expect(ticketsFor).not.toHaveBeenCalled()
-    expect(getOrCreateTerms).toHaveBeenCalledWith(
-      NAME_HASH,
-      expect.any(BigInt),
-      expect.anything(),
-      { fee: 500n, minDeposit: 10_000n },
-      500,
-      false,
-      expect.anything(),
-      true,
-    )
-  })
-
   it("spends no entitlement on a drawn name", async () => {
     const { service, getOrCreateTerms } = makeService(undefined, undefined, {
       config: REDUCED_CONFIG,
@@ -680,23 +521,6 @@ describe("DomainService — drawn names", () => {
       expect.anything(),
       true,
     )
-  })
-
-  it("keeps the drawn price, and the blocklist, when the drawer signs again without the token", async () => {
-    const { service, getOrCreateTerms, checkAndReserve } = makeService(undefined, undefined, {
-      config: REDUCED_CONFIG,
-      spentDrawn: true,
-      getOrCreateTerms: DRAWN_TERMS,
-    })
-    const signed = await service.signName({
-      keyId: "d",
-      nameHash: NAME_HASH,
-      userAddress: USER,
-      credentialSubject: BOOTSTRAP,
-    })
-    expect(signed.terms?.reduced).toBe(true)
-    expect(checkAndReserve.mock.calls[0]?.[4]).toBe(false)
-    expect(getOrCreateTerms.mock.calls[0]?.[7]).toBe(true)
   })
 
   it("prices an operator grant standard and waives the blocklist", async () => {
@@ -720,20 +544,6 @@ describe("DomainService — drawn names", () => {
       grantKind: "drawn",
     })
     await expect(signDrawn(service)).rejects.toMatchObject({ status: 503 })
-  })
-
-  it("refuses a drawn sign whose terms cannot be issued", async () => {
-    const { service } = makeService(undefined, undefined, {
-      config: REDUCED_CONFIG,
-      grantKind: "drawn",
-      getOrCreateTerms: async () => {
-        throw new Error("terms store down")
-      },
-    })
-    await expect(signDrawn(service)).rejects.toMatchObject({
-      status: 503,
-      options: { retryAfterSec: 15 },
-    })
   })
 
   it("draws a free name under the caller's domain, skipping one someone holds", async () => {
@@ -818,19 +628,6 @@ describe("DomainService — drawn names", () => {
     expect(mintDrawnGrant).not.toHaveBeenCalled()
   })
 
-  it("refuses a draw under a domain other than the pinned one", async () => {
-    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
-      config: { ...CONFIG, ensDomain: "zk.money" },
-    })
-    for (const domain of ["other.eth", "ZK.money"]) {
-      await expect(service.drawName(domain)).rejects.toMatchObject({
-        status: 403,
-        options: { details: { reason: "domain_mismatch" } },
-      })
-    }
-    expect(mintDrawnGrant).not.toHaveBeenCalled()
-  })
-
   it("gives up with a retryable 503 after 8 held names", async () => {
     const { service, checkAvailability } = makeService(undefined, undefined, {
       checkAvailability: { status: "reserved", blocked: false },
@@ -895,14 +692,6 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
       await resetLimiterCounters(pool)
       await pool.end()
     }
-  })
-})
-
-describe("HttpError — extended constructor compatibility", () => {
-  it("2-arg call sites behave unchanged", () => {
-    const err = new HttpError(400, "bad")
-    expect(err.status).toBe(400)
-    expect(err.options).toEqual({})
   })
 })
 

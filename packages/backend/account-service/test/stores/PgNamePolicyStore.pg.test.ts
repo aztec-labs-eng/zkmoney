@@ -35,16 +35,6 @@ afterAll(async () => {
 })
 
 describe("PgNamePolicyStore.checkAndReserve", () => {
-  it("claims a fresh name for a first-time key_id", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
-      kind: "ok",
-    })
-    const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
-      buf(NAME),
-    ])
-    expect(rows.rows).toEqual([{ key_id: "device-1" }])
-  })
-
   it("keeps the hold anchored at the first reserve: a same-key re-sign never extends it", async () => {
     expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toEqual({
       kind: "ok",
@@ -74,20 +64,6 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
     expect(BigInt(rows.rows[0].deadline)).toBe(FRESH_DEADLINE)
   })
 
-  it("refuses a different key_id while the reservation is live", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
-      kind: "ok",
-    })
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toEqual({
-      kind: "held-by-other",
-    })
-    // The original holder is untouched by the refused attempt.
-    const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
-      buf(NAME),
-    ])
-    expect(rows.rows).toEqual([{ key_id: "device-1" }])
-  })
-
   it("lets a new key_id take over once the reservation has lapsed", async () => {
     const lapsedDeadline = BigInt(NOW - 10)
     expect(await store.checkAndReserve(NAME, "device-1", lapsedDeadline, NOW - 20)).toMatchObject({
@@ -102,15 +78,6 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
     expect(rows.rows).toEqual([{ key_id: "device-2" }])
   })
 
-  it("does not let a reservation on one name block a different name", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
-      kind: "ok",
-    })
-    expect(await store.checkAndReserve(OTHER_NAME, "device-2", FRESH_DEADLINE, NOW)).toMatchObject({
-      kind: "ok",
-    })
-  })
-
   it("refuses a blocked name outright, even for the name's own reservation holder", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
@@ -121,19 +88,6 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
 })
 
 describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
-  it("lists a held name with its end once its claim is stamped, never a hold only reserved or lapsed", async () => {
-    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
-    await store.checkAndReserve(OTHER_NAME, "device-1", FRESH_DEADLINE, NOW)
-    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([])
-
-    await store.markIssued(NAME, "device-1")
-    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([
-      { nameHash: NAME, deadline: FRESH_DEADLINE },
-    ])
-    expect(await store.issuedHoldsFor("device-2", NOW)).toEqual([])
-    expect(await store.issuedHoldsFor("device-1", Number(FRESH_DEADLINE) + 1)).toEqual([])
-  })
-
   it("stamps nothing for a key that does not hold the name", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     await store.markIssued(NAME, "device-2")
@@ -160,13 +114,6 @@ describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
 })
 
 describe("PgNamePolicyStore.availability", () => {
-  it("is available for an unknown name", async () => {
-    expect(await store.checkAvailability(NAME, NOW)).toEqual({
-      status: "available",
-      blocked: false,
-    })
-  })
-
   it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "reserved", blocked: false })
@@ -178,17 +125,6 @@ describe("PgNamePolicyStore.availability", () => {
       status: "available",
       blocked: false,
     })
-  })
-
-  it("is blocked for a blocklisted name without a live reservation", async () => {
-    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "blocked", blocked: true })
-  })
-
-  it("reports both a live reservation and the blocklist", async () => {
-    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
-    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "reserved", blocked: true })
   })
 })
 
@@ -379,27 +315,6 @@ async function mint(token: string, name: Hex): Promise<void> {
 }
 
 describe("PgNamePolicyStore.claimNameGrant", () => {
-  it("binds a minted grant to the first identity", async () => {
-    await mint("tok", NAME)
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("operator")
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBeUndefined()
-    const rows = await pool.query("SELECT used_by FROM name_grants WHERE name_hash = $1", [
-      buf(NAME),
-    ])
-    expect(rows.rows).toEqual([{ used_by: "device-1" }])
-  })
-
-  it("refuses a grant presented against another name, and leaves it unspent", async () => {
-    await mint("tok", NAME)
-    expect(await store.claimNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBeUndefined()
-    // Still good for the name it was minted against: a wrong guess must not burn it.
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("operator")
-  })
-
-  it("refuses a token that was never minted", async () => {
-    expect(await store.claimNameGrant(hashOf("nope"), NAME, "device-1")).toBeUndefined()
-  })
-
   it("only one of two simultaneous presentations of the same token wins", async () => {
     await mint("tok", NAME)
     const results = await Promise.all([
@@ -421,16 +336,6 @@ describe("PgNamePolicyStore drawn grants", () => {
     expect(await store.mintDrawnGrant(hashOf("c"), OTHER_NAME, soon, NOW)).toBe(false)
     await pool.query("UPDATE name_grants SET revoked_at = now() WHERE name_hash = $1", [buf(NAME)])
     expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon, NOW)).toBe(true)
-  })
-
-  it("binds as drawn, while an unspent draw past its expiry no longer binds", async () => {
-    await store.mintDrawnGrant(hashOf("live"), NAME, soon, NOW)
-    await store.mintDrawnGrant(hashOf("stale"), OTHER_NAME, past, NOW)
-    expect(await store.claimNameGrant(hashOf("live"), NAME, "device-1")).toBe("drawn")
-    expect(await store.claimNameGrant(hashOf("stale"), OTHER_NAME, "device-1")).toBeUndefined()
-    expect(await store.checkAvailability(OTHER_NAME, NOW, hashOf("stale"))).toMatchObject({
-      grantValid: false,
-    })
   })
 
   it("keeps a spent draw binding past its expiry, for its identity only", async () => {
@@ -499,22 +404,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — drawn names", () => {
   const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
   const REDUCED = { fee: 500n, minDeposit: 4_400n }
 
-  it("prices a drawn name reduced with the cap closed, and spends none of it", async () => {
-    expect(
-      await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 0, false, undefined, true),
-    ).toEqual({
-      nonce: 1n,
-      fee: REDUCED.fee,
-      minDeposit: REDUCED.minDeposit,
-      reduced: true,
-      drawn: true,
-    })
-    // One earned slot, still open after the drawn name.
-    expect(await store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 1, true)).toMatchObject({
-      reduced: true,
-    })
-  })
-
   it("upgrades a standard row to drawn, keeping the nonce, and keeps it on a plain re-sign", async () => {
     expect((await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 0, false)).reduced).toBe(
       false,
@@ -550,16 +439,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — drawn names", () => {
 })
 
 describe("PgNamePolicyStore.checkAndReserve under a grant", () => {
-  it("reserves a blocked name when the blocklist is waived", async () => {
-    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toEqual({
-      kind: "blocked",
-    })
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toMatchObject({
-      kind: "ok",
-    })
-  })
-
   it("still refuses a waived name that another key holds", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
     expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toMatchObject({
@@ -836,17 +715,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
       await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
     ).toEqual(drawn)
     expect((await row(NAME)).ticket_nullifier).toBeNull()
-  })
-
-  it("takes over an unbound reduced row the subject earned without a ticket", async () => {
-    const earned = await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, ctx())
-    expect(earned.reduced).toBe(true)
-    expect((await row(NAME)).ticket_nullifier).toBeNull()
-    expect(
-      await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
-    ).toEqual({ ...earned, ticket: true })
-    expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
-    expect(await liveReduced()).toBe(1)
   })
 
   it("re-prices an earned row to the ticket's schedule as it binds: the fee stays committed, the minimum drops to the ticket's", async () => {

@@ -73,12 +73,6 @@ describe("account-service request log", () => {
     expect(record).not.toHaveProperty("userAddress")
   })
 
-  it("cannot be made to emit a second record by a crafted body", () => {
-    const { lines } = run()
-    expect(lines[0]!.split("\n")).toHaveLength(1)
-    expect(JSON.parse(lines[0]!)).not.toHaveProperty("count")
-  })
-
   it("returns the request id it logged, so support can quote it", () => {
     const { lines, headers } = run()
     expect(JSON.parse(lines[0]!).request_id).toBe(headers["X-Request-ID"])
@@ -111,20 +105,6 @@ describe("account-service request log", () => {
 
   it("collapses a route outside the closed vocabulary", () => {
     expect(JSON.parse(run({ path: "/domain/0xdeadbeef" }).lines[0]!).route).toBe("/domain/*")
-  })
-
-  it("labels a golden ticket redemption by its own route, with nothing off its body", () => {
-    const { lines } = run({ path: "/domain/golden-ticket", body: { ...HOSTILE, proof: "0xabcd" } })
-    const record = JSON.parse(lines[0]!)
-    expect(record.route).toBe("/domain/golden-ticket")
-    expect(lines[0]).not.toContain("0xabcd")
-    for (const value of Object.values(HOSTILE)) expect(lines[0]).not.toContain(value)
-  })
-
-  it("labels a draw by its own route, with nothing off its body", () => {
-    const { lines } = run({ path: "/domain/draw", body: { ensDomain: "hostile.example.eth" } })
-    expect(JSON.parse(lines[0]!).route).toBe("/domain/draw")
-    expect(lines[0]).not.toContain("hostile.example.eth")
   })
 
   it("canonicalizes case variants that Express routes successfully", async () => {

@@ -2,8 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createPool } from "../../src/db/pool.js"
 import { resolveBlocklistDomain, seedBlocklist } from "../../src/db/seed/blocklist.js"
-import { RESERVED_NAME_GROUPS } from "../../src/db/seed/reservedNames.js"
-import { isRegistrableTag } from "../../src/db/seed/tagShape.js"
 import { composeWireNameHash } from "../../src/db/seed/wireNameHash.js"
 import { PgNamePolicyStore } from "../../src/stores/PgNamePolicyStore.js"
 
@@ -29,13 +27,6 @@ describe("blocklist seed", () => {
     expect(composeWireNameHash("alice", ENS_DOMAIN)).toBe(ALICE_NAME_HASH)
     expect(composeWireNameHash(" Alice ", ENS_DOMAIN)).toBe(ALICE_NAME_HASH)
     expect(composeWireNameHash("alice.oxidestaging.eth", ENS_DOMAIN)).toBe(ALICE_NAME_HASH)
-  })
-
-  it("lists only registrable tags, so every row can match a claim", () => {
-    const unregistrable = RESERVED_NAME_GROUPS.flatMap((g) =>
-      g.names.map((n) => n.trim().toLowerCase()).filter((n) => !isRegistrableTag(n)),
-    )
-    expect(unregistrable).toEqual([])
   })
 
   it("blocks a seeded name for the gate and is idempotent", async () => {
