@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { accountResource } from "../../src/engine/account"
-import { fixed, resource, valueOf } from "../../src/engine/resource"
+import { fixed, valueOf } from "../../src/engine/resource"
 import type { AccountState } from "../../src/types"
+import { fakeClock, flush, later } from "./taskTable"
 
-const flush = () => vi.advanceTimersByTimeAsync(0)
 const V4 = "0x" + "11".repeat(320)
 const V5_DERIVED = "0x" + "22".repeat(288)
 
@@ -38,49 +38,32 @@ function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {})
 }
 
 describe("accountResource", () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    vi.spyOn(console, "log").mockImplementation(() => {})
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-  })
+  fakeClock()
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}))
 
   it("unlocks once a late wallet arrives", async () => {
     const { wallet, deps } = setup()
-    let ready!: (w: ObsidionWallet) => void
-    const late = resource(
-      "wallet",
-      { from: [], backoff: "manual" },
-      () => new Promise<ObsidionWallet>((r) => (ready = r)),
-    )
-    const account = accountResource({ ...deps, wallet: late })
+    const late = later<ObsidionWallet>("wallet")
+    const account = accountResource({ ...deps, wallet: late.resource })
     await flush()
     expect(account.get().status).toBe("pending")
-    ready(wallet as unknown as ObsidionWallet)
+    late.ready(wallet as unknown as ObsidionWallet)
     await flush()
     expect(valueOf(account)).toBe(built)
   })
 
   it("unlocks once the contract service arrives after the wallet, with no retry", async () => {
     const { wallet, deps } = setup()
-    let ready!: (s: ContractService) => void
-    const late = resource(
-      "contractService",
-      { from: [], backoff: "manual" },
-      () => new Promise<ContractService>((r) => (ready = r)),
-    )
+    const late = later<ContractService>("contractService")
     const account = accountResource({
       ...deps,
       wallet: fixed("wallet", wallet as never),
-      contractService: late,
+      contractService: late.resource,
     })
     await flush()
     expect(account.get().status).toBe("pending")
     expect(wallet.getObsidionAccountWallet).not.toHaveBeenCalled()
-    ready({} as ContractService)
+    late.ready({} as ContractService)
     await flush()
     expect(valueOf(account)).toBe(built)
   })

@@ -1,6 +1,6 @@
-// The lifecycle table every task passes: front-core's here, web-wallet's through a relative import.
-// `start` is the package's own `startRuntime`, the one that knows its tasks.
-import { expect, vi } from "vitest"
+// The lifecycle table every task passes, and the engine tests' shared fakes: front-core's here,
+// web-wallet's through a relative import. `start` is the package's own `startRuntime`.
+import { afterEach, beforeEach, expect, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import type { Resource, ResourceState } from "../../src/engine/resource"
@@ -16,11 +16,29 @@ type Start = (
   deps: { db: Database; milestones: Milestones; visible: ReadonlyStore<boolean> },
 ) => { stop(): void }
 
-/** A resource pending until the test makes it ready, or replaces its value. */
+export const flush = () => vi.advanceTimersByTimeAsync(0)
+
+/** Fake timers and a quiet `console.warn` around each test of the calling suite. */
+export function fakeClock() {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+}
+
+/** A resource pending until the test makes it ready, replaces its value, or loses it. */
 export function later<T>(name: string) {
   const state = memoryStore<ResourceState<T>>({ status: "pending" })
   const resource: Resource<T> = { ...state.readonly, name, demand() {}, retry() {}, close() {} }
-  return { resource, ready: (value: T) => state.set({ status: "ready", value }) }
+  return {
+    resource,
+    ready: (value: T) => state.set({ status: "ready", value }),
+    lose: () => state.set({ status: "pending" }),
+  }
 }
 
 const reachedAll: Milestones = { after: async () => true, reached: () => false }

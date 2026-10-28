@@ -52,9 +52,6 @@ vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
 vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: () => null,
 }))
-vi.mock("../../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
-}))
 vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,

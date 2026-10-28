@@ -16,7 +16,6 @@ import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
 import { NotificationsBell } from "../../ui/NotificationsBell"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
-import { ReorgMonitorMount } from "../notifications/ReorgMonitorMount"
 import { operationIdOf } from "../operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
 import { releaseNote } from "../withdraw/waitingNote"
@@ -433,8 +432,6 @@ export function PaylinkVisitorScreen({
 
   return (
     <>
-      {/* No wallet shell here: the page runs the reorg monitor the bell reports. */}
-      <ReorgMonitorMount />
       {page}
       {exit === "finalize" && withdrawal && (
         <WithdrawalExitModal record={withdrawal} onClose={() => setExit(null)} />

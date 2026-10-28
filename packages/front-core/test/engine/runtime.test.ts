@@ -4,7 +4,6 @@ import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
 import { createMilestones } from "../../src/engine/milestones"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { Resource, ResourceState } from "../../src/engine/resource"
 import {
   startRuntime,
   task,
@@ -15,6 +14,7 @@ import {
   type TaskSpec,
 } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
+import { flush, later } from "./taskTable"
 
 function gate() {
   let open!: () => void
@@ -24,20 +24,8 @@ function gate() {
 /** A run that lasts until it is aborted. */
 const untilAborted = ({ signal }: { signal: AbortSignal }) =>
   new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))
-const flush = () => vi.advanceTimersByTimeAsync(0)
 const t = (spec: Omit<TaskSpec<Record<string, never>>, "needs">, name = "t") =>
   task(name, { needs: {}, ...spec })
-
-/** A resource the test sets. */
-function settable<T>() {
-  const state = memoryStore<ResourceState<T>>({ status: "pending" })
-  const r: Resource<T> = { ...state.readonly, name: "need", demand() {}, retry() {}, close() {} }
-  return {
-    r,
-    set: (value: T) => state.set({ status: "ready", value }),
-    lose: () => state.set({ status: "pending" }),
-  }
-}
 
 describe("task runtime", () => {
   let runtime: Runtime | undefined
@@ -82,18 +70,18 @@ describe("task runtime", () => {
   })
 
   it("counts a milestone's bound from its needs first being ready", async () => {
-    const wallet = settable<string>()
+    const wallet = later<string>("wallet")
     const run = vi.fn(async () => {})
     start([
       task("t", {
-        needs: { wallet: wallet.r },
+        needs: { wallet: wallet.resource },
         after: { firstBalance: 60_000 },
         every: "once",
         run,
       }),
     ])
     await vi.advanceTimersByTimeAsync(100_000)
-    wallet.set("w1")
+    wallet.ready("w1")
     await vi.advanceTimersByTimeAsync(59_999)
     expect(run).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
@@ -247,11 +235,11 @@ describe("task runtime", () => {
   })
 
   it("runs once its needs are ready, with their values, and never demands them", async () => {
-    const wallet = settable<string>()
-    const demand = vi.spyOn(wallet.r, "demand")
+    const wallet = later<string>("wallet")
+    const demand = vi.spyOn(wallet.resource, "demand")
     const seen: string[] = []
     const needing = task("t", {
-      needs: { wallet: wallet.r },
+      needs: { wallet: wallet.resource },
       every: 5_000,
       run: async (ctx) => void seen.push(ctx.wallet),
     })
@@ -259,44 +247,31 @@ describe("task runtime", () => {
     await vi.advanceTimersByTimeAsync(10_000)
     await rt.wake(needing)
     expect(seen).toEqual([])
-    wallet.set("w1")
+    wallet.ready("w1")
     await flush()
     expect(seen).toEqual(["w1"])
     expect(demand).not.toHaveBeenCalled()
   })
 
-  it("aborts the run in flight when a need is lost, and runs again once it is back", async () => {
-    const wallet = settable<string>()
-    wallet.set("w1")
+  it("aborts the run in flight when a need is lost or replaced, and runs with its value once back; a once task runs clean once per value", async () => {
+    const wallet = later<string>("wallet")
+    wallet.ready("w1")
+    const seen: string[] = []
+    const once = vi.fn(async (ctx: { wallet: string }) => void seen.push(ctx.wallet))
     const run = vi.fn<(ctx: { signal: AbortSignal; wallet: string }) => Promise<void>>(untilAborted)
-    start([task("t", { needs: { wallet: wallet.r }, every: 5_000, run })])
+    start([
+      task("periodic", { needs: { wallet: wallet.resource }, every: 5_000, run }),
+      task("once", { needs: { wallet: wallet.resource }, every: "once", run: once }),
+    ])
     await flush()
     wallet.lose()
     expect(run.mock.calls[0][0].signal.aborted).toBe(true)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(run).toHaveBeenCalledTimes(1)
-    wallet.set("w2")
-    await flush()
-    expect(run).toHaveBeenCalledTimes(2)
-    expect(run.mock.calls[1][0].wallet).toBe("w2")
-  })
-
-  it("aborts a run whose need is replaced and runs with the new value; a once task runs clean once", async () => {
-    const wallet = settable<string>()
-    wallet.set("w1")
-    const seen: string[] = []
-    const once = vi.fn(async (ctx: { wallet: string }) => void seen.push(ctx.wallet))
-    const run = vi.fn<(ctx: { signal: AbortSignal; wallet: string }) => Promise<void>>(untilAborted)
-    start([
-      task("periodic", { needs: { wallet: wallet.r }, every: 5_000, run }),
-      task("once", { needs: { wallet: wallet.r }, every: "once", run: once }),
-    ])
-    await flush()
-    wallet.lose()
-    wallet.set("w1")
+    wallet.ready("w1")
     await flush()
     expect(seen).toEqual(["w1"])
-    wallet.set("w2")
+    wallet.ready("w2")
     await flush()
     expect(run.mock.calls.map((c) => [c[0].wallet, c[0].signal.aborted])).toEqual([
       ["w1", true],

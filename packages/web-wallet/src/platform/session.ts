@@ -10,6 +10,7 @@ import {
   WalletSyncCoordinator,
   accountResource,
   balanceScope,
+  bestEffort,
   createActivity,
   createBalances,
   createMilestones,
@@ -20,6 +21,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  reorg,
   savingsLookup,
   startRuntime,
   teeSignerResource,
@@ -42,6 +44,7 @@ import {
   type Notifications,
   type OperationStore,
   type ReadonlyStore,
+  type ReorgSipaStore,
   type Resource,
   type SipaProcessingObserver,
   type Task,
@@ -64,7 +67,12 @@ import { broadcastState } from "../features/broadcasts/broadcastState"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
-import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
+import {
+  bell,
+  bellRows,
+  notificationSources,
+  recordReorgOutcome,
+} from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
@@ -127,6 +135,7 @@ export interface SessionDeps {
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
+  sipaDeposits: ReorgSipaStore
   sipaObserver?: SipaProcessingObserver
   /** An account's session only. */
   signIn?: SignInDeps
@@ -305,6 +314,15 @@ export function openSession(deps: SessionDeps) {
   const runtime = startRuntime(
     [
       tasks.withdrawalTracker,
+      reorg({
+        wallet,
+        activity,
+        withdrawals,
+        sipaDeposits: deps.sipaDeposits,
+        tracker: tasks.withdrawalTracker,
+        onOutcome: (outcome) =>
+          void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
+      }),
       operationsSettle({ wallet, operations }),
       interruptedSweep({
         wallet,
@@ -332,7 +350,7 @@ export function openSession(deps: SessionDeps) {
     milestones,
     wallet,
     contractService,
-    /** The withdrawal tracker runs in every session, a visitor's too; the scan in an account's. */
+    /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     wake: (task: Task) => runtime.wake(task),
     /** Null for a visitor. */
