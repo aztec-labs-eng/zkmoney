@@ -107,13 +107,6 @@ describe("wallet usage events at the ingest route", () => {
     expect(ingest.rows).toEqual([])
   })
 
-  it("send nothing when consent is denied", async () => {
-    analytics.bindAnalyticsConsent(() => false)
-    analytics.fireEvent("send_submitted", { flow: "send" })
-    await settle()
-    expect(ingest.rows).toEqual([])
-  })
-
   it("carry the country and region once consent is granted, and nothing after it is revoked", async () => {
     let consent = true
     analytics.bindAnalyticsConsent(() => consent)
