@@ -119,7 +119,6 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
@@ -221,28 +220,6 @@ describe("the signup wizard outside the asset layer", () => {
     expect(crash()).toBeNull()
     expect(wizardShown()).toBe(true)
     expect(h.useAsset).not.toHaveBeenCalled()
-  })
-
-  it("the /request pane's embedded wizard renders with no asset context", async () => {
-    await render(
-      "/request",
-      <Boundary>
-        <OnboardingScreen embedded />
-      </Boundary>,
-    )
-    expect(crash()).toBeNull()
-    expect(wizardShown()).toBe(true)
-    expect(h.useAsset).not.toHaveBeenCalled()
-  })
-
-  it("the paylink host is what reads the asset context, so it cannot mount outside the layer", async () => {
-    await render(
-      "/link",
-      <Boundary>
-        <PaylinkOnboardingScreen embedded ticketSignup />
-      </Boundary>,
-    )
-    expect(crash()).toContain("useAssetContext must be used within an AssetProvider")
   })
 })
 

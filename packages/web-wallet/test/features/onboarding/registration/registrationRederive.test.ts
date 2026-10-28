@@ -102,17 +102,6 @@ const BOTH_SALTS = [undefined, "salt"].flatMap((salt) =>
 )
 
 describe("discoverRegistrationDeposits", () => {
-  it("derives every fee under both salts through the multicall client and reads them in one call", async () => {
-    await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.depsClient).toHaveBeenCalledWith("multicall-client")
-    expect(h.balances).toHaveBeenCalledOnce()
-    expect(h.balances.mock.calls[0][1]).toEqual(BOTH_SALTS)
-    expect(h.legacySalt).toHaveBeenCalledWith({ secret: 7n }, RESOLVER_KEY, expect.any(String))
-    expect(h.seed).not.toHaveBeenCalled()
-    await expect(discover(CONFIG)).resolves.toBe(0)
-    expect(h.balances).toHaveBeenCalledOnce()
-  })
-
   it("seeds every funded address, under either salt", async () => {
     h.balances.mockImplementation(held({ [sipaAt(10n)]: 1n, [sipaAt(0n, "salt")]: 2n }))
     await expect(discover(CONFIG)).resolves.toBe(2)

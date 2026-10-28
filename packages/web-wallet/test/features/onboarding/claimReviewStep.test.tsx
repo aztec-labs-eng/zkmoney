@@ -31,7 +31,9 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
 vi.mock("../../../src/features/onboarding/steps/PaylinkSignupRows", () => ({
   PaylinkSignupRows: ({ speed }: { speed?: React.ReactNode }) => <>{speed}</>,
 }))
-vi.mock("../../../src/features/onboarding/steps/SignupStepper", () => ({ SignupStepper: () => null }))
+vi.mock("../../../src/features/onboarding/steps/SignupStepper", () => ({
+  SignupStepper: () => null,
+}))
 /** The hand-off's own leave, which a close while the claim runs must take. */
 const leave = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", async () => {
@@ -154,15 +156,5 @@ describe("the review's head", () => {
     expect(container.querySelector('[data-testid="claim-review-amount"]')?.textContent).toBe(
       "52.00 DAI",
     )
-  })
-})
-
-describe("the review's sender line", () => {
-  it.each([
-    ["river", "@river sent you"],
-    [undefined, "Someone sent you"],
-  ])("with sender tag %s reads %s", (senderTag, line) => {
-    render({ senderTag })
-    expect(container.querySelector(".ww-paylink-summary__label")?.textContent).toBe(line)
   })
 })

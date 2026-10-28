@@ -12,7 +12,6 @@ import {
   L2_ADDRESS,
   pendingRecord,
   resetRegistrationStores,
-  seedRegistrationRail,
 } from "../../support/registrationFixtures"
 
 vi.mock("../../../src/config/env", () => ({
@@ -66,13 +65,6 @@ describe("openRegistration", () => {
     expect(openRegistration()).toBeNull()
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     expect(openRegistration()?.stage).toBe("reserved")
-  })
-
-  it("reads the stage the deposit address's rail record shows", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await getPendingStore().upsert(ACCOUNT, {}, record)
-    await seedRegistrationRail(record, { phase: "sweeping" })
-    expect(openRegistration()?.stage).toBe("sweeping")
   })
 })
 

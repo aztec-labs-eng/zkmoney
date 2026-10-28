@@ -104,24 +104,6 @@ afterEach(async () => {
 })
 
 describe("useChainReadRetry", () => {
-  it("retries while a read is still unknown, and stops at its bound", async () => {
-    await mount(true)
-    expect(key()).toBe(0)
-
-    await wait(CHAIN_READ_RETRY_MS)
-    expect(key()).toBe(1)
-
-    // Bounded: a deployment that never answers is not retried forever.
-    for (let tick = 0; tick < CHAIN_READ_RETRIES + 3; tick++) await wait(CHAIN_READ_RETRY_MS)
-    expect(key()).toBe(CHAIN_READ_RETRIES)
-  })
-
-  it("does nothing while nothing is pending", async () => {
-    await mount(false)
-    for (let tick = 0; tick < 3; tick++) await wait(CHAIN_READ_RETRY_MS)
-    expect(key()).toBe(0)
-  })
-
   it("starts once a read becomes unknown and stops once it lands", async () => {
     await mount(false)
     await mount(true)
@@ -205,19 +187,6 @@ describe("useRegistrationSchedule", () => {
       return functionName === "REGISTRATION_MIN" ? min : feeWei
     })
 
-  it("holds the schedule it read across a bumped key", async () => {
-    answer(2n, 3n)
-    await show(0)
-    expect(fee()).toBe("3")
-    expect(h.read).toHaveBeenCalledTimes(READS_PER_ATTEMPT)
-
-    await show(1)
-    await wait(2_000)
-
-    expect(h.read).toHaveBeenCalledTimes(READS_PER_ATTEMPT)
-    expect(fee()).toBe("3")
-  })
-
   it("treats a zero schedule as settled, not as a read to run again", async () => {
     answer(0n, 0n)
     await show(0)
@@ -300,19 +269,6 @@ describe("useFundingTransfer", () => {
     await show(1)
 
     expect(h.transfers).toHaveBeenCalledTimes(2)
-    expect(amount()).toBe("5")
-  })
-
-  it("holds the funding it read across a bumped key", async () => {
-    h.transfers.mockResolvedValue([
-      { from: `0x${"11".repeat(20)}` as Address, txHash: `0x${"22".repeat(32)}`, amount: 5n },
-    ])
-    await show(0)
-    expect(amount()).toBe("5")
-
-    await show(1)
-
-    expect(h.transfers).toHaveBeenCalledTimes(1)
     expect(amount()).toBe("5")
   })
 

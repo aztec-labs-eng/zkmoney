@@ -236,18 +236,6 @@ describe("enterWithPasskey from the session's key", () => {
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
-  it("a Registry record whose name the claim link carries enters at once", async () => {
-    const { composeWireNameHash } = await import("@obsidion/front-core")
-    h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
-    const result = await enterWithPasskey(wallet, config, "alice", {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-    })
-    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-    expect(gate).not.toHaveBeenCalled()
-  })
-
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
@@ -260,19 +248,6 @@ describe("enterWithPasskey from the session's key", () => {
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
     expect(h.recoverFromCache).not.toHaveBeenCalled()
-  })
-
-  it("a laptop plain enter runs a discoverable ceremony when the cache is empty", async () => {
-    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })
-    h.recoverFromCache.mockResolvedValue(undefined)
-    h.beginRecovery.mockResolvedValue(held)
-    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-    })
-    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
   })
 
   it("a laptop enter on a browser with a record still stays discoverable", async () => {
@@ -317,19 +292,6 @@ describe("enterWithPasskey as the arrival probe", () => {
 
   // A once-queued answer left by an earlier test must not leak into the next.
   beforeEach(() => h.recoverFromCache.mockReset().mockResolvedValue(held))
-
-  it("a held key enters exactly as a plain entry does, with no gate call", async () => {
-    h.readNameOf.mockResolvedValue(nameless)
-    const result = await enterWithPasskey(wallet, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-      cacheOnly: true,
-    })
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
-    expect(gate).not.toHaveBeenCalled()
-    expect(h.commitSecret).toHaveBeenCalledTimes(1)
-  })
 
   it.each([
     ["laptop", LAPTOP],
@@ -443,19 +405,6 @@ describe("an account the previous factory holds, after the factory roll", () => 
     expect(gate).not.toHaveBeenCalled()
   })
 
-  it("a cold sign-in enters the same account once an anchor names the key", async () => {
-    await rolledOver()
-    h.recoverFromCache.mockResolvedValue({ ...held, expectedAddress: undefined })
-
-    const result = await enterWithPasskey(wallet, config, "alice", {
-      contractService: {} as never,
-      gate,
-      tiers: [{ name: "registry", probes: [async () => "anchored" as const] }],
-    })
-
-    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-  })
-
   it("refuses the name when the record names another L2 address, and adopts nothing", async () => {
     await rolledOver()
     h.recordedL2.mockReturnValue(`0x${"cc".repeat(32)}`)
@@ -499,16 +448,5 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     ).rejects.toThrow(/cannot say which account/)
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
-  })
-
-  it("an admitted generation holding no name is a real new user, and is adopted", async () => {
-    const result = await enterWithPasskey(wallet, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-    })
-
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-    expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
   })
 })

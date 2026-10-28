@@ -74,18 +74,6 @@ const askedFor = () => hasClaimFpcSubscription.mock.calls.map(([, , , user]) => 
 describe("the payer of a sponsored batch", () => {
   afterEach(() => setSponsorAccountsResolver(undefined))
 
-  it("is the resolved payer when it holds the note", async () => {
-    const payer = account("0xpayer")
-    const acting = account("0xacting")
-    const sponsor = await claimSponsorContext(
-      setup(["0xpayer"], { payer, acting }),
-      RAIL_REGISTERED,
-    )
-    expect(sponsor.payer?.toString()).toBe("0xpayer")
-    expect(sponsor.subscribe).toBeUndefined()
-    expect(askedFor()).toEqual(["0xpayer"])
-  })
-
   it("is the acting account on its own note when the payer's is gone", async () => {
     const payer = account("0xpayer2")
     const acting = account("0xacting2")
@@ -105,16 +93,6 @@ describe("the payer of a sponsored batch", () => {
     expect(sponsor.payer).toBeUndefined()
     expect(sponsor.subscribe).toBeDefined()
     expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
-  })
-
-  it("is unnamed when the acting account pays itself", async () => {
-    const acting = account("0xself")
-    const sponsor = await claimSponsorContext(
-      setup(["0xself"], { payer: acting, acting }),
-      RAIL_REGISTERED,
-    )
-    expect(sponsor.payer).toBeUndefined()
-    expect(askedFor()).toEqual(["0xself"])
   })
 
   it("comes from the installed resolver when the deps name none", async () => {

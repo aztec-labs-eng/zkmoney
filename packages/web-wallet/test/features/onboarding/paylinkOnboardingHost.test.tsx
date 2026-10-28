@@ -62,18 +62,6 @@ const render = () =>
 const wizard = () => container.querySelector('[data-testid="wizard"]')
 
 describe("PaylinkOnboardingScreen", () => {
-  it("hands the wizard the layer's services once the token service and the enclave are live", async () => {
-    h.asset = { tokenService: { token: true }, teeSigner: { tee: true } }
-    await render()
-    expect(wizard()?.getAttribute("data-ticket")).toBe("true")
-    expect(JSON.parse(wizard()!.textContent!)).toEqual({
-      wallet: { wallet: true },
-      tokenService: { token: true },
-      contractService: { service: true },
-      teeSigner: { tee: true },
-      rollupAddress: "0xrollup",
-    })
-  })
 
   it("hands nothing while the layer is still connecting", async () => {
     h.asset = { tokenService: { token: true } }

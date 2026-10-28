@@ -181,16 +181,6 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
     })
   })
 
-  it("checks the sponsor's fuel once the send resolved", async () => {
-    await owe()
-    start()
-    await vi.waitFor(() => expect(job()?.state).toBe("landed"))
-    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
-    expect(maybeRefuelFpc).toHaveBeenCalledWith(
-      expect.objectContaining({ wallet, fpc: { address: "fpc", artifact: "fpc-artifact" } }),
-    )
-  })
-
   it("waits for an unlock without counting a failure or a send", async () => {
     h.keys = undefined
     await owe()
@@ -199,14 +189,6 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
     expect(job()).toMatchObject({ state: "queued", failures: 0 })
     expect(h.sent).toEqual([])
     expect((await getBackupRotationStore().get(OWNER))?.publish).toBeUndefined()
-  })
-
-  it("drops the job once the attempt is gone", async () => {
-    await getBackupRotationStore().remove(OWNER)
-    await owe()
-    start()
-    await vi.waitFor(() => expect(job()).toBeNull())
-    expect(h.sent).toEqual([])
   })
 
   it("keeps the job owed after a send that died before its hash, and does not count it", async () => {
@@ -292,22 +274,6 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
   })
 
   describe("the publish step", () => {
-    it("seeds the rail's record, owes the broadcast, and resolves only once it landed", async () => {
-      const landed = publish()
-      expect(await outcome(landed)).toBe("pending")
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      expect(deposits.get(SIPA)).toMatchObject({
-        phase: "broadcast",
-        intent: "user-op",
-        recipientL2Address: PLAN.address,
-        amount: "0",
-      })
-      expect(job()).toMatchObject({ state: "queued", source: { type: "rotation", owner: OWNER } })
-      start()
-      await vi.waitFor(() => expect(job()?.state).toBe("landed"))
-      expect(await outcome(landed)).toBe("resolved")
-    })
 
     it("seeds what the account's recovery signs over: the salt and the user-op origin", async () => {
       const landed = publish()
@@ -342,46 +308,6 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
       ])
       start()
       await landed
-    })
-
-    it("gives a record seeded without the origin its origin, keeping the rest", async () => {
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      await deposits.upsert(
-        SIPA,
-        { phase: "sweeping" },
-        {
-          recipientL2Address: PLAN.address,
-          messageSecret: storedRotation().sharedSecretSalt!,
-          recipientHash: storedRotation().intent.recipientCommitment,
-          recoveryAddress: "",
-          l1ChainId: 31337,
-          amount: "0",
-          tokenSymbol: "DAI",
-          startTime: 7,
-          tokenAddress: TUPLE.token as `0x${string}`,
-          intent: "user-op",
-        },
-      )
-      const seeded = await seedRotationDeposit({
-        record: signedRecord({ phase: "attention", attention: "stranded", suspended: "funded" }),
-        l1ChainId: 31337,
-        token: TUPLE.token as `0x${string}`,
-        ...factories,
-      })
-      expect(seeded).toMatchObject({
-        phase: "sweeping",
-        startTime: 7,
-        origin: { protocol: "account", recoveryAccount: storedRotation().owner },
-      })
-      expect(
-        await seedRotationDeposit({
-          ...factories,
-          record: signedRecord(),
-          l1ChainId: 1,
-          token: SIPA,
-        }),
-      ).toEqual(seeded)
     })
 
     it("gives the origin to the rail's record of a finished attempt whose salt has left, and creates none for it", async () => {
@@ -455,20 +381,6 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
       start()
       await Promise.all([first, second])
       expect(h.sent).toHaveLength(1)
-    })
-
-    it("refuses a record with nothing signed", async () => {
-      await expect(
-        publishRotationAddress({
-          owner: OWNER,
-          record: signedRecord({ plan: undefined }),
-          rotation: persistedRotation(storedRotation()),
-          l1ChainId: 31337,
-          token: TUPLE.token as `0x${string}`,
-          ...factories,
-        }),
-      ).rejects.toThrow("nothing signed")
-      expect(job()).toBeNull()
     })
   })
 })

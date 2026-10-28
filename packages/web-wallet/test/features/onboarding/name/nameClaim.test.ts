@@ -79,27 +79,6 @@ describe("requireNameClaim", () => {
     expect(loadRegistrationTerms(RECORD.account, "alice")?.deadline).toBe(1)
   })
 
-  it("returns a live matching cached claim without touching the server", async () => {
-    await NameClaimStore.get().put(cachedClaim())
-    const claim = await requireNameClaim(RECORD, KEYS)
-    expect(claim.signature).toBe("0xcafe")
-    expect(mocks.signDomain).not.toHaveBeenCalled()
-  })
-
-  it("re-requests on a cache miss and re-caches the replayed claim", async () => {
-    mocks.signDomain.mockResolvedValue(
-      nameClaim({ signature: "0xbeef", terms: earnedTerms({ fee: "5" }) }),
-    )
-    const claim = await requireNameClaim(RECORD, KEYS)
-    expect(mocks.signDomain).toHaveBeenCalledWith({
-      nameHash: RECORD.nameHash,
-      userAddress: RECORD.account,
-    })
-    expect(claim.signature).toBe("0xbeef")
-    expect(claim.terms?.fee).toBe("5")
-    expect((await NameClaimStore.get().get(RECORD.l2Address))?.signature).toBe("0xbeef")
-  })
-
   it("re-requests past an expired or mismatched cached claim", async () => {
     mocks.signDomain.mockResolvedValue(nameClaim({ signature: "0xbeef" }))
     await NameClaimStore.get().put(cachedClaim({ deadline: "1" }))

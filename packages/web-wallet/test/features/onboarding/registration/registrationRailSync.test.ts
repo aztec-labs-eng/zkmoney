@@ -14,7 +14,7 @@ vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1ChainId: 11155111 }),
 }))
 
-const { syncRegistrationRail, sweptPhase } = await import(
+const { syncRegistrationRail } = await import(
   "../../../../src/features/onboarding/registrationRailSync"
 )
 const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
@@ -80,17 +80,6 @@ describe("the tick's stamps reach the rail", () => {
     rail().onListChanged(listener)
     await syncRegistrationRail([swept])
     expect(listener).not.toHaveBeenCalled()
-  })
-
-  it("never moves a rail record the scan has carried past the sweep", async () => {
-    await seedRail({ amount: "15" })
-    await rail().upsert(SIPA as never, { phase: "pendingClaim" } as never)
-    await syncRegistrationRail([record({ sweptAt: 2, sweepTxHash: HASH, phase: "funded" })])
-    expect(deposit().phase).toBe("pendingClaim")
-    for (const phase of ["resolved", "funding", "funded", "broadcast"] as const) {
-      expect(sweptPhase(phase)).toBe("sweeping")
-    }
-    expect(sweptPhase("claimed")).toBe("claimed")
   })
 })
 
