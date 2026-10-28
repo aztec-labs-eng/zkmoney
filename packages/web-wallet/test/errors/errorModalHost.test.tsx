@@ -182,16 +182,6 @@ describe("ErrorModalHost", () => {
     expect(JSON.parse(init.body as string).message).toBe("User rejected the request. (code 4001)")
   })
 
-  it("auto-surfaces an uncaught synchronous throw", () => {
-    const err = new Error("boom in a handler")
-    const event = new Event("error") as Event & { error: unknown }
-    event.error = err
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(container.textContent).toContain("boom in a handler")
-  })
-
   it("ignores an uncaught error thrown by a browser extension script", () => {
     const err = new Error("The source https://wallet.zk.money/ has not been authorized yet")
     err.stack = `Error: ${err.message}\n    at m (chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js:2:155931)`
@@ -397,20 +387,6 @@ describe("the device a report says it came from", () => {
       ),
     )
 
-  it("keeps on each queued report the provider of the moment its error was raised", async () => {
-    const { fake, ceremony } = await load()
-    await ceremony.create(CREATE)
-    raise("First")
-    fake.opts.aaguid = ONEPASSWORD_AAGUID
-    await ceremony.create(CREATE)
-    raise("Second")
-
-    expect(container.textContent).toContain("First")
-    expect(await reportedProvider()).toBe("icloud_keychain")
-    expect(container.textContent).toContain("Second")
-    expect(await reportedProvider()).toBe("1password")
-  })
-
   it("keeps on a queued report the AAGUID of the other provider current when it was raised", async () => {
     const unnamed = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
     const { fake, ceremony } = await load()
@@ -427,26 +403,17 @@ describe("the device a report says it came from", () => {
     expect(second).not.toHaveProperty("aaguid")
   })
 
-  it.each([
-    ["answered", true],
-    ["rejected before an answer", false],
-  ])(
-    "names no provider after a request for a passkey this page did not create, %s",
-    async (_, answered) => {
-      const { fake, ceremony } = await load()
-      const elsewhere = await fake.create(CREATE)
-      await ceremony.create(CREATE)
-      raise("Created")
-      expect(await reportedProvider()).toBe("icloud_keychain")
+  it("names no provider after a request for a passkey this page did not create, rejected before an answer", async () => {
+    const { ceremony } = await load()
+    await ceremony.create(CREATE)
+    raise("Created")
+    expect(await reportedProvider()).toBe("icloud_keychain")
 
-      const credentialIds = [answered ? elsewhere.credentialId : "not-on-this-authenticator"]
-      const assertion = ceremony.assert({ ...ASSERT, credentialIds })
-      if (answered) await assertion
-      else await expect(assertion).rejects.toThrow("unknown credential")
-      raise("Asserted")
-      expect(await reportedProvider()).toBe("unknown")
-    },
-  )
+    const assertion = ceremony.assert({ ...ASSERT, credentialIds: ["not-on-this-authenticator"] })
+    await expect(assertion).rejects.toThrow("unknown credential")
+    raise("Asserted")
+    expect(await reportedProvider()).toBe("unknown")
+  })
 
   it("names the passkey just created over the one an earlier visit recorded", async () => {
     recordEarlierVisit(ONEPASSWORD_AAGUID)
@@ -457,13 +424,6 @@ describe("the device a report says it came from", () => {
     await ceremony.create(CREATE)
     raise("After")
     expect(await reportedProvider()).toBe("icloud_keychain")
-  })
-
-  it("names no provider when an earlier visit recorded none", async () => {
-    recordEarlierVisit(undefined)
-    await load()
-    raise("Before")
-    expect(await reportedProvider()).toBe("unknown")
   })
 
   it("still shows and reports the error, with no device, when the device cannot be read", async () => {

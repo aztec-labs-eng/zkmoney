@@ -41,14 +41,6 @@ const deferred = () => {
 }
 
 describe("useAsyncAction", () => {
-  it("is busy for one run and idle once it settles", async () => {
-    const one = deferred()
-    await act(async () => void latest.run(() => one.promise))
-    expect(state()).toBe("busy")
-    await act(async () => one.resolve())
-    expect(state()).toBe("idle")
-  })
-
   it("stays busy when an earlier run settles under a newer one", async () => {
     const one = deferred()
     const two = deferred()

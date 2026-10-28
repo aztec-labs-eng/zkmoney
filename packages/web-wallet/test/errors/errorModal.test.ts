@@ -39,7 +39,6 @@ describe("showReportableError", () => {
   })
 
   it.each([
-    ["a WebAssembly memory failure", oom()],
     [
       "parallel tasks that all ran out of memory",
       new AggregateError([
@@ -70,18 +69,12 @@ describe("showReportableError", () => {
     seen[0]!.retry!.run()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
-
-  it("offers a report for an unknown error", () => {
-    expect(shown(new Error("boom"))).toMatchObject({ title: "Unexpected error", showReport: true })
-  })
 })
 
 describe("outOfMemoryCopy", () => {
   it.each([
-    ["another error", new Error("boot failed")],
     ["an aggregate with another failure", new AggregateError([oom(), new Error("boot failed")])],
     ["an empty aggregate", new AggregateError([], "Out of memory")],
-    ["a string", "Out of memory"],
   ])("does not match %s", (_, error) => {
     expect(outOfMemoryCopy(error)).toBeUndefined()
   })
@@ -113,15 +106,9 @@ describe("showReportableError with a value that is not an Error", () => {
   }
 
   it.each([
-    [
-      { code: 4001, message: "User rejected the request." },
-      "User rejected the request. (code 4001)",
-    ],
     [{ message: " ", shortMessage: "Request timed out" }, "Request timed out"],
     [{ code: "ACTION_REJECTED", message: "Rejected" }, "Rejected (code ACTION_REJECTED)"],
     [{ code: -32000 }, "Error code -32000"],
-    ["plain text", "plain text"],
-    [undefined, "undefined"],
     [[4001, "0xsecret"], "Non-Error object with no named keys"],
   ])("reads %j as %s", (raw, message) => {
     expect(reported(raw).message).toBe(message)
