@@ -2,7 +2,6 @@ import {
   cancellable,
   fundingLanding,
   moveProgress,
-  recoverable,
   type BackupRotationAttention,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -166,26 +165,13 @@ export const panelCopy = {
   declined: "The passkey request was closed or timed out.",
 }
 
-/**
- * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
- * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt, which
- * keeps the step list.
- */
-export type RecoveryState = "held" | "sent" | "recovered"
-
-export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
-  if (record.phase === "recovered") return "recovered"
-  if (!recoverable(record)) return undefined
-  return record.recovery ? "sent" : "held"
-}
-
 /** The recovery card's copy. */
 export const recoveryCopy = {
   title: "Backup not added",
   started: (when: string) => `Started ${when}`,
   extraTitle: "Extra funding held",
   extraSubtitle: "Backup passkey added",
-  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" },
+  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" } as const,
   line: {
     held: "Adding this backup stopped. Your funding is safe at its deposit address.",
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
@@ -203,6 +189,16 @@ export const recoveryCopy = {
   nothingNew: "Nothing new at the deposit address.",
   nothingYet: "Nothing at the deposit address right now. This updates shortly.",
   done: "Done",
+  /** The funding's Activity sheet, which sends the user to the card. */
+  activity: {
+    line: {
+      held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
+      sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+      recovered: "This backup was not added. Your funds were sent back to Ethereum.",
+    },
+    sentBack: "Sent back",
+    openPasskeys: "Open Passkeys",
+  },
 }
 
 /**

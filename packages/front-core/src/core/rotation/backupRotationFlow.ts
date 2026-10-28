@@ -1377,6 +1377,18 @@ export const recoverable = (record: BackupRotationRecord): boolean =>
   (record.attention === "stranded" || (record.attention === "corrupt" && !cancellable(record)))
 
 /**
+ * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
+ * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt.
+ */
+export type RecoveryState = "held" | "sent" | "recovered"
+
+export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
+  if (record.phase === "recovered") return "recovered"
+  if (!recoverable(record)) return undefined
+  return record.recovery ? "sent" : "held"
+}
+
+/**
  * Keeps the L1 transaction that sent the deposit address's money back out on a parked attempt. The
  * attempt stays parked until the recovery is final: a resume ends it once nothing can land and the
  * address holds nothing.

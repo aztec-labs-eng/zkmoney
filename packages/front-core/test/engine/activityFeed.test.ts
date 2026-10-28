@@ -4,6 +4,7 @@ import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
   selectActivity,
@@ -97,6 +98,7 @@ function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
+    rotations: BackupRotationRecord[]
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -115,6 +117,7 @@ function feedOf(
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     refunding: new Set(),
+    rotations: over.rotations,
     catchingUp: over.catchingUp ?? false,
     now: NOW,
   }
@@ -340,9 +343,26 @@ describe("selectFeed", () => {
     expect(paid.items.some((i) => i.kind === "registration")).toBe(false)
   })
 
-  it("files a SIPA the account pays itself as a migration arrival", () => {
+  it("files a SIPA the account pays itself as a backup passkey's arrival", () => {
     const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
-    expect(item).toMatchObject({ kind: "deposit", intent: "migration" })
+    expect(item).toMatchObject({ kind: "deposit", intent: "backup" })
+  })
+
+  it("reads a stopped backup attempt's paid funding from its recovery, pending while sent", () => {
+    const funding = burn({ localId: "wdraw_backup_a1", intent: "backup" })
+    const rotation = {
+      attemptId: "a1",
+      phase: "attention",
+      attention: "stranded",
+      suspended: "funded",
+      fundings: [{ localId: funding.localId }],
+      recovery: { txHash: `0x${"06".repeat(32)}` },
+    } as BackupRotationRecord
+    const [item] = feedOf({ withdrawals: [funding], rotations: [rotation] }).items
+    expect(item).toMatchObject({ kind: "withdrawal", pending: true, recovery: { state: "sent" } })
+    const [plain] = feedOf({ withdrawals: [funding] }).items
+    expect(plain).toMatchObject({ kind: "withdrawal", pending: false })
+    expect((plain as Extract<FeedItem, { kind: "withdrawal" }>).recovery).toBeUndefined()
   })
 
   it("splits another token an address credited into a row of its own, with no tag purchase", () => {

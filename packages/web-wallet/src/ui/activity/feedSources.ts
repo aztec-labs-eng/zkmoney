@@ -29,6 +29,7 @@ import {
   type Transaction,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { backupRotationRecords } from "../../features/backupPasskey/backupRotationStore"
 import {
   getPendingStore,
   replacedRegistrationRecords,
@@ -120,6 +121,7 @@ export function feedBase(
       oldVersionWithdrawalRecords(),
       processing,
       refunds,
+      backupRotationRecords(),
       syncCatchUp.status,
       wallClock,
     ] as const,
@@ -133,6 +135,7 @@ export function feedBase(
       oldVersionWithdrawals,
       processing,
       refunding,
+      rotations,
       catching,
       now,
     ) => ({
@@ -145,6 +148,7 @@ export function feedBase(
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,
+      rotations: typeof rotations === "string" ? [] : rotations,
       catchingUp: catching,
       now,
     }),

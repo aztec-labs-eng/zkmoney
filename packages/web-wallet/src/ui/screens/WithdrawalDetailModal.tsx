@@ -10,12 +10,20 @@ import {
   swapWithdrawalAmounts,
   WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
+  type FundingRecovery,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { formatUnits } from "viem"
-import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  STATUS_STYLE,
+  type StatusBadgeStyle,
+} from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
+import { recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
@@ -83,6 +91,8 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   exit,
+  recovery,
+  onOpenPasskeys,
   notice,
   onClose,
 }: {
@@ -95,10 +105,16 @@ export function WithdrawalDetailModal({
   onCheckAgain?: () => void
   /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
   exit?: { title: string; onStart: () => void }
+  /** A backup passkey funding whose attempt stopped: the Passkeys panel recovers it, not this sheet. */
+  recovery?: FundingRecovery
+  onOpenPasskeys?: () => void
   onClose: () => void
 }) {
   const config = getConfig()
-  const note = waitingNote(record)
+  const note = recovery ? recoveryCopy.activity.line[recovery.state] : waitingNote(record)
+  const recoveryLabel = recovery && recoveryCopy.badge[recovery.state]
+  const deposited = recovery?.state === "recovered" ? recovery.rotation.plan?.deposited : undefined
+  const recoveryTx = recovery?.rotation.recovery?.txHash
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
@@ -166,7 +182,11 @@ export function WithdrawalDetailModal({
 
       <div className="ww-sheet__facts">
         <DepositFact label="Status">
-          <DepositStatusValue {...withdrawalStatus(record)} />
+          <DepositStatusValue
+            {...(recoveryLabel
+              ? { label: recoveryLabel, badge: STATUS_STYLE[recoveryLabel] }
+              : withdrawalStatus(record))}
+          />
         </DepositFact>
         <DepositFact label="To">
           {/* A migration pays this wallet's own arrival address, which means nothing to a user. */}
@@ -216,6 +236,11 @@ export function WithdrawalDetailModal({
         <DepositFact label="Sent">
           <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
         </DepositFact>
+        {deposited && (
+          <DepositFact label={recoveryCopy.activity.sentBack}>
+            <b>{usdFigure(formatUnits(BigInt(deposited), record.tokenDecimals))}</b>
+          </DepositFact>
+        )}
         {estimate && (
           <DepositFact label="Exchange rate">
             <b>$1 = {tokenAmount(String(estimate.rate))}</b>
@@ -251,6 +276,9 @@ export function WithdrawalDetailModal({
         )}
         {record.l1TxHash && (
           <DepositHashFact label="L1 tx" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
+        )}
+        {recoveryTx && (
+          <DepositHashFact label="Recovery tx" hash={recoveryTx} url={l1TxUrl(recoveryTx)} />
         )}
         {record.finalizeTxHash && (
           <DepositHashFact
@@ -323,6 +351,9 @@ export function WithdrawalDetailModal({
         />
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {onOpenPasskeys && (
+        <PrimaryGradientButton title={recoveryCopy.activity.openPasskeys} onClick={onOpenPasskeys} />
+      )}
     </Modal>
   )
 }

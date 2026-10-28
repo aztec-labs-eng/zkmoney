@@ -10,10 +10,12 @@ import {
   moveProgress,
   noteRecovery,
   recordMoved,
+  recoveryState,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
   type FlowRefusal,
+  type RecoveryState,
 } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
@@ -34,12 +36,10 @@ import {
   moveCopy,
   panelCopy,
   recoveryCopy,
-  recoveryState,
   rotationSteps,
   stepDetail,
   stepIndex,
   type NamedLine,
-  type RecoveryState,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, useRotationDrive } from "./rotationDrive"

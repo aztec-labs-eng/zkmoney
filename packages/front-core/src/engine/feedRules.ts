@@ -25,6 +25,11 @@ import {
   type SipaDeposit,
 } from "./sipaDeposits"
 import type { PendingRegistrationRecord } from "../core/services/registration/PendingRegistrationStore"
+import { recoveryState, type RecoveryState } from "../core/rotation/backupRotationFlow"
+import type {
+  BackupRotationPhase,
+  BackupRotationRecord,
+} from "../core/storages/BackupRotationStore"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 
@@ -245,6 +250,38 @@ export function withdrawalExit(record: WithdrawalRecord, now: number): Withdrawa
   if (canSelfFinalizeWithdrawal(record, now)) return { kind: "finalize" }
   const reason = swapExitReasonFor(record, now)
   return reason ? { kind: "swap", reason } : undefined
+}
+
+/** Phases past the account change: the backup was added, and its funding paid for it. */
+const BACKUP_ADDED: readonly BackupRotationPhase[] = [
+  "swept",
+  "installed",
+  "rerooted",
+  "moved",
+  "done",
+]
+
+export interface FundingRecovery {
+  state: RecoveryState
+  rotation: BackupRotationRecord
+}
+
+/**
+ * A paid backup passkey funding whose attempt stopped without adding the backup: its money waits
+ * at the deposit address, so the row reads the rotation's recovery instead of Paid. The Passkeys
+ * panel runs the recovery; the row offers none, so it cannot race a healthy rotation.
+ */
+export function fundingRecovery(
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[],
+): FundingRecovery | undefined {
+  if (record.intent !== "backup" || record.phase !== "done") return undefined
+  const rotation = rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
+  if (!rotation || (rotation.suspended && BACKUP_ADDED.includes(rotation.suspended))) {
+    return undefined
+  }
+  const state = recoveryState(rotation)
+  return state && { state, rotation }
 }
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */

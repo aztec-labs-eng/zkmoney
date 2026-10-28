@@ -23,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
+import { recoveryCopy } from "../../../features/backupPasskey/backupPasskeyCopy"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
@@ -198,7 +199,7 @@ function TxRow({ item }: { item: Of<"tx"> }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, exit, registrationTag, delayed } = item
+  const { record, exit, registrationTag, delayed, recovery } = item
   const migration = record.intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key.
   const backup = record.intent === "backup"
@@ -231,7 +232,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
       }
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
       amount={`-${usdFigure(record.amount)}`}
-      statusLabel={phaseLabel(record.phase)}
+      statusLabel={recovery ? recoveryCopy.badge[recovery.state] : phaseLabel(record.phase)}
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "withdrawal", id: record.localId })}
       ariaLabel={copy.aria.withdrawal}
@@ -323,12 +324,14 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? fmt(copy.counterparty.tag, { tag: item.tag! })
           : intent === "migration"
           ? copy.counterparty.upgrade
+          : intent === "backup"
+          ? copy.counterparty.backupPasskey
           : copy.counterparty.deposit
       }
       counterpartyBadge={
         intent === "registration"
           ? copy.badge.registration
-          : intent === "migration" && isSettledSipaPhase(record.phase)
+          : (intent === "migration" || intent === "backup") && isSettledSipaPhase(record.phase)
           ? copy.badge.arrived
           : undefined
       }
