@@ -56,6 +56,8 @@ import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
+import { PreviousAccountLine } from "../../features/backupPasskey/PreviousAccountLine"
+import { RotationApprovalLine } from "../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../features/migration/oldVersionLeftovers"
@@ -553,6 +555,8 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
+      <RotationApprovalLine />
+      <PreviousAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

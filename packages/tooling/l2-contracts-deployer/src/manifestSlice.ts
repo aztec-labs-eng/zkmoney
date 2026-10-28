@@ -82,7 +82,7 @@ export interface ClaimFpcMeta {
   /**
    * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
    * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like the intra-rollup migration.
+   * for cross-generation flows like a retired paylink's refund.
    */
   retired?: RetiredClaimFpcGeneration[]
 }

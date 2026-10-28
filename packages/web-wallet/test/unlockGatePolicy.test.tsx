@@ -91,6 +91,8 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => <i />,
+  IconCircle: () => <i />,
 }))
 
 let container: HTMLDivElement
@@ -199,6 +201,214 @@ describe("UnlockGate", () => {
     await render()
     expect(unlockButton()).toBeDefined()
     expect(byTestId("unlock-choose-passkey")).not.toBeNull()
+  })
+
+  describe("a wallet with a backup", () => {
+    const ROOT = "aa".repeat(64)
+    const SPARE = "bb".repeat(64)
+    /** The session's root record with both keys in its set, and, when `spare`, the backup's record. */
+    function seedWallet(spare: boolean, session = "cred") {
+      const entries: Record<string, unknown> = {
+        cred: {
+          credentialId: "cred",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: ROOT,
+          isMskRoot: true,
+          passkeySet: [ROOT, SPARE],
+        },
+      }
+      if (spare) {
+        entries.spare = {
+          credentialId: "spare",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: SPARE,
+          isMskRoot: false,
+          backup: { account: `0x${"11".repeat(20)}`, envelope: `0x${"00".repeat(62)}` },
+          passkeySet: [ROOT, SPARE],
+        }
+      }
+      walletStorage.setItem(
+        "obsidion.obsidion_web_passkey_identity_map",
+        JSON.stringify({ version: 1, entries }),
+      )
+      return session
+    }
+    const otherKey = () => byTestId("unlock-other-key") as HTMLButtonElement | null
+    const card = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `[data-testid="unlock-keys"] button[aria-label="${label}"]`,
+      )
+    const backupCard = () => card("Unlock with the backup passkey")
+
+    it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
+      const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+      seedWallet(true)
+      h.wallet = new FakeWallet()
+      h.unlock
+        .mockRejectedValueOnce(new PhoneRequiredError())
+        .mockRejectedValueOnce(new PhoneRequiredError())
+      await render()
+      // The wallet's keys as cards in place of the unlock button; the session's key was last used.
+      expect(unlockButton()).toBeUndefined()
+      expect(
+        Array.from(container.querySelectorAll('[data-testid="unlock-keys"] button'), (b) =>
+          b.getAttribute("aria-label"),
+        ),
+      ).toEqual([
+        "Unlock with the sign-up passkey, last used on this browser",
+        "Unlock with the backup passkey",
+      ])
+      expect(otherKey()).toBeNull()
+      expect(byTestId("unlock-choose-passkey")?.textContent).toBe("Use a different passkey")
+      await act(async () => backupCard()!.click())
+      await flush()
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
+      // The refusal's retry asks the same key; its alternative is the key that did not fail.
+      const alternatives = () =>
+        Array.from(
+          container.querySelectorAll('[data-testid="unlock-other-key"]'),
+          (b) => b.textContent,
+        )
+      expect(alternatives()).toEqual(["Use your sign-up passkey"])
+      await act(async () => byTestId("unlock-retry")!.click())
+      await flush()
+      expect(h.unlock.mock.calls[1]![1]).toMatchObject({ credentialId: "spare" })
+      expect(alternatives()).toEqual(["Use your sign-up passkey"])
+      await act(async () => otherKey()!.click())
+      await flush()
+      expect(h.unlock.mock.calls[2]![1]).toMatchObject({ credentialId: "cred" })
+      expect(h.retryUnlock).toHaveBeenCalledTimes(1)
+    })
+
+    it("a chosen key's wrong-key card keeps that key: the phone asks for it, and the exit hides it", async () => {
+      const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+      const wrongKey = () =>
+        Object.assign(new StoredAddressMismatchError(), {
+          verdict: "wrong-key",
+          observed: { credentialId: "spare", attachment: "platform" },
+        })
+      const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+      Object.defineProperty(navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+          "Chrome/155.0.0.0 Safari/537.36",
+        configurable: true,
+      })
+      try {
+        seedWallet(true)
+        h.wallet = new FakeWallet()
+        h.unlock.mockRejectedValueOnce(wrongKey()).mockRejectedValueOnce(wrongKey())
+        await render()
+        await act(async () => backupCard()!.click())
+        await flush()
+        await act(async () => byTestId("unlock-phone")!.click())
+        await flush()
+        expect(h.unlock.mock.calls[1]![1]).toMatchObject({ phone: true, credentialId: "spare" })
+        await act(async () => byTestId("unlock-choose-passkey")!.click())
+        await flush()
+        expect(h.assign).toHaveBeenCalledWith("/enter?choose=1&avoid=spare")
+      } finally {
+        Object.defineProperty(navigator, "userAgent", ua)
+      }
+    })
+
+    it("the session key's card names that key, as every card does", async () => {
+      seedWallet(true)
+      h.wallet = new FakeWallet()
+      await render()
+      await act(async () =>
+        card("Unlock with the sign-up passkey, last used on this browser")!.click(),
+      )
+      await flush()
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "cred" })
+    })
+
+    it("a backup this browser holds no record of is found on /enter, from the row's keys", async () => {
+      seedWallet(false)
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()?.textContent).toBe("Use your backup passkey")
+      await act(async () => otherKey()!.click())
+      await flush()
+      expect(h.unlock).not.toHaveBeenCalled()
+      expect(h.clear).toHaveBeenCalledTimes(1)
+      expect(h.assign).toHaveBeenCalledWith("/enter?pick=cred")
+    })
+
+    it("a wallet of three keys, one without a record here, offers another passkey by /enter", async () => {
+      const map = {
+        version: 1,
+        entries: {
+          cred: {
+            credentialId: "cred",
+            rpId: "localhost",
+            l2Address: "0xabc",
+            pubkey: ROOT,
+            isMskRoot: true,
+            passkeySet: [ROOT, SPARE, "cc".repeat(64)],
+          },
+        },
+      }
+      walletStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify(map))
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()?.textContent).toBe("Use another passkey")
+      expect(byTestId("unlock-keys")).toBeNull()
+    })
+
+    it("a wallet of three keys, all recorded here, offers each as a card and unlocks with the one tapped", async () => {
+      const THIRD = "cc".repeat(64)
+      const passkeySet = [ROOT, SPARE, THIRD]
+      const backup = (credentialId: string, pubkey: string) => ({
+        credentialId,
+        rpId: "localhost",
+        l2Address: "0xabc",
+        pubkey,
+        isMskRoot: false,
+        backup: { account: `0x${"11".repeat(20)}`, envelope: `0x${"00".repeat(62)}` },
+        passkeySet,
+      })
+      const entries = {
+        cred: {
+          credentialId: "cred",
+          rpId: "localhost",
+          l2Address: "0xabc",
+          pubkey: ROOT,
+          isMskRoot: true,
+          passkeySet,
+        },
+        spare: backup("spare", SPARE),
+        third: backup("third", THIRD),
+      }
+      walletStorage.setItem(
+        "obsidion.obsidion_web_passkey_identity_map",
+        JSON.stringify({ version: 1, entries }),
+      )
+      h.wallet = new FakeWallet()
+      await render()
+      expect(
+        Array.from(container.querySelectorAll('[data-testid="unlock-keys"] button'), (b) =>
+          b.getAttribute("aria-label"),
+        ),
+      ).toEqual([
+        "Unlock with the sign-up passkey, last used on this browser",
+        "Unlock with the backup passkey 1",
+        "Unlock with the backup passkey 2",
+      ])
+      expect(container.textContent).toContain("Any of them opens the same wallet.")
+      expect(otherKey()).toBeNull()
+      await act(async () => card("Unlock with the backup passkey 2")!.click())
+      await flush()
+      expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "third" })
+    })
+
+    it("a one-key wallet offers no other key", async () => {
+      h.wallet = new FakeWallet()
+      await render()
+      expect(otherKey()).toBeNull()
+    })
   })
 
   it("leaving the screen ends the attempt, and its late answer installs nothing", async () => {

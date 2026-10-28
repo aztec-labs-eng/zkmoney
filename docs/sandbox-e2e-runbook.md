@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (5–10 min cold, under 1 min warm; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
@@ -199,8 +199,6 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Two relations must hold:
 - Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
-
-Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
 ## 6c. Cut over to a second rollup with the source frozen
 

@@ -19,6 +19,7 @@ import {
 } from "../core/services/deposits/sipaProcessing"
 import { isStuckSweep } from "../core/services/deposits/sipaStuck"
 import {
+  isAccountMoveSipa,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SIPADepositRecord,
@@ -146,7 +147,9 @@ export interface DepositContext {
 
 /**
  * The exit a deposit row offers. A sweep may still land on a stuck deposit, so it stays pending;
- * one no sweep can move is a state of its own. An unfunded address offers neither. A
+ * one no sweep can move is a state of its own. An unfunded address offers neither, nor does a
+ * backup passkey's: its sweep can wait far past the stuck clock, so a Recover here could cancel a
+ * healthy rotation, and its panel recovers the funding once the flow finds it stranded. A
  * registration-backed deposit follows the registration's own gate on the stuck clock. A confirmed
  * capacity blocker withholds the sweep, never the recovery.
  */
@@ -154,7 +157,7 @@ export function depositExitOffer(
   record: SIPADepositRecord,
   { processing, registration, now }: DepositContext,
 ): DepositOffer | null {
-  if (isUnfundedSipaDeposit(record)) return null
+  if (isUnfundedSipaDeposit(record) || isAccountMoveSipa(record)) return null
   const reason = recoveryReasonFor(record, now)
   const sweepable = registration
     ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
@@ -176,7 +179,7 @@ export function depositDetailOffer(
 ): DepositOffer | null {
   const clocked = depositExitOffer(record, context)
   if (clocked) return clocked
-  if (!isAwaitingSweep(record)) return null
+  if (!isAwaitingSweep(record) || isAccountMoveSipa(record)) return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   if (context.registration && !canManualRegistrationSweep(context.registration)) return null
   if (!sipaSweepAllowed(context.processing)) return null

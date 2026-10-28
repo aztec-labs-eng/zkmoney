@@ -59,6 +59,13 @@ kill_port() {
   fi
 }
 
+# Kill a process and all its descendants.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+
 # 0 if something is LISTENING on the port (used to skip re-spawns on bring-up).
 port_in_use() { [ -n "$(listeners_on "$1")" ]; }
 

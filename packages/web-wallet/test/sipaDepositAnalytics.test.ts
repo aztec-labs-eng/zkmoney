@@ -102,6 +102,7 @@ describe("settlesBootBalance", () => {
     recoverable: 0,
     reconciled: 0,
     failed,
+    complete: failed === 0,
   })
 
   it("settles on a clean pass only", () => {
