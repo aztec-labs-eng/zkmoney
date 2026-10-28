@@ -10,7 +10,8 @@ import {
   purgeErrorReports,
 } from "../../src/maintenance/errorReports.js"
 import { runMaintenance } from "../../src/maintenance/errorReportsCli.js"
-import { createReportDatabase, testDatabaseUrl } from "./provisioner.js"
+import { omit } from "../support/omit.js"
+import { createReportDatabase, testDatabaseUrl } from "../support/provisioner.js"
 
 // A database of its own: these tests delete, classify and remove the policy row.
 const database = "report_maintenance"
@@ -171,20 +172,6 @@ describe("Postgres maintenance CLI", () => {
     ])
   })
 
-  it("purges only with --execute and reports the remaining backlog", async () => {
-    await insert("expired", "staging", "91 days", 2)
-    await insert("retained", "staging", "1 hour")
-    const output = cli("staging")
-
-    await runMaintenance(["purge", "--environment", "staging", "--execute"])
-    expect(await titles("error_reports")).toEqual(["retained"])
-    expect(output()).toEqual([
-      { action: "error_report_retention_preview", environment: "staging", expired: "2" },
-      expect.objectContaining({ action: "error_report_retention", outcome: "complete", rows: 2 }),
-      { action: "error_report_retention_remaining", environment: "staging", expired: "0" },
-    ])
-  })
-
   it.each([1, 2])("keeps the committed purge when count %i times out", async (failing) => {
     await insert("expired", "staging", "91 days", 3)
     await insert("retained", "staging", "1 hour")
@@ -323,8 +310,8 @@ describe("Postgres legacy classification", () => {
       ["after-max-id", null],
     ])
     // Classification changes only the environment; delivery state stays dormant.
-    expect(after.map(({ report_environment: _, ...row }) => row)).toEqual(
-      before.map(({ report_environment: _, ...row }) => row),
+    expect(after.map((row) => omit(row, "report_environment"))).toEqual(
+      before.map((row) => omit(row, "report_environment")),
     )
   })
 

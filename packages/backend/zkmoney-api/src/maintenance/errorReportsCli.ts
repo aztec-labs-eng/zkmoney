@@ -56,7 +56,13 @@ export function parseMaintenanceArgs(args: string[]): {
   return { command, execute, environment, values }
 }
 
-export async function runMaintenance(args: string[]) {
+export async function runMaintenance(
+  args: string[],
+  deps: { loadSecretsIntoEnv: typeof loadSecretsIntoEnv; createPool: typeof createPool } = {
+    loadSecretsIntoEnv,
+    createPool,
+  },
+) {
   const { command, execute, environment, values } = parseMaintenanceArgs(args)
   const tier = process.env.OBSIDION_TIER
   if (!tier)
@@ -92,13 +98,13 @@ export async function runMaintenance(args: string[]) {
     }
   }
 
-  await loadSecretsIntoEnv({
+  await deps.loadSecretsIntoEnv({
     environment: tier as SecretsEnvironment,
     service: "zkmoney-api",
     override: true,
   })
   if (!process.env.DATABASE_URL) throw new MaintenanceUsageError("DATABASE_URL is required")
-  const pool = createPool()
+  const pool = deps.createPool()
   try {
     const policy = await pool.query(
       "SELECT report_environment FROM cloud_console_policy WHERE singleton",

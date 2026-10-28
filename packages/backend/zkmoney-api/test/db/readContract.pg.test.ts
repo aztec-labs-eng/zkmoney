@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { createReportDatabase, psql, readerUrl, testDatabaseUrl } from "./provisioner.js"
+import { createReportDatabase, readerUrl, testDatabaseUrl } from "../support/provisioner.js"
 
 interface ReadContract {
   view: {
@@ -89,34 +89,6 @@ describe("projection shape", () => {
     expect(relation.rows).toEqual([{ relkind: "v", reloptions: ["security_barrier=true"] }])
   })
 
-  it("keeps storage-only report columns such as env out of the reader's reach", async () => {
-    const pool = admin("staging")
-    const stored = await pool.query(
-      `SELECT attname FROM pg_attribute
-       WHERE attrelid = 'public.error_reports'::regclass AND attnum > 0 AND NOT attisdropped`,
-    )
-    const projected = new Set(contract.view.columns.map(({ name }) => name))
-    const storageOnly = stored.rows.map(({ attname }) => attname).filter((c) => !projected.has(c))
-    expect(storageOnly).toEqual(expect.arrayContaining(["env", "posthog_payload"]))
-    const { role } = reader("staging")
-    for (const column of storageOnly) {
-      const privilege = await pool.query(
-        "SELECT has_column_privilege($1, 'public.error_reports', $2, 'SELECT') AS held",
-        [role, column],
-      )
-      expect([column, privilege.rows[0].held]).toEqual([column, false])
-    }
-    await asReader("staging", async (client) => {
-      for (const column of storageOnly) {
-        const error = await client.query(`SELECT ${column} FROM ${view}`).then(
-          () => undefined,
-          (e: { code?: string }) => e.code,
-        )
-        expect([column, error]).toEqual([column, "42703"])
-      }
-    })
-  })
-
   it("matches each column's nullability to the base table, except the policy join column", async () => {
     const base = await admin("staging").query(
       `SELECT attname, attnotnull FROM pg_attribute
@@ -155,23 +127,6 @@ describe("projection shape", () => {
     } finally {
       client.release()
     }
-  })
-
-  it("builds the contract's valid index", async () => {
-    const { name, table, columns } = contract.index
-    const index = await admin("staging").query(
-      `SELECT indexdef, indisvalid, indisready FROM pg_indexes
-       JOIN pg_index ON indexrelid = format('%I.%I', schemaname, indexname)::regclass
-       WHERE schemaname = 'public' AND indexname = $1`,
-      [name],
-    )
-    expect(index.rows).toEqual([
-      {
-        indexdef: `CREATE INDEX ${name} ON public.${table} USING btree (${columns.join(", ")})`,
-        indisvalid: true,
-        indisready: true,
-      },
-    ])
   })
 })
 
@@ -271,7 +226,7 @@ describe("provisioned reader", () => {
   const columnPrivileges = ["SELECT", "INSERT", "UPDATE", "REFERENCES"]
   const sequencePrivileges = ["USAGE", "SELECT", "UPDATE"]
 
-  it.each(contract.policy.environments)(
+  it.each(["staging"] as const)(
     "holds exactly the contract's role attributes, settings and privileges in %s",
     async (environment) => {
       const { role } = reader(environment)

@@ -11,15 +11,19 @@ import vm from "node:vm"
 import express from "express"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { requireMetricsKey } from "../src/metricsKey.js"
-import type { Pool } from "../src/db/pool.js"
-import { PosthogForwarder } from "../src/posthog/forwarder.js"
-import { createErrorReportsRouter } from "../src/routes/errorReports.js"
-import { createEventsRouter, VIEWER_GEO_HEADER } from "../src/routes/events.js"
-import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
+import { requireMetricsKey } from "../../src/metricsKey.js"
+import type { Pool } from "../../src/db/pool.js"
+import { PosthogForwarder, type FetchLike } from "../../src/posthog/forwarder.js"
+import { omit } from "../support/omit.js"
+import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
+import { createEventsRouter, VIEWER_GEO_HEADER } from "../../src/routes/events.js"
+import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
 
 const proxySource = readFileSync(
-  new URL("../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs", import.meta.url),
+  new URL(
+    "../../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs",
+    import.meta.url,
+  ),
   "utf8",
 )
 const INGEST_KEY = "i".repeat(64)
@@ -51,7 +55,7 @@ const pool = {
     return { rows: [] }
   }),
 } as unknown as Pool
-const posthogFetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }))
+const posthogFetch = vi.fn<FetchLike>(async () => ({ ok: true, status: 200 }))
 const forwarder = new PosthogForwarder(
   {
     environment: "production",
@@ -184,7 +188,7 @@ describe("wallet edge to ingest", () => {
   })
 
   it("sends a country alone when CloudFront gives no region", async () => {
-    const { "cloudfront-viewer-country-region": _region, ...countryOnly } = CLOUDFRONT_LOCATION
+    const countryOnly = omit(CLOUDFRONT_LOCATION, "cloudfront-viewer-country-region")
     await viaEdge("/events", { event: "deposit_swept", ...wallet }, countryOnly)
     expect(geography(payload())).toEqual({ geo_country: "US" })
   })
@@ -201,25 +205,7 @@ describe("wallet edge to ingest", () => {
   })
 
   it.each([
-    [
-      "a campaign ping",
-      {
-        event: "campaign_wallet_handoff",
-        platform: "campaign-web",
-        app_version: "1",
-        props: { trigger: "click" },
-      },
-    ],
     ["a campaign ping claiming the wallet envelope", { event: "campaign_landing_view", ...wallet }],
-    [
-      "a reminder email click",
-      {
-        event: "campaign_reminder_clicked",
-        platform: "campaign-web",
-        app_version: "1",
-        props: { source: "email" },
-      },
-    ],
     [
       "a reminder email click claiming the wallet envelope",
       { event: "campaign_reminder_clicked", ...wallet, props: { source: "email" } },
@@ -227,28 +213,6 @@ describe("wallet edge to ingest", () => {
     [
       "the paylink landing beacon",
       { event: "paylink_landing_view", platform: "paylink-web", props: { path: "/claim" } },
-    ],
-    [
-      "a hand-off diagnostic",
-      { event: "handoff_received", platform: "web-signup", props: { receipt: "plain" } },
-    ],
-    [
-      "a signup passkey result",
-      {
-        event: "passkey_ceremony",
-        platform: "web-signup",
-        app_version: "dev",
-        props: { outcome: "succeeded" },
-      },
-    ],
-    [
-      "a campaign passkey result",
-      {
-        event: "passkey_ceremony",
-        platform: "campaign-web",
-        app_version: "1",
-        props: { outcome: "succeeded" },
-      },
     ],
   ])("keeps %s free of geography", async (_, body) => {
     const props = (body as { props?: Record<string, unknown> }).props

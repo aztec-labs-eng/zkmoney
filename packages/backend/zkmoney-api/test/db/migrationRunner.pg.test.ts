@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { migrationsSql, psql, testDatabaseUrl } from "./provisioner.js"
+import { migrationsSql, psql, testDatabaseUrl } from "../support/provisioner.js"
 
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
 const index = "public.error_reports_environment_created_id_idx"

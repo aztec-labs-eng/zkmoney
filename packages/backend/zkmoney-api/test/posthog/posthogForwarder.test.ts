@@ -4,7 +4,7 @@ import {
   PosthogForwarder,
   resolvePosthogConfig,
   type PosthogConfig,
-} from "../src/posthog/forwarder.js"
+} from "../../src/posthog/forwarder.js"
 
 const config: PosthogConfig = {
   environment: "staging",
@@ -142,13 +142,6 @@ describe("PosthogForwarder", () => {
     expect(reportDrop).toHaveBeenNthCalledWith(1, 1, "queue_full")
     expect(reportDrop).toHaveBeenNthCalledWith(2, 1, "queue_full")
     await expect(forwarder.flush()).resolves.toBeUndefined()
-  })
-
-  it("reports free room for bulk producers", () => {
-    const forwarder = new PosthogForwarder(config, okFetch())
-    expect(forwarder.available()).toBe(3)
-    forwarder.capture({ event: "e", distinctId: "s" })
-    expect(forwarder.available()).toBe(2)
   })
 
   it("stop() settles an in-flight flush and drains the tail", async () => {

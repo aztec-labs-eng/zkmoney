@@ -15,7 +15,7 @@ import {
   runProvisioner,
   scriptPath,
   testDatabaseUrl,
-} from "./provisioner.js"
+} from "../support/provisioner.js"
 
 const superuserOnly = [
   "log_statement",
@@ -36,7 +36,7 @@ async function delegates(url: string, recipient: string, check: pg.Pool) {
   await client.connect()
   try {
     await client.query("SET default_transaction_read_only = off")
-    await client.query(`GRANT SELECT ON ${view} TO ${recipient}`).catch(() => undefined)
+    await client.query(`GRANT SELECT ON ${view} TO ${recipient}`)
   } finally {
     await client.end()
   }
@@ -417,7 +417,7 @@ describe("provisioner exit status", () => {
     } catch (error) {
       return (error as { code?: string }).code
     } finally {
-      await client.end().catch(() => undefined)
+      await client.end()
     }
   }
   // A psql that must not run: every refusal below happens before the script starts psql.
@@ -545,7 +545,7 @@ describe("provisioner exit status", () => {
         expect(run.status).toBe(4)
         expect(run.stderr).toContain(message)
       } finally {
-        await holder.query("ROLLBACK").catch(() => undefined)
+        await holder.query("ROLLBACK")
         await Promise.all([holder.end(), observer.end()])
       }
       expect(await login("lost-reader")).toBe("28P01")

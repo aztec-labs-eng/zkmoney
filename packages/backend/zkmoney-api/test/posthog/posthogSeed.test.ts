@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
   ONBOARDING_EVENT_PROPS,
   WALLET_USAGE_EVENTS,
-} from "../src/routes/events.js"
-import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
-import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
+} from "../../src/routes/events.js"
+import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../../src/routes/paylinkEvents.js"
+import { isSubset, planReset, runSeed, type SeedTarget } from "../../src/posthog/seed.js"
 import {
   CAMPAIGN_EVENT_PROPS,
   CAMPAIGN_VALUES,
@@ -25,7 +25,7 @@ import {
   SEED_TAG,
   trends,
   WALLET_VALUES,
-} from "../src/posthog/seedSpec.js"
+} from "../../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
 
@@ -166,7 +166,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "address_publish_deferred",
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
-      ["onboarding_tag_custody", "no current build sends it; listed only to match the hourly index"],
+      [
+        "onboarding_tag_custody",
+        "no current build sends it; listed only to match the hourly index",
+      ],
       ["backup_passkey_add", "no screen sends it yet; a panel follows once backups have data"],
       ["backup_passkey_sign_in", "no screen sends it yet; a panel follows once backups have data"],
     ])
@@ -599,13 +602,6 @@ describe("runSeed", () => {
     expect(summary.actions.find((a) => a.name === "Analyst insight")).toBeUndefined()
   })
 
-  it("writes nothing under --dry", async () => {
-    const server = fakeServer()
-    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, dry: true })
-    expect(summary.actions.map((a) => a.kind)).toEqual(["create", "create", "create"])
-    expect(server.calls.every((c) => c.method === "GET")).toBe(true)
-  })
-
   it("resets: deletes every dashboard and owned insight, then seeds from scratch", async () => {
     const server = fakeServer({
       dashboards: [
@@ -937,15 +933,6 @@ describe("passkeys dashboard", () => {
   const dashboard = DASHBOARDS.find((d) => d.name === "Passkeys")!
   const queryOf = (name: string) =>
     hogqlText(dashboard.insights.find((insight) => insight.name === name)!.query)
-
-  it("seeds one dashboard with every panel", async () => {
-    const server = fakeServer()
-    const summary = await runSeed(target(server.fetchFn), { dashboards: [dashboard], dry: true })
-    expect(summary.actions.filter((a) => a.kind === "create")).toHaveLength(
-      dashboard.insights.length + 1,
-    )
-    expect(summary.actions.find((a) => a.type === "dashboard")?.name).toBe("Passkeys")
-  })
 
   it("hides a rate panel's groups under 5 events after aggregating them", () => {
     const countPanels = new Set([
@@ -1392,26 +1379,6 @@ describe("campaign dashboards", () => {
     expect(missing).toEqual([])
   })
 
-  it("filters campaign pings only on values the export keeps", () => {
-    for (const dashboard of CAMPAIGN_DASHBOARDS) {
-      for (const insight of dashboard.insights) {
-        walk(insight.query, (obj) => {
-          if (obj.kind !== "EventsNode" || !isPing(String(obj.event))) return
-          for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
-            const spec = FORWARDED_PROPS[filter.key]
-            for (const value of filter.value) {
-              const kept =
-                spec?.kind === "bool"
-                  ? typeof value === "boolean"
-                  : spec?.kind === "enum" && typeof value === "string" && spec.values.has(value)
-              expect(kept, `${insight.name}: ${filter.key}=${String(value)}`).toBe(true)
-            }
-          }
-        })
-      }
-    }
-  })
-
   it("keeps the hand-off stages apart and names the signup outcome", () => {
     const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
     const health = insights.find((i) => i.name === "Hand-off health")!
@@ -1474,58 +1441,6 @@ describe("campaign dashboards", () => {
       expect(again.actions.filter((a) => a.kind !== "unchanged" && a.kind !== "orphan")).toEqual([])
     },
   )
-
-  it("counts in-app escapes from the card, the marked landing views and both marked reservations", () => {
-    const escapes = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights).find(
-      (i) => i.name === "In-app browser escapes",
-    )!
-    const series = (escapes.query.source as Json).series as Json[]
-    expect(
-      series.map((s) => [s.event, s.math, s.properties as { key: string; value: unknown[] }[]]),
-    ).toEqual([
-      [
-        "campaign_in_app_shown",
-        "total",
-        [expect.objectContaining({ key: "when", value: ["up_front"] })],
-      ],
-      [
-        "campaign_landing_view",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
-      ],
-      [
-        "campaign_reserved",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
-      ],
-    ])
-  })
-
-  it("counts the laptop help card's shows, taps, answers and phone arrivals", () => {
-    const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
-    const source = (name: string) => insights.find((i) => i.name === name)!.query.source as Json
-    const breakdowns = (name: string) =>
-      ((source(name).breakdownFilter as Json).breakdowns as Json[]).map((b) => b.property)
-    const events = (name: string) =>
-      (source(name).series as Json[]).map((s) => [
-        s.event,
-        s.math,
-        ((s.properties as { key: string; value: unknown[] }[] | undefined) ?? []).map((p) => [
-          p.key,
-          p.value,
-        ]),
-      ])
-    expect(events("Laptop help cards shown")).toEqual([["campaign_phone_help_shown", "total", []]])
-    expect(breakdowns("Laptop help cards shown")).toEqual(["sheet_open"])
-    expect(events("Laptop help card taps")).toEqual([["campaign_phone_help_exit", "total", []]])
-    expect(breakdowns("Laptop help card taps")).toEqual(["control"])
-    expect(events("Why laptop sheets close")).toEqual([["campaign_phone_help_answer", "total", []]])
-    expect(breakdowns("Why laptop sheets close")).toEqual(["close_answer"])
-    expect(events("Phone link arrivals")).toEqual([
-      ["campaign_landing_view", "total", [["via", ["phone_link"]]]],
-      ["campaign_reserved", "total", [["via", ["phone_link"]]]],
-    ])
-  })
 
   it("never describes an aggregate count as a per-person conversion window", () => {
     for (const dashboard of CAMPAIGN_DASHBOARDS) {

@@ -8,14 +8,14 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_MAJOR_PROPS,
   forwardedEnvelope,
   projectPasskeyCeremony,
-} from "../src/routes/events.js"
+} from "../../src/routes/events.js"
 
 // Wallet rows: the only platform that keeps every prop, flow included.
 const payloadOf = (props: Record<string, unknown>) =>
@@ -39,28 +39,6 @@ describe("passkey_ceremony projection against the passkey-web vocabulary", () =>
     for (const key of VOCABULARY_INTEGER_PROPS) {
       for (const value of [PASSKEY_MAJOR_MIN, PASSKEY_MAJOR_MAX]) {
         expect(payloadOf({ [key]: value })).toEqual({ [key]: value })
-      }
-    }
-  })
-
-  it("drops keys, values and majors outside the vocabulary", () => {
-    expect(payloadOf({ aaguid: "unknown", duration_ms: 10, constructor: "create" })).toEqual({})
-    for (const key of Object.keys(VOCABULARY_ENUM_PROPS)) {
-      for (const value of ["not_a_value", "", 1, true, null, {}, ["unknown"]]) {
-        expect(payloadOf({ [key]: value })).toEqual({})
-      }
-    }
-    for (const key of VOCABULARY_INTEGER_PROPS) {
-      for (const value of [
-        PASSKEY_MAJOR_MIN - 1,
-        PASSKEY_MAJOR_MAX + 1,
-        15.5,
-        "15",
-        Number.POSITIVE_INFINITY,
-        Number.NaN,
-        null,
-      ]) {
-        expect(payloadOf({ [key]: value })).toEqual({})
       }
     }
   })

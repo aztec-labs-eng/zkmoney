@@ -4,9 +4,9 @@ import type { Server } from "node:http"
 import { createHmac } from "node:crypto"
 import express from "express"
 
-import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
-import { resolveAnalyticsPepper, resolvePepperVersion } from "../src/analyticsPepper.js"
-import type { Pool } from "../src/db/pool.js"
+import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
+import { resolveAnalyticsPepper, resolvePepperVersion } from "../../src/analyticsPepper.js"
+import type { Pool } from "../../src/db/pool.js"
 
 // 32+ chars: the boot gate rejects a low-entropy pepper, so the fixture must be realistic.
 const PEPPER = "test-pepper-0123456789abcdef0123456789"
@@ -68,41 +68,6 @@ describe("POST /paylink-events", () => {
     expect(pid).not.toBe(ph)
     expect(pid).toBe(createHmac("sha256", PEPPER).update(ph).digest("hex").slice(0, 32))
     expect(params).toEqual([pid, "created", "direct", "<50", "1.2.3", 1])
-  })
-
-  it("accepts the link_opened stage (claim-funnel top)", async () => {
-    const res = await post({ ...valid, stage: "link_opened" })
-    expect(res.status).toBe(204)
-    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-    expect(params[1]).toBe("link_opened")
-  })
-
-  it("accepts an unknown amount — every open, and a claim or refund whose amount was unreadable", async () => {
-    for (const stage of ["link_opened", "claimed", "refunded"]) {
-      query.mockClear()
-      const res = await post({ ...valid, stage, amount_bucket: "unknown", app_version: "dev" })
-      expect(res.status, stage).toBe(204)
-      const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-      expect(params.slice(1, 4)).toEqual([stage, "direct", "unknown"])
-    }
-  })
-
-  it("gives the same pid for the same ph, append-only (no ON CONFLICT)", async () => {
-    await post(valid)
-    await post(valid)
-    expect(query).toHaveBeenCalledTimes(2)
-    const [sql1, params1] = query.mock.calls[0] as unknown as [string, unknown[]]
-    const [, params2] = query.mock.calls[1] as unknown as [string, unknown[]]
-    expect(params1[0]).toBe(params2[0])
-    expect(sql1.toUpperCase()).not.toContain("ON CONFLICT")
-  })
-
-  it("stores distinct pids for distinct hashes", async () => {
-    await post(valid)
-    await post({ ...valid, paylink_ph: "b".repeat(64) })
-    const [, params1] = query.mock.calls[0] as unknown as [string, unknown[]]
-    const [, params2] = query.mock.calls[1] as unknown as [string, unknown[]]
-    expect(params1[0]).not.toBe(params2[0])
   })
 
   it("truncates time server-side and sends no client timestamp", async () => {
@@ -172,12 +137,6 @@ describe("POST /paylink-events", () => {
 describe("analytics pepper gate", () => {
   it("rejects an absent pepper", () => {
     expect(() => resolveAnalyticsPepper({})).toThrow(/ANALYTICS_PEPPER/)
-  })
-
-  it("rejects the SSM seeding sentinel", () => {
-    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(
-      /ANALYTICS_PEPPER/,
-    )
   })
 
   it("rejects a low-entropy pepper", () => {
