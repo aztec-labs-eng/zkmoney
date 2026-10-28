@@ -251,6 +251,7 @@ export function makeFlowDeps(
     l1: {
       finalizedBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
       isFinal: vi.fn(async () => world.final),
+      txBlock: vi.fn(async () => ({ blockNumber: 70, blockHash: word(0x70) })),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
       recovery: vi.fn(async () => world.recovery),

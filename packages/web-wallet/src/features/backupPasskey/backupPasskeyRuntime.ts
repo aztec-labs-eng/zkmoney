@@ -50,7 +50,14 @@ import {
   predictAccountAddressLocally,
   userOpOfIntent,
 } from "@oxide/l1-contracts"
-import { bytesToHex, formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import {
+  bytesToHex,
+  formatUnits,
+  TransactionReceiptNotFoundError,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import {
@@ -436,6 +443,13 @@ export async function buildBackupFlowDeps(input: {
           finalizedBlock(),
         ])
         return at.hash === blockHash && finalized.number >= BigInt(blockNumber)
+      },
+      txBlock: async (hash) => {
+        const receipt = await client.getTransactionReceipt({ hash }).catch((err) => {
+          if (err instanceof TransactionReceiptNotFoundError) return undefined
+          throw err
+        })
+        return receipt && { blockNumber: Number(receipt.blockNumber), blockHash: receipt.blockHash }
       },
       sipaBalance: (sipa, at = "finalized") => readTokenBalanceAt(client, tuple.token, sipa, at),
       sweep: async (sipa, fromBlock) => {

@@ -87,6 +87,10 @@ interface World {
   balance: bigint
   sweep?: SweepSeen
   recovery?: `0x${string}`
+  /** The L1 block a recovery landed in. */
+  recoveryBlock: number
+  /** The finalized L1 block: a block above it is not final. */
+  l1Finalized: number
   final: boolean
   releaseFinal: boolean
   shape: SpendShape
@@ -100,6 +104,8 @@ function harness(over: Partial<World> = {}) {
     finalizedAt: 0,
     rows: new Map(),
     balance: 0n,
+    recoveryBlock: 70,
+    l1Finalized: 100,
     final: true,
     releaseFinal: true,
     shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
@@ -120,8 +126,9 @@ function harness(over: Partial<World> = {}) {
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => "ok" as const),
     l1: {
-      finalizedBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
-      isFinal: vi.fn(async () => world.final),
+      finalizedBlock: vi.fn(async () => ({ number: world.l1Finalized, hash: word(0xf1) })),
+      isFinal: vi.fn(async ({ blockNumber }) => world.final && blockNumber <= world.l1Finalized),
+      txBlock: vi.fn(async () => ({ blockNumber: world.recoveryBlock, blockHash: word(0x70) })),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
       recovery: vi.fn(async () => world.recovery),
@@ -1802,6 +1809,95 @@ describe("recovery", () => {
     const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
     expect(deps.verify).not.toHaveBeenCalled()
+  })
+
+  // A deposit not final reads 0 at the finalized block, and the recovery takes the latest to 0.
+  it("holds a stranded attempt at Recovering while its deposit and recovery are above the finalized block", async () => {
+    const { deps, store, world } = harness({ recoveryBlock: 120 })
+    await store.put(
+      signedRecord("attention", {
+        attention: "stranded",
+        suspended: "published",
+        recovery: { txHash: RECOVERY },
+      }),
+    )
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", attention: "stranded", recovery: { txHash: RECOVERY } },
+      wait: "recovery",
+    })
+    expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
+    expect(deps.l1.txBlock).toHaveBeenCalledWith(RECOVERY)
+    world.l1Finalized = 130
+    const ended = (await resumeRotation(deps, waiting.record)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("holds a finished attempt parked over late money until the recovery that took it is final", async () => {
+    const { deps, store, world } = harness({ recovery: RECOVERY, recoveryBlock: 120 })
+    await store.put(
+      finish(
+        signedRecord("attention", {
+          attention: "stranded",
+          suspended: "done",
+          sweep: { index: "3", blockHash: word(0x60), credited: "1400" },
+          fundings: [funding({ outcome: "swept" })],
+        }),
+      ),
+    )
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({ record: { phase: "attention" }, wait: "recovery" })
+    expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
+    world.l1Finalized = 130
+    const done = (await resumeRotation(deps, waiting.record)).record
+    expect(done.phase).toBe("done")
+    expect(done.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  /** A record parked as corrupt whose funding's tracker row names another L2 transaction. */
+  const misfiled = async (over: Partial<World>, outcome: "pending" | "mined") => {
+    const made = harness({ recovery: RECOVERY, ...over })
+    made.world.rows.set(fundingLocalId("attempt-1"), {
+      phase: "done",
+      l2TxHash: word(31),
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    await made.store.put(
+      signedRecord("attention", {
+        attention: "corrupt",
+        suspended: "funded",
+        fundings: [funding({ outcome })],
+      }),
+    )
+    return made
+  }
+
+  it("ends a record parked as corrupt over a mismatched funding row once its recovery is final", async () => {
+    const { deps, store, world } = await misfiled({ recoveryBlock: 120 }, "pending")
+    world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", attention: "corrupt", fundings: [{ outcome: "reverted" }] },
+      wait: "recovery",
+    })
+    world.l1Finalized = 130
+    const ended = (await resumeRotation(deps, waiting.record)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
+    expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("keeps a corrupt record at Recovering while a mismatched row leaves its mined funding unreleased", async () => {
+    const { deps, store } = await misfiled({}, "mined")
+    const held = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(held).toMatchObject({
+      record: { phase: "attention", attention: "corrupt", fundings: [{ outcome: "mined" }] },
+      wait: "recovery",
+    })
+    expect(held.record.rotation?.sharedSecretSalt).toBe(word(9))
+    expect(deps.l1.releaseFinal).not.toHaveBeenCalled()
   })
 
   it("notes a recovery only on an attempt parked over its money", async () => {
