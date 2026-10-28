@@ -12,10 +12,10 @@ import {
   ProvenGasExceedsLimitsError,
   assertProvenGasWithinLimits,
   priceDeclaredEffectDeltas,
-} from "../src/obsidion/stagedExecution.js"
-import { computePublishDaLogEmittedLengths } from "../src/oxide/publishDaLogs.js"
+} from "../../src/obsidion/stagedExecution.js"
+import { computePublishDaLogEmittedLengths } from "../../src/oxide/publishDaLogs.js"
 
-// pnpm test -- scripts/stagedExecution.test.ts
+// pnpm test -- test/obsidion-wallet/stagedExecution.test.ts
 //
 // Sandbox-free unit coverage for the staged-execution gas math. The
 // end-to-end accuracy check (staged single-sim estimate vs the legacy

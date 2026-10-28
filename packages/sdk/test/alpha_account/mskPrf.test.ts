@@ -32,7 +32,7 @@ import {
   deriveMskFromPrfOutput,
   normalizeAaguid,
   pickPrfSlot,
-} from "../src/obsidion/alpha/auth/mskPrf.js"
+} from "../../src/obsidion/alpha/auth/mskPrf.js"
 
 describe("MSK_PRF_SALT", () => {
   it("is the canonical 32-byte input: SHA-256 of the frozen v1 label", () => {
@@ -174,7 +174,7 @@ describe("deriveMskFromPrfOutput", () => {
 // Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior.
 describe("golden-fixture parity", () => {
   const fixture = JSON.parse(
-    readFileSync(resolve(__dirname, "../../../test/fixtures/mskPrfParity.json"), "utf8"),
+    readFileSync(resolve(__dirname, "../../../../test/fixtures/mskPrfParity.json"), "utf8"),
   ) as {
     saltLabel: string
     saltHex: string

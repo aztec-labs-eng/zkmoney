@@ -6,7 +6,7 @@ import type { OffchainEffect } from "@aztec-labs/stdlib/tx"
 import { ACCOUNTING_EFFECT_IDENTIFIER } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { collectAccountingEffects } from "@oxide/oxide-client/token_operations_collector.js"
 
-// pnpm test -- scripts/tokenOperationsCollector.test.ts
+// pnpm test -- test/oxide/tokenOperationsCollector.test.ts
 //
 // Wallet-side pin on the upstream collector's DepositEffect field order:
 // buildTeeOperation hydrates each parsed deposit into a `SpentDeposit`
