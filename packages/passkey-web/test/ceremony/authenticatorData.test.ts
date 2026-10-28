@@ -4,7 +4,7 @@ import {
   parseAaguid,
   parseAttestedAaguid,
   parseAuthenticatorDataFlags,
-} from "../src/ceremony/authenticatorData.js"
+} from "../../src/ceremony/authenticatorData.js"
 
 function authData(flags: number, length = 37): Uint8Array {
   const buf = new Uint8Array(length)

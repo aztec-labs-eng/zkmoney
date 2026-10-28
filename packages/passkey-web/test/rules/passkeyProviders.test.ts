@@ -17,7 +17,7 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
-} from "../src/policy/passkeyProviders.js"
+} from "../../src/rules/passkeyProviders.js"
 
 const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"

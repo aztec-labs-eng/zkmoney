@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { classifyDevicePosture } from "../src/policy/devicePosture.js"
+import { classifyDevicePosture } from "../../src/browser/devicePosture.js"
 import {
   type LaptopCreation,
   type LocalManager,
@@ -10,8 +10,8 @@ import {
   currentLaptopCreation,
   laptopCreationFor,
   withoutManager,
-} from "../src/policy/laptopCreation.js"
-import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/rules/laptopCreation.js"
+import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 /** The Firefox rows as they read once a gate admits them. */
 const FIREFOX_ADMITTED: Withdrawn = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }

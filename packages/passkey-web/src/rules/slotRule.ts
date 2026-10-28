@@ -5,7 +5,7 @@ import type {
   PasskeyHint,
   PasskeyResidentKey,
 } from "../ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "./devicePosture.js"
+import type { DevicePosture } from "../browser/devicePosture.js"
 import type { LocalManager } from "./laptopCreation.js"
 import { providerNameFor } from "./passkeyProviders.js"
 import {
@@ -13,7 +13,7 @@ import {
   LocalPasskeyRequiredError,
   PhoneRequiredError,
   SecurityKeyRequiredError,
-} from "./passkeyErrors.js"
+} from "../refusals/passkeyErrors.js"
 
 export type { PrfSlot }
 

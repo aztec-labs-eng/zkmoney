@@ -4,7 +4,7 @@ import {
   bytesToBase64Url,
   bytesToHex,
   hexToBytes,
-} from "../src/ceremony/bytes.js"
+} from "../../src/ceremony/bytes.js"
 
 describe("bytes", () => {
   it("round-trips base64url and hex, empty input included", () => {

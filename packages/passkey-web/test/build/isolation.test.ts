@@ -7,9 +7,9 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
-import { checkIsolation, moduleReferences } from "./support/isolation.js"
+import { checkIsolation, moduleReferences } from "../support/isolation.js"
 
-const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../dist")
+const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist")
 
 describe("the built package", () => {
   it("exists (run pnpm build first) and is isolated", () => {

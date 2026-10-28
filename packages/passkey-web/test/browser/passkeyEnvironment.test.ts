@@ -4,7 +4,7 @@ import {
   buildPasskeyEnvironment,
   lastPasskeyEnvironment,
   recordPasskeyEnvironment,
-} from "../src/policy/passkeyEnvironment.js"
+} from "../../src/browser/passkeyEnvironment.js"
 
 const KEY = "x.passkeyEnv"
 

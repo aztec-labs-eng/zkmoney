@@ -10,25 +10,25 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
-import type { BackupAddChoice } from "../src/policy/backupAddOptions.js"
+import type { BackupAddChoice } from "../src/options/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
   type BackupCandidates,
-} from "../src/policy/backupAdmission.js"
-import type { DevicePosture } from "../src/policy/devicePosture.js"
+} from "../src/rules/backupAdmission.js"
+import type { DevicePosture } from "../src/browser/devicePosture.js"
 import {
   type BackupPasskeyCreationOptions,
   type ObservedCeremony,
   runBackupPasskeyCreation,
-} from "../src/policy/drivers.js"
+} from "../src/drivers.js"
 import {
   BackupPasskeyRefusedError,
   markPasskeyWritten,
   passkeyWritten,
-} from "../src/policy/passkeyErrors.js"
-import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/policy/slotRule.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../src/refusals/passkeyErrors.js"
+import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/rules/slotRule.js"
+import { parseUserAgent } from "../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"

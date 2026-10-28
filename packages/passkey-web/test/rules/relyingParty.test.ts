@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
-import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../src/policy/relyingParty.js"
+import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/ceremony/relyingParty.js"
 
 describe("deployment RP selection", () => {
   it.each([
@@ -103,10 +103,10 @@ describe("deployment RP selection", () => {
 
   it("publishes exactly the approved production related origins with a JSON content type", () => {
     const document = JSON.parse(
-      readFileSync(new URL("../../auth-web/public/.well-known/webauthn", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url), "utf8"),
     )
     expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(readFileSync(new URL("../../auth-web/vercel.json", import.meta.url), "utf8"))
+    const hosting = JSON.parse(readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"))
     expect(hosting.headers).toContainEqual({
       source: "/.well-known/webauthn",
       headers: [{ key: "Content-Type", value: "application/json" }],

@@ -1,6 +1,6 @@
 /** Refusal rows per policy error, and the functions that pick copy for a device. */
 import { describe, expect, it } from "vitest"
-import * as errors from "../src/policy/passkeyErrors.js"
+import * as errors from "../../src/refusals/passkeyErrors.js"
 import {
   APPLE_FLOOR_COPY,
   IN_APP_BROWSER_REFUSAL,
@@ -15,8 +15,8 @@ import {
   macUpdateAdviceFor,
   refusalFor,
   stepsCopyFor,
-} from "../src/policy/refusalCopy.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/refusals/refusalCopy.js"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,

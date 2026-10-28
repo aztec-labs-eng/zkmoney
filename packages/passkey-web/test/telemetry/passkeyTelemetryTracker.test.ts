@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { bytesToHex, hexToBytes } from "../src/ceremony/bytes.js"
-import { NATIVE_LOCK_KEY } from "../src/ceremony/nativeLock.js"
-import { NATIVE_CREATE, NATIVE_GET, installCredentials } from "./support/extensionWrappers.js"
-import { type UserHandleProvenance, encodeUserHandle } from "../src/ceremony/userHandle.js"
+import { bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
+import { NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
+import { NATIVE_CREATE, NATIVE_GET, installCredentials } from "../support/extensionWrappers.js"
+import { type UserHandleProvenance, encodeUserHandle } from "../../src/ceremony/userHandle.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
@@ -15,25 +15,25 @@ import {
   type PasskeyCreateRequest,
   type PasskeyRequestHook,
   type PasskeyRequestSignal,
-} from "../src/ceremony/passkeyCeremony.js"
-import { runPasskeyAssertion, runPasskeyCreation } from "../src/policy/drivers.js"
-import { UnsupportedProviderError } from "../src/policy/passkeyErrors.js"
+} from "../../src/ceremony/passkeyCeremony.js"
+import { runPasskeyAssertion, runPasskeyCreation } from "../../src/drivers.js"
+import { UnsupportedProviderError } from "../../src/refusals/passkeyErrors.js"
 import {
   type PasskeyAttemptContext,
   type PasskeyCeremonyProps,
   type PasskeyTelemetryEnvironment,
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
-} from "../src/policy/passkeyTelemetryTracker.js"
+} from "../../src/telemetry/passkeyTelemetryTracker.js"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   type PasskeyPlatformAuthenticator,
-} from "../src/policy/passkeyTelemetryVocabulary.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
-import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
+} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
 const CHROME_MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"

@@ -10,8 +10,8 @@ import {
   safariMislabelsCrossDevice,
   probePhoneReach,
   trustsAttachmentLabel,
-} from "../src/policy/passkeyCapabilities.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/browser/passkeyCapabilities.js"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 
 describe("macCopyMayBeWrong", () => {

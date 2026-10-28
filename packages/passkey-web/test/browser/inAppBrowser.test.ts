@@ -14,8 +14,8 @@ import {
   isIosInAppBrowser,
   isStaleAndroidChrome,
   openInBrowserHref,
-} from "../src/policy/inAppBrowser.js"
-import { parseUserAgent, versionBelow } from "../src/policy/userAgentInfo.js"
+} from "../../src/browser/inAppBrowser.js"
+import { parseUserAgent, versionBelow } from "../../src/browser/userAgentInfo.js"
 
 const FLOOR = Number(ANDROID_CHROME_WEBVIEW_FLOOR)
 /** A phone's Chrome at `major`, as Chrome's own user agent reports it. */

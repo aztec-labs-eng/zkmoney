@@ -7,7 +7,7 @@ import {
   preferredSlot,
   prfOutputFor,
   prfOutputsOf,
-} from "../src/policy/evidence.js"
+} from "../../src/rules/evidence.js"
 
 const bytes = (n: number, fill = 7) => new Uint8Array(n).fill(fill)
 const first = bytes(32, 1)

@@ -17,14 +17,14 @@ import {
   nativeLockFor,
   nativeLockScript,
   printsNative,
-} from "../src/ceremony/nativeLock.js"
-import { PASSKEY_NATIVE_LOCKS } from "../src/policy/passkeyTelemetryVocabulary.js"
+} from "../../src/ceremony/nativeLock.js"
+import { PASSKEY_NATIVE_LOCKS } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   BITWARDEN_CREATE,
   PROTON_PASS_CREATE,
   PROTON_PASS_GET,
   wrapperFrom,
-} from "./support/extensionWrappers.js"
+} from "../support/extensionWrappers.js"
 
 const STATICS = [
   "isUserVerifyingPlatformAuthenticatorAvailable",

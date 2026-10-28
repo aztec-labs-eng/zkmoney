@@ -6,7 +6,7 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import type { PasskeyCreateResult } from "../src/ceremony/passkeyCeremony.js"
+import type { PasskeyCreateResult } from "../../src/ceremony/passkeyCeremony.js"
 import {
   BACKUP_CANDIDATES,
   BACKUP_CREATION_HINTS,
@@ -19,13 +19,13 @@ import {
   backupSignInFacts,
   sameBackupManager,
   windowsHelloBackupWarning,
-} from "../src/policy/backupAdmission.js"
+} from "../../src/rules/backupAdmission.js"
 import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
   PasskeyPolicyError,
-} from "../src/policy/passkeyErrors.js"
-import { type OsFamily, parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/refusals/passkeyErrors.js"
+import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const ICLOUD_MANAGED = "dd4ec289-e01d-41c9-bb89-70fa845d4bf2"
 const WINDOWS_HELLO_IDS = [

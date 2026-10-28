@@ -8,10 +8,10 @@ import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
   type PasskeyAnswerEvidence,
-} from "../src/ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "../src/policy/devicePosture.js"
-import * as policyErrors from "../src/policy/passkeyErrors.js"
-import { providerSlugFor } from "../src/policy/passkeyProviders.js"
+} from "../../src/ceremony/passkeyCeremony.js"
+import type { DevicePosture } from "../../src/browser/devicePosture.js"
+import * as policyErrors from "../../src/refusals/passkeyErrors.js"
+import { providerSlugFor } from "../../src/rules/passkeyProviders.js"
 import {
   type PasskeyClassification,
   type PasskeyErrorContext,
@@ -25,7 +25,7 @@ import {
   passkeyRouteFor,
   phoneReachFor,
   promptsBucketFor,
-} from "../src/policy/passkeyTelemetry.js"
+} from "../../src/telemetry/passkeyTelemetry.js"
 import {
   PASSKEY_CANCEL_REASONS,
   PASSKEY_CEREMONY_ENUM_PROPS,
@@ -34,8 +34,8 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_REFUSAL_REASONS,
-} from "../src/policy/passkeyTelemetryVocabulary.js"
-import { type UserAgentSnapshot, parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+import { type UserAgentSnapshot, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const UA = {
   chromeMac:
@@ -724,7 +724,7 @@ describe("every mapped value is in the vocabulary", () => {
 describe("the vocabulary file", () => {
   it("imports nothing, so the API can read it by path", () => {
     const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../src/policy/passkeyTelemetryVocabulary.ts"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../src/telemetry/passkeyTelemetryVocabulary.ts"),
       "utf8",
     )
     expect(source).not.toMatch(/^\s*import\b/m)

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
-import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "../src/ceremony/passkeyCeremony.js"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "../../src/ceremony/passkeyCeremony.js"
 import {
   DeviceBoundPasskeyError,
   IncompleteCreationError,
@@ -13,8 +13,8 @@ import {
   isExtensionPasskeyError,
   markPasskeyWritten,
   passkeyWritten,
-} from "../src/policy/passkeyErrors.js"
-import { bitwardenLineFor } from "../src/policy/refusalCopy.js"
+} from "../../src/refusals/passkeyErrors.js"
+import { bitwardenLineFor } from "../../src/refusals/refusalCopy.js"
 
 const BITWARDEN_FRAME =
   "CredentialsContainer.<anonymous> (chrome-extension://nngceckbapebfimnlniiiahkandclblb/content/fido2-page-script.js:1259:27)"

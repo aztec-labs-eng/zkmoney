@@ -8,10 +8,10 @@ import {
   WITHDRAWN,
   laptopCreationFor,
   withoutManager,
-} from "../src/policy/laptopCreation.js"
-import type { PhoneReach } from "../src/policy/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../src/policy/passkeyTelemetryVocabulary.js"
-import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY } from "../src/policy/refusalCopy.js"
+} from "../../src/rules/laptopCreation.js"
+import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
+import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY } from "../../src/refusals/refusalCopy.js"
 import {
   type SignUpChoice,
   type SignUpOptions,
@@ -19,8 +19,8 @@ import {
   ignoresHintsFor,
   routeForChoice,
   signUpOptionsFor,
-} from "../src/policy/signUpOptions.js"
-import { type UserAgentInfo, parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/options/signUpOptions.js"
+import { type UserAgentInfo, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"

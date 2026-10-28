@@ -6,7 +6,7 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
+import { PhoneRequiredError } from "../../src/refusals/passkeyErrors.js"
 import {
   EVERY_SIGN_IN_ROUTE,
   checkAssertionRoute,
@@ -23,7 +23,7 @@ import {
   signInHintsFor,
   signInKeyChoices,
   slotForAttachment,
-} from "../src/policy/slotRule.js"
+} from "../../src/rules/slotRule.js"
 
 const SIGN_UP = new PhoneRequiredError({ ceremony: "create" }).message
 

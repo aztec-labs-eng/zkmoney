@@ -12,7 +12,7 @@ import {
   parseUserAgent,
   versionBelow,
   windowsReleaseFromHints,
-} from "../src/policy/userAgentInfo.js"
+} from "../../src/browser/userAgentInfo.js"
 
 const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
   [

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { type CreationContext, UNKNOWN_PROVENANCE } from "../src/ceremony/userHandle.js"
-import { PASSKEY_MADE_ON } from "../src/policy/passkeyTelemetryVocabulary.js"
+import { type CreationContext, UNKNOWN_PROVENANCE } from "../../src/ceremony/userHandle.js"
+import { PASSKEY_MADE_ON } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   type CreationProvenanceInput,
   creationProvenanceFor,
   handleOsVersionFor,
   madeOnFor,
-} from "../src/policy/provenance.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../../src/rules/provenance.js"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const CHROME_MAC_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"

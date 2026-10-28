@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { bytesToHex } from "../src/ceremony/bytes.js"
-import { candidatePubkeys, recoverPubkeyFromAssertions } from "../src/ceremony/pubkeyRecovery.js"
-import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
+import { bytesToHex } from "../../src/ceremony/bytes.js"
+import { candidatePubkeys, recoverPubkeyFromAssertions } from "../../src/ceremony/pubkeyRecovery.js"
+import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
 const assertion = (ceremony: FakePasskeyCeremony, credentialId: string, seed: number) =>
   ceremony.assert({

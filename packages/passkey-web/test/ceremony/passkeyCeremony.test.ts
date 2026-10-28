@@ -2,8 +2,8 @@
 import { runInNewContext } from "node:vm"
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { hexToBytes } from "../src/ceremony/bytes.js"
-import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY } from "../src/ceremony/nativeLock.js"
+import { hexToBytes } from "../../src/ceremony/bytes.js"
+import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
 import {
   BLOCKED_PROMPT_MS,
   BrowserPasskeyCeremony,
@@ -24,7 +24,7 @@ import {
   passkeysSupported,
   recordRequestHeld,
   requestHeldMs,
-} from "../src/ceremony/passkeyCeremony.js"
+} from "../../src/ceremony/passkeyCeremony.js"
 import {
   BITWARDEN_CREATE,
   LASTPASS_CREATE,
@@ -34,22 +34,22 @@ import {
   PROTON_PASS_CREATE,
   installCredentials,
   wrapperFrom,
-} from "./support/extensionWrappers.js"
+} from "../support/extensionWrappers.js"
 import {
   UNKNOWN_PROVENANCE,
   type UserHandleProvenance,
   decodeUserHandle,
   decodeUserHandleProvenance,
   encodeUserHandle,
-} from "../src/ceremony/userHandle.js"
+} from "../../src/ceremony/userHandle.js"
 import {
   RelatedOriginPasskeyError,
   isPasskeyCancelled,
   passkeyWritten,
-} from "../src/policy/passkeyErrors.js"
-import { providerSlugFor } from "../src/policy/passkeyProviders.js"
-import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
-import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
+} from "../../src/refusals/passkeyErrors.js"
+import { providerSlugFor } from "../../src/rules/passkeyProviders.js"
+import { IOS_FLOOR_COPY } from "../../src/refusals/refusalCopy.js"
+import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
 /** A hook that records every signal, and the signals it heard. */
 function listener() {

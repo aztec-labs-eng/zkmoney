@@ -18,28 +18,28 @@ import {
   recordRequestHeld,
 } from "../src/ceremony/passkeyCeremony.js"
 import { UNKNOWN_PROVENANCE, decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
-import type { DevicePosture } from "../src/policy/devicePosture.js"
-import { type LocalManager, WITHDRAWN, laptopCreationFor } from "../src/policy/laptopCreation.js"
+import type { DevicePosture } from "../src/browser/devicePosture.js"
+import { type LocalManager, WITHDRAWN, laptopCreationFor } from "../src/rules/laptopCreation.js"
 import {
   type ObservedCeremony,
   type PasskeyCreationOptions,
   runPasskeyAssertion,
   renamePasskey,
   runPasskeyCreation,
-} from "../src/policy/drivers.js"
-import { prfSalts } from "../src/policy/derivation.js"
-import { candidatesFrom } from "../src/policy/evidence.js"
-import { type UserAgentInfo, parseUserAgent } from "../src/policy/userAgentInfo.js"
+} from "../src/drivers.js"
+import { prfSalts } from "../src/ceremony/derivation.js"
+import { candidatesFrom } from "../src/rules/evidence.js"
+import { type UserAgentInfo, parseUserAgent } from "../src/browser/userAgentInfo.js"
 import {
   PhoneRequiredError,
   RelatedOriginPasskeyError,
   UnsupportedProviderError,
   passkeyWritten,
-} from "../src/policy/passkeyErrors.js"
-import { bitwardenLineFor } from "../src/policy/refusalCopy.js"
-import { trustsAttachmentLabel } from "../src/policy/passkeyCapabilities.js"
-import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "../src/policy/passkeyProviders.js"
-import { passkeyRouteFor } from "../src/policy/passkeyTelemetry.js"
+} from "../src/refusals/passkeyErrors.js"
+import { bitwardenLineFor } from "../src/refusals/refusalCopy.js"
+import { trustsAttachmentLabel } from "../src/browser/passkeyCapabilities.js"
+import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "../src/rules/passkeyProviders.js"
+import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
