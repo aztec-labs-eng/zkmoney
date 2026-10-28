@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
+import { Icon } from "@obsidion/web-ds"
 import { tokenAmount } from "../../ui/format"
 import { MoveReview } from "../../ui/MoveReview"
 import type { SwapEstimate } from "./withdrawQuote"
@@ -20,6 +21,7 @@ export function WithdrawReview({
   fee,
   total,
   speed,
+  onNetwork,
 }: {
   recipient: Address
   walletName?: string
@@ -31,8 +33,16 @@ export function WithdrawReview({
   total: string
   /** The speed choice, where the sheet offers one. */
   speed?: ReactNode
+  /** Where the sheet can switch to another chain. */
+  onNetwork?: () => void
 }) {
   const token = withdrawalReceiveAsset(asset)
+  const ethereum = (
+    <>
+      <img src={ethIcon} alt="" width={16} height={16} />
+      Ethereum · 1 withdrawal
+    </>
+  )
   return (
     <MoveReview
       to={walletName ?? <small>{recipient}</small>}
@@ -51,10 +61,19 @@ export function WithdrawReview({
       totalLabel="Sending total"
       total={total}
       network={
-        <>
-          <img src={ethIcon} alt="" width={16} height={16} />
-          Ethereum · 1 withdrawal
-        </>
+        onNetwork ? (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__pill ww-deposit__pill--label"
+            data-testid="withdraw-network"
+            onClick={onNetwork}
+          >
+            {ethereum}
+            <Icon name="chevron-down" size={16} />
+          </button>
+        ) : (
+          ethereum
+        )
       }
       note="Releasing to Ethereum can take up to 40 minutes. Once signed, the withdrawal runs in the background and the bell tracks it."
     />

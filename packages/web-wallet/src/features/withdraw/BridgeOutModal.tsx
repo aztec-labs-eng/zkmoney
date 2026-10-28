@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   useContractServiceContext,
   useResource,
@@ -35,10 +35,11 @@ import { useScreenedAddress } from "../../ui/screening"
 import { CoinIcon } from "../deposit/DepositAddressSheet"
 import { WaitingBlock } from "../deposit/WaitingBlock"
 import { quoteBridgeOut, submitBridgeOut, type BridgeOutChain } from "./bridgeOut"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
 import { useWithdrawals } from "./useWithdrawals"
 import { tokenName, withdrawalReceiveAsset } from "./withdrawAssets"
 
-type Step = "amount" | "chain" | "token" | "review" | "status"
+export type BridgeOutStep = "amount" | "chain" | "token" | "review" | "status"
 
 const RELEASING = new Set([
   "submitting",
@@ -56,15 +57,22 @@ const RELEASING = new Set([
 export function BridgeOutModal({
   routes,
   l1ChainId,
+  initialRecipient,
+  initialAmount,
+  initialStep = "amount",
   onEthereum,
   onFresh,
   onClose,
 }: {
   routes: BridgeOutChain[]
   l1ChainId: number
+  initialRecipient?: Address
+  initialAmount?: string
+  initialStep?: BridgeOutStep
   onEthereum: (recipient?: Address) => void
   onFresh?: () => void
-  onClose: () => void
+  /** `sent` once a bridge-out is away. */
+  onClose: (sent: boolean) => void
 }) {
   const session = useSession()
   const obsidionWallet = useResource(session.wallet)
@@ -73,17 +81,19 @@ export function BridgeOutModal({
   const balances = session.balances
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
-  const [address, setAddress] = useState("")
+  const [address, setAddress] = useState<string>(initialRecipient ?? "")
   const recipient = isAddress(address) ? getAddress(address) : undefined
   const { screener } = useScreenedAddress(recipient ?? null, "withdraw")
   const { records } = useWithdrawals()
 
-  const [step, setStep] = useState<Step>("amount")
+  const [step, setStep] = useState<BridgeOutStep>(initialStep)
   const [chainId, setChainId] = useState(routes[0]?.chain.chainId)
   const route = routes.find((r) => r.chain.chainId === chainId) ?? routes[0]
   const [symbol, setSymbol] = useState<BridgeOutToken | undefined>(route?.tokens[0]?.symbol)
-  const [amount, setAmount] = useState("")
-  const [quote, setQuote] = useState<BridgeOutQuote & { withdrawalFee: bigint }>()
+  const [amount, setAmount] = useState(initialAmount ?? "")
+  const [quote, setQuote] = useState<
+    BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint; key: string }
+  >()
   const [quoting, setQuoting] = useState(false)
   const [quoteFailed, setQuoteFailed] = useState(false)
   const [sending, setSending] = useState(false)
@@ -97,15 +107,32 @@ export function BridgeOutModal({
   const minutes = route?.chain.etaMinutes
   const output = symbol && withdrawalReceiveAsset(symbol)
 
+  // The tip comes out of the burn, so it only lowers what lands.
+  const speed = useSpeedChoice({
+    active: step === "review",
+    node: obsidionWallet?.node,
+    amount: burn,
+  })
+  const speedOutcome = useSpeedOutcome(
+    speed,
+    speed.offer && quote && burn !== undefined
+      ? burn > quote.withdrawalFee + WITHDRAW_RELAYER_TIP + speed.offer.proverTip
+      : undefined,
+  )
+  const { proverTip } = speedOutcome
+  const tip = speed.pricedTip
+
+  const key = route && symbol && burn ? `${route.chain.chainId}:${symbol}:${burn}` : undefined
   useEffect(() => {
-    setQuote(undefined)
+    // A new tip re-prices the same bridge, so its last quote stays up meanwhile.
+    setQuote((last) => (last && last.key === key ? last : undefined))
     setQuoteFailed(false)
-    if (!route || !symbol || !burn) return
+    if (!route || !symbol || !burn || !key) return
     let stale = false
     setQuoting(true)
     const timer = setTimeout(() => {
-      quoteBridgeOut({ chainId: route.chain.chainId, token: symbol, amount: burn })
-        .then((next) => !stale && setQuote(next))
+      quoteBridgeOut({ chainId: route.chain.chainId, token: symbol, amount: burn, proverTip: tip })
+        .then((next) => !stale && setQuote({ ...next, key }))
         .catch((e: unknown) => {
           console.warn("[bridge-out] quote failed", e)
           if (!stale) setQuoteFailed(true)
@@ -116,7 +143,7 @@ export function BridgeOutModal({
       stale = true
       clearTimeout(timer)
     }
-  }, [route, symbol, burn])
+  }, [route, symbol, burn, key, tip])
 
   const received = quote && output ? formatUnits(quote.minReceived, 6) : undefined
   const fee =
@@ -142,6 +169,7 @@ export function BridgeOutModal({
           chain: route.chain,
           token: symbol,
           quote,
+          proverTip,
         },
         () => {},
       )
@@ -154,6 +182,7 @@ export function BridgeOutModal({
     }
   }
 
+  const close = () => onClose(localId !== undefined)
   const record: WithdrawalRecord | undefined = records.find((r) => r.localId === localId)
   const to = recipient ? shortL1Addr(recipient) : "Your address"
   const paste = () =>
@@ -169,7 +198,7 @@ export function BridgeOutModal({
       variant="bare"
       label="Bridge out"
       className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
-      onClose={onClose}
+      onClose={close}
     >
       {back && (
         <div className="ww-deposit-warning__back">
@@ -177,7 +206,7 @@ export function BridgeOutModal({
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
       </div>
 
       {step === "amount" && route && output && (
@@ -366,6 +395,7 @@ export function BridgeOutModal({
             token={`${output.symbol} · ${chainName}`}
             send={`${tokenFigure(amount, "DAI")} ≈ ${tokenFigure(received, output.symbol)}`}
             feeLabel="Bridge fee"
+            speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             fee={usdFigure(String(fee ?? 0))}
             total={usdFigure(amount)}
             network={
@@ -378,7 +408,7 @@ export function BridgeOutModal({
           <PrimaryGradientButton
             title={sending ? "Withdrawing…" : "Bridge out"}
             testId="bridge-out-send"
-            isDisabled={sending}
+            isDisabled={sending || quoting || quote.proverTip !== proverTip}
             onClick={() => void send()}
             className="ww-deposit-sheet__cta"
           />

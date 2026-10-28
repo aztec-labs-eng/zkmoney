@@ -80,6 +80,7 @@ export function WithdrawToWalletModal({
   receiveAssets,
   assetNote,
   recipientIsContract,
+  onNetwork,
   onClose,
   onDone,
 }: {
@@ -95,6 +96,8 @@ export function WithdrawToWalletModal({
   assetNote?: string
   /** The ETH route pays with a plain transfer, which a contract can reject. */
   recipientIsContract?: boolean
+  /** Opens another chain for this recipient, with the amount typed. */
+  onNetwork?: (amount: string) => void
   onClose: () => void
   onDone: () => void
 }) {
@@ -442,6 +445,7 @@ export function WithdrawToWalletModal({
               fee={feeFigure}
               total={total}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
+              onNetwork={onNetwork && (() => onNetwork(amount))}
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">{copy.overspent}</span>}

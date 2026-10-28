@@ -21,6 +21,9 @@ import { Warning } from "../../ui/Warning"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
+import { BridgeOutModal } from "./BridgeOutModal"
+import { bridgeOutChains } from "./bridgeOut"
+import { useOxideTuple } from "./useOxideTuple"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import {
   FRESH_ADDRESS_VERDICT_COPY,
@@ -104,6 +107,10 @@ export function WithdrawScreen() {
 
   const saved = useSavedL1Wallets(Infinity)
   const { records } = useWithdrawals()
+  const tuple = useOxideTuple()
+  const routes = tuple ? bridgeOutChains(tuple) : []
+  // The amount typed when the review's network was switched to another chain.
+  const [bridging, setBridging] = useState<string>()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const freshOffered = useFreshAddressAvailable() === true
   const connected = l1.account
@@ -184,6 +191,20 @@ export function WithdrawScreen() {
       .then((text) => type(text.trim()))
       .catch(() => {})
 
+  if (step === "amount" && chosen && bridging !== undefined) {
+    return (
+      <BridgeOutModal
+        routes={routes}
+        l1ChainId={config.l1ChainId}
+        initialRecipient={chosen.recipient}
+        initialAmount={bridging}
+        initialStep="chain"
+        onEthereum={() => setBridging(undefined)}
+        onClose={(sent) => (sent ? navigate("/") : setBridging(undefined))}
+      />
+    )
+  }
+
   if (step === "amount" && chosen) {
     return (
       <WithdrawToWalletModal
@@ -193,6 +214,7 @@ export function WithdrawScreen() {
         receiveAssets={chosen.etherfi ? ETHERFI_RECEIVE_ASSETS : undefined}
         assetNote={chosen.etherfi ? `ether.fi Cash credits ${ETHERFI_ASSETS_COPY}.` : undefined}
         recipientIsContract={onchain === "contract"}
+        onNetwork={routes.length > 0 && !chosen.etherfi ? setBridging : undefined}
         onClose={() => setStep("pick")}
         onDone={() => navigate("/")}
       />

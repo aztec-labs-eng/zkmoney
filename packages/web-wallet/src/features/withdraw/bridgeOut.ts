@@ -85,7 +85,10 @@ export async function quoteBridgeOut(args: {
   chainId: number
   token: BridgeOutToken
   amount: bigint
-}): Promise<BridgeOutQuote & { withdrawalFee: bigint }> {
+  /** Paid to the first prover, out of the burn. */
+  proverTip?: bigint
+}): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
+  const proverTip = args.proverTip ?? 0n
   const tuple = await getOxideTuple(getConfig())
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new Error("Across has no route there")
@@ -103,13 +106,13 @@ export async function quoteBridgeOut(args: {
       amount: args.amount,
       withdrawalFee,
       withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: 0n,
-      escrowFunding: args.amount - withdrawalFee - WITHDRAW_RELAYER_TIP,
+      proverTip,
+      escrowFunding: args.amount - withdrawalFee - WITHDRAW_RELAYER_TIP - proverTip,
       sender: QUOTE_SENDER,
       acrossApiUrl: acrossApiUrl(),
     },
   )
-  return { ...quote, withdrawalFee }
+  return { ...quote, withdrawalFee, proverTip }
 }
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
@@ -193,7 +196,12 @@ export async function planBridgeLeg(
  */
 export function submitBridgeOut(
   deps: WithdrawDeps,
-  args: BridgeOutChoice & { recipient: Address; recipientAlias?: string; amountDisplay: string },
+  args: BridgeOutChoice & {
+    recipient: Address
+    recipientAlias?: string
+    amountDisplay: string
+    proverTip?: bigint
+  },
   onStage: (stage: WithdrawStage) => void,
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(args.amountDisplay)} to ${args.chain.name}`
@@ -221,6 +229,7 @@ export function submitBridgeOut(
           amount,
           record: leg.record,
           options: { escrow: leg.escrow },
+          proverTip: args.proverTip,
         },
         onStage,
       )
