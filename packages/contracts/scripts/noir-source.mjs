@@ -78,10 +78,11 @@ export function closure(root) {
   return { pkgs: [...seen].sort(), gits: [...gits].sort() }
 }
 
-// A package's own Nargo.toml and src/**/*.nr.
-export function sourceDigest(pkgdir) {
+// A package's own Nargo.toml and src/**/*.nr. `manifest` can normalize the Nargo.toml first.
+export function sourceDigest(pkgdir, manifest) {
   const h = createHash("sha256")
-  h.update(`M:${fileDigest(manifestOf(pkgdir))}`)
+  const text = readFileSync(manifestOf(pkgdir), "utf8")
+  h.update(`M:${sha(manifest ? manifest(text) : text)}`)
   const src = path.join(pkgdir, "src")
   const found = []
   const walk = (dir) => {
