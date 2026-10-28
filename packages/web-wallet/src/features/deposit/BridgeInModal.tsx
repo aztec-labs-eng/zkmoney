@@ -510,7 +510,7 @@ export function BridgeInModal({
     <Modal
       variant="bare"
       label="Bridge in"
-      className="ww-deposit-warning ww-deposit-sheet"
+      className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
       onClose={onClose}
     >
       {back && (

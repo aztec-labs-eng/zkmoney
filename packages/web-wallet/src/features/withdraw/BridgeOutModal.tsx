@@ -166,7 +166,7 @@ export function BridgeOutModal({
     <Modal
       variant="bare"
       label="Bridge out"
-      className="ww-deposit-warning ww-deposit-sheet"
+      className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
       onClose={onClose}
     >
       {back && (

@@ -4115,6 +4115,13 @@
   gap: 24px;
   border-radius: 24px;
 }
+/* The bridge sheets' from/to cards need the width for a token and its chain on one line. */
+@media (min-width: 641px) {
+  .ww-deposit-warning.ww-bridge-sheet {
+    width: min(560px, calc(100vw - 32px));
+    padding-inline: 40px;
+  }
+}
 .ww-deposit-sheet .ww-deposit-warning__icon {
   margin-bottom: 0;
 }
