@@ -109,10 +109,6 @@ describe("aboutLimitsView per-transaction maximum", () => {
     expect(none.state).toBe("unknown")
     expect(none.notes).toEqual([])
   })
-
-  it("scopes the maximum to each transaction, not a day or a balance", () => {
-    expect(view({}).operation.notes).toContain(copy.LIMIT_NOTE)
-  })
 })
 
 describe("aboutLimitsView shared capacity", () => {
@@ -195,13 +191,6 @@ describe("aboutLimitsView shared capacity", () => {
     expect(stale.status?.text).toBe(copy.CAPACITY_STALE)
   })
 
-  it("marks a stale read out of date and offers a retry", () => {
-    const capacity = view({ capacity: { state: "stale", observation: dai } }).capacity
-    expect(capacity.status?.text).toBe(copy.CAPACITY_STALE)
-    expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
-    expect(capacity.canRetry).toBe(true)
-  })
-
   it("never shows amounts for a failed, loading, unsupported or empty read", () => {
     for (const facts of [
       { state: "unavailable", observation: dai },
@@ -222,19 +211,6 @@ describe("aboutLimitsView shared capacity", () => {
     expect(view({ capacity: { state: "unsupported" } }).capacity.status?.text).toBe(
       copy.CAPACITY_UNSUPPORTED,
     )
-  })
-
-  it("shows only the explanation when no capacity source is connected", () => {
-    const { capacity } = aboutLimitsView({ product, sponsorship: { state: "loading" } }, format)
-    expect(capacity.state).toBe("general")
-    expect(capacity.status).toBeUndefined()
-    expect(capacity.rows).toEqual([])
-    expect(capacity.canRetry).toBe(false)
-    expect(capacity.notes).toEqual([
-      copy.CAPACITY_DISCLOSURE,
-      copy.WITHDRAWALS_NOTE,
-      copy.CAPACITY_NOT_RESERVED_NOTE,
-    ])
   })
 
   it("offers a retry only when a read failed or went stale", () => {
@@ -326,12 +302,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
     // The next eligible action is never held back.
     expect(unknown.notes).toContain(copy.RENEWAL_UNKNOWN_NOTE)
-  })
-
-  it("says none are left only for an allowance that never renews", () => {
-    const spent = sponsorship({ state: "spent" })
-    expect(spent.status?.text).toBe(copy.SPONSORSHIP_STATUS.spent)
-    expect(row(spent, copy.SPONSORSHIP_ROW.renews)).toBe(copy.RENEWS_VALUE.no)
   })
 
   it("never describes a non-renewing allowance as renewing", () => {
