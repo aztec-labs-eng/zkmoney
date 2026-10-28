@@ -2225,6 +2225,33 @@ describe("runPasskeyAssertion", () => {
     expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
   })
 
+  it("laptop: a chosen key's request names its recorded routes, and every route without a record", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const ask = (chosen?: { transports?: readonly string[] }) =>
+      runPasskeyAssertion(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+        localAllowed: true,
+        ...(chosen ? { chosen } : {}),
+      })
+    await ask({ transports: ["usb"] })
+    await ask({})
+    await ask()
+    expect(ceremony.assertRequests.map((r) => r.hints)).toEqual([
+      ["security-key"],
+      ["client-device", "hybrid", "security-key"],
+      ["client-device"],
+    ])
+  })
+
   it("laptop: a credential with no recorded transports names the cross-device routes", async () => {
     const { ceremony, result } = await assertion("laptop", { route: "cross-device" })
     await result

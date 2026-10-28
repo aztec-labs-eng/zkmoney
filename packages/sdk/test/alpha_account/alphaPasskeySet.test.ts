@@ -213,6 +213,19 @@ describe("providers carry their passkey set", () => {
     expect(new Set(set.keys)).toEqual(new Set([key.pubkeyHex, other]))
   })
 
+  it("hands createAuthWit's signal to the signer", async () => {
+    const key = new SoftwareWebauthnKey()
+    const seen: (AbortSignal | undefined)[] = []
+    const provider = new WebAuthnAlphaAuthProvider(key.pubkeyX, key.pubkeyY, async (c, opts) => {
+      seen.push(opts?.signal)
+      return key.sign(c)
+    })
+    const { signal } = new AbortController()
+    await provider.createAuthWit(Fr.random(), { signal })
+    await provider.createAuthWit(Fr.random())
+    expect(seen).toEqual([signal, undefined])
+  })
+
   it("signs a 319-byte client data JSON and refuses a 320-byte one", async () => {
     const key = new SoftwareWebauthnKey()
     const withJsonOf = (length: number) =>

@@ -38,6 +38,9 @@ const { PaylinkClaimMount } = await import("../src/features/notifications/Paylin
 const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
 beforeEach(() => void openSession(activeAccount()))
 afterEach(closeSession)
+const { markPaylinksRescanned, rescanPaylinks, usePaylinksRescanned } = await import(
+  "../src/features/paylink/paylinkRescanState"
+)
 
 const NETWORK_ID = `0x${"a".repeat(40)}`
 
@@ -46,9 +49,10 @@ let root: Root
 
 beforeEach(() => {
   vi.clearAllMocks()
+  markPaylinksRescanned("0xother", true)
   h.networkId = undefined
   h.fetchTokenInformation.mockResolvedValue({ address: "0xtoken", symbol: "DAI", decimals: 18 })
-  h.rebuildPaylinks.mockResolvedValue([])
+  h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
   h.reconcile.mockResolvedValue(undefined)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -78,6 +82,38 @@ describe("PaylinkClaimMount", () => {
       networkId: NETWORK_ID,
       endpointScope: "digest",
     })
+  })
+
+  it("marks the account's links rebuilt only after a pass that read every one", async () => {
+    h.networkId = NETWORK_ID
+    let rescanned: boolean | undefined
+    function Probe() {
+      rescanned = usePaylinksRescanned("0xACCOUNT")
+      return null
+    }
+    h.rebuildPaylinks.mockResolvedValue({ created: [], complete: false })
+    await act(async () => {
+      root.render(
+        <>
+          <PaylinkClaimMount />
+          <Probe />
+        </>,
+      )
+    })
+    await vi.waitFor(() => expect(h.reconcile).toHaveBeenCalled())
+    expect(rescanned).toBe(false)
+
+    h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")))
+    await vi.waitFor(() => expect(rescanned).toBe(true))
+
+    // A pass that throws is no complete read either.
+    h.rebuildPaylinks.mockRejectedValue(new Error("node down"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await act(async () => rescanPaylinks())
+    await vi.waitFor(() => expect(rescanned).toBe(false))
+    expect(h.rebuildPaylinks).toHaveBeenCalledTimes(3)
+    warn.mockRestore()
   })
 
   it("skips the rebuild, and says so, while no network id is pinned", async () => {

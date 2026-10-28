@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, useSyncExternalStore } from "react"
 import {
   getActiveNetworkId,
   selectFeed,
@@ -9,6 +9,7 @@ import {
   type Feed,
   type Registrations,
 } from "@obsidion/front-core"
+import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession } from "../../platform/session"
@@ -17,11 +18,14 @@ import { useSession } from "../../platform/session"
 export function useFeed({
   registration,
   chainNode,
+  account,
 }: {
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
   /** The node to read chain time from, which gates a creator paylink's recovery offer. */
   chainNode?: Parameters<typeof usePolledChainSeconds>[0]
+  /** The session's account, which alone can take back the links it made. */
+  account?: string
 } = {}): {
   feed: Feed
   registrations: Registrations["records"]
@@ -35,6 +39,11 @@ export function useFeed({
   const mainReadAt = useStore(useAssetContext().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
+  const watcher = getPreviousAccountWatcher()
+  const previousAccount = useSyncExternalStore(
+    watcher.subscribe,
+    () => watcher.getSnapshot().address,
+  )
   const activeNetworkId = getActiveNetworkId()
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
@@ -45,9 +54,11 @@ export function useFeed({
       registration: regSipa !== undefined ? { sipaAddress: regSipa, ts: regTs! } : undefined,
       chainNowSec: chainNow,
       activeNetworkId,
+      account,
       balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
       sharePrice: position?.sharePrice,
       oldVersions: { main: oldMain, savings: oldSavings },
+      previousAccount,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
   }, [
@@ -64,6 +75,8 @@ export function useFeed({
     oldMain,
     oldSavings,
     activeNetworkId,
+    account,
+    previousAccount,
   ])
   return { feed: useStore(session.feed, select), registrations: records, handle }
 }
