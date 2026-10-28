@@ -192,9 +192,9 @@ export function TxDetailModal({
       : "Received"
     : type
   const avatarName = row.contact?.name ?? row.counterparty
-  // The counterparty's chat is where all of that user's transactions live; an unsaved tag or an
-  // unknown sender's address opens it unsaved.
-  const contactId = row.contact?.id ?? row.counterpartyTag ?? row.counterpartyAddress
+  // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
+  // unsaved.
+  const contactId = row.contact?.id ?? row.counterpartyTag
   const contactPath =
     contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
   const openContact =

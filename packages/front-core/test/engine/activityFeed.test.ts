@@ -162,22 +162,6 @@ describe("selectFeed", () => {
     })
   })
 
-  it("carries an unknown sender's address so its conversation opens by it", () => {
-    const sender = `0x${"2c".repeat(32)}`
-    const zero = `0x${"0".repeat(64)}`
-    const items = feedOf({
-      rows: [
-        tx({ action: "receive", txHash: "0xu", from: sender, senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xt", from: "bob", senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xf", from: zero, senderL2Address: zero } as never),
-      ],
-    }).items
-    const by = Object.fromEntries(
-      items.map((i) => [i.id, i.kind === "tx" ? i.counterpartyAddress : null]),
-    )
-    expect(by).toEqual({ "0xu": sender, "0xt": undefined, "0xf": undefined })
-  })
-
   it("lists one row for a link's round trip, and the paid link for the receive that paid it", () => {
     const link = request({
       id: "link",

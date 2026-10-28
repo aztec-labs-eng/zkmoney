@@ -44,8 +44,6 @@ export interface ActivityRowView {
   contact?: ContactRow
   /** The counterparty's @tag when the row knows it, saved or not: its conversation opens by it. */
   counterpartyTag?: string
-  /** An unknown sender's address: with no tag, its conversation opens by it. */
-  counterpartyAddress?: string
   /** Chain-link glyph for paylink rows. */
   avatarIcon?: string
   timestamp: string
@@ -216,7 +214,6 @@ export function txRowView(item: TxItem): ActivityRowView {
     counterparty,
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    counterpartyAddress: item.counterpartyAddress,
     avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,

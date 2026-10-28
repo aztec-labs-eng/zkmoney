@@ -155,8 +155,6 @@ export type FeedItem = Base &
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
         counterpartyTag?: string
-        /** An unknown sender's address: with no tag, its conversation opens by it. */
-        counterpartyAddress?: string
         link?: PaylinkRowView
         paylinkStatus?: PaylinkStatusKind
         refundStatus?: Transaction["status"]
@@ -364,7 +362,6 @@ function txItems(
         : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
-      let counterpartyAddress: string | undefined
       if (!view && tx.action === "send") {
         const to = (tx as TokenTransaction).to
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
@@ -377,13 +374,6 @@ function txItems(
             : undefined
         counterpartyTag =
           from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
-        if (
-          !contact &&
-          !counterpartyTag &&
-          validateAddress(senderL2Address ?? "") &&
-          !isZeroAddress(senderL2Address)
-        )
-          counterpartyAddress = senderL2Address
       }
       const paylinkStatus = view?.refunded ? "refunded" : linkStatus
       const out = tx.action === "send" || create
@@ -398,7 +388,6 @@ function txItems(
         amount: { atomic: tx.amountAtomic, decimals: tx.token?.decimals ?? DEFAULT_DECIMALS },
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
-        counterpartyAddress,
         link: view,
         paylinkStatus,
         refundStatus,
