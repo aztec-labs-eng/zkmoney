@@ -237,8 +237,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     // L1: the SIPA periphery around the already-deployed portal + token. The stack's SIPAFactory
     // holds the portal's blessed deposit implementation, so resolutions predict against it.
-    const { relayerWallet, l1Deployment } = sandbox.oxideStack
-    const relayerAddress = relayerWallet.account!.address
+    const { l1Deployment } = sandbox.oxideStack
     sipaFactory = l1Deployment.sipaFactory
 
     // Self-resolve twice: each address is single-use, so the `subscribe`-carried broadcast and the

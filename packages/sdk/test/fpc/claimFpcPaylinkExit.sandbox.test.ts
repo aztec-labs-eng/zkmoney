@@ -41,7 +41,10 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import {
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+} from "../../src/services/claimFpc/claimSponsor.js"
 import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import {
   BroadcasterContract,
@@ -71,7 +74,10 @@ import {
   type ZkJwtFixture,
 } from "../utils/jwt/zkJwtFixtureHelpers.js"
 import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
-import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/claim/paylinkL1Claim.js"
+import {
+  paylinkL1Caller,
+  type PaylinkL1Proof,
+} from "../../src/services/paylink/claim/paylinkL1Claim.js"
 import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
@@ -645,7 +651,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         separateSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(separate))),
         batchedSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(batched))),
       }
-      const summary = ({ packedBytes: _bytes, publicFields: _fields, ...fp }: typeof a) => fp
+      const summary = (fp: typeof a) => ({ ...fp, packedBytes: undefined, publicFields: undefined })
       console.log(
         "[voucher-batch] footprints",
         JSON.stringify({

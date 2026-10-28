@@ -105,7 +105,6 @@ import {
   setupClaimFPC,
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
 import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   broadcastL1Operation,

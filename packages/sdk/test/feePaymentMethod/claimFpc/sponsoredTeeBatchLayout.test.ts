@@ -24,8 +24,12 @@ import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/spons
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
 
-const sponsorSpy = vi.fn(async (_opts: unknown) => ({ shape: "payload" }))
-const feeSpy = vi.fn((_policy: unknown, _calls: unknown) => ({ shape: "fee" }))
+const sponsorSpy = vi.fn<(opts: unknown) => Promise<{ shape: string }>>(async () => ({
+  shape: "payload",
+}))
+const feeSpy = vi.fn<(policy: unknown, calls: unknown) => { shape: string }>(() => ({
+  shape: "fee",
+}))
 const deps = {
   buildClaimSponsorPayload: sponsorSpy,
   buildClaimSubscribePayload: sponsorSpy,
