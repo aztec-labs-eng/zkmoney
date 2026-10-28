@@ -306,7 +306,6 @@ function Home() {
   const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
     arriving: arriving.main,
     lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
-    oldVersionsPending: oldHoldings.pending,
     upgradesLoaded,
   })
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
@@ -314,7 +313,7 @@ function Home() {
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = savingsFrozen
     ? lock.savings
-    : oldHoldings.pending || estimate.value === undefined
+    : estimate.value === undefined
     ? undefined
     : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
@@ -376,9 +375,7 @@ function Home() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings
-    ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
-    : mainKnown
+  const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))

@@ -50,6 +50,9 @@ interface Sample {
 
 type Figure = "main" | "savings" | "earned"
 
+/** Page-clock times: Home's first figure of Main, whether it showed as syncing, and the settle. */
+type BootOrder = { figure?: { at: number; busy: boolean }; settled?: number }
+
 test("savings: a recovered wallet climbs to its balances without jumping", async ({
   context,
   page,
@@ -79,6 +82,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
 
   await wipeBrowserData(context, page)
   log.length = 0
+  await page.addInitScript(recordBootOrder)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
@@ -86,6 +90,13 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   // The account menu lists both balances; it stays open until something outside it is pressed.
   await page.getByRole("button", { name: "Select account" }).click()
   const samples = await watchFigures(page, RECOVERY_WATCH_MS)
+  // Balance first: the figure shows from the first notes read, as syncing, before the balance settles.
+  const boot = await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder)
+  expect(boot?.figure?.busy, "the first figure did not show as syncing").toBe(true)
+  expect(boot?.settled, "the balance never settled").toBeDefined()
+  expect(boot!.figure!.at, "the figure waited for the balance to settle").toBeLessThan(
+    boot!.settled!,
+  )
   const found = [
     ...atClaims,
     ...report("Main after recovery", samples, "main", "landing", last(samples, "main")!, log),
@@ -197,6 +208,25 @@ async function watchFigures(
     await page.waitForTimeout(SAMPLE_MS)
   }
   return samples
+}
+
+/** Runs in the page: stamps the first DOM change that shows Main's figure, and the settle log. */
+function recordBootOrder() {
+  const order: BootOrder = {}
+  ;(window as { bootOrder?: BootOrder }).bootOrder = order
+  const log = console.log
+  console.log = (...args: unknown[]) => {
+    if (order.settled === undefined && String(args[0]).includes("[bootPriority] balance settled"))
+      order.settled = performance.now()
+    log(...args)
+  }
+  new MutationObserver((_, observer) => {
+    const node = document.querySelector('[data-testid="wallet-balance"]')
+    if (!node?.textContent || node.textContent === "—") return
+    const busy = node.getAttribute("aria-busy") === "true"
+    order.figure = { at: performance.now(), busy }
+    observer.disconnect()
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
 }
 
 const last = (samples: Sample[], key: Figure) =>

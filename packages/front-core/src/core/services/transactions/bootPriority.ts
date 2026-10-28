@@ -16,8 +16,9 @@
  * other readers. `history` likewise settles on `HISTORY_WAIT_MS` after the balance.
  *
  * A catch-up that starts before the balance settles opens a boot sync that lasts until the replays
- * end, even past `DEPOSITS_WAIT_MS`, so the balance never changes once it stops showing as syncing;
- * it closes regardless `BALANCE_SYNC_WAIT_MS` after `notes`. While open, the balance shows as
+ * end, even past `DEPOSITS_WAIT_MS`, so the balance never changes once it stops showing as syncing.
+ * The first read of what old versions hold is one more replay, but no reader waits for it. The sync
+ * closes regardless `BALANCE_SYNC_WAIT_MS` after `notes`. While open, the balance shows as
  * "syncing deposits", since it can still be short of replayed claims, and the sync holds a catch-up
  * of its own so the activity skeleton stays up across the gap between the scanner's pass and the
  * replays. It never reopens once closed. Readers at `restore` rebuild what a replay needs: at
@@ -80,7 +81,10 @@ export type BootReader = keyof typeof BOOT_ORDER
 export interface BalanceSync {
   /** A fresh device's first balance may still be short of deposits the replay has not claimed. */
   syncing: boolean
-  /** Share of the boot replay checked, 0–1; null until its total is known. */
+  /**
+   * Share of the replays checked, SIPA items and old-version sources alike, 0–1; null until a total
+   * is known.
+   */
   progress: number | null
 }
 
@@ -94,6 +98,7 @@ export class BootPriority {
   private readonly notes = deferred()
   private readonly sipa = deferred()
   private readonly moves = deferred()
+  private readonly oldVersions = deferred()
   private readonly deposits = deferred()
   private readonly caughtUp = deferred()
   private readonly settled: Promise<void>
@@ -110,6 +115,10 @@ export class BootPriority {
   readonly balanceSync: ReadonlyStore<BalanceSync> = this.sync.readonly
   private endCatchUp: (() => void) | null = null
   private readonly waitMs: number
+  /** SIPA items and old-version sources checked; each unreported pass counts as one unit not done. */
+  private depositUnits: { done: number; total: number } | null = null
+  private oldUnits: { done: number; total: number } | null = null
+  private oldRead = false
 
   constructor(
     opts: {
@@ -128,17 +137,18 @@ export class BootPriority {
     const onCatchUp = () => {
       if (!catchUp.status.get() || this.syncing || this.syncClosed) return
       this.endCatchUp = catchUp.begin()
-      this.sync.set({ syncing: true, progress: null })
+      this.sync.set({ syncing: true, progress: this.progress() })
       // A sync whose notes wait gave up has no replay to wait for.
       void this.whenStage("settled").then(() => {
         if (!this.notesReached) this.closeSync()
       })
     }
     let notesAt = 0
-    void Promise.all([this.sipa.promise, this.moves.promise]).then(() => {
-      this.deposits.resolve()
-      this.endReplays()
-    })
+    void Promise.all([this.sipa.promise, this.moves.promise]).then(this.deposits.resolve)
+    // Not `deposits`, whose reader timeout must not end the sync.
+    void Promise.all([this.sipa.promise, this.moves.promise, this.oldVersions.promise]).then(() =>
+      this.endReplays(),
+    )
     void this.notes.promise.then(() => {
       notesAt = now()
       this.notesReached = true
@@ -151,9 +161,7 @@ export class BootPriority {
       }, opts.depositsWaitMs ?? DEPOSITS_WAIT_MS)
       setTimeout(() => {
         if (this.syncing && !this.replaysEnded)
-          logger.warn(
-            "[bootPriority] deposit replay still running; balance stops showing as syncing",
-          )
+          logger.warn("[bootPriority] replays still running; balance stops showing as syncing")
         this.endReplays()
       }, opts.syncWaitMs ?? BALANCE_SYNC_WAIT_MS)
     })
@@ -196,18 +204,56 @@ export class BootPriority {
 
   /** The first SIPA pass's items checked so far; ignored unless the boot sync is open. */
   depositProgress(done: number, total: number): void {
-    if (!this.syncing || total === 0) return
-    this.sync.set({ syncing: true, progress: done / total })
+    if (!this.syncing) return
+    this.depositUnits = { done, total }
+    this.publishProgress()
   }
 
   /** The first SIPA pass ended, claims included. */
   depositsReplayed(): void {
+    const total = this.depositUnits?.total ?? 0
+    this.depositUnits = { done: total, total }
+    this.publishProgress()
     this.sipa.resolve()
   }
 
   /** A settle pass that began after the Savings moves were rebuilt ended. */
   movesReplayed(): void {
     this.moves.resolve()
+  }
+
+  /** Old-version sources read so far, of those the first read walks. */
+  oldVersionProgress(done: number, total: number): void {
+    if (this.oldRead) return
+    this.oldUnits = { done, total }
+    this.publishProgress()
+  }
+
+  /** What old versions hold was read, or there is nothing to read. */
+  oldVersionsRead(): void {
+    this.oldRead = true
+    const total = this.oldUnits?.total ?? 0
+    this.oldUnits = { done: total, total }
+    this.publishProgress()
+    this.oldVersions.resolve()
+  }
+
+  private progress(): number | null {
+    const deposits = this.depositUnits ?? { done: 0, total: 1 }
+    const old = this.oldUnits ?? { done: 0, total: 1 }
+    if (!this.depositUnits?.total && !this.oldUnits?.total) return null
+    return (deposits.done + old.done) / (deposits.total + old.total)
+  }
+
+  /** Ignored unless the boot sync is open. Never goes down within one sync. */
+  private publishProgress(): void {
+    if (!this.syncing) return
+    const next = this.progress()
+    const shown = this.sync.get().progress
+    this.sync.set({
+      syncing: true,
+      progress: next === null || shown === null ? next : Math.max(next, shown),
+    })
   }
 
   /** Resolves when `reader` may start: its stage was reached, or each stage's wait gave up. */
