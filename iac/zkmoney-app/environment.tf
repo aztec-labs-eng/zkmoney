@@ -116,6 +116,8 @@ module "app_tier" {
   web_wallet_geo_enforce             = var.environment == "prod"
   # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
   # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
+  # Staging's apex already sits on the wallet distribution, so it serves short links too.
+  web_wallet_apex_links = var.environment == "staging"
   web_wallet_android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"

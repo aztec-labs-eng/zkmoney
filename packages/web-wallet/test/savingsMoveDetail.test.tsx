@@ -248,7 +248,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ...burn("failed"),
       droppedBurn: true,
       endTime: 1_700_000_260_000,
-      error: "Withdrawal transaction dropped in a reorg",
+      failure: { code: "withdrawal.reorged" },
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={reorged} onClose={() => {}} />),
@@ -261,17 +261,17 @@ describe("SavingsMoveDetailModal, failed", () => {
     const dropped = {
       ...burn("failed"),
       burnDroppedAt: 1_700_000_200_000,
-      error: `Tx dropped by P2P node: 0x${"17".repeat(32)}\n    at sendTx (…)`,
+      failure: { code: "withdrawal.dropped", detail: "Tx dropped by P2P node" },
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={dropped} onClose={() => {}} />),
     )
-    expect(reason()).toBe("Tx dropped by P2P node: 0x1717…1717")
+    expect(reason()).toBe("The withdrawal transaction was dropped or reverted. You can try again.")
     act(() =>
       root.render(
         <SavingsMoveDetailModal
           move={move()}
-          burn={{ ...dropped, error: undefined } as WithdrawalRecord}
+          burn={{ ...dropped, failure: undefined } as WithdrawalRecord}
           onClose={() => {}}
         />,
       ),
@@ -280,10 +280,10 @@ describe("SavingsMoveDetailModal, failed", () => {
 
     const local = {
       ...burn("failed"),
-      error: "Balance not enough",
+      failure: { code: "withdrawal.failed", detail: "Balance not enough" },
     } as WithdrawalRecord
     act(() => root.render(<SavingsMoveDetailModal move={move()} burn={local} onClose={() => {}} />))
-    expect(reason()).toBe("Balance not enough")
+    expect(reason()).toBe("Withdrawal failed")
   })
 
   it("says nothing moved when the burn was never sent, naming the account the funds stayed in", () => {
@@ -291,8 +291,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       ...burn("failed"),
       l2TxHash: undefined,
       endTime: 1_700_000_260_000,
-      error:
-        "This withdrawal was interrupted before it finished. The amount is still in your balance.",
+      failure: { code: "withdrawal.interrupted" },
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
@@ -316,7 +315,7 @@ describe("SavingsMoveDetailModal, failed", () => {
 
     const takenOver = {
       ...neverSent,
-      error: "This tab is not the active zk.money tab: it is revoked",
+      failure: { code: "withdrawal.inactiveTab" },
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
@@ -342,7 +341,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(
         <SavingsMoveDetailModal
           move={move()}
-          burn={{ ...neverSent, error: undefined } as WithdrawalRecord}
+          burn={{ ...neverSent, failure: undefined } as WithdrawalRecord}
           onClose={() => {}}
         />,
       ),

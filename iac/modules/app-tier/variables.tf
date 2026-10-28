@@ -293,6 +293,13 @@ variable "web_wallet_android_apps" {
   nullable = false
 }
 
+variable "web_wallet_apex_links" {
+  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex is the site: prod's short links ride a function on the site's distribution (iac/accounts/prod)."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "web_wallet_waf_count_mode" {
   description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool

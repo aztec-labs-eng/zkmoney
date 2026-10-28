@@ -27,6 +27,7 @@ const CATALOG_ENTRIES = [
   "paylinkDirect",
   "paylinkEmail",
   "obsidionAccountAlpha",
+  "linkLocator",
 ] as const satisfies readonly ContractName[]
 
 /**
@@ -36,7 +37,7 @@ const CATALOG_ENTRIES = [
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as const
+const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha", "linkLocator"] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
@@ -81,7 +82,7 @@ export interface ClaimFpcMeta {
   /**
    * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
    * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like the intra-rollup migration.
+   * for cross-generation flows like a retired paylink's refund.
    */
   retired?: RetiredClaimFpcGeneration[]
 }

@@ -152,6 +152,7 @@ export async function authorizeSponsoredBatch(
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
   chainInfo: ChainInfo,
+  signal?: AbortSignal,
 ): Promise<{
   accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes: Fr[]
@@ -161,6 +162,7 @@ export async function authorizeSponsoredBatch(
   // user-activation window, before anything slow.
   const combinedAuthWitness = await authProvider.createAuthWit(
     await computeIntentsOnlyAuthWitHash(user, chainInfo, ownIntents),
+    { signal },
   )
   const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }

@@ -5,7 +5,7 @@
  */
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
@@ -74,6 +74,10 @@ async function shown(): Promise<void> {
   await act(async () => new Promise((r) => setTimeout(r, 0)))
   await act(async () => root.unmount())
 }
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 describe("who owes a registration's broadcast", () => {
   beforeEach(async () => {

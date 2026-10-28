@@ -1,8 +1,6 @@
 export { RecordStorage } from "./RecordStorage"
 export type { RecordStorageOptions } from "./RecordStorage"
 
-export { KEY_WITHDRAWALS, WithdrawalStorage, newWithdrawalLocalId } from "./WithdrawalStorage"
-
 export { WITHDRAWAL_RECORD_VERSION, WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,
@@ -60,19 +58,10 @@ export type {
 export {
   ActivityFeed,
   BridgeActivityFeed,
-  bridgeItemEndTime,
-  bridgeItemStartTime,
   isBridgeActivityItem,
   itemStartTime,
-  itemEndTime,
 } from "./BridgeActivityFeed"
-export type {
-  ActivityItem,
-  BridgeActivityItem,
-  BridgeItem,
-  SipaProcessingSource,
-  TransferActivityItem,
-} from "./BridgeActivityFeed"
+export type { ActivityItem, BridgeActivityItem, SipaProcessingSource } from "./BridgeActivityFeed"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

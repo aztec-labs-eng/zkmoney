@@ -27,17 +27,20 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("@obsidion/front-core", () => ({
-  TRANSACTIONS_STORAGE_KEY: "obsidion_transactions",
-  TransactionStorage: {
-    get: () => ({
-      getTransactions: async () => {
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    activity: {
+      all: async () => {
         h.reads++
         return h.rows
       },
-    }),
-  },
-  markPaylinkMigrated: async (txHash: string) => {
+    },
+  }),
+}))
+vi.mock("@obsidion/front-core", () => ({
+  // A database stands for its own rows here.
+  storedActivity: (rows: unknown[]) => rows,
+  markPaylinkMigrated: (txHash: string) => {
     h.marked.push(txHash)
     return true
   },
@@ -49,9 +52,9 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: {
-    getItemFromOtherDatabases: async () => {
+    readOtherDatabases: async <T>(read: (db: unknown[]) => T) => {
       h.onOtherRead()
-      return [JSON.stringify(h.otherRows)]
+      return [read(h.otherRows)]
     },
   },
 }))

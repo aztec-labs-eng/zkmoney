@@ -48,6 +48,11 @@ export function skipUnrefundableSource(source: OxideEnvTuple): void {
   setWithdrawableSources(published)
 }
 
+/** The published source for `portal`, including one Withdraw stopped offering. */
+export function withdrawableSourceFor(portal: string): WithdrawableSource | undefined {
+  return published.find((s) => s.source.portal.toLowerCase() === portal.toLowerCase())
+}
+
 export function useWithdrawableSources(): readonly WithdrawableSource[] {
   return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
 }

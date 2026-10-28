@@ -10,7 +10,6 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
-  RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -39,6 +38,8 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
+import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
+import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
 import {
   buildWebDetectionDeps,
   runBootDetection,
@@ -79,12 +80,14 @@ import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
-import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
-import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
+import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
+import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
+import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
-import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
+import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
@@ -157,8 +160,6 @@ function createAppServices(node: AztecNode) {
   // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
   // Registry's log, so it is seeded here purely so later get() calls need no adapter.
   NameClaimStore.get(storageAdapter)
-  // P2P payment requests — the receiver writes and the request UI observe the same instance.
-  RequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,
@@ -170,8 +171,8 @@ function createAppServices(node: AztecNode) {
       : passThroughScreener,
     // The Main token's co-signer, following the manifest tuple; it shares every token's fleet signers.
     assetOptions: {
-      // Without this seed TokenStorage stays empty and
-      // every loadAssets short-circuits to an empty asset list — no balance.
+      // Without this seed TokenStorage stays empty and the balances name no wallet token: no
+      // balance.
       initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
@@ -312,6 +313,8 @@ function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
+  // Background work, the chain sync among it, runs once the account is unlocked.
+  useWalletRuntime(!isDemoMode())
   if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
@@ -324,14 +327,15 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      <ReorgMonitorMount />
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
-      {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
-      {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
+      <PreviousAccountWatchMount />
+      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
+      {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>
-        <NotificationsMount />
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}
         <MigrationDetectionMount />
@@ -351,7 +355,9 @@ function ClaimPendingGate() {
  * A route that starts `action`, gated by {@link actionVerdict} on the attempt, with the reason:
  * a nameless account is asked for a name, one whose registration has yet to reach the rollup waits
  * for it, and one that must upgrade goes to Home with the upgrade sheet titled for the action.
- * A registered account spends a few seconds checking on every cold load, so that reads as loading.
+ * A sponsored action waits while a backup passkey rotation moves the balance, and a new link while
+ * a backup passkey add has yet to switch the account. A registered account spends a few seconds
+ * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
   const verdict = useActionVerdict(action)
@@ -367,6 +373,10 @@ export function ActionGate({ action }: { action: WalletAction }) {
       return <OldVersionWithdrawScreen />
     case "home":
       return <Navigate to="/" replace />
+    case "moving":
+      return <BalanceMovingScreen />
+    case "backup":
+      return <LinkWaitsScreen />
     default:
       return <NameRequiredScreen pending={verdict === "registering"} />
   }
@@ -393,6 +403,7 @@ export function ContactRoute() {
   if (pay && (verdict === "registering" || verdict === "name")) {
     return <NameRequiredScreen pending={verdict === "registering"} />
   }
+  if (pay && verdict === "moving") return <BalanceMovingScreen />
   return (
     <>
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
@@ -493,7 +504,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                             {/* The pay page, and the older request-link entry. It sits outside
                       AccountGate so the SIPA pay-QR paints before PXE is up; the accountless right
                       pane nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                            {["pay/:tag", "request"].map((path) => (
+                            {["pay/:tag", "request", "r"].map((path) => (
                               <Route
                                 key={path}
                                 path={path}
@@ -603,6 +614,8 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                 {/* Link view is identity-free but needs the asset layer to claim. */}
                                 <Route element={<BootHold />}>
                                   <Route path="link" element={<LinkViewScreen />} />
+                                  {/* The zk.money apex's short paylink path. */}
+                                  <Route path="p" element={<LinkViewScreen />} />
                                 </Route>
                               </Route>
                             </Route>

@@ -44,13 +44,11 @@ import {
 } from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
-import {
-  canManualRegistrationSweep,
-  manualRegistrationSweep,
-  registrationRecordForSipa,
-} from "../onboarding/registrationSweep"
+import { reloadIfSessionSwitched } from "../onboarding/sessionReload"
+import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
+import { manualRegistrationSweep, registrationRecordForSipa } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
-import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
+import { recoverDeposit, type L1ExitStage } from "./sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import {
@@ -127,6 +125,7 @@ export function DepositExitModal({
   canSweep: offered,
   sweepable = false,
   stranded,
+  onRecovered,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -138,6 +137,8 @@ export function DepositExitModal({
   sweepable?: boolean
   /** A token named in Settings, with its balance at the address; the sheet recovers it. */
   stranded?: { token: SipaFundingToken; balance: string }
+  /** Called with the recovery's hash once its receipt confirms it; never after a sweep. */
+  onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
   const config = getConfig()
@@ -277,6 +278,8 @@ export function DepositExitModal({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate, signal, own),
       )
+      // The page is reloading: nothing settles before it goes.
+      if (reloadIfSessionSwitched(null, reg.l2Address)) return new Promise<never>(() => {})
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
@@ -289,6 +292,7 @@ export function DepositExitModal({
           : await selfSweep(record, opts)
       setTxHash(hash)
       setPhase("done")
+      if (next === "recover") onRecovered?.(hash)
       // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "sweep")
         fireEvent("deposit_self_swept", {

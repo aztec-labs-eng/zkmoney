@@ -91,7 +91,8 @@ else
     read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
     step "contract artifacts: compiling the misses"
     pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
-    noir_cache save --no-prune
+    # The Nix store caches a Nix build; only host builds enter the store that bootstraps without ENABLE_NIX restore.
+    [ "${ENABLE_NIX:-0}" = 1 ] || noir_cache save --no-prune
   fi
   # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
   if ! grep -qx 'hit-count=0' <<<"$out"; then

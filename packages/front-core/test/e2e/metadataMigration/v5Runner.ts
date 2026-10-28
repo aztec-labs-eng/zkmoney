@@ -295,30 +295,52 @@ export type V5Source = Awaited<ReturnType<typeof startV5Source>>
  */
 export async function fundAndFreezeV5Source(
   v5: V5Source,
-  o: { l1RpcUrl: string; l1: WalletClient; owner: AztecAddress; destinationRollup: Address },
+  o: {
+    l1RpcUrl: string
+    l1: WalletClient
+    owner: AztecAddress
+    destinationRollup: Address
+    /** The owner's deposits. `V5_DEPOSITS` by default. */
+    deposits?: readonly bigint[]
+    /** Settled notes the runner sends to outside owners before the freeze, `amount` split in `notes`. */
+    notes?: { owner: AztecAddress; amount: bigint; notes: number }[]
+  },
 ) {
   const portal = v5.tuple.portal as Address
   const token = v5.tuple.token as Address
   const transport = http(o.l1RpcUrl)
   const funder = { l1: o.l1, client: createPublicClient({ chain: foundry, transport }) }
   const descriptors: FrozenDepositDescriptor[] = []
-  for (const amount of V5_DEPOSITS)
+  for (const amount of o.deposits ?? V5_DEPOSITS)
     descriptors.push(await deposit(funder, portal, token, o.owner, amount))
-  // The runner proves the block that inserts its own deposit, and every message before it.
-  await v5.runner.call(
+  const label = v5.start.portals[0]!.label
+  const notes = o.notes ?? []
+  // The runner seeds once, at most 12 scenarios. It proves the block that inserts the carrier
+  // deposit, and every message before it.
+  if (notes.length > 11) throw new Error("The pinned v5 runner seeds at most 11 note owners")
+  const { scenarios } = await v5.runner.call(
     "seed",
     {
       scenarios: [
+        ...notes.map((n, i) => ({
+          id: `notes-${i}`,
+          portal: label,
+          recovery: "frozen-notes" as const,
+          amount: String(n.amount),
+          notes: n.notes,
+          owner: n.owner.toString(),
+        })),
         {
           id: "carrier",
-          portal: v5.start.portals[0]!.label,
-          recovery: "frozen-deposit",
+          portal: label,
+          recovery: "frozen-deposit" as const,
           amount: String(10n ** 18n),
         },
       ],
     },
     RUNNER_CALL,
   )
+  const senders = new Set(scenarios.flatMap(({ sender }) => (sender ? [sender] : [])))
 
   const l1 = createWalletClient({ chain: foundry, transport }).extend(publicActions)
   const anvil = createTestClient({ mode: "anvil", chain: foundry, transport })
@@ -347,7 +369,11 @@ export async function fundAndFreezeV5Source(
   await v5.runner.call("capture", { readFrom: "live-node" }, RUNNER_CALL)
   return {
     descriptors,
-    total: descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n),
+    /** Who sent the seeded notes: the owners' wallets find them only with these as senders. */
+    senders: [...senders],
+    total:
+      descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n) +
+      notes.reduce((sum, n) => sum + n.amount, 0n),
     portal: {
       isFrozen: () =>
         l1.readContract({ address: portal, abi: PORTAL_ABI, functionName: "$frozen" }),

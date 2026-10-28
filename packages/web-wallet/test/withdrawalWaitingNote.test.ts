@@ -96,9 +96,11 @@ describe("waitingNote", () => {
     ).toBeUndefined()
   })
 
-  it("hands a failed withdrawal its own error, and stays silent without one", () => {
-    expect(waitingNote(record({ phase: "failed", error: "Funding transaction reverted" }))).toBe(
-      "Funding transaction reverted",
+  it("hands a failed withdrawal its failure's words, and stays silent without one", () => {
+    expect(
+      waitingNote(record({ phase: "failed", failure: { code: "withdrawal.interrupted" } })),
+    ).toBe(
+      "This withdrawal was interrupted before it finished. The amount is still in your balance.",
     )
     expect(waitingNote(record({ phase: "failed" }))).toBeUndefined()
   })

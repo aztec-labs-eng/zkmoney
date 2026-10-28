@@ -4,7 +4,7 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: `proposal`. Phases 1 to 3 are implemented: `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts`, read by `syncSipaDeposits`, the registration tick and the screens. Phase 4 is designed below and not implemented.
+Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts` is read by `syncSipaDeposits`, the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
 
 This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs or forwarding-table rows. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
@@ -153,6 +153,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
+| A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
 ## Phase 4: migration and retired deployments
 
@@ -189,7 +190,7 @@ A retired deployment has its own portal, token and L2, so it does not become a r
 - **Frozen source.** It reuses the same observation, so a migration does not scan its source twice.
 - **Verified event.** Every current-protocol staging portal (`0x20F1…`, `0x12E9…`, `0xe980…`) emits the same `Deposit(bytes32 indexed recipientCommitment, …)` topic, checked against their bytecode. The production manifest is access-controlled; the implementation must check its retired portals too before relying on the topic filter.
 
-The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal.
+The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal. The resolver-operator history that names a retired deployment's senders is read once per session per registry; later scans read only the blocks past it (`fetchHistoricalSipaResolverOperators`).
 
 ### Action-time reads go through the rail
 

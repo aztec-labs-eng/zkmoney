@@ -5,6 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+// The session's watchers keep the withdrawals loaded: a stage is known once they land.
+let unwatch = () => {}
+beforeEach(async () => {
+  const { withdrawals } = openSession(activeAccount())
+  unwatch = withdrawals.list.subscribe(() => {})
+  await withdrawals.all()
+})
+afterEach(() => unwatch())
+afterEach(closeSession)
+
 afterEach(clearWalletPrompt)
 import {
   passThroughScreener,
@@ -1035,6 +1046,8 @@ describe("RegistrationDepositDetailModal", () => {
       h.fireEvent.mockClear()
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
+      const fresh = await import("../src/platform/session")
+      fresh.openSession(fresh.activeAccount())
       const { ScreeningProvider: Screening, passThroughScreener: screener } = await import(
         "@obsidion/front-core"
       )

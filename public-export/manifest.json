@@ -3,6 +3,7 @@
   "publicRootScripts": [
     "codegen",
     "build-contracts",
+    "update-versions",
     "build:core",
     "build:contracts",
     "build:config-client",
@@ -19,6 +20,7 @@
     "@obsidion/core",
     "@obsidion/front-core",
     "@obsidion/generation-v5",
+    "@obsidion/lint-config",
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",

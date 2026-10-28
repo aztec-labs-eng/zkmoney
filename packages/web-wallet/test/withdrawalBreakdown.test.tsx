@@ -181,7 +181,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
   })
 
   it("shows no breakdown for a failed withdrawal, which released nothing", async () => {
-    await show(record({ phase: "failed", error: "Withdrawal transaction dropped in a reorg" }))
+    await show(record({ phase: "failed", failure: { code: "withdrawal.reorged" } }))
 
     expect(labels()).not.toContain("Recipient receives")
   })

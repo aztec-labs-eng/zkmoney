@@ -3,12 +3,13 @@
  * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "./support/publicLimit"
+import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "./support/submitBoundary"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -93,10 +94,19 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
+// The link's other sends, as the boundary tests below drive them.
+const sends = {
+  createSponsoredPaylink: vi.fn(),
+  claimSponsoredPaylink: vi.fn(),
+  refundSponsoredPaylink: vi.fn(),
+}
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
     claimSponsoredPaylinkToL1 = claimToL1
+    createSponsoredPaylink = sends.createSponsoredPaylink
+    claimSponsoredPaylink = sends.claimSponsoredPaylink
+    refundSponsoredPaylink = sends.refundSponsoredPaylink
   },
   decodePaylinkInline: () => linkParams,
   readPaylinkEscrowNote: async () => ({
@@ -111,11 +121,24 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
   recordBurnDuration,
 }))
 
-const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
-const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
+  await import("../src/features/paylink/sponsoredPaylink")
+const { TxInFlightError } = await import("@obsidion/front-core")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const withdrawals = () => session().withdrawals
+const clearWithdrawals = () =>
+  Promise.all(
+    withdrawals()
+      .list.get()
+      .records.map((r) => withdrawals().remove(r.localId)),
+  )
 
 const deps = () =>
   ({
@@ -140,7 +163,6 @@ const burnArgs = () => {
 describe("claimLinkToL1", () => {
   beforeEach(async () => {
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
@@ -160,10 +182,9 @@ describe("claimLinkToL1", () => {
 
     firePaylinkEvent.mockClear()
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
+    await clearWithdrawals()
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error("Receipt timed out")
     })
     const d = deps()
@@ -171,10 +192,21 @@ describe("claimLinkToL1", () => {
       getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
     }
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(firePaylinkEvent).not.toHaveBeenCalled()
-    await getWithdrawalStore().markMined(record.localId, L2_TX, 42, escrowAmount.toString())
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await withdrawals().apply(record.localId, {
+      type: "mined",
+      l2TxHash: L2_TX,
+      blockNumber: 42,
+      rawAmount: escrowAmount.toString(),
+    })
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -239,7 +271,9 @@ describe("claimLinkToL1", () => {
         tip,
       ),
     ).rejects.toThrow(/too little/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
@@ -248,7 +282,7 @@ describe("claimLinkToL1", () => {
     escrowAmount = parseUnits(String(LIMIT), 18)
     await claimLinkToL1(deps(), "frag-at-limit", RECIPIENT, screener, vi.fn())
     expect(claimToL1).toHaveBeenCalledTimes(1)
-    await getWithdrawalStore().clearAll()
+    await clearWithdrawals()
 
     escrowAmount = parseUnits(String(LIMIT), 18) + 1n
     const screen = vi.fn(async () => ({ compliant: true }))
@@ -258,7 +292,9 @@ describe("claimLinkToL1", () => {
     )
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(
       getOperationStore()
         .list()
@@ -268,8 +304,7 @@ describe("claimLinkToL1", () => {
 
   it("leaves a burn that reached the node to the chain, record and operation both", async () => {
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error("Receipt timed out")
     })
     const d = deps()
@@ -278,7 +313,7 @@ describe("claimLinkToL1", () => {
     }
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
-    expect(record.error).toBeUndefined()
+    expect(record.failure).toBeUndefined()
     expect(getOperationStore().get(record.operationId!)).toMatchObject({
       state: "sent",
       txHash: L2_TX,
@@ -297,8 +332,11 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("proving died")
-    const [record] = getWithdrawalStore().list()
-    expect(record).toMatchObject({ phase: "failed", error: "proving died" })
+    const [record] = [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)
+    expect(record).toMatchObject({
+      phase: "failed",
+      failure: { code: "withdrawal.failed", detail: "proving died" },
+    })
     expect(getOperationStore().get(record!.operationId!)).toMatchObject({
       state: "failed",
       error: "proving died",
@@ -307,7 +345,7 @@ describe("claimLinkToL1", () => {
 
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
     const EARLIER = `0x${"0e".repeat(32)}` as Hex
-    await getWithdrawalStore().create({
+    await withdrawals().create({
       localId: "earlier",
       l2TxHash: EARLIER,
       recipient: RECIPIENT,
@@ -316,13 +354,12 @@ describe("claimLinkToL1", () => {
       tokenSymbol: "DAI",
       tokenDecimals: 18,
       phase: "failed",
-      error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      failure: { code: "withdrawal.dropped" },
       startTime: 1,
       endTime: 2,
     })
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error(
         `Nullifier conflict with existing tx ${EARLIER}. Minimum required fee: 1, got: 0`,
       )
@@ -330,10 +367,12 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("An earlier withdrawal of these funds is still pending.")
-    expect(getWithdrawalStore().list()).toHaveLength(1)
-    const earlier = getWithdrawalStore().get("earlier")
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      1,
+    )
+    const earlier = await withdrawals().get("earlier")
     expect(earlier).toMatchObject({ phase: "submitting", l2TxHash: EARLIER })
-    expect(earlier?.error).toBeUndefined()
+    expect(earlier?.failure).toBeUndefined()
   })
 
   it("says the funds are held when the node's pending transaction is no withdrawal", async () => {
@@ -343,7 +382,9 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("These funds are held by a transaction that is still pending.")
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
   })
 
   it("burns to the planned escrow with the broadcast riding the same tx on a swap", async () => {
@@ -375,7 +416,7 @@ describe("claimLinkToL1", () => {
       }),
     })
 
-    const stored = getWithdrawalStore().get(record.localId)
+    const stored = await withdrawals().get(record.localId)
     expect(stored?.swapOutput).toBe("USDC")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
@@ -442,7 +483,9 @@ describe("claimLinkToL1", () => {
         SWAP_COMMIT,
       ),
     ).rejects.toThrow(/nothing left to swap/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
@@ -483,6 +526,86 @@ describe("claimLinkToL1", () => {
         SWAP_COMMIT,
       ),
     ).rejects.toThrow(/swapEscrowFactoryV2/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
+  })
+})
+
+// Every send of a link saves its hash before the node takes it; one it cannot save is never sent.
+describe("a link's submit boundary", () => {
+  const node = {
+    getBlockData: async () => ({ header: { globalVariables: { timestamp: 1000n } } }),
+    getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
+  }
+  const run = (send: () => Promise<unknown>) => send().catch((e: unknown) => e)
+  const flows = [
+    {
+      name: "a create",
+      key: "activity",
+      sdk: sends.createSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => createSponsoredLink(on(), "25"),
+    },
+    {
+      name: "a claim",
+      key: "activity",
+      sdk: sends.claimSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => claimSponsoredLink(on(), "frag"),
+    },
+    {
+      name: "a recovery",
+      key: "activity",
+      sdk: sends.refundSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => recoverSponsoredLink(on(), "frag"),
+    },
+    {
+      name: "a claim to Ethereum",
+      key: "withdrawals",
+      sdk: claimToL1,
+      at: 4,
+      result: { txHash: L2_TX, blockNumber: 42 },
+      send: () => claimLinkToL1(on(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    },
+  ]
+  function on() {
+    const d = deps()
+    ;(d.wallet as unknown as { node: object }).node = node
+    return d
+  }
+
+  beforeEach(() => localStorage.clear())
+
+  it.each(flows)("$name holds its hash when the node takes it", async (flow) => {
+    const { key, sdk, at, result, send } = flow
+    const db = watchWalletDb()
+    let heldAtNode: boolean | undefined
+    sdk.mockImplementationOnce(async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, () => {
+        heldAtNode = db.holds(key, L2_TX)
+      })
+      return result as never
+    })
+    await run(send)
+    expect(heldAtNode).toBe(true)
+  })
+
+  it.each(flows)("$name that cannot save its hash is not sent", async (flow) => {
+    const { key, sdk, at, result, send } = flow
+    watchWalletDb().refuse(key, L2_TX)
+    const sent = vi.fn()
+    sdk.mockImplementationOnce(async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent)
+      return result as never
+    })
+    const err = await run(send)
+    expect(sent).not.toHaveBeenCalled()
+    expect(err).toMatchObject({ message: "quota exceeded" })
+    expect(err).not.toBeInstanceOf(TxInFlightError)
   })
 })

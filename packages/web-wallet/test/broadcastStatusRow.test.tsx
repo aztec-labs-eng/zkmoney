@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { OperationStore } from "@obsidion/front-core"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
+  WAITING_FOR_BALANCE_MOVE,
   WAITING_FOR_REGISTRATION,
   WAITING_FOR_UNLOCK,
   getBroadcastLedger,
@@ -63,6 +64,7 @@ describe("BroadcastStatusRow", () => {
   it.each([
     [WAITING_FOR_UNLOCK, "Unlock your wallet to publish this address"],
     [WAITING_FOR_REGISTRATION, "Publishes once your tag is registered"],
+    [WAITING_FOR_BALANCE_MOVE, "Publishes once your balance has moved"],
   ])("says what a deferred broadcast waits for (%s)", async (reason, line) => {
     await getBroadcastLedger().defer(ADDRESS, Date.now() + 30_000, reason)
     await render()

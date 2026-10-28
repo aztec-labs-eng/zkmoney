@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import { seedBootConfig } from "./seedBootConfig"
@@ -54,6 +54,12 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
     pending: true,
   })
 }
+
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 describe("chooseOwnName", () => {
   beforeAll(seedBootConfig)
@@ -120,6 +126,27 @@ describe("chooseOwnName", () => {
     await seed({ broadcast: true })
     await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
     expect(h.claimTag).not.toHaveBeenCalled()
+  })
+
+  it("reads the burns before it decides: a ticket's burn to the address keeps the name", async () => {
+    await seed()
+    await session().withdrawals.create({
+      localId: "w1",
+      recipient: `0x${"5a".repeat(20)}`,
+      recipientProvenance: "saved-recipient",
+      amount: "5",
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      phase: "submitting",
+      startTime: 1,
+    })
+    // A reload: the page's withdrawals have yet to load when the tap lands.
+    closeSession()
+    openSession(activeAccount())
+    expect(session().withdrawals.list.get().hydrated).toBe(false)
+    await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("brave-otter-42")
   })
 
   it("refuses once the first deposit has reached the address", async () => {

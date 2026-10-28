@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
   entries: [] as { tag?: string; address: string; autoAdded?: boolean }[],
@@ -6,15 +7,12 @@ const m = vi.hoisted(() => ({
   commit: vi.fn(),
   addContact: vi.fn(),
   ownHandle: "me" as string | undefined,
-  transactions: [] as unknown[],
 }))
 
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
-  TransactionStorage: { get: () => ({ getTransactions: async () => m.transactions }) },
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),
 }))
@@ -25,6 +23,9 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
 vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: m.addContact }))
 
 const { TagValidationError } = await import("@obsidion/front-core")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "../src/features/contacts/unsavedContact"
 )
@@ -36,9 +37,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.entries = []
   m.ownHandle = "me"
-  m.transactions = []
   m.addContact.mockResolvedValue({ success: true })
+  openSession(activeAccount())
 })
+afterEach(closeSession)
 
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {
@@ -61,10 +63,11 @@ describe("lookUpUnsavedContact", () => {
 
   it("opens a tag still on an older zk.money at the address its past transfers used", async () => {
     m.typeAhead.mockResolvedValue({ status: "staleRollup" })
-    m.transactions = [{ action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }]
+    const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
+    await session().activity.insertPending({ ...sent, id: "row", timestamp: 1 } as Transaction)
     expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ADDRESS))
 
-    m.transactions = []
+    await session().activity.remove("row")
     expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ""))
   })
 

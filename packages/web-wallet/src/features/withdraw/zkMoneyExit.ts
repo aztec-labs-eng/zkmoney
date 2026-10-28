@@ -11,10 +11,11 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { pause } from "../migration/freezeWatch"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
+import type { FrozenExitRead } from "./frozenExitRun"
 import {
   getOldVersionWithdrawalStore,
-  notifyOldVersionWithdrawal,
   pendingRefundIds,
+  setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
   withdrawalSent,
 } from "./oldVersionWithdrawals"
@@ -39,7 +40,7 @@ export interface ZkMoneyQuote {
 
 export interface ZkMoneyExit {
   /** What the refunds move and what the relayers take, leaving out refunds already on their way. */
-  fee(sources: readonly WithdrawableSource[]): Promise<ZkMoneyQuote>
+  fee(reads: readonly { ws: WithdrawableSource; read: FrozenExitRead }[]): Promise<ZkMoneyQuote>
   /**
    * Claims the name if it is not claimed, then broadcasts every refund to `to`, saving each one as
    * sent. Resolves once Ethereum ran every refund, with what was sent and what is left, in USD.
@@ -93,25 +94,22 @@ async function settled(id: string) {
 
 export function zkMoneyExit(): ZkMoneyExit {
   return {
-    async fee(sources) {
+    async fee(reads) {
       const quote: ZkMoneyQuote = {
         moving: { main: 0n, savings: 0n },
         tips: { main: 0n, savings: 0n },
       }
       const skip = await inFlight()
-      await Promise.all(
-        sources.map(async (ws) => {
-          const read = await (await openSource(ws)).runtime.candidates({})
-          const batches = planFrozenSelfRefunds({
-            ...read,
-            candidates: read.candidates.filter((c) => !skip.has(c.id)),
-            minimumAmount: WITHDRAW_RELAYER_TIP + 1n,
-          })
-          const account = ws.savings ? "savings" : "main"
-          quote.moving[account] += batches.reduce((sum, batch) => sum + batch.amount, 0n)
-          quote.tips[account] += BigInt(batches.length) * WITHDRAW_RELAYER_TIP
-        }),
-      )
+      for (const { ws, read } of reads) {
+        const batches = planFrozenSelfRefunds({
+          ...read,
+          candidates: read.candidates.filter((c) => !skip.has(c.id)),
+          minimumAmount: WITHDRAW_RELAYER_TIP + 1n,
+        })
+        const account = ws.savings ? "savings" : "main"
+        quote.moving[account] += batches.reduce((sum, batch) => sum + batch.amount, 0n)
+        quote.tips[account] += BigInt(batches.length) * WITHDRAW_RELAYER_TIP
+      }
       return quote
     },
 
@@ -131,6 +129,7 @@ export function zkMoneyExit(): ZkMoneyExit {
       }
       let sent = 0
       let left = 0n
+      setProducingOldVersionWithdrawal(base.id)
       try {
         // Main first, then Savings, which pays out its own token.
         for (const ws of [
@@ -153,18 +152,17 @@ export function zkMoneyExit(): ZkMoneyExit {
                     deposits,
                     usd: String(usd(ws, amount - WITHDRAW_RELAYER_TIP)),
                     l2TxHash: txHash,
+                    sentAt: Date.now(),
                   },
                 ],
               })
-              const saved = sent++
-                ? await records.update(base.id, add)
-                : await records.put(add(base))
-              if (saved) await notifyOldVersionWithdrawal(saved)
+              await (sent++ ? records.update(base.id, add) : records.put(add(base)))
             },
           })
           left += usd(ws, result.stranded + result.waiting)
         }
       } finally {
+        setProducingOldVersionWithdrawal(undefined)
         // A stopped run sends no more, so its record can end once its refunds do.
         if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }

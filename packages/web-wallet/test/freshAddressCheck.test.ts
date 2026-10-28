@@ -12,16 +12,11 @@ import type { FreshAddressVerdict } from "../src/features/withdraw/freshAddressC
 
 const h = vi.hoisted(() => ({
   client: { getTransactionCount: vi.fn(), getBalance: vi.fn(), getCode: vi.fn() },
-  load: vi.fn(),
-  list: vi.fn(),
   getEntries: vi.fn(),
 }))
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ load: h.load, list: h.list }),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: h.getEntries }) },
@@ -30,6 +25,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { checkFreshAddress, FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } = await import(
   "../src/features/withdraw/freshAddressCheck"
 )
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address
@@ -168,8 +168,6 @@ describe("useFreshAddressVerdict", () => {
     h.client.getTransactionCount.mockReset().mockResolvedValue(0)
     h.client.getBalance.mockReset().mockResolvedValue(0n)
     h.client.getCode.mockReset().mockResolvedValue("0x")
-    h.load.mockReset().mockResolvedValue(undefined)
-    h.list.mockReset().mockReturnValue([])
     h.getEntries.mockReset().mockResolvedValue([])
   })
 
@@ -192,14 +190,13 @@ describe("useFreshAddressVerdict", () => {
   })
 
   it("checks after the debounce through the store and the contacts", async () => {
-    h.list.mockReturnValue([rec()])
+    await session().withdrawals.create(rec({ localId: "w1", startTime: 1 }))
     await render(TARGET)
     expect(seen).toEqual({ kind: "checking" })
     await elapse(299)
     expect(h.client.getCode).not.toHaveBeenCalled()
     await elapse(1)
     expect(seen).toEqual({ kind: "withdrew-before" })
-    expect(h.load).toHaveBeenCalled()
     expect(h.getEntries).toHaveBeenCalled()
   })
 

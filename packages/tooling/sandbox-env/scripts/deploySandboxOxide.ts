@@ -161,6 +161,9 @@ const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const DEFAULT_WITHDRAWAL_FEE = "100000000000000000"
 const feeBeneficiary = () =>
   env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
+/** Anvil mines just after accepting a tx; a receipt missed on the first check would wait viem's default 4s poll. */
+const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
+  createPublicClient({ chain: foundry, transport: http(l1RpcUrl), pollingInterval: 100, ...opts })
 
 /** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
 const registrationSweepFee = () =>
@@ -836,11 +839,7 @@ export async function ensureSandboxResolver(params: {
   adoptingShared?: boolean
 }): Promise<void> {
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
-  const publicClient = createPublicClient({
-    chain: foundry,
-    transport: http(params.l1RpcUrl),
-    ccipRead: false,
-  })
+  const publicClient = anvilPublicClient(params.l1RpcUrl, { ccipRead: false })
   const account = privateKeyToAccount(relayerKey)
   const walletClient = createWalletClient({
     account,
@@ -948,7 +947,7 @@ async function deploySharedContracts(c: {
   aztecRegistry: Address
 }): Promise<SharedAddresses> {
   console.log("Deploying L1 account/registry stack (shared)...")
-  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const publicClient = anvilPublicClient(c.l1RpcUrl)
   const deployer = privateKeyToAccount(c.relayerKey)
   const walletClient = createWalletClient({
     account: deployer,
@@ -1044,7 +1043,7 @@ async function deployNameRelay(c: {
   accountFactory: Address
   token: Address
 }): Promise<{ namePortal: Address; registrationController: Address }> {
-  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const publicClient = anvilPublicClient(c.l1RpcUrl)
   const walletClient = createWalletClient({
     account: privateKeyToAccount(c.relayerKey),
     chain: foundry,
@@ -1104,7 +1103,7 @@ async function deployNameCore(c: {
     | "registrationController"
   >
 > {
-  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const publicClient = anvilPublicClient(c.l1RpcUrl)
   const deployer = privateKeyToAccount(c.relayerKey)
   const walletClient = createWalletClient({
     account: deployer,
@@ -1187,7 +1186,7 @@ export async function deployLocalOxideSandbox(params: {
   ) as Hex
   const bundlerKey = env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY) as Hex
 
-  const publicClient = createPublicClient({ chain: foundry, transport: http(params.l1RpcUrl) })
+  const publicClient = anvilPublicClient(params.l1RpcUrl)
   const deployer = privateKeyToAccount(relayerKey)
   const walletClient = createWalletClient({
     account: deployer,

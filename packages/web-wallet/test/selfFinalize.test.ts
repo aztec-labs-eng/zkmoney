@@ -4,9 +4,15 @@
  * channels — including that the desktop one asks for no address, because the burn already named
  * the recipient.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import {
+  memoryBackend,
+  openDatabase,
+  createWithdrawals,
+  type WithdrawalRecord,
+  type Withdrawals,
+} from "@obsidion/front-core"
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -70,13 +76,19 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 describe("selfFinalizeWithdrawal", () => {
   const channel = {
     target: WALLET,
     sendTransaction: vi.fn(async () => L1_TX),
     waitForReceipt: vi.fn(async () => true),
   }
-  const store = { patch: vi.fn(), get: vi.fn(() => null as WithdrawalRecord | null) }
+  let store: Withdrawals
+  /** What the store holds for the burn while the receipt is awaited. */
+  const seed = (held: WithdrawalRecord) => store.create(held)
 
   const deps = (
     over: {
@@ -88,7 +100,7 @@ describe("selfFinalizeWithdrawal", () => {
     channel,
     portal: PORTAL,
     l1: {} as never,
-    store: store as never,
+    store,
     isSpent: vi.fn(over.isSpent ?? (async () => over.spent ?? false)),
     build: (over.build ??
       vi.fn(async () => ({ to: PORTAL, data: CALLDATA, withdrawalId: WITHDRAWAL_ID }))) as never,
@@ -96,11 +108,12 @@ describe("selfFinalizeWithdrawal", () => {
 
   const throwing = (err: unknown) => () => Promise.reject(err)
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store.get.mockReturnValue(null)
+    store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+    await seed(record())
   })
 
   it("refuses a withdrawal with no burn transaction to re-derive from", async () => {
@@ -151,24 +164,24 @@ describe("selfFinalizeWithdrawal", () => {
     await expect(selfFinalizeWithdrawal(record(), d)).resolves.toBe(L1_TX)
     expect(channel.sendTransaction).toHaveBeenCalledWith(PORTAL, CALLDATA)
     // Only the tracker's own `isSpent` pass writes `done` — this receipt is not proof of release.
-    expect(store.patch).toHaveBeenCalledWith(BURN_TX, {
+    expect(await store.get(BURN_TX)).toMatchObject({
       phase: "finalizing_l1",
       finalizeTxHash: L1_TX,
-      reorgEpoch: undefined,
     })
   })
 
   it("carries the record's reorg epoch so a demote fences the write", async () => {
+    await seed(record({ reorgEpoch: 3 }))
     await selfFinalizeWithdrawal(record({ reorgEpoch: 3 }), deps())
-    expect(store.patch).toHaveBeenCalledWith(BURN_TX, expect.objectContaining({ reorgEpoch: 3 }))
+    expect(await store.get(BURN_TX)).toMatchObject({ reorgEpoch: 3, finalizeTxHash: L1_TX })
   })
 
   it("takes the phase and the epoch the store holds when the receipt returns, not the snapshot", async () => {
     // The tracker owns both, and it runs while the receipt is awaited: a release it confirmed must
     // not rewind to `finalizing_l1`, and a demote it wrote must keep fencing.
-    store.get.mockReturnValue(record({ phase: "done", reorgEpoch: 2 }))
+    await seed(record({ phase: "done", reorgEpoch: 2 }))
     await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
-    expect(store.patch).toHaveBeenCalledWith(BURN_TX, {
+    expect(await store.get(BURN_TX)).toMatchObject({
       phase: "done",
       finalizeTxHash: L1_TX,
       reorgEpoch: 2,
@@ -184,7 +197,7 @@ describe("selfFinalizeWithdrawal", () => {
     expect(message).not.toMatch(/relayer/)
     // Re-read off the id the build derived, not the record's.
     expect(d.isSpent).toHaveBeenLastCalledWith({}, PORTAL, WITHDRAWAL_ID)
-    expect(store.patch).not.toHaveBeenCalled()
+    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
   it("words a revert as a lost race when the withdrawal has since been released", async () => {
@@ -193,7 +206,7 @@ describe("selfFinalizeWithdrawal", () => {
     let reads = 0
     const d = deps({ isSpent: async () => reads++ > 0 })
     await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
-    expect(store.patch).not.toHaveBeenCalled()
+    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
   it("keeps the revert wording when the post-revert read fails", async () => {

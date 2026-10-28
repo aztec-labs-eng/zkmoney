@@ -14,9 +14,10 @@ import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
+export type FrozenExitRead = Awaited<ReturnType<FrozenExitRuntime["candidates"]>>
+
 /** What the frozen portal refunds now, the part of it in payment links, and what waits. */
-export async function frozenExitSummary(runtime: FrozenExitRuntime) {
-  const { candidates, waiting, maxBatchAmount } = await runtime.candidates({ fresh: true })
+export function frozenExitSummary({ candidates, waiting, maxBatchAmount }: FrozenExitRead) {
   let refundable = 0n
   let links = 0n
   // A note above the portal's cap fits no refund.

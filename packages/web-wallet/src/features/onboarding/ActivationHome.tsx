@@ -330,7 +330,8 @@ export function ActivationHome() {
   const { obsidionWallet } = useAztecContext()
   const [own, setOwn] = useState(false)
   const [depositing, setDepositing] = useState(false)
-  if (!open || open.stage === "failed") return null
+  // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
+  if (!open || open.stage === undefined || open.stage === "failed") return null
   const { record } = open
   const route = registrationRouteFor(record.tag)
   const pastUser = route === "past_user"

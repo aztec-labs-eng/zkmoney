@@ -33,26 +33,20 @@ vi.mock("../src/features/savings/savingsGateway", () => ({
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("../src/features/onboarding/openRegistration", () => ({
+vi.mock("../src/features/onboarding/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/openRegistration")>()),
   openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
 }))
-vi.mock("@obsidion/front-core", () => ({
-  INTERRUPTED_ERRORS: {},
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   nameL1ContactsByEns: () => () => {},
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAztecContext: () => ({ obsidionWallet: undefined }),
-  useAppNotifications: () => ({
-    entries: [],
-    hydrated: true,
-    unreadCount: 0,
-    markAllRead: state.markAllRead,
-  }),
   useCachedRecords: () => ({ records: [] }),
   useConfigValue: () => ({ value: true, setValue: async () => {} }),
-  WithdrawalStorage: { get: () => null },
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
@@ -70,7 +64,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
-vi.mock("../src/features/identity/walletIdentity", () => ({
+vi.mock("../src/features/identity/walletIdentity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/identity/walletIdentity")>()),
   loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
   loadOnboardedIdentity: () =>
     state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
@@ -90,7 +85,8 @@ vi.mock("../src/features/scan/ScannerModal", () => ({
 }))
 vi.mock("../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("../src/features/identity/logout", () => ({ logout: state.logout }))
-vi.mock("../src/features/onboarding/webRegistration", () => ({
+vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
   isLogoutBlockedByRegistration: () => state.blocked,
 }))
 vi.mock("../src/features/contacts/TagSearchBar", () => ({
@@ -125,9 +121,10 @@ vi.mock("../src/ui/LogoutBlockedModal", () => ({
     </div>
   ),
 }))
-vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 import { SidebarLayout, useShellActions } from "../src/ui/AppShell"
 import { MobileMenu } from "../src/ui/MobileMenu"
+import { activeAccount, closeSession, openSession } from "../src/platform/session"
+import { bootPriority } from "@obsidion/front-core"
 
 let host: HTMLDivElement
 let root: Root
@@ -196,7 +193,12 @@ const render = (
       </MemoryRouter>,
     )
   })
-beforeEach(() => {
+beforeEach(async () => {
+  // Booted to the bell's stage: its list is complete, so new entries toast.
+  bootPriority.notesSynced()
+  bootPriority.depositsReplayed()
+  bootPriority.historyReplayed()
+  await bootPriority.whenReady("notifications")
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
@@ -211,6 +213,10 @@ beforeEach(() => {
   state.listeners.clear()
   state.markAllRead.mockClear()
   state.logout.mockClear()
+  // The bell over this suite's operations, with no records and no notification state.
+  const { bell, notifications } = openSession(activeAccount())
+  vi.spyOn(notifications, "markRead").mockImplementation(state.markAllRead)
+  await vi.waitFor(() => expect(bell.get().sources.loaded).toBe(true))
   vi.stubGlobal("matchMedia", () => ({
     get matches() {
       return state.phone
@@ -237,6 +243,7 @@ afterEach(() => {
   document.documentElement.style.overflow = ""
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  closeSession()
 })
 describe("phone shell", () => {
   it.each([

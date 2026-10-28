@@ -15,9 +15,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   // The burn in these runs is never sent: nothing to stamp, nothing to recover.
   trackWithdrawalSubmission: () => ({
     txHash: undefined,
+    stamp: async () => {},
     recover: async () => null,
-    saved: () => false,
-    stop: async () => {},
+    stop: () => {},
   }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -28,9 +28,15 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => undefined }),
 }))
 
-const { getWithdrawalStore, runBurn } = await import("../src/features/withdraw/withdrawGateway")
+const { runBurn } = await import("../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../src/features/savings/SavingsMoveRow")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const withdrawals = () => session().withdrawals
 
 const ESCROW = "0x00000000000000000000000000000000000000ee" as const
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
@@ -70,7 +76,6 @@ describe("a Savings move's row during its burn", () => {
   beforeEach(async () => {
     moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
     await moves.load()
-    await getWithdrawalStore().clearAll()
   })
   afterEach(() => vi.restoreAllMocks())
 
@@ -87,7 +92,7 @@ describe("a Savings move's row during its burn", () => {
         },
         burn,
       }).catch(async (err: unknown) => {
-        await dropMoveWithSeed(moves, getWithdrawalStore(), seeded?.localId)
+        await dropMoveWithSeed(moves, withdrawals(), seeded?.localId)
         throw err
       }),
       seeded: () => seeded,
@@ -101,7 +106,7 @@ describe("a Savings move's row during its burn", () => {
     await vi.waitFor(() => expect(seeded()).toBeDefined())
     const move = moves.get(seeded()!.localId)
     expect(move?.direction).toBe("out")
-    expect(savingsMoveStatus(move!, getWithdrawalStore().get(seeded()!.localId)!)).toBe(
+    expect(savingsMoveStatus(move!, (await withdrawals().get(seeded()!.localId))!)).toBe(
       "Moving to Main Account",
     )
     release(new Error("Cancelled"))
@@ -113,7 +118,7 @@ describe("a Savings move's row during its burn", () => {
       throw new Error("Cancelled")
     })
     await expect(run).rejects.toThrow("Cancelled")
-    expect(getWithdrawalStore().get(seeded()!.localId)).toBeNull()
+    expect(await withdrawals().get(seeded()!.localId)).toBeUndefined()
     expect(moves.list()).toEqual([])
   })
 
@@ -122,9 +127,9 @@ describe("a Savings move's row during its burn", () => {
       throw new Error("Proof generation failed")
     })
     await expect(run).rejects.toThrow("Proof generation failed")
-    const burn = getWithdrawalStore().get(seeded()!.localId)!
+    const burn = (await withdrawals().get(seeded()!.localId))!
     expect(burn.phase).toBe("failed")
-    expect(burn.error).toBe("Proof generation failed")
+    expect(burn.failure).toEqual({ code: "withdrawal.failed", detail: "Proof generation failed" })
     expect(savingsMoveStatus(moves.get(seeded()!.localId)!, burn)).toBe("Failed")
   })
 })

@@ -112,7 +112,11 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   claim window only shapes the creator's own note.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
   `(day, n, flavor)` nonce, under separate frozen domain separators
-  (`deriveDeterministicPaylinkKeys`). `n` is the first free slot that day for this flavor, probed
+  (`deriveDeterministicPaylinkKeys`). The secret comes from the slot's short link: an Ed25519 key
+  derived from the slot (`"PLSK"`), whose public key's SHA-256 gives the 16-byte seed, then the link
+  locator's `linkSecret`. Links made before short links took it straight
+  from the slot (`"PLNK"`, `deriveLegacyPaylinkKeys`), and recovery tries both for every slot. The
+  fallback secret is the same under either. `n` is the first free slot that day for this flavor, probed
   via the candidate addresses' initialization nullifiers and the local PXE under every class the
   flavor has had: the keys ignore the class, so an escrow of another class in the same slot would
   share the secret. Two devices racing the same slot revert on the duplicate init nullifier and the
@@ -187,6 +191,61 @@ https://paylink.zk.money/claim#<base64url-cbor>
 ```
 
 `parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.
+
+### Short links
+
+A shared link carries only a kind byte and the 16-byte seed: `<wallet>/link#<23 chars>`, or
+`zk.money/p#<23 chars>` once the apex routes it (`VITE_ZK_MONEY_LINK_HOST`). The full fragment
+above, with the seed as an extra key, stays the wallet's internal form and the creator's row.
+
+- **Locator log** — the sponsored create batch also calls `LinkLocator.announce(tag, payload)`
+  (`packages/contracts/contracts/link_locator`). The payload is the fragment's CBOR map without
+  the secret, signed by the link's key and encrypted under its seed; the tag is a hash of the
+  secret. The locator is never deployed: its address is a function of its
+  class, so every client derives it. Its class is a per-instance `linkLocator` row in the profile,
+  like the escrows': new links announce under the served class, and resolving looks under every
+  class `getKnownClassIds` lists. A profile version without the row hands out full links.
+- **Self-paid create** — `createPaylinkContract` (the CLI's path) puts the same announce in its
+  deposit's account batch, so its links are short too.
+- **Envelope** — `nonce ‖ AES-256-CTR(length ‖ public key ‖ signature ‖ data ‖ padding)` across
+  the log's 15 fields of 31 bytes, so every log is the same length and holds at most 355 bytes of
+  data. The cipher key comes from the seed through HKDF-SHA256, with the version and kind in
+  `info`, and each seal draws a fresh 12-byte nonce. The Ed25519 signature covers a domain, the
+  version, the kind and the data.
+- **Only the link's key opens it** — the seed is the first 16 bytes of the public key's SHA-256. A
+  reader drops a payload whose public key does not hash to the seed, or whose signature fails,
+  before it decodes anything. Anyone holding a link can announce under its tag, and `announce`
+  reserves nothing, so a viewer can neither redirect a link nor block it; the reader takes the
+  oldest signed payload. A request's key is random and stays with its request; a paylink's derives
+  from the master secret, so a link holder never has it.
+- **Terms** — a paylink's payload, and its full link, carry `terms`: `paylink_terms`, one Poseidon2
+  hash over the deposited note's fields. Every note read refuses another note ("This link doesn't
+  match its escrow"), and the claim entrypoints of a class that takes `terms` assert it against
+  the note they spend. So an escrow someone else initialized at the link's address, with a copy of
+  its signed payload, is neither shown nor claimed through the link. A link without terms, made
+  before them or rebuilt by a resync from the creator's own funding transfer, claims against the
+  note it reads.
+- **Resolve** — `/link#<seed>` runs `resolveShortPaylink`: seed → secret → tag, one
+  `getPrivateLogsByTags` query on the locator's siloed tags, open and check the signature, then
+  accept the payload only if its escrow's initialization nullifier is among the announcing tx's
+  nullifiers. The screen then
+  replaces the fragment with the full one, so every later step is unchanged. Until the create tx
+  lands the link shows the boot splash and retries.
+- **Requests** use the same locator with their own kind byte. The first Share or Copy of a Receive
+  code publishes the code's own fragment under a fresh key, in a sponsored tx with no passkey;
+  the pay page resolves `/request#<seed>` (`zk.money/r#<seed>` on the apex) back to that
+  fragment. The short link names no payee: a path reaches the host and link-preview bots, and the
+  payload carries the tag. The publish runs as a `request-link` operation, so the bell shows it
+  publishing, ready or not published. The Receive QR keeps the compact code, which scans with no
+  transaction, until the publish lands, then encodes the short link; while it publishes, the QR's
+  logo spot spins.
+- **Gas** — `announce` is a fixed private shape (one full log), priced
+  exactly by `linkAnnounceEffects` (`claimFpcGasModel.ts`) and pinned to the measured
+  `sponsor[link_locator.announce]` row. Every sponsored create shape in the ClaimFPC gas table
+  carries it.
+- **Security** — the seed is the only secret, and tags are public, so guessing runs offline:
+  2^128 work per link. The fallback secret never derives from the seed, so refunds stay with the
+  creator.
 
 ## 6. Claiming
 
