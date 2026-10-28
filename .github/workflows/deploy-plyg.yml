@@ -41,18 +41,6 @@ on:
       web_wallet:
         type: boolean
         default: true
-      bootstrap_generation:
-        description: "Start this generation's profile and artifact history"
-        type: boolean
-        default: false
-      no_previous_generation:
-        description: "Fresh deployment with no v5 profile; bootstrap only"
-        type: boolean
-        default: false
-      bootstrap_infra:
-        description: "First infrastructure apply, without backend image tracking"
-        type: boolean
-        default: false
 permissions:
   contents: read
   id-token: write
@@ -71,6 +59,3 @@ jobs:
       contracts: ${{ inputs.contracts }}
       backend: ${{ inputs.backend }}
       web_wallet: ${{ inputs.web_wallet }}
-      bootstrap_generation: ${{ inputs.bootstrap_generation }}
-      no_previous_generation: ${{ inputs.no_previous_generation }}
-      bootstrap_infra: ${{ inputs.bootstrap_infra }}

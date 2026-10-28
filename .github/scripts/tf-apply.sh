@@ -38,6 +38,18 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
   export TF_VAR_aws_region="${AWS_REGION}"
   export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+  task_error="$(mktemp)"
+  if aws ecs describe-task-definition --region "${AWS_REGION}" \
+    --task-definition "${TARGET_RESOURCE_PREFIX}-account-service" >/dev/null 2>"${task_error}"; then
+    :
+  elif grep -q 'Unable to describe task definition' "${task_error}"; then
+    export TF_VAR_account_service_track_deployed_image=false
+  else
+    rm -f "${task_error}"
+    echo "Cannot inspect the playground account-service task definition" >&2
+    exit 1
+  fi
+  rm -f "${task_error}"
 else
   unset TF_VAR_deployment
 fi

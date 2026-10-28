@@ -25,7 +25,7 @@ if [ "${TIER}" = playground ]; then
   source_manifest="$MANIFEST"
   MANIFEST="$(mktemp)"
   trap 'rm -f "$MANIFEST"' EXIT
-  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not) | .source = (.playgroundSource // .source))' "$source_manifest" > "$MANIFEST"
 fi
 
 # DATABASE_URL → rds-bootstrap.sh patches it in post-bootstrap.
