@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Committed compiled artifacts of the contracts a chain runs. Builds extract them instead of
-// compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id. A change to
-// a pinned package's own source fails until someone re-pins it, which is a decision to deploy a new
-// class.
+// Committed compiled artifacts of every Noir package the wallet builds. Builds extract them instead
+// of compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id or a
+// circuit's verification key. A change to a pinned package's own source fails until someone re-pins
+// it.
 // See docs/conventions/pinned-contracts.md.
 //
 // Usage:
@@ -24,6 +24,7 @@ import {
   closure,
   compilablePackages,
   compileFlags,
+  packageType,
   repoRoot,
   sha,
   sourceDigest,
@@ -146,7 +147,9 @@ async function classIdOf(json) {
 export async function verify() {
   const pins = readPins()
   for (const { name, file, json } of checkedArtifacts(pins)) {
+    // A circuit has no class; its verification key is pinned in @obsidion/core/constants.
     const expected = pins[name].artifacts[file].classId
+    if (expected === undefined) continue
     const actual = await classIdOf(json)
     if (actual !== expected) {
       throw new Error(`${name}/${file}: derives class ${actual}, pins.json says ${expected}`)
@@ -195,14 +198,16 @@ async function pin(names) {
     if (!files.length) throw new Error(`${name}: the compile produced no artifact`)
     rmSync(path.join(PIN_DIR, name), { recursive: true, force: true })
     mkdirSync(path.join(PIN_DIR, name), { recursive: true })
+    const dir = dirs.get(name)
+    const contract = packageType(path.join(repoRoot, dir)) === "contract"
     const artifacts = {}
     for (const file of files) {
       const json = relativePaths(readFileSync(path.join(TARGET, name, file)))
       writeFileSync(path.join(PIN_DIR, name, `${file}.gz`), gzip(json))
-      artifacts[file] = { sha256: sha(json), classId: await classIdOf(json) }
-      console.log(`pinned ${name}/${file} class ${artifacts[file].classId}`)
+      artifacts[file] = { sha256: sha(json) }
+      if (contract) artifacts[file].classId = await classIdOf(json)
+      console.log(`pinned ${name}/${file}${contract ? ` class ${artifacts[file].classId}` : ""}`)
     }
-    const dir = dirs.get(name)
     pins[name] = {
       dir,
       source: sourceKey(dir),

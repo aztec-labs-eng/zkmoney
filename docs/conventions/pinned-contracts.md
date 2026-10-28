@@ -4,11 +4,13 @@ title: Pinned contract artifacts
 
 # Pinned contract artifacts
 
-The compiled artifacts of the contracts a chain runs are committed under `packages/contracts/pinned/`. `pnpm build-contracts`, `pnpm bootstrap`, CI and the deploy workflows extract them into `packages/contracts/src/artifacts/target/` and never compile those packages. A deployed class id therefore changes only when someone re-pins on purpose. An Aztec bump moves the PXE, the compiler and aztec-nr, and leaves the pinned artifacts as they are.
+The compiled artifacts of every Noir package the wallet builds are committed under `packages/contracts/pinned/`. `pnpm build-contracts`, `pnpm bootstrap`, CI and the deploy workflows extract them into `packages/contracts/src/artifacts/target/` and never compile those packages. A deployed class id therefore changes only when someone re-pins on purpose. An Aztec bump moves the PXE, the compiler and aztec-nr, and leaves the pinned artifacts as they are.
 
 ## Which packages
 
-`pins.json` lists them: the account contract, the three FPCs, both paylink escrows, the OIDC key registry, the link locator and the two oxide contracts. Test-only contracts and the circuits still compile, cached per package by `.github/scripts/noir-cache.mjs`. The circuits' verification keys are pinned separately in `@obsidion/core/constants`.
+`pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing from it. The deployed contracts are the account, the three FPCs, both paylink escrows, the OIDC key registry, the link locator and the two oxide contracts. The account's simulation stand-in and test-key twin are pinned so that they keep matching the pinned account. Test-only contracts are pinned so that CI compiles nothing. The circuits have no class id: their `pins.json` entries record only a sha256, and their verification keys stay pinned in `@obsidion/core/constants`. A re-pin of `golden_ticket` or `eligibility` rewrites that key.
+
+A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches any unpinned package a branch adds, and the CI contract job installs the Aztec toolchain only when it has something to compile.
 
 ## What is checked
 

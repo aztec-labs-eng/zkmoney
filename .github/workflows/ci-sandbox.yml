@@ -82,11 +82,6 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      - name: Setup Aztec toolchain
-        uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-
       - name: Compute Noir package store key
         id: store-key
         run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
@@ -110,6 +105,13 @@ jobs:
         uses: ./.github/actions/setup-pnpm
         with:
           install-args: --prod=false
+
+      # Every Noir package is pinned or restored on a hit, so the toolchain is needed only to compile a miss.
+      - name: Setup Aztec toolchain
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
 
       # Only when something needs compiling. Left unseeded, `aztec compile`
       # full-clones aztec-packages (~4.5 min, 775 MB on disk) to reach 3 MB of
