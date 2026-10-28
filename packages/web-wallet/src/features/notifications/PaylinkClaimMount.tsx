@@ -90,20 +90,23 @@ export function PaylinkClaimMount(): null {
       })
       return complete
     }
-    const run = () => {
-      if (controller.signal.aborted || document.visibilityState !== "visible") return
-      void rescan()
-        .catch((err) => {
-          console.warn("[PaylinkClaimMount] paylink rescan failed", err)
-          return false
-        })
-        .then((complete) => {
-          if (controller.signal.aborted) return
-          markPaylinksRescanned(accountAddress, complete)
-          return reconciler.reconcile()
-        })
+    /**
+     * One pass; resolves once marked, with whether it read every link. The claim sweep after it only
+     * settles stored rows, so a caller waiting for new links does not wait for it.
+     */
+    const pass = async (): Promise<boolean> => {
+      if (controller.signal.aborted || document.visibilityState !== "visible") return false
+      const complete = await rescan().catch((err) => {
+        console.warn("[PaylinkClaimMount] paylink rescan failed", err)
+        return false
+      })
+      if (controller.signal.aborted) return false
+      markPaylinksRescanned(accountAddress, complete)
+      void reconciler.reconcile()
+      return complete
     }
-    const withdrawRescan = providePaylinkRescan(run)
+    const run = () => void pass()
+    const withdrawRescan = providePaylinkRescan(pass)
     run()
     document.addEventListener("visibilitychange", run)
     const timer = setInterval(run, SWEEP_MS)

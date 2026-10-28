@@ -3,12 +3,14 @@ import {
   fundingFits,
   getActiveNetworkId,
   isOpenCreatorLink,
+  loadRecords,
   planMove,
   unreadDeposits,
   useStore,
   WITHDRAWAL_TERMINAL_PHASES,
   type ChunkFit,
   type PaylinkTransaction,
+  type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
@@ -102,6 +104,12 @@ export async function readChainFacts(
   return chainFacts({ funding, shape, cap })
 }
 
+/** Whether `rows` hold a link `account` made that only it can take back. */
+const holdsOpenLink = (rows: readonly Transaction[], account: string) => {
+  const network = getActiveNetworkId()
+  return rows.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
+}
+
 /**
  * Whether `account` holds an open paylink, kept current with the stored rows. Undefined until this
  * page's rescan has rebuilt every link the account made; `unreadable` while the latest pass failed
@@ -109,12 +117,9 @@ export async function readChainFacts(
  */
 function useOpenLink(account: string | undefined): boolean | "unreadable" | undefined {
   const rescanned = usePaylinksRescanned(account)
-  const network = getActiveNetworkId()
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
-  const open =
-    !!account &&
-    rows.records.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
+  const open = !!account && holdsOpenLink(rows.records, account)
   if (rescanned === false || rows.failed) return "unreadable"
   return rescanned && rows.loaded ? open : undefined
 }
@@ -133,13 +138,18 @@ export type EntryFacts = ChainFacts & {
 /**
  * The entry's facts for the signed-in account: the chain's read once per mount and again on
  * `refresh`, the rest kept current. `checking` while they are read, `unreadable` when a read failed;
- * `refresh` also starts a paylink rescan.
+ * `refresh` also starts a paylink rescan. `openLinkNow` is the open-link fact after a pass it starts:
+ * the stored rows can miss a link made on another device since the last pass, which an add strands.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
   contractService: ContractService | null,
   active: boolean,
-): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
+): {
+  facts: "checking" | "unreadable" | EntryFacts
+  refresh: () => void
+  openLinkNow: () => Promise<boolean | "unreadable">
+} {
   const [chain, setChain] = useState<"checking" | "unreadable" | ChainFacts>("checking")
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
@@ -147,6 +157,7 @@ export function useBackupEntryFacts(
   const identity = loadWalletIdentity()?.address
   const upgrade = useUpgradeLock(identity).state
   const openLink = useOpenLink(identity)
+  const open = useSession().reads.open
   useEffect(() => {
     if (!active || !wallet || !contractService) return
     let stale = false
@@ -166,12 +177,17 @@ export function useBackupEntryFacts(
   }, [active, wallet, contractService, run])
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
-    rescanPaylinks()
+    void rescanPaylinks()
   }, [])
-  if (typeof chain === "string") return { facts: chain, refresh }
-  if (openLink === "unreadable") return { facts: "unreadable", refresh }
+  const openLinkNow = useCallback(async () => {
+    if (!identity || !(await rescanPaylinks())) return "unreadable" as const
+    return holdsOpenLink(await loadRecords(open), identity)
+  }, [identity, open])
+  const actions = { refresh, openLinkNow }
+  if (typeof chain === "string") return { facts: chain, ...actions }
+  if (openLink === "unreadable") return { facts: "unreadable", ...actions }
   if (!withdrawals.hydrated || holdings.pending || openLink === undefined) {
-    return { facts: "checking", refresh }
+    return { facts: "checking", ...actions }
   }
   return {
     facts: {
@@ -180,6 +196,6 @@ export function useBackupEntryFacts(
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",
     },
-    refresh,
+    ...actions,
   }
 }

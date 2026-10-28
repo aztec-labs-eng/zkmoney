@@ -95,6 +95,7 @@ const h = vi.hoisted(() => ({
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
   factsRefresh: vi.fn(),
+  openLinkNow: vi.fn(),
   depsFailures: 0,
   depsBuilt: 0,
   identity: null as { address: string; handle?: string } | null,
@@ -144,7 +145,11 @@ vi.mock("../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 vi.mock("../src/features/backupPasskey/backupPasskeyFacts", () => ({
-  useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
+  useBackupEntryFacts: () => ({
+    facts: h.facts,
+    refresh: h.factsRefresh,
+    openLinkNow: h.openLinkNow,
+  }),
 }))
 
 import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
@@ -273,6 +278,8 @@ beforeEach(() => {
   h.allowance = ready
   h.facts = FACTS
   h.factsRefresh.mockReset()
+  h.openLinkNow.mockReset()
+  h.openLinkNow.mockResolvedValue(false)
   h.resolveOxideIdentity.mockResolvedValue({
     kind: "verified",
     identity: { account: OWNER, nameHash: "0x", generations: [] },
@@ -565,6 +572,36 @@ describe("the Passkeys modal's add entry", () => {
     expect(approveButton()?.textContent).toBe("Approve with your current passkey")
     expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
     expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
+  })
+
+  it.each([
+    ["finds a link", true],
+    ["cannot read every link", "unreadable" as const],
+  ])("starts no add when the press's paylink scan %s", async (_, found) => {
+    let scanned: (open: boolean | "unreadable") => void = () => {}
+    h.openLinkNow.mockReturnValue(new Promise((resolve) => (scanned = resolve)))
+    await mount()
+    await act(async () => entry()!.click())
+    expect(entry()?.disabled).toBe(true)
+    expect(h.addInputs).toEqual([])
+    await act(async () => scanned(found))
+    await flush(3)
+    expect(h.addInputs).toEqual([])
+    expect(panel()).toBeNull()
+    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
+  })
+
+  it("starts no add once the modal closed during the press's paylink scan", async () => {
+    let scanned: (open: boolean) => void = () => {}
+    h.openLinkNow.mockReturnValue(new Promise((resolve) => (scanned = resolve)))
+    await mount()
+    await act(async () => entry()!.click())
+    await act(async () => root.unmount())
+    container.remove()
+    scanned(false)
+    await flush(3)
+    expect(h.addInputs).toEqual([])
+    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
   })
 
   it("a failure after the passkey was created says the passkey stays on the device", async () => {

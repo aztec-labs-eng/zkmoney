@@ -139,6 +139,35 @@ describe("the backup entry's open paylink on a fresh device", () => {
     expect(openLink()).toBe(true)
   })
 
+  it("checks again on a press, and sees a link that lands during the pass it started", async () => {
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    await settle()
+    expect(openLink()).toBe(false)
+
+    // Made on another device since that pass: only a new pass rebuilds it.
+    const withdraw = providePaylinkRescan(async () => {
+      await session().activity.importHistoricRows([rebuilt])
+      markPaylinksRescanned(ONE_KEY, true)
+      return true
+    })
+    let open: boolean | "unreadable" | undefined
+    await act(async () => {
+      open = await entry!.openLinkNow()
+    })
+    expect(open).toBe(true)
+    expect(openLink()).toBe(true)
+    withdraw()
+  })
+
+  it("reads unreadable on a press when its pass could not read every link, or none ran", async () => {
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    expect(await entry!.openLinkNow()).toBe("unreadable")
+
+    const withdraw = providePaylinkRescan(async () => false)
+    expect(await entry!.openLinkNow()).toBe("unreadable")
+    withdraw()
+  })
+
   it("reads unreadable while the latest pass failed, and its retry starts another", async () => {
     const rerun = vi.fn()
     const withdraw = providePaylinkRescan(rerun)

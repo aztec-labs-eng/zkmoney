@@ -260,6 +260,9 @@ function BackupEntry({
     const abort = new AbortController()
     attempt.current = abort
     try {
+      // No error line: the entry says why, since a found link lands in its rows and a failed pass
+      // marks it unreadable.
+      if ((await chain.openLinkNow()) !== false || abort.signal.aborted) return
       const deps = await buildBackupAddDeps({
         wallet,
         owner: keys.owner,

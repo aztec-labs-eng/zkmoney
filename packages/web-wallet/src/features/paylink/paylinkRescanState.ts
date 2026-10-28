@@ -3,7 +3,7 @@ import { createExternalState } from "../../lib/externalState"
 
 /** The latest paylink rescan on this page: the account it ran for and whether it read every link. */
 const latest = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
-let rerun: (() => void) | undefined
+let rerun: (() => Promise<boolean>) | undefined
 
 /** Records a finished pass. One that failed or deferred a link is not complete. */
 export function markPaylinksRescanned(account: string, complete: boolean): void {
@@ -11,16 +11,19 @@ export function markPaylinksRescanned(account: string, complete: boolean): void 
 }
 
 /** Lets `rescanPaylinks` start `run`; returns the call that withdraws it. */
-export function providePaylinkRescan(run: () => void): () => void {
+export function providePaylinkRescan(run: () => Promise<boolean>): () => void {
   rerun = run
   return () => {
     if (rerun === run) rerun = undefined
   }
 }
 
-/** Starts a rescan pass now, for a user who asked to check again. */
-export function rescanPaylinks(): void {
-  rerun?.()
+/**
+ * Starts a rescan pass now. Resolves once the pass is marked, with whether it read every link; false
+ * when no pass could start.
+ */
+export function rescanPaylinks(): Promise<boolean> {
+  return rerun?.() ?? Promise.resolve(false)
 }
 
 /**

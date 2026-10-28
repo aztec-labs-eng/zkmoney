@@ -107,13 +107,24 @@ describe("PaylinkClaimMount", () => {
     await act(async () => document.dispatchEvent(new Event("visibilitychange")))
     await vi.waitFor(() => expect(rescanned).toBe(true))
 
-    // A pass that throws is no complete read either.
+    // A pass that throws is no complete read either. A requested pass resolves once marked.
     h.rebuildPaylinks.mockRejectedValue(new Error("node down"))
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    await act(async () => rescanPaylinks())
-    await vi.waitFor(() => expect(rescanned).toBe(false))
+    let result: boolean | undefined
+    await act(async () => {
+      result = await rescanPaylinks()
+    })
+    expect(result).toBe(false)
+    expect(rescanned).toBe(false)
     expect(h.rebuildPaylinks).toHaveBeenCalledTimes(3)
     warn.mockRestore()
+
+    h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
+    await act(async () => {
+      result = await rescanPaylinks()
+    })
+    expect(result).toBe(true)
+    expect(rescanned).toBe(true)
   })
 
   it("skips the rebuild, and says so, while no network id is pinned", async () => {
