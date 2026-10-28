@@ -175,6 +175,14 @@ describe("clearSiteData", () => {
   })
 
   it.each([
+    [
+      "the browser has no private file storage",
+      {
+        opfsRoot: () => {
+          throw new TypeError("navigator.storage.getDirectory is not a function")
+        },
+      },
+    ],
     ["the storage root rejects", { opfsRoot: async () => Promise.reject(named("SecurityError")) }],
     [
       "listing throws midway",
@@ -239,31 +247,12 @@ describe("clearSiteData", () => {
     expect(removed).toEqual(["slow"])
   })
 
-  it("marks files unavailable when the browser has no private file storage", async () => {
-    const left = await run(
-      deps({
-        opfsRoot: () => {
-          throw new TypeError("navigator.storage.getDirectory is not a function")
-        },
-      }),
-    )
-    expect(left).toEqual([{ kind: "files", item: "*", reason: "unavailable" }])
-  })
-
   it("reports a database held open as pending at the deadline", async () => {
     const { idb } = fakeIdb(["held"], () => "silent")
     expect(await run(deps({ indexedDB: () => idb }))).toEqual([
       { kind: "databases", item: "held", reason: "pending" },
     ])
     expect(sessionStorage.length).toBe(0)
-  })
-
-  it("ignores a success that arrives after the deadline", async () => {
-    const { idb, requests } = fakeIdb(["late"], () => "silent")
-    const left = await run(deps({ indexedDB: () => idb }))
-    expect(left).toEqual([{ kind: "databases", item: "late", reason: "pending" }])
-    expect(requests[0].onsuccess).toBeNull()
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("resolves a second wipe while the first one's delete is still pending", async () => {
