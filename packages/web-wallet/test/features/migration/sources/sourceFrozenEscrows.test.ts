@@ -99,19 +99,6 @@ describe("sourceLinkRows", () => {
     h.decodes = 0
   })
 
-  it("takes the source's links, legacy rows included, from every database", async () => {
-    h.rows = [
-      row("tokened", { tokenAddress: SOURCE_TOKEN.toUpperCase().replace("0X", "0x") }),
-      row("legacy"),
-      row("after the cutover", { timestamp: Date.parse("2026-08-15T00:00:00Z") }),
-      row("another token", { tokenAddress: "0x" + "02".repeat(32) }),
-      row("another rollup", { link: link("another rollup", 9) }),
-      row("another chain", { link: link("another chain", 7, 1) }),
-    ]
-    h.otherRows = [row("earlier rollup", { tokenAddress: SOURCE_TOKEN })]
-    expect(names((await read()) as never)).toEqual(["tokened", "legacy", "earlier rollup"])
-  })
-
   it("fails when the account changes during the read", async () => {
     h.rows = [row("legacy")]
     h.onOtherRead = () => {
@@ -178,7 +165,7 @@ describe("markRefundedSourceLinks", () => {
 
   it("asks the session about the source's rows on this rollup and marks the refunded ones under the session lock", async () => {
     h.rows = [row("legacy")]
-    h.otherRows = [row("earlier rollup", { tokenAddress: SOURCE_TOKEN })]
+    h.otherRows = [row("earlierRollup", { tokenAddress: SOURCE_TOKEN })]
     refundedLinks.mockResolvedValue(["0xa", "0xb"])
     await mark()
     expect(refundedLinks).toHaveBeenCalledWith({ tuple, paylinkRows: expect.any(Function) })

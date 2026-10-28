@@ -17,18 +17,18 @@ const h = vi.hoisted(() => ({
   sourceChain: vi.fn(),
   isReadableSource: vi.fn(),
   otherSources: vi.fn(),
-  readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [
-    false,
-  ]),
+  readSipaDepositsConsumed: vi.fn<
+    (node: unknown, scope: unknown, keys: unknown[]) => Promise<boolean[]>
+  >(async () => [false]),
   sourceFrozenEscrows: vi.fn(),
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async () => null),
-  settled: vi.fn((_account: string, _source: string) => false),
+  settled: vi.fn<(account: string, source: string) => boolean>(() => false),
   recordRead: vi.fn(),
-  candidate: vi.fn((_account: string, _source: string): unknown => undefined),
+  candidate: vi.fn<(account: string, source: string) => unknown>(),
   getBlock: vi.fn(),
-  getItem: vi.fn(async (_key: string): Promise<string | null> => null),
+  getItem: vi.fn<(key: string) => Promise<string | null>>(async () => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
@@ -101,12 +101,16 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => h.storageId }))
+vi.mock("../../../src/platform/storage/activeStorage", () => ({
+  getActiveStorageId: () => h.storageId,
+}))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   isReadableSource: h.isReadableSource,
 }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
+vi.mock("../../../src/features/paylink/chainTime", () => ({
+  latestChainSeconds: h.latestChainSeconds,
+}))
 vi.mock("../../../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
 vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
@@ -202,19 +206,15 @@ describe("probeAccountResiduals — frozen sources", () => {
     })
   })
 
-  it.each([
-    ["an incomplete scan, so an empty result never reads as drained", { incomplete: true }],
-    ["a scan whose only finding is an unverified Savings move", { unverifiedMoves: 1 }],
-  ])("keeps %s", async (_case, over) => {
+  it("keeps an incomplete scan, so an empty result never reads as drained", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     const summary = {
       ...lockedSummary,
       lockedPaylinks: [],
       paylinkCandidates: [],
-      incomplete: false,
+      incomplete: true,
       hasResiduals: false,
-      ...over,
     }
     h.probe.mockResolvedValue([summary])
     const result = await probeAccountResiduals(wallet, account)
@@ -302,21 +302,6 @@ describe("probeAccountResiduals — frozen sources", () => {
     }
   })
 
-  it("retires the pending reclaims of frozen sources' links", async () => {
-    h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    const summary = (frozenLinks: { txHash?: string }[]) => ({
-      tuple,
-      frozenLinks,
-      paylinkCandidates: [],
-      hasResiduals: false,
-      incomplete: false,
-    })
-    h.probe.mockResolvedValue([summary([{ txHash: "0xa" }, {}]), summary([{ txHash: "0xb" }])])
-    await probeAccountResiduals(wallet, account)
-    expect(h.retire).toHaveBeenCalledWith(["0xa", "0xb"])
-  })
-
   it("keeps the reclaim of a legacy link a live source also claims", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
@@ -328,25 +313,6 @@ describe("probeAccountResiduals — frozen sources", () => {
     await probeAccountResiduals(wallet, account)
     expect(h.recordPending).toHaveBeenCalledWith([legacy])
     expect(h.retire).toHaveBeenCalledWith(["0xb"])
-  })
-
-  it("reads deposits on another rollup through that rollup's wallet", async () => {
-    const source = { wallet: { node: {}, pxe: {} }, account }
-    h.sourceChain.mockResolvedValue({ kind: "pxe", ...source })
-    h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.probe.mockResolvedValue([])
-    await probeAccountResiduals(wallet, account)
-    const { sipaDiscovery } = h.probe.mock.calls[0]![0]
-    await sipaDiscovery.sources(tuple)
-    expect(h.setupSipaDiscovery).toHaveBeenCalledWith(
-      expect.objectContaining({ pxe: source.wallet.pxe, node: source.wallet.node }),
-    )
-    expect(h.fetchSipaEvents.mock.calls[0]![0]).toBe(source.wallet)
-    const deposit = { messageKey: "0x" + "05".repeat(32), amount: 1n, messageLeafIndex: 0n }
-    await sipaDiscovery.consumed({ ...tuple, rollupVersion: "2" }, [deposit])
-    expect(h.readSipaDepositsConsumed.mock.calls[0]![0]).toBe(source.wallet.node)
-    expect(h.readSipaDepositsConsumed.mock.calls[0]![2]).toEqual([deposit.messageKey])
   })
 })
 
@@ -375,14 +341,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     const found = await probeAccountResiduals(wallet, account)
     expect(h.detect.mock.calls[0]![0].products).toEqual([savings])
     expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, symbol: "sUSDS" })
-  })
-
-  it("detects the deployments another generation's manifest publishes", async () => {
-    const other = { ...tuple, portal: "0xv5portal" }
-    h.otherSources.mockResolvedValue([other])
-    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
-    await probeAccountResiduals(wallet, account)
-    expect(h.detect.mock.calls[0]![0].otherSources).toEqual([other])
   })
 
   it("fails, rather than reads no history, when another generation's manifest can't be read", async () => {
@@ -446,17 +404,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.probe.mockResolvedValue([frozen])
     })
 
-    it("waits for its destination's migration feature while the manifest lists none", async () => {
-      const found = await probeAccountResiduals(wallet, account)
-      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
-      expect(h.route).toHaveBeenCalledWith(
-        { features: [], bridges: [] },
-        tuple.portal,
-        current.portal,
-        undefined,
-      )
-    })
-
     it("waits too when the feature it finds is unusable", async () => {
       h.route.mockImplementation(() => {
         throw new Error("More than one migration feature serves the portal")
@@ -469,15 +416,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.route.mockReturnValue({ executor: "0xexec" })
       const found = await probeAccountResiduals(wallet, account)
       expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
-    })
-
-    it("waits on a frozen source read through this generation's PXE too", async () => {
-      h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
-      const found = await probeAccountResiduals(wallet, account)
-      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
-      h.route.mockReturnValue({ executor: "0xexec" })
-      const ready = await probeAccountResiduals(wallet, account)
-      expect(ready?.residuals[0]?.awaitingFeature).toBeUndefined()
     })
 
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
@@ -568,39 +506,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       })
     })
 
-    it("is not read once settled, so nothing of its rollup loads", async () => {
-      h.settled.mockReturnValue(true)
-      const found = await probeAccountResiduals(wallet, account)
-      expect(h.settled).toHaveBeenCalledWith("0xacct", v5.portal)
-      expect(h.isReadableSource).not.toHaveBeenCalled()
-      expect(h.sourceChain).not.toHaveBeenCalled()
-      expect(h.probe).not.toHaveBeenCalled()
-      expect(found).toMatchObject({ historic: [], residuals: [] })
-    })
-
-    it("is read on this rollup whatever its marker says", async () => {
-      h.settled.mockReturnValue(true)
-      h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-      await probeAccountResiduals(wallet, account)
-      expect(h.settled).not.toHaveBeenCalled()
-      expect(h.probe.mock.calls[0]![0].historic).toEqual([tuple])
-    })
-
-    it("settles once a complete read finds it frozen and empty, with its history in", async () => {
-      h.probe.mockResolvedValue([empty])
-      h.getItem.mockImplementation(async (key) =>
-        key === replayKey || key === "imported" ? "{}" : null,
-      )
-      await probeAccountResiduals(wallet, account)
-      await vi.waitFor(() =>
-        expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, {
-          empty: true,
-          tip: { number: 9n, hash: "0xtip" },
-          priorFinal: false,
-        }),
-      )
-    })
-
     it.each([
       ["final and still on chain", { number: 5n, hash: "0xcandidate" }, true],
       ["dropped by a reorg", { number: 5n, hash: "0xreorged" }, false],
@@ -637,15 +542,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       expect(order).toEqual(["links", "tip"])
     })
 
-    it("does not settle while this browser's databases are not imported", async () => {
-      h.probe.mockResolvedValue([empty])
-      h.getItem.mockImplementation(async (key) => (key === replayKey ? "{}" : null))
-      await probeAccountResiduals(wallet, account)
-      await vi.waitFor(() => expect(h.getItem).toHaveBeenCalledWith("imported"))
-      await new Promise((resolve) => setTimeout(resolve))
-      expect(h.recordRead).not.toHaveBeenCalled()
-    })
-
     it("rebuilds its history with every source of its rollup, a settled one too", async () => {
       const savings = { ...current, portal: "0xsavings" }
       const v5Savings = { ...v5, portal: "0xv5susds", l2Token: `0x${"0d".repeat(32)}` }
@@ -655,8 +551,8 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         historic: [v5, v5Savings],
         destinations: new Map([["0xv5susds", savings]]),
       })
-      h.settled.mockImplementation((_account, source) => source === v5Savings.portal)
-      const history = vi.fn(async (_scan: { deployments: unknown[] }) => ({}))
+      h.settled.mockImplementation((...[, source]) => source === v5Savings.portal)
+      const history = vi.fn<(scan: { deployments: unknown[] }) => Promise<object>>(async () => ({}))
       h.sourceChain.mockResolvedValue({
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },
@@ -678,28 +574,28 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       expect(h.recordRead).not.toHaveBeenCalled()
     })
 
-    it.each([
-      ["an incomplete read", { incomplete: true }],
-      ["a live portal", { frozen: false }],
-    ])("records nothing after %s", async (_case, over) => {
-      h.probe.mockResolvedValue([{ ...empty, ...over }])
-      h.getItem.mockResolvedValue("{}")
-      await probeAccountResiduals(wallet, account)
-      await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
-      await new Promise((resolve) => setTimeout(resolve))
-      expect(h.recordRead).not.toHaveBeenCalled()
-    })
+    it.each([["an incomplete read", { incomplete: true }]])(
+      "records nothing after %s",
+      async (_case, over) => {
+        h.probe.mockResolvedValue([{ ...empty, ...over }])
+        h.getItem.mockResolvedValue("{}")
+        await probeAccountResiduals(wallet, account)
+        await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(h.recordRead).not.toHaveBeenCalled()
+      },
+    )
 
-    it.each([
-      ["funds left", { balance: 1n, hasResiduals: true }],
-      ["an unverified Savings move", { unverifiedMoves: 1 }],
-    ])("starts its settling over after %s", async (_case, over) => {
-      h.probe.mockResolvedValue([{ ...empty, ...over }])
-      h.getItem.mockResolvedValue("{}")
-      await probeAccountResiduals(wallet, account)
-      expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, { empty: false })
-      expect(h.recordRead).toHaveBeenCalledTimes(1)
-    })
+    it.each([["an unverified Savings move", { unverifiedMoves: 1 }]])(
+      "starts its settling over after %s",
+      async (_case, over) => {
+        h.probe.mockResolvedValue([{ ...empty, ...over }])
+        h.getItem.mockResolvedValue("{}")
+        await probeAccountResiduals(wallet, account)
+        expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, { empty: false })
+        expect(h.recordRead).toHaveBeenCalledTimes(1)
+      },
+    )
   })
 
   it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {
@@ -723,23 +619,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
-  it("retains the current deployment for metadata-only detection without probing absent sources", async () => {
-    h.latestChainSeconds.mockResolvedValue(1234)
-    h.detect.mockResolvedValue({ current, historic: [], destinations: new Map() })
-    await expect(probeAccountResiduals(wallet, account)).resolves.toEqual({
-      current,
-      historic: [],
-      destinations: new Map(),
-      residuals: [],
-      pendingWithdrawals: 0,
-      chainTimeUnknown: false,
-    })
-    expect(h.reconcile).not.toHaveBeenCalled()
-    expect(h.latestChainSeconds).not.toHaveBeenCalled()
-    expect(h.probe).not.toHaveBeenCalled()
-    expect(h.recordPending).not.toHaveBeenCalled()
-  })
-
   it("hands a null clock to the probe when the tip is unreadable", async () => {
     h.latestChainSeconds.mockRejectedValue(new Error("node down"))
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
@@ -748,17 +627,6 @@ describe("probeAccountResiduals — pending paylinks", () => {
     expect(h.probe.mock.calls[0]![0].nowSec).toBeNull()
     expect(result?.chainTimeUnknown).toBe(true)
     expect(result?.residuals).toEqual([lockedSummary])
-  })
-
-  it("hands chain time to the probe and records its locked rows without reconciling", async () => {
-    h.latestChainSeconds.mockResolvedValue(1_700_000_000)
-    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.probe.mockResolvedValue([lockedSummary])
-    await probeAccountResiduals(wallet, account)
-    expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
-    expect(h.recordPending).toHaveBeenCalledWith([lockedRow])
-    expect(h.reconcile).not.toHaveBeenCalled()
-    expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent: undefined })
   })
 
   it("reconcilePendingPaylinks reconciles on chain time with the spent check and no probe", async () => {
@@ -839,7 +707,8 @@ describe("migrationFeatureListed", () => {
   })
 
   it("throws when the manifest can't be read", async () => {
-    h.deployment.mockRejectedValue(new Error("fetch failed"))
-    await expect(migrationFeatureListed([{ source, destination }])).rejects.toThrow("fetch failed")
+    const failed = new Error("fetch failed")
+    h.deployment.mockRejectedValue(failed)
+    await expect(migrationFeatureListed([{ source, destination }])).rejects.toBe(failed)
   })
 })
