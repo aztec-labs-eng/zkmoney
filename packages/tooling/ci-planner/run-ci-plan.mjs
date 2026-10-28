@@ -49,10 +49,12 @@ function parseArgs(argv) {
   return options
 }
 
-function readPlan(options) {
+export function readPlan(options, env = process.env) {
   if (options.planPath) return JSON.parse(readFileSync(resolve(options.planPath), "utf8"))
-  if (process.env.CI_PLAN_JSON) return JSON.parse(process.env.CI_PLAN_JSON)
-  throw new Error("provide --plan <path> or CI_PLAN_JSON")
+  if (env.CI_PLAN_TASKS) {
+    return { version: Number(env.CI_PLAN_VERSION), tasks: JSON.parse(env.CI_PLAN_TASKS) }
+  }
+  throw new Error("provide --plan <path> or CI_PLAN_VERSION and CI_PLAN_TASKS")
 }
 
 function main() {

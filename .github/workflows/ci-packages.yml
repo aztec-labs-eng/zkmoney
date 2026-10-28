@@ -98,8 +98,10 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       - name: Execute package plan
+        # Not the whole plan: its file lists can pass Linux's 128 KB limit on one env string.
         env:
-          CI_PLAN_JSON: ${{ inputs.plan }}
+          CI_PLAN_VERSION: ${{ fromJSON(inputs.plan).version }}
+          CI_PLAN_TASKS: ${{ toJSON(fromJSON(inputs.plan).tasks) }}
         run: pnpm ci:run-plan
 
   repo-checks:
