@@ -23,10 +23,12 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/paylink/PaylinkService.js"
+import {
+  PaylinkService,
+  type PaylinkSponsorContext,
+} from "../../../src/services/paylink/PaylinkService.js"
 import { TokenService } from "../../../src/services/token/TokenService.js"
 import { ContractService } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"

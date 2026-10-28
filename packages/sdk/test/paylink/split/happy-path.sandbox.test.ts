@@ -42,7 +42,6 @@ import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   derivePotSigningPubkey,
@@ -72,7 +71,6 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
   let teeSigner: TeeSigner
-  let receiverSponsoredFee: SponsoredFeePaymentMethod
   // Pot-signing keys are per account, derived from a master secret; the roster commits pubkeys.
   const senderMaster = Fr.random()
   const receiverMaster = Fr.random()
@@ -182,7 +180,6 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
-    receiverSponsoredFee = receiverSetup.sponsoredFeePaymentMethod
     receiverAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(

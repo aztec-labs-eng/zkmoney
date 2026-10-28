@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { Buffer } from "buffer"
-import { derivePotSigningPubkey, signGroupExpenseVoid } from "../../src/services/paylink/pot/potSigning.js"
+import {
+  derivePotSigningPubkey,
+  signGroupExpenseVoid,
+} from "../../src/services/paylink/pot/potSigning.js"
 import { AztecPaymentRequestCodec } from "../../src/xmtp/AztecPaymentRequestCodec.js"
 import {
   buildGroupMessage,

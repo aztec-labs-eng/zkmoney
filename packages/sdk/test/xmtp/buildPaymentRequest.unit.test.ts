@@ -144,7 +144,8 @@ describe("buildPotSignature", () => {
   }
 
   it("carries an out leg with its build, the slot sum and a group settle binding", () => {
-    const { recipientCommitment: _, ...escrowArgs } = ticket.escrowArgs
+    const { recipientCommitment, ...escrowArgs } = ticket.escrowArgs
+    void recipientCommitment
     const pay = {
       ...proposal,
       legs: [],
@@ -242,7 +243,8 @@ describe("buildPotSignature", () => {
   })
 
   it("no longer decodes the payout-list shape", () => {
-    const { proposal: _, ...rest } = buildPotSignature(args) as Record<string, unknown>
+    const { proposal, ...rest } = buildPotSignature(args) as Record<string, unknown>
+    void proposal
     expect(
       AztecPaymentRequestContentSchema.safeParse({ ...rest, amountsAtomic: ["1", "2"] }).success,
     ).toBe(false)

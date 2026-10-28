@@ -945,15 +945,15 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const savingsItems = moves
     .filter((move) => !move.pot)
     .map(
-    (move): SavingsItem => ({
-      id: move.withdrawalLocalId,
-      ts: move.startTime,
-      direction: move.direction,
-      pending: !isSavingsMoveSettled(move, burns.get(move.withdrawalLocalId)),
-      move,
-      burn: burns.get(move.withdrawalLocalId),
-    }),
-  )
+      (move): SavingsItem => ({
+        id: move.withdrawalLocalId,
+        ts: move.startTime,
+        direction: move.direction,
+        pending: !isSavingsMoveSettled(move, burns.get(move.withdrawalLocalId)),
+        move,
+        burn: burns.get(move.withdrawalLocalId),
+      }),
+    )
   return {
     items,
     bridge,
