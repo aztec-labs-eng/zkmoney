@@ -187,7 +187,7 @@ export class PendingPaylinkMigrationService {
   ): Promise<void> {
     const { store, notifications, checkSpent } = this.deps
     const id = paylinkReclaimableNotificationId(row.txHash)
-    if (notifications.has(id)) return
+    if (await notifications.has(id)) return
     // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
     if (!checkSpent) return
     let spent: boolean | undefined

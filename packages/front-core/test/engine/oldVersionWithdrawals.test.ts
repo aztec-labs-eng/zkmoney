@@ -1,7 +1,8 @@
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
-import { createMemoryKv } from "../../src/engine/kv"
 import {
   oldVersionWithdrawalTask,
   REFUND_CHECK_TIMEOUT_MS,
@@ -46,7 +47,7 @@ describe("oldVersionWithdrawals task", () => {
     const settle = opts.settle ?? (async (id: string) => void checked.push(id))
     const task = oldVersionWithdrawalTask({ records: records.readonly, settle })
     const runtime = startRuntime([task], {
-      kv: createMemoryKv(),
+      db: openDatabase(memoryBackend()),
       whenReady: () => opts.stage ?? Promise.resolve(),
       visible: visible.readonly,
     })

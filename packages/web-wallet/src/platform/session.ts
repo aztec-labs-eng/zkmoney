@@ -7,7 +7,6 @@
  */
 import {
   ContactStorage,
-  NOTIFICATION_WINDOW_MS,
   WalletError,
   createActivity,
   createNotifications,
@@ -16,21 +15,18 @@ import {
   getActiveNetworkId,
   memoryStore,
   openDatabase,
-  prefixedKv,
-  timeKey,
   useStore,
   watchNotifications,
   watchPayerApprovals,
   type Activity,
   type Database,
-  type KvStore,
   type Notifications,
   type ReadonlyStore,
   type SipaProcessingObserver,
 } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
-import { bell, notificationSources } from "../features/notifications/notifications"
+import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -44,7 +40,7 @@ import { getActiveStorageId } from "./storage/activeStorage"
 import { contactsWriteLock } from "./storage/contactsLock"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { opfsBackend, walletStorage } from "./storage/walletStorage"
+import { opfsBackend } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
 
 /** The page's one `Database` over the wallet database: its writes run one at a time. */
@@ -63,30 +59,25 @@ export const activeAccount = (): Account => accountOf(getActiveStorageId())
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
-  kv: KvStore,
+  db: Database,
   activity: Activity,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
 ) {
   const reads = activityReads(activity)
   const requests = createRequests({
-    kv,
+    db,
     payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
       rows: rows.records,
       deposits: sipa.records,
+      loaded: rows.loaded && sipa.hydrated,
+      failed: rows.failed,
     })),
     legacyUnlisted,
   })
   const identity = walletIdentity()
   const base = feedBase(requests, observer)
-  // Receives and claims since the bell's oldest unread one; escrowed links, for their notices.
-  const since = timeKey(bellSince(notifications))
-  const bellRows = mergedRows([
-    activity.query("time", { after: since }),
-    activity.query("claimed", { after: since }),
-    reads.open,
-  ])
-  const sources = notificationSources(base, bellRows, identity)
+  const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -103,34 +94,16 @@ function views(
   }
 }
 
-/** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
-const ROW_ENTRIES = ["transfer:receive:", "paylink:claimed:"]
-
-/**
- * How far back the bell reads rows: its window, or that of the oldest unread receive or claim,
- * which settled within the window of when it first showed.
- */
-function bellSince(notifications: Notifications, now = Date.now()): number {
-  let since = now
-  for (const row of notifications.state.get().values()) {
-    const fromRow = ROW_ENTRIES.some((prefix) => row.id.startsWith(prefix))
-    if (!fromRow || row.readAt !== undefined || row.dismissedAt !== undefined) continue
-    since = Math.min(since, row.firstSeenAt)
-  }
-  return since - NOTIFICATION_WINDOW_MS
-}
-
-function build(account: Account, storage: KvStore, database: Database) {
+function build(account: Account, database: Database) {
   const ended = new AbortController()
-  const kv = prefixedKv(storage, account.prefix, ended.signal)
   const db = database.scoped(account.prefix, ended.signal)
   const activity = createActivity({ db, networkId: getActiveNetworkId })
-  const notifications = createNotifications(kv)
+  const notifications = createNotifications(db)
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(kv, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
+    built = views(db, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (account.id) {
       const contacts = ContactStorage.get(webStorage, contactsWriteLock)
@@ -148,8 +121,6 @@ function build(account: Account, storage: KvStore, database: Database) {
   if (account.id) open()
   return {
     account,
-    /** The account's namespace, for the stores still on `KvStore`. */
-    kv,
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
     activity,
@@ -214,19 +185,15 @@ export function servesAnotherAccount(): boolean {
  * the open session; an open account's session stays until it closes. Another account's never opens
  * on this page: its sign-in reloads first, and reaching here instead is a bug.
  */
-export function openSession(
-  account: Account,
-  storage: KvStore = walletStorage,
-  database: Database = walletDatabase,
-): Session {
+export function openSession(account: Account, database: Database = walletDatabase): Session {
   const open = current.get()
   if (account.id !== null && (pageAccount ??= account.id) !== account.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? openSession(accountOf(null), storage, database)
+    return open ?? openSession(accountOf(null), database)
   }
   if (open && (open.account.id === account.id || open.account.id !== null)) return open
   open?.close()
-  const session = build(account, storage, database)
+  const session = build(account, database)
   current.set(session)
   return session
 }

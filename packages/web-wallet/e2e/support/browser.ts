@@ -315,8 +315,8 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
  */
 type WalletStorageHook = {
   ready: Promise<void>
-  keys(): string[]
-  read(key: string): string | null
+  keys(): Promise<string[]>
+  read(key: string): Promise<string | null>
   write(key: string, value: string): Promise<void>
   remove(key: string): Promise<void>
   flush(): Promise<void>
@@ -355,8 +355,8 @@ export async function walletEntries(page: Page, prefix = ""): Promise<Record<str
       if (!store) throw new Error(noHook)
       await store.ready
       const entries: Record<string, string> = {}
-      for (const key of store.keys()) {
-        const value = key.startsWith(prefix) ? store.read(key) : null
+      for (const key of await store.keys()) {
+        const value = key.startsWith(prefix) ? await store.read(key) : null
         if (value !== null) entries[key] = value
       }
       return entries
@@ -383,7 +383,7 @@ export async function readWalletKey(page: Page, key: string): Promise<string | n
       const store = window.__zkmWalletStorage
       if (!store) throw new Error(noHook)
       await store.ready
-      return store.read(key)
+      return await store.read(key)
     },
     { key, noHook: NO_HOOK },
   )
@@ -416,8 +416,8 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
         const store = window.__zkmWalletStorage
         if (!store) throw new Error(noHook)
         await store.ready
-        const id = store.read("webwallet.storageId")
-        const raw = id && store.read(`obsidion.${id}.${key}`)
+        const id = await store.read("webwallet.storageId")
+        const raw = id && (await store.read(`obsidion.${id}.${key}`))
         return raw ? (JSON.parse(raw) as unknown) : null
       },
       { key, noHook: NO_HOOK },
@@ -466,13 +466,11 @@ export async function readActivityRows<T>(page: Page): Promise<T[]> {
         const store = window.__zkmWalletStorage
         if (!store) throw new Error(noHook)
         await store.ready
-        const id = store.read("webwallet.storageId")
+        const id = await store.read("webwallet.storageId")
         if (!id) return []
         const prefix = `obsidion.${id}.acct/activity/`
-        return store
-          .keys()
-          .filter((key) => key.startsWith(prefix))
-          .map((key) => JSON.parse(store.read(key) ?? "null") as unknown)
+        const keys = (await store.keys()).filter((key) => key.startsWith(prefix))
+        return Promise.all(keys.map(async (key) => JSON.parse((await store.read(key)) ?? "null")))
       },
       { noHook: NO_HOOK },
     )

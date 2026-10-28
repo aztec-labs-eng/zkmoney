@@ -44,7 +44,6 @@ Stop, and report back without implementing, when any of these applies:
 - No synchronous reads, no pending or optimistic copy, no `latest()`, no write counters. Selectors stay pure, and no effect fetches.
 - A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty. Stores never retry; flows and the runtime's backoff do.
 - A platform implements only `DatabaseBackend` and passes the shared contract suite (`test/engine/backendContract.ts`).
-- `KvStore` and what runs over it (`kvPersistentStore`, `prefixedKv`, `kv.batch`, `latest(id)`) are being replaced. New code never uses them.
 - No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage.
 - Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), its store migrates to empty and the scan refills it. Carry data forward only when the chain cannot give it back, and say in the report why a rebuild was not enough.
 - Legacy keys are read once by the migration, through the `Database`, and kept for one release; they are never written again.

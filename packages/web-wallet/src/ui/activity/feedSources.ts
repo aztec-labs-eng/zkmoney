@@ -114,6 +114,7 @@ export function feedBase(
   return derived(
     [
       requests.view,
+      requests.loaded,
       depositRecords(),
       withdrawalRecords(),
       upgradesStore(),
@@ -126,6 +127,7 @@ export function feedBase(
     ] as const,
     (
       requests,
+      requestsLoaded,
       deposits,
       withdrawals,
       upgrades,
@@ -137,6 +139,7 @@ export function feedBase(
       now,
     ) => ({
       requests,
+      requestsLoaded,
       deposits,
       withdrawals,
       upgrades: upgrades.value,

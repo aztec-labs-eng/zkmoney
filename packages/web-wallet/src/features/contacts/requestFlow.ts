@@ -78,7 +78,7 @@ export async function announceOutgoingRequest(
 }
 
 export interface DeclineDeps {
-  store: Pick<Requests, "latest" | "decline">
+  store: Pick<Requests, "get" | "decline">
   /** Null when no leader XMTP client exists — the local flip still applies. */
   broadcaster: Pick<RequestBroadcaster, "signalDeclined"> | null
   resolveXmtpAddress(tag: string): Promise<string | null>
@@ -90,7 +90,7 @@ export interface DeclineDeps {
  * whether the local flip applied.
  */
 export async function declineIncomingRequest(id: string, deps: DeclineDeps): Promise<boolean> {
-  const target = deps.store.latest(id)
+  const target = await deps.store.get(id)
   const { applied } = await deps.store.decline(id)
   if (!applied) return false
   if (!deps.broadcaster || !target?.contactTag) return true

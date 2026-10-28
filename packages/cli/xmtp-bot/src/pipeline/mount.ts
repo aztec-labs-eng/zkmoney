@@ -29,7 +29,7 @@ import {
 } from "@obsidion/front-core/dist/engine/requests.js"
 import { derived, type ReadonlyStore } from "@obsidion/front-core/dist/engine/store.js"
 import type { RecordSet } from "@obsidion/front-core/dist/engine/persistentStore.js"
-import type { KvStore } from "@obsidion/front-core/dist/engine/kv.js"
+import type { Database } from "@obsidion/front-core/dist/engine/database.js"
 import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
 import {
@@ -103,13 +103,13 @@ function tagForwardResolver(
 
 /** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
 export function botRequests(
-  kv: KvStore,
+  db: Database,
   activity: Activity,
 ): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
   const paying = activity.query("request", {})
   const requests = createRequests({
-    kv,
-    payments: derived([paying], (rows) => ({ rows: rows.records, deposits: [] })),
+    db,
+    payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
   })
   return { requests, paying }
 }
@@ -120,10 +120,10 @@ export function watchRequestStatus(
   onStatus: NonNullable<PipelineHooks["onRequestStatus"]>,
 ): () => void {
   const statusOf = () => new Map(requests.view.get().map((r) => [r.id, r.status]))
-  /** Unset until the payments are read: what they show then is no change. */
+  /** Unset until the requests and their payments are read: what they show then is no change. */
   let seen: Map<string, string> | undefined
   const check = () => {
-    if (!paying.get().loaded) return
+    if (!paying.get().loaded || !requests.loaded.get()) return
     if (seen) {
       for (const request of requests.view.get()) {
         const { id, status } = request
@@ -134,7 +134,11 @@ export function watchRequestStatus(
     }
     seen = statusOf()
   }
-  const offs = [requests.view.subscribe(check), paying.subscribe(check)]
+  const offs = [
+    requests.view.subscribe(check),
+    requests.loaded.subscribe(check),
+    paying.subscribe(check),
+  ]
   check()
   return () => offs.forEach((off) => off())
 }
@@ -155,7 +159,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const contacts = ContactStorage.get(storage)
   const transactions = createActivity({ db: storage.db, networkId: getActiveNetworkId })
-  const bot = botRequests(storage.kv, transactions)
+  const bot = botRequests(storage.db, transactions)
   const { requests } = bot
   watchPayerApprovals({
     requests,

@@ -1358,8 +1358,11 @@ export function MigrationDetectionMount() {
   const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
   useEffect(() => {
     if (!needsYou) {
-      if (movedOn && notifications.has(RUN_NOTIFICATION_ID))
-        void bestEffort("unknown", notifications.retract(RUN_NOTIFICATION_ID))
+      const retract = async () => {
+        if (await notifications.has(RUN_NOTIFICATION_ID))
+          await notifications.retract(RUN_NOTIFICATION_ID)
+      }
+      if (movedOn) void bestEffort("unknown", retract())
       return
     }
     const stop =

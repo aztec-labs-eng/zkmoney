@@ -1,7 +1,8 @@
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WalletBalanceRead } from "@obsidion/sdk"
-import { createMemoryKv } from "../../src/engine/kv"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 import {
@@ -61,7 +62,7 @@ describe("transferScan task", () => {
       return { tokenAddress: "0xshares", ...reader(shares) }
     }
     runtime = startRuntime([scan.task, createSavingsLookup({ lookup, scan, refreshBalance })], {
-      kv: createMemoryKv(),
+      db: openDatabase(memoryBackend()),
       whenReady: async () => {},
       visible: visible.readonly,
     })

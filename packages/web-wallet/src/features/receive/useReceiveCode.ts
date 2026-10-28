@@ -175,8 +175,8 @@ export function useReceiveCode(enabled: boolean) {
       },
       cancel: (requestId) => requests.cancel(requestId),
       paid: async (code) => {
-        if (requests.view.get().find((r) => r.id === code.requestId)?.status === "fulfilled")
-          return true
+        const saved = (await requests.all()).find((r) => r.id === code.requestId)
+        if (saved?.status === "fulfilled") return true
         if (!code.address) return false
         const store = SIPADepositStore.get(webStorage)
         await store.load()

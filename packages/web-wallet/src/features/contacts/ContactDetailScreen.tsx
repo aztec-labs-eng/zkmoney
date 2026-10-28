@@ -357,8 +357,9 @@ function ContactDetail() {
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    const row = session.requests.view.get().find((r) => r.id === m.id)
-    if (!row) return
+    // Read once loaded: a request paid since may still show as pending.
+    const row = (await session.requests.all()).find((r) => r.id === m.id)
+    if (row?.status !== "pending") return
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
         state: {

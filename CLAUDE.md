@@ -252,7 +252,7 @@ Depends on sdk for on-chain types and a few utility entry points; never originat
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
-runtime `startRuntime`; the sync `KvStore` and `kvPersistentStore` are being replaced), the domain stores built on them (`balances`,
+runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`), and the pure

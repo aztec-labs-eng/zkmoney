@@ -1,4 +1,3 @@
-import type { KvStore } from "./kv"
 import type { NotificationEvent, NotificationState, UpgradeStop } from "./notifications"
 
 /** The legacy bell: one JSON object of entries keyed by id, English text included. */
@@ -27,9 +26,8 @@ const STOPS: Record<string, UpgradeStop> = {
   "Your upgrade is paused. Open it to continue.": "paused",
 }
 
-function entries(kv: KvStore): LegacyEntry[] {
-  const raw = kv.getItem(APP_NOTIFICATION_STORAGE_KEY)
-  if (raw === null) return []
+function entries(raw: string | undefined): LegacyEntry[] {
+  if (raw === undefined) return []
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object") return []
@@ -41,8 +39,8 @@ function entries(kv: KvStore): LegacyEntry[] {
   }
 }
 
-export function legacyNotificationState(kv: KvStore): [string, NotificationState][] {
-  return entries(kv).map((e) => {
+export function legacyNotificationState(raw: string | undefined): [string, NotificationState][] {
+  return entries(raw).map((e) => {
     const readAt = e.read || e.dismissedAt !== undefined ? e.readAt ?? e.timestampMs : undefined
     const row: NotificationState = { id: e.id, firstSeenAt: e.timestampMs }
     if (readAt !== undefined) row.readAt = readAt
@@ -52,8 +50,8 @@ export function legacyNotificationState(kv: KvStore): [string, NotificationState
 }
 
 /** The entries whose facts no record holds. One whose data cannot be rebuilt keeps its state only. */
-export function legacyNotificationEvents(kv: KvStore): [string, NotificationEvent][] {
-  return entries(kv).flatMap((e): [string, NotificationEvent][] => {
+export function legacyNotificationEvents(raw: string | undefined): [string, NotificationEvent][] {
+  return entries(raw).flatMap((e): [string, NotificationEvent][] => {
     const event = eventOf(e)
     return event ? [[e.id, event]] : []
   })

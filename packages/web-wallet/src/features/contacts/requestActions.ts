@@ -19,7 +19,7 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 
 export async function declineRequestById(id: string): Promise<boolean> {
   const { requests } = session()
-  const row = requests.view.get().find((r) => r.id === id)
+  const row = await requests.get(id)
   const declined = await declineIncomingRequest(id, {
     store: requests,
     broadcaster: getRequestBroadcaster(),
@@ -52,7 +52,7 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
     await store.markReminded(id, Date.now())
     return true
   }
-  const target = store.latest(id)
+  const target = await store.get(id)
   const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle
   if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
