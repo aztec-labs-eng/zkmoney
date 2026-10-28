@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { beforeAll, describe, expect, it } from "vitest"
-import { createReportDatabase, generator, provisionerSql, psql, readerUrl } from "./provisioner.js"
+import { createReportDatabase, generator, provisionerSql, psql, readerUrl } from "../support/provisioner.js"
 
 const contractSettings: Record<string, string> = JSON.parse(
   readFileSync(

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Pool } from "../src/db/pool.js"
-import { PosthogForwarder } from "../src/posthog/forwarder.js"
+import type { Pool } from "../../src/db/pool.js"
+import { PosthogForwarder } from "../../src/posthog/forwarder.js"
 import {
   PASSKEY_ROWS,
   forwardPasskeyEvents,
   type PasskeyForwardOptions,
   type RandomInt,
-} from "../src/posthog/passkeyForward.js"
-import { ONBOARDING_EVENT_PROPS, utcHour } from "../src/routes/events.js"
+} from "../../src/posthog/passkeyForward.js"
+import { ONBOARDING_EVENT_PROPS, utcHour } from "../../src/routes/events.js"
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const props = { ceremony: "create", outcome: "succeeded", provider: "icloud_keychain" }
@@ -236,7 +236,7 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../src/db/migrations/018_in_app_card_forward_index.sql", import.meta.url),
+        new URL("../../src/db/migrations/018_in_app_card_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)

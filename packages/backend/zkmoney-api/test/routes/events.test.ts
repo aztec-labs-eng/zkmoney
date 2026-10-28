@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { EventSchema } from "../src/routes/events.js"
+import { EventSchema } from "../../src/routes/events.js"
 
 describe("EventSchema", () => {
   it("accepts a full event body", () => {

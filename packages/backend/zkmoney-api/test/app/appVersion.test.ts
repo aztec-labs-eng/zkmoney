@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { projectPasskeyCeremony } from "../src/routes/events.js"
+import { projectPasskeyCeremony } from "../../src/routes/events.js"
 
 const sha = "0123456789abcdef0123456789abcdef01234567"
 const valid = ["dev", sha, "0.0.1", "1.2.3", "1234.5678.9012", "1.4.0-alpha.1", "1.4.0-rc.2"]

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { parseSeedArgs, posthogDestination, seedDestination } from "../src/posthog/environment.js"
-import { PosthogForwarder, resolvePosthogConfig } from "../src/posthog/forwarder.js"
+import { parseSeedArgs, posthogDestination, seedDestination } from "../../src/posthog/environment.js"
+import { PosthogForwarder, resolvePosthogConfig } from "../../src/posthog/forwarder.js"
 
 const keys = {
   POSTHOG_STAGING_API_KEY: "staging",

@@ -10,7 +10,7 @@ import {
   purgeErrorReports,
 } from "../../src/maintenance/errorReports.js"
 import { runMaintenance } from "../../src/maintenance/errorReportsCli.js"
-import { createReportDatabase, testDatabaseUrl } from "./provisioner.js"
+import { createReportDatabase, testDatabaseUrl } from "../support/provisioner.js"
 
 // A database of its own: these tests delete, classify and remove the policy row.
 const database = "report_maintenance"

@@ -8,8 +8,8 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REPORT_ENV_KEYS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { ReportEnvSchema } from "../src/routes/errorReports.js"
+} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+import { ReportEnvSchema } from "../../src/routes/errorReports.js"
 
 const FAMILIES = {
   device_class: PASSKEY_DEVICE_CLASSES,

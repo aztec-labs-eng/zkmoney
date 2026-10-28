@@ -7,8 +7,8 @@ import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
 import {
   CLOUD_CONSOLE_READ_CONTRACT_VERSION,
   ERROR_REPORT_RETENTION_DAYS,
-} from "../src/errorReportPolicy.js"
-import { createPool } from "../src/db/pool.js"
+} from "../../src/errorReportPolicy.js"
+import { createPool } from "../../src/db/pool.js"
 import {
   MaintenanceUsageError,
   PURGE_AFTER_DAYS,
@@ -17,15 +17,15 @@ import {
   purgeErrorReports,
   validateClassificationEvidence,
   validateClassificationScope,
-} from "../src/maintenance/errorReports.js"
+} from "../../src/maintenance/errorReports.js"
 import {
   maintenanceFailureMessage,
   parseMaintenanceArgs,
   runMaintenance,
-} from "../src/maintenance/errorReportsCli.js"
+} from "../../src/maintenance/errorReportsCli.js"
 
 vi.mock("@obsidion/service-runtime/secrets", () => ({ loadSecretsIntoEnv: vi.fn() }))
-vi.mock("../src/db/pool.js", () => ({ createPool: vi.fn() }))
+vi.mock("../../src/db/pool.js", () => ({ createPool: vi.fn() }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -65,7 +65,7 @@ const evidence = {
 
 describe("provider retention policy", () => {
   const contract = JSON.parse(
-    readFileSync(new URL("../src/db/cloud-console-read-contract.v1.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url), "utf8"),
   )
 
   it("purges only rows the read contract has already stopped showing", () => {

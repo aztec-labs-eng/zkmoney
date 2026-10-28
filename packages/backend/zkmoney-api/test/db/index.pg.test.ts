@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { expect, it } from "vitest"
-import { migrationsSql, psql, testDatabaseUrl } from "./provisioner.js"
+import { migrationsSql, psql, testDatabaseUrl } from "../support/provisioner.js"
 
 const migrations = new URL("../../src/db/migrations/", import.meta.url)
 const indexSql = readFileSync(new URL("011a_cloud_console_index.sql", migrations), "utf8")

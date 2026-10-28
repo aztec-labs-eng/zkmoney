@@ -1,17 +1,17 @@
 import { createHmac } from "node:crypto"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Pool } from "../src/db/pool.js"
+import type { Pool } from "../../src/db/pool.js"
 import type {
   PosthogEvent,
   PosthogForwarder,
   PosthogSendOptions,
-} from "../src/posthog/forwarder.js"
+} from "../../src/posthog/forwarder.js"
 import {
   forwardPaylinkEvents,
   paylinkEventUuid,
   resolvePosthogPaylinkPepper,
-} from "../src/posthog/paylinkForward.js"
+} from "../../src/posthog/paylinkForward.js"
 
 const PEPPER = "p".repeat(64)
 

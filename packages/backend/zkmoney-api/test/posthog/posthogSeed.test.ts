@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
   ONBOARDING_EVENT_PROPS,
   WALLET_USAGE_EVENTS,
-} from "../src/routes/events.js"
-import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
-import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
+} from "../../src/routes/events.js"
+import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../../src/routes/paylinkEvents.js"
+import { isSubset, planReset, runSeed, type SeedTarget } from "../../src/posthog/seed.js"
 import {
   CAMPAIGN_EVENT_PROPS,
   CAMPAIGN_VALUES,
@@ -25,7 +25,7 @@ import {
   SEED_TAG,
   trends,
   WALLET_VALUES,
-} from "../src/posthog/seedSpec.js"
+} from "../../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
 

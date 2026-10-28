@@ -4,9 +4,9 @@ import type { Server } from "node:http"
 import { createHmac } from "node:crypto"
 import express from "express"
 
-import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
-import { resolveAnalyticsPepper, resolvePepperVersion } from "../src/analyticsPepper.js"
-import type { Pool } from "../src/db/pool.js"
+import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
+import { resolveAnalyticsPepper, resolvePepperVersion } from "../../src/analyticsPepper.js"
+import type { Pool } from "../../src/db/pool.js"
 
 // 32+ chars: the boot gate rejects a low-entropy pepper, so the fixture must be realistic.
 const PEPPER = "test-pepper-0123456789abcdef0123456789"

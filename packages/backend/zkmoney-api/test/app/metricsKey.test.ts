@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { requireMetricsKey, resolveMetricsKey } from "../src/metricsKey.js"
+import { requireMetricsKey, resolveMetricsKey } from "../../src/metricsKey.js"
 
 const KEY = "k".repeat(64)
 

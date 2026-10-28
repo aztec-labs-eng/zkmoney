@@ -15,7 +15,7 @@ import {
   runProvisioner,
   scriptPath,
   testDatabaseUrl,
-} from "./provisioner.js"
+} from "../support/provisioner.js"
 
 const superuserOnly = [
   "log_statement",

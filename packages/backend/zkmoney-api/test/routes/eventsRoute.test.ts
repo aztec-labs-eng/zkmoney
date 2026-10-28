@@ -10,9 +10,9 @@ import {
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
   createEventsRouter,
-} from "../src/routes/events.js"
-import type { Pool } from "../src/db/pool.js"
-import { PosthogForwarder } from "../src/posthog/forwarder.js"
+} from "../../src/routes/events.js"
+import type { Pool } from "../../src/db/pool.js"
+import { PosthogForwarder } from "../../src/posthog/forwarder.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
@@ -98,7 +98,7 @@ describe("POST /events", () => {
       "/events",
       createEventsRouter(pool, {
         capture,
-      } as unknown as import("../src/posthog/forwarder.js").PosthogForwarder),
+      } as unknown as import("../../src/posthog/forwarder.js").PosthogForwarder),
     )
     const server2 = await new Promise<Server>((resolve) => {
       const s = app2.listen(0, () => resolve(s))

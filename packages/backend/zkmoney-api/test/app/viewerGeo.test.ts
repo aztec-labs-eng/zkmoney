@@ -3,9 +3,9 @@ import type { AddressInfo } from "node:net"
 import express from "express"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Pool } from "../src/db/pool.js"
-import { PosthogForwarder, resolvePosthogConfig } from "../src/posthog/forwarder.js"
-import { createErrorReportsRouter } from "../src/routes/errorReports.js"
+import type { Pool } from "../../src/db/pool.js"
+import { PosthogForwarder, resolvePosthogConfig } from "../../src/posthog/forwarder.js"
+import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -17,8 +17,8 @@ import {
   isConsentedWalletEvent,
   projectPasskeyProps,
   viewerGeo,
-} from "../src/routes/events.js"
-import { paylinkEventsServer } from "./support/paylinkEventsServer.js"
+} from "../../src/routes/events.js"
+import { paylinkEventsServer } from "../support/paylinkEventsServer.js"
 
 const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 const sha = "0123456789abcdef0123456789abcdef01234567"

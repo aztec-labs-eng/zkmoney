@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { createReportDatabase, psql, readerUrl, testDatabaseUrl } from "./provisioner.js"
+import { createReportDatabase, psql, readerUrl, testDatabaseUrl } from "../support/provisioner.js"
 
 interface ReadContract {
   view: {

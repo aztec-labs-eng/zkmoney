@@ -8,14 +8,14 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_MAJOR_PROPS,
   forwardedEnvelope,
   projectPasskeyCeremony,
-} from "../src/routes/events.js"
+} from "../../src/routes/events.js"
 
 // Wallet rows: the only platform that keeps every prop, flow included.
 const payloadOf = (props: Record<string, unknown>) =>

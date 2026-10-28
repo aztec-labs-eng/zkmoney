@@ -3,8 +3,8 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createFeedbackRouter } from "../src/routes/feedback.js"
-import type { Mailer } from "../src/mailgun.js"
+import { createFeedbackRouter } from "../../src/routes/feedback.js"
+import type { Mailer } from "../../src/mailgun.js"
 
 // Route-level coverage without Mailgun: a stub mailer captures the outgoing email.
 const send = vi.fn(async (_subject: string, _text: string) => true)

@@ -4,7 +4,7 @@ import {
   PosthogForwarder,
   resolvePosthogConfig,
   type PosthogConfig,
-} from "../src/posthog/forwarder.js"
+} from "../../src/posthog/forwarder.js"
 
 const config: PosthogConfig = {
   environment: "staging",

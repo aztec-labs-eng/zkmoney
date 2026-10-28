@@ -3,8 +3,8 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createErrorReportsRouter } from "../src/routes/errorReports.js"
-import type { Pool } from "../src/db/pool.js"
+import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
+import type { Pool } from "../../src/db/pool.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))

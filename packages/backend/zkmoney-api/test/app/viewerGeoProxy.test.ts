@@ -11,15 +11,15 @@ import vm from "node:vm"
 import express from "express"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { requireMetricsKey } from "../src/metricsKey.js"
-import type { Pool } from "../src/db/pool.js"
-import { PosthogForwarder } from "../src/posthog/forwarder.js"
-import { createErrorReportsRouter } from "../src/routes/errorReports.js"
-import { createEventsRouter, VIEWER_GEO_HEADER } from "../src/routes/events.js"
-import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
+import { requireMetricsKey } from "../../src/metricsKey.js"
+import type { Pool } from "../../src/db/pool.js"
+import { PosthogForwarder } from "../../src/posthog/forwarder.js"
+import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
+import { createEventsRouter, VIEWER_GEO_HEADER } from "../../src/routes/events.js"
+import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
 
 const proxySource = readFileSync(
-  new URL("../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs", import.meta.url),
+  new URL("../../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs", import.meta.url),
   "utf8",
 )
 const INGEST_KEY = "i".repeat(64)
