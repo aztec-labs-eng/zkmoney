@@ -20,9 +20,12 @@ const h = vi.hoisted(() => ({
   hook: vi.fn(),
   sheet: vi.fn(),
   ens: {} as { name?: string; state?: string; address?: string },
+  etherfi: "rejected",
 }))
 
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }) }))
+vi.mock("../../../src/config/env", () => ({
+  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }),
+}))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -41,6 +44,10 @@ vi.mock("../../../src/features/withdraw/freshAddressCheck", async (importOrigina
   useFreshAddressVerdict: (address: unknown, waitMs: unknown) => (
     h.hook(address, waitMs), address ? h.verdict : { kind: "idle" }
   ),
+}))
+vi.mock("../../../src/features/withdraw/etherfiCheck", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/withdraw/etherfiCheck")>()),
+  useEtherfiAddressVerdict: (address: unknown) => ({ kind: address ? h.etherfi : "idle" }),
 }))
 vi.mock("../../../src/features/withdraw/WithdrawFreshScreen", () => ({
   VerdictCard: ({ kind }: { kind: string }) => <output data-verdict={kind} />,
@@ -132,6 +139,7 @@ describe("WithdrawScreen", () => {
       cleared: true,
       freshOffered: true,
       ens: {},
+      etherfi: "rejected",
     })
     Object.assign(h.l1, { account: null, walletName: null })
     vi.clearAllMocks()
@@ -304,6 +312,32 @@ describe("WithdrawScreen", () => {
     })
     await act(async () => sheet().onDone())
     expect(location()).toBe("/")
+  })
+
+  it.each(["confirmed", "account"])(
+    "narrows a pasted address ether.fi knows (%s) to USDC and USDT",
+    async (kind) => {
+      Object.assign(h, { verdict: { kind: "fresh" }, etherfi: "checking" })
+      await render()
+      await type(field(), TYPED)
+      await click(row())
+      expect(left()).toBe(false)
+      h.etherfi = kind
+      await render()
+      expect(sheet()).toMatchObject({
+        recipient: TYPED,
+        receiveAsset: "USDC",
+        receiveAssets: ["USDC", "USDT"],
+      })
+    },
+  )
+
+  it("leaves the outputs open for an address the factory did not deploy", async () => {
+    Object.assign(h, { verdict: { kind: "fresh" }, etherfi: "rejected" })
+    await render()
+    await type(field(), TYPED)
+    await click(row())
+    expect(sheet()).toMatchObject({ recipient: TYPED, receiveAssets: undefined })
   })
 
   it("the fresh route is one entry past the method step", async () => {

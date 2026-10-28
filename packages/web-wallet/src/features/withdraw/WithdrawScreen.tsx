@@ -35,6 +35,7 @@ import {
   ETHERFI_RECEIVE_ASSETS,
   isEtherfiContact,
 } from "./etherfi"
+import { isEtherfiCash, useEtherfiAddressVerdict } from "./etherfiCheck"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 
 export interface SavedL1Wallet {
@@ -93,7 +94,7 @@ export function WithdrawScreen() {
     recipient: Address
     name?: string
     kind: VerdictKind
-    /** A saved ether.fi Cash address only takes what ether.fi credits. */
+    /** An ether.fi Cash address, saved or known to ether.fi, only takes what ether.fi credits. */
     etherfi: boolean
   }>()
 
@@ -128,6 +129,8 @@ export function WithdrawScreen() {
   // The wallet's own records answer at once. The contract copy is about the fresh flow's ETH for gas.
   const kind = (target && tie(target)) || (onchain === "contract" ? "history" : onchain)
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
+  // A pasted Cash address need not be the saved ether.fi contact, so the factory answers too.
+  const etherfiOnchain = useEtherfiAddressVerdict(checked, VERDICT_WAIT_MS).kind
 
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "existing" })
@@ -140,15 +143,16 @@ export function WithdrawScreen() {
 
   useEffect(() => {
     if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
+    if (etherfiOnchain === "checking") return
     setGoing(false)
     setChosen({
       recipient: target,
       name: name || undefined,
       kind,
-      etherfi: !!match && isEtherfiContact(match.entry),
+      etherfi: (!!match && isEtherfiContact(match.entry)) || isEtherfiCash(etherfiOnchain),
     })
     setStep(kind === "fresh" ? "amount" : "privacy")
-  }, [going, target, screened.cleared, kind, name])
+  }, [going, target, screened.cleared, kind, name, etherfiOnchain])
 
   // A name being resolved lists only the wallet it resolves to: a saved wallet of the same name may
   // hold an address the name has moved off (stealth names hand out a fresh one per lookup). Text

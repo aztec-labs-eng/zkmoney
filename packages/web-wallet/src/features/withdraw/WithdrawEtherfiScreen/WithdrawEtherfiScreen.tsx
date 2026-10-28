@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
   Card,
@@ -46,9 +46,11 @@ export function WithdrawEtherfiScreen() {
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   const saved = useSavedEtherfiAddress()
-  const [query, setQuery] = useState("")
+  // A Cash address another withdraw route turned away arrives here filled in.
+  const prefill = (useLocation().state ?? {}) as { recipient?: string }
+  const [query, setQuery] = useState(prefill.recipient ?? "")
   // Entering a new address over a saved one.
-  const [replacing, setReplacing] = useState(false)
+  const [replacing, setReplacing] = useState(!!prefill.recipient)
   const [keep, setKeep] = useState(true)
   const [chosen, setChosen] = useState<Address>()
 

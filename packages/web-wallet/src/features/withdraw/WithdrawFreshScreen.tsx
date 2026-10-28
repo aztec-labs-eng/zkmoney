@@ -8,6 +8,7 @@ import { useBack } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
 import { FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } from "./freshAddressCheck"
+import { isEtherfiCash, useEtherfiAddressVerdict } from "./etherfiCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal/WithdrawFreshModal"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
@@ -31,10 +32,14 @@ export function VerdictCard({ kind, address }: { kind: VerdictKind; address: Add
   )
 }
 
+/** How long the ether.fi factory read may hold Continue before the address goes through unconfirmed. */
+const ETHERFI_WAIT_MS = 5_000
+
 /**
  * Fresh-address withdrawal: paste a fresh L1 address, read its verdict, name it if wanted, then
  * fund it and add gas in two burns through `WithdrawFreshModal`. There is no connected-wallet
- * pick here: a connected wallet has history.
+ * pick here: a connected wallet has history. An ether.fi Cash address is turned away to the
+ * ether.fi route: Cash credits neither the DAI nor the ETH for gas this flow sends.
  */
 export function WithdrawFreshScreen() {
   const [recipient, setRecipient] = useState("")
@@ -45,6 +50,7 @@ export function WithdrawFreshScreen() {
 
   const parsed = isAddress(recipient) ? getAddress(recipient) : null
   const verdict = useFreshAddressVerdict(parsed)
+  const etherfi = useEtherfiAddressVerdict(parsed, ETHERFI_WAIT_MS).kind
   const {
     verdict: screening,
     cleared: recipientCleared,
@@ -102,8 +108,17 @@ export function WithdrawFreshScreen() {
             </span>
             {verdict.kind === "checking" && <span>Checking address history…</span>}
           </label>
-          {parsed && verdict.kind !== "idle" && verdict.kind !== "checking" && (
-            <VerdictCard kind={verdict.kind} address={parsed} />
+          {parsed && isEtherfiCash(etherfi) ? (
+            <Warning title="This is an ether.fi Cash address" tone="error">
+              <p>
+                ether.fi Cash credits only USDC or USDT, so the DAI and the ETH for gas this sends
+                would not reach your Cash balance. Withdraw to ether.fi instead.
+              </p>
+            </Warning>
+          ) : (
+            parsed &&
+            verdict.kind !== "idle" &&
+            verdict.kind !== "checking" && <VerdictCard kind={verdict.kind} address={parsed} />
           )}
           {parsed && !recipientCleared && (
             <ScreeningNotice
@@ -124,12 +139,22 @@ export function WithdrawFreshScreen() {
               />
             </span>
           </label>
-          <PrimaryGradientButton
-            title="Continue"
-            isDisabled={!parsed || !recipientCleared}
-            onClick={() => setAmountOpen(true)}
-            style={{ width: "100%", height: 48 }}
-          />
+          {parsed && isEtherfiCash(etherfi) ? (
+            <PrimaryGradientButton
+              title="Withdraw to ether.fi"
+              onClick={() =>
+                navigate("/withdraw/etherfi", { replace: true, state: { recipient: parsed } })
+              }
+              style={{ width: "100%", height: 48 }}
+            />
+          ) : (
+            <PrimaryGradientButton
+              title="Continue"
+              isDisabled={!parsed || !recipientCleared || etherfi === "checking"}
+              onClick={() => setAmountOpen(true)}
+              style={{ width: "100%", height: 48 }}
+            />
+          )}
         </div>
       </div>
 

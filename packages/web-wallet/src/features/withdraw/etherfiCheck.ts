@@ -29,6 +29,10 @@ export type EtherfiAddressVerdict =
   | { kind: "rejected" } // neither factory knows it
   | { kind: "unknown" } // a read did not answer, and none confirmed it
 
+/** Whether either factory knows the address as an ether.fi Cash account. */
+export const isEtherfiCash = (kind: EtherfiAddressVerdict["kind"]) =>
+  kind === "confirmed" || kind === "account"
+
 type Reader = Pick<PublicClient, "readContract">
 
 export interface EtherfiCheckDeps {
