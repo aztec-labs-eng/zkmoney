@@ -2,25 +2,10 @@
  * The one-time-address warning dialog persists its hide only when the box is checked and the user
  * confirms with Got it. Closing never persists, checked or not.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("../../../src/ui/Modal", () => ({
-  Modal: ({ children }: { children?: React.ReactNode }) => <div role="dialog">{children}</div>,
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
-      {title}
-    </button>
-  ),
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
-    <button type="button" aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
 
 const { OneTimeAddressWarning } = await import("../../../src/features/deposit/OneTimeAddressWarning")
 const { deviceStorage } = await import("../../../src/platform/storage/rollupStorage")

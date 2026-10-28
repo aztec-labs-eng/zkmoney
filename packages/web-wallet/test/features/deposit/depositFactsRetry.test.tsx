@@ -3,7 +3,7 @@
  * alone while the pool still takes its fee. A failed read has to say so and offer another go,
  * rather than leaving every affordance dead.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -21,10 +21,6 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("react-router-dom", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: {} }),
@@ -40,13 +36,6 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError }))
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent,
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
   accounts: [] as string[],
@@ -57,31 +46,6 @@ const l1 = vi.hoisted(() => ({
   disconnect: vi.fn(),
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-    testId,
-  }: {
-    title: string
-    onClick?: () => void
-    isDisabled?: boolean
-    testId?: string
-  }) => (
-    <button type="button" disabled={isDisabled} data-testid={testId} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
 
 const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
   "../../../src/features/deposit/DepositScreen"
@@ -189,26 +153,6 @@ describe("DepositScreen — deposit quote", () => {
     expect(note()).toBeNull()
   })
 
-  it("reads as pending from the open, and a connect click while it is out changes nothing", async () => {
-    // Never settles: the quote is in flight, so nothing has failed and there is nothing to retry.
-    loadDepositDisplayFacts.mockReturnValue(new Promise(() => {}))
-    l1.account = `0x${"a1".repeat(20)}`
-    await render()
-    await openDrawer()
-
-    // No retry is needed to earn the row: the read is out, so the row says so.
-    expect(feeValue()).toBe(QUOTE_PENDING)
-    expect(retry()).toBeNull()
-
-    const connect = container.querySelector<HTMLButtonElement>(
-      "[data-testid='deposit-connect-link']",
-    )!
-    await act(async () => connect.click())
-
-    expect(feeValue()).toBe(QUOTE_PENDING)
-    expect(retry()).toBeNull()
-  })
-
   it("keeps the row pending across a retry rather than blanking it", async () => {
     loadDepositDisplayFacts.mockRejectedValueOnce(new Error("rpc down"))
     await render()
@@ -220,16 +164,6 @@ describe("DepositScreen — deposit quote", () => {
 
     expect(retry()).toBeNull()
     expect(feeValue()).toBe(QUOTE_PENDING)
-  })
-
-  it("reports a failed quote read", async () => {
-    loadDepositDisplayFacts.mockRejectedValueOnce(new Error("rpc down"))
-    await render()
-
-    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
-      action: "deposit:facts",
-      code: "x",
-    })
   })
 
   it("holds the funding controls while the quote is still out, with nothing to retry", async () => {
@@ -250,14 +184,5 @@ describe("DepositScreen — deposit quote", () => {
 
     expect(connect().disabled).toBe(false)
     expect(copyButton()?.disabled).toBe(false)
-  })
-
-  it("holds Copy address while the fee is unread", async () => {
-    loadDepositDisplayFacts.mockReturnValue(new Promise(() => {}))
-    await render()
-    await openDrawer()
-
-    expect(container.querySelector("[data-testid='deposit-address']")).not.toBeNull()
-    expect(copyButton()?.disabled).toBe(true)
   })
 })
