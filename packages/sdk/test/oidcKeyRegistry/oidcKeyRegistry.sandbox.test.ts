@@ -95,20 +95,10 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
     const networkId = poseidon2Hash([BigInt(await node.getBlockNumber())]).toString()
 
     // operator == guardian == deployer for this test (the contract takes both in the constructor).
-    server = new OidcKeyRegistryServer(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
-      operatorAccount,
-      networkId,
-      contractService,
-    )
+    server = new OidcKeyRegistryServer(wallet as never, operatorAccount, networkId, contractService)
     const contract = await server.deployOidcKeyRegistry()
 
-    service = new OidcKeyRegistryService(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
-      contract.address,
-    )
+    service = new OidcKeyRegistryService(wallet, contract.address)
   }, 120_000)
 
   afterAll(() => {
@@ -161,8 +151,7 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
 
   it("rejects JWK writes from a non-operator", async () => {
     const nonOperator = new OidcKeyRegistryServer(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
+      wallet as never,
       otherAccount,
       "0",
       contractService,

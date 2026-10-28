@@ -9,7 +9,10 @@
 
 import { describe, expect, it } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
-import { NameClaimScanExhaustedError, readNameClaimLog } from "../../../src/services/name/nameClaimLog.js"
+import {
+  NameClaimScanExhaustedError,
+  readNameClaimLog,
+} from "../../../src/services/name/nameClaimLog.js"
 
 const NAME_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address

@@ -1,8 +1,8 @@
 /**
  * Drift guard for TRANSFER_META_LEN: the `meta` passthrough length is aztec-nr's
- * `MAX_EVENT_SERIALIZED_LEN - 3`, so an SDK bump can move it. Both tokens are asserted because
- * paylink_note and deposit call `transfer` on whichever asset address they are handed — the
- * oxide token on testnet+, TestToken on sandbox — and a length mismatch is a selector mismatch.
+ * `MAX_EVENT_SERIALIZED_LEN - 3`, so an SDK bump can move it. paylink_note and deposit call
+ * `transfer` on whichever asset they are handed, and a length mismatch is a selector mismatch.
+ * contracts' bridge-abi test covers OxideToken; TestToken, the sandbox asset, is checked here.
  */
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -19,16 +19,6 @@ async function metaParamLength(artifact: ContractArtifact, fn = "transfer"): Pro
 }
 
 const ARTIFACTS: Array<[string, () => Promise<{ default: unknown }>]> = [
-  [
-    "OxideToken",
-    () =>
-      import(
-        "../../../../contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
-        {
-          with: { type: "json" },
-        }
-      ),
-  ],
   [
     "TestToken",
     () =>
@@ -59,9 +49,12 @@ const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
   [
     "PaylinkEmail",
     () =>
-      import("../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json", {
-        with: { type: "json" },
-      }),
+      import(
+        "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+        {
+          with: { type: "json" },
+        }
+      ),
   ],
 ]
 

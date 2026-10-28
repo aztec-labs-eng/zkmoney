@@ -11,24 +11,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { keccak256, toBytes, type Hex } from "viem"
+import { type Hex } from "viem"
 import {
   TestTokenContract,
   ClaimFPCContract,
   ContractService,
   DEFAULT_CONTRACTS,
-  Network,
-  NodeContractServiceStorage,
   claimFpcOverheadGas,
-  getHardcodedArtifact,
 } from "@obsidion/contracts"
-import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
@@ -39,59 +34,34 @@ import {
 } from "../../utils/jwt/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
   SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import {
-  TIMEOUT,
-  deployTestToken,
-  getChainTimestamp,
-  mintTokensToPrivate,
-} from "../../utils/index.js"
-import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
+import { TIMEOUT, getChainTimestamp, mintTokensToPrivate } from "../../utils/index.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
 } from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
-  TEST_MAX_FEE_PER_GAS,
-  TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
-  byAnyEntry,
   classWitnessFor,
-  fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
-  makeTestClaimFpcConfig,
   nameClaimGate,
-  makeTestRegistrant,
-  noGate,
-  openRailSpec,
-  registrationGate,
-  sendRegistrationMessage,
-  setupClaimFPC,
-  testL1Client,
-  testNamePortalAccount,
-  TEST_RAIL_VOUCHER,
-  type TestRegistrant,
-  voucherRailSpec,
 } from "../../utils/claimFpc/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import {
+  withClaimFpcGasCapture,
+  withClaimFpcGasRecord,
+} from "../../utils/claimFpc/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import { escrowTerms } from "../../utils/paylink/escrowTerms.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -101,14 +71,11 @@ import {
   TRANSFER_AMOUNT,
   buildAuthorizeIntentsCall,
   buildSponsoredTransfer,
-  deliverRegistrationMessage,
   freshFundedUser,
   intentsAuthWitHash,
   railMaxTx,
-  repointContractService,
   s,
   setupClaimFpcSuite,
-  transferInteraction,
 } from "./suite.js"
 
 /** How far past its anchor a ClaimFPC tx stays includable (libs/fpc `MAX_AUTHORIZATION_TTL_SECONDS`). */
@@ -118,7 +85,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
@@ -131,12 +97,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let accountWitness: ClassWitnessInput
   let sponsoredRail: ClaimFpcRailPolicy
   let singleShotRail: ClaimFpcRailPolicy
-  let messageRail: ClaimFpcRailPolicy
-  let messageRailAlt: ClaimFpcRailPolicy
   let contractService: ContractService
-  let inboxAddress: Hex
-  let rollupVersion: number
-  let portalL1: ReturnType<typeof testL1Client>
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: true })
@@ -144,7 +105,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      recipient,
       user,
       userAuthProvider,
       token,
@@ -157,12 +117,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       accountWitness,
       sponsoredRail,
       singleShotRail,
-      messageRail,
-      messageRailAlt,
       contractService,
-      inboxAddress,
-      rollupVersion,
-      portalL1,
     } = s)
   }, TIMEOUT)
 

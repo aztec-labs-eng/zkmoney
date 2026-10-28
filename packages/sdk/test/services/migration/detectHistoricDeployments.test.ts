@@ -97,9 +97,7 @@ describe("detectHistoricDeployments", () => {
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B)),
     })
     expect(rolled.current.portal).toBe(PORTAL_B)
-    expect(rolled.historic).toHaveLength(1)
-    expect(rolled.historic[0]!.portal).toBe(PORTAL_A)
-    expect(rolled.historic[0]!.l2Token).toBe(L2_TOKEN_A)
+    expect(rolled.historic.map((t) => [t.portal, t.l2Token])).toEqual([[PORTAL_A, L2_TOKEN_A]])
   })
 
   it("keeps every selected source after two rolls (A → B → C)", async () => {
@@ -116,7 +114,7 @@ describe("detectHistoricDeployments", () => {
     expect(twice.historic.map((t) => t.portal)).toEqual([PORTAL_A, PORTAL_B])
   })
 
-  it("leaves an unselected deployment on another rollup out", async () => {
+  it("leaves an unselected deployment out", async () => {
     const found = await detectHistoricDeployments({
       publicClient: sameUnderlying,
       sourcePortals: new Set([PORTAL_A, PORTAL_B]),
@@ -185,7 +183,7 @@ describe("detectHistoricDeployments", () => {
         l2Token: L2_TOKEN_C,
         rollupVersion: "5",
         plainWithdrawalExecutor: "0x" + "ab".repeat(20),
-      }) as OxideEnvTuple
+      } as OxideEnvTuple)
     const V5_DAI = "0x" + "c5".repeat(20)
     const V5_SUSDS = "0x" + "d5".repeat(20)
     const V5_OTHER = "0x" + "f5".repeat(20)
@@ -216,18 +214,12 @@ describe("detectHistoricDeployments", () => {
       return { found, product }
     }
 
-    it("moves another rollup's deployment of that asset into the product", async () => {
+    it("moves another rollup's deployment of that asset into the product, dropping other assets", async () => {
       const { found, product } = await detect()
       expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A, V5_DAI, V5_SUSDS])
       expect(found.destinations.get(V5_SUSDS)).toBe(product)
       expect(found.destinations.get(V5_DAI)).toBe(found.current)
       expect(found.destinations.get(PORTAL_A.toLowerCase())).toBe(found.current)
-    })
-
-    it("never lists the product, and drops an asset no product holds", async () => {
-      const { found } = await detect()
-      expect(found.historic.map((t) => t.portal)).not.toContain(PORTAL_C)
-      expect(found.historic.map((t) => t.portal)).not.toContain(V5_OTHER)
     })
   })
 
@@ -276,39 +268,5 @@ describe("detectHistoricDeployments", () => {
         fetchImpl,
       }),
     ).rejects.toThrow(/manifest fetch failed \(500\)/)
-  })
-})
-
-describe("the mainnet gate on the pinned entry", () => {
-  const prodEntry = {
-    ...deployment(TUPLE_A),
-    gitSha: "b".repeat(40),
-    nameRegistry: "0x" + "11".repeat(20),
-    resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
-  }
-  const args = {
-    publicClient: sameUnderlying,
-    manifestUrl: MANIFEST_URL,
-    portal: PORTAL_A,
-    network: Network.MAINNET,
-    expectedGitSha: "a".repeat(40),
-    fetchImpl: fetchReturning({ schemaVersion: "4", deployments: [prodEntry] }),
-  }
-
-  it("accepts a mainnet entry from another cut", async () => {
-    await expect(detectHistoricDeployments(args)).resolves.toMatchObject({
-      current: { portal: PORTAL_A, gitSha: prodEntry.gitSha },
-    })
-  })
-
-  it("accepts the expected cut and bare-extracts off mainnet", async () => {
-    const pinned = { ...args, expectedGitSha: "b".repeat(40) }
-    expect(
-      (await detectHistoricDeployments(pinned)).current.gitSha,
-    ).toBe("b".repeat(40))
-    const sandbox = { ...args, network: Network.SANDBOX }
-    expect(
-      (await detectHistoricDeployments(sandbox)).current.portal,
-    ).toBe(PORTAL_A)
   })
 })

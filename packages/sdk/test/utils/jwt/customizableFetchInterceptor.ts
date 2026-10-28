@@ -22,7 +22,7 @@ const defaultMockResponse = {
 // Configuration options
 interface InterceptorConfig {
   // The mock response to return (can be a function that returns different responses based on the request)
-  mockResponse?: any | ((url: string, options?: RequestInit) => any)
+  mockResponse?: unknown
   // HTTP status code to return (default: 200)
   statusCode?: number
   // Custom headers to include in the response

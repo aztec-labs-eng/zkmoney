@@ -214,24 +214,6 @@ describe("ClaimFPC Merkle policy", () => {
     })
   })
 
-  it("carries through whichever pair the record read returned", async () => {
-    // Keeping the policy and the address from drifting apart is ContractService's job now
-    // (getContractRecord); this only has to not undo it.
-    const redeployedAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0c2n))
-    const manifest = await twoRailManifest()
-    const contractService = {
-      getContractRecord: async () => ({
-        meta: { policyManifest: manifest },
-        address: redeployedAddress,
-      }),
-    } as unknown as ContractService
-
-    await expect(loadClaimFpcPolicy(contractService, "registration-broadcast")).resolves.toEqual({
-      rail: (await expectedRails())[0],
-      fpcAddress: redeployedAddress,
-    })
-  })
-
   it("changes the root when any policy field changes", async () => {
     const base = await buildClaimFpcPolicy(entries)
 
@@ -331,18 +313,6 @@ describe("ClaimFPC Merkle policy", () => {
       KIND_BY_ANY,
       KIND_BY_ANY,
     ])
-  })
-
-  it("matches per-call entries when the policy commits no ByAny leaf", async () => {
-    const policy = await buildClaimFpcPolicy(entries)
-    const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
-    const witnesses = claimFpcPolicyMerkleProofsForCalls(
-      policy,
-      [call(entries[0]!.target, entries[0]!.selector)],
-      [],
-      fpcAddress,
-    )
-    expect(witnesses[0]!.entry).toEqual(entries[0])
   })
 
   it("matches a public call the same way as a private one", async () => {

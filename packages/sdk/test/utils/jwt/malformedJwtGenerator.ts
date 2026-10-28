@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url"
-import { generateKeyPair, generateJwt, type KeyPair } from "./jwt.js"
+import { generateKeyPair, type KeyPair } from "./jwt.js"
 import crypto from "crypto"
 import fs from "fs"
 import path from "path"
-import { Base64, Bytes, Hex } from "ox"
+import { Bytes } from "ox"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 import {
@@ -69,10 +69,10 @@ function extractJwtInputData(jwt: string, nonce_preimage: bigint, keyPair: KeyPa
 
   // Extract public key modulus from PEM using crypto.createPublicKey
   const publicKeyObject = crypto.createPublicKey(keyPair.publicKey)
-  const jwk = publicKeyObject.export({ format: "jwk" }) as any
+  const jwk = publicKeyObject.export({ format: "jwk" })
 
   // Convert base64url modulus to BigInt
-  const nBytes = Buffer.from(jwk.n, "base64url")
+  const nBytes = Buffer.from(jwk.n!, "base64url")
   const nBigInt = BigInt("0x" + nBytes.toString("hex"))
 
   // Use the proper bignum functions to generate limbs (18 limbs for 2048-bit RSA)
@@ -120,7 +120,7 @@ export async function generateJwtMissingClaim(
   const now = Math.floor(Date.now() / 1000)
   const sub = `001157.${crypto.randomBytes(16).toString("hex")}.1137`
 
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     iss: "https://appleid.apple.com",
     aud: "signin.obsidion.xyz",
     exp: now + 86400,
@@ -176,7 +176,7 @@ export async function generateJwtEmptyClaim(
   const now = Math.floor(Date.now() / 1000)
   const sub = `001157.${crypto.randomBytes(16).toString("hex")}.1137`
 
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     iss: "https://appleid.apple.com",
     aud: "signin.obsidion.xyz",
     exp: now + 86400,
@@ -232,7 +232,7 @@ export async function generateJwtEdgeIat(
   const now = Math.floor(Date.now() / 1000)
   const sub = `001157.${crypto.randomBytes(16).toString("hex")}.1137`
 
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     iss: "https://appleid.apple.com",
     aud: "signin.obsidion.xyz",
     exp: now + 86400,
@@ -287,7 +287,6 @@ export async function generateJwtDuplicateKey(
   const nonce = poseidon2Hash([noncePreimage, address]).toString(10)
   const now = Math.floor(Date.now() / 1000)
   const sub1 = `001157.${crypto.randomBytes(8).toString("hex")}.1137`
-  const sub2 = `001157.${crypto.randomBytes(8).toString("hex")}.1137`
 
   // Manually construct JSON with duplicate keys
   // Different values depending on which field is duplicated
@@ -408,7 +407,7 @@ export async function generateJwtPrefixInjection(
     // Attack: "fake_aud" comes before "aud"
     const payload = {
       iss: "https://appleid.apple.com",
-      fake_aud: fakeValue, // eslint-disable-line @typescript-eslint/naming-convention
+      fake_aud: fakeValue,
       exp: now + 86400,
       iat: now,
       sub: sub,
@@ -472,7 +471,7 @@ export async function generateJwtJsonEscaping(
   if (targetField === "iss") {
     // Attack: "\\/iss" might be normalized to "iss" by decoder
     // Note: We use \\/ to represent \/ in the string
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       aud: "signin.obsidion.xyz",
       exp: now + 86400,
       iat: now,
@@ -485,7 +484,7 @@ export async function generateJwtJsonEscaping(
     // Inject escaped version before real iss
     payloadJson = payloadJson.replace('"iss":', '"\\/iss":"' + escapedValue + '","iss":')
   } else if (targetField === "aud") {
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       iss: "https://appleid.apple.com",
       exp: now + 86400,
       iat: now,
@@ -548,7 +547,7 @@ export async function generateJwtUnicodeEscaping(
 
   if (targetField === "iss") {
     // Attack: "\u0069ss" where \u0069 = 'i', so it could be normalized to "iss"
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       aud: "signin.obsidion.xyz",
       exp: now + 86400,
       iat: now,
@@ -561,7 +560,7 @@ export async function generateJwtUnicodeEscaping(
     // Inject unicode escaped version
     payloadJson = payloadJson.replace('"iss":', '"\\u0069ss":"' + fakeValue + '","iss":')
   } else if (targetField === "aud") {
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       iss: "https://appleid.apple.com",
       exp: now + 86400,
       iat: now,
@@ -619,7 +618,7 @@ export async function generateJwtArrayValue(
   const { poseidon2Hash } = await import("@zkpassport/poseidon2")
   const nonce = poseidon2Hash([noncePreimage, address]).toString(10)
 
-  let payload: Record<string, any>
+  let payload: Record<string, unknown>
 
   if (targetField === "aud") {
     payload = {
@@ -679,8 +678,6 @@ export async function generateAllMalformedJwtFixtures() {
 
   // Use proper nonce preimage and address for all tests
   const testNoncePreimage = 1234567890n
-  const testNonce = "12345678901234567890"
-  const testEmail = "test@malformed.com"
 
   console.log("\n=== Generating Malformed JWT Fixtures ===\n")
 

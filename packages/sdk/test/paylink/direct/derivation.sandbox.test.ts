@@ -7,7 +7,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
@@ -22,7 +21,6 @@ import {
 } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
-import { epochDay } from "../../../src/utils/helper.js"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -168,7 +166,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       parsedPaylinkParams,
-      {} as any,
+      {},
     )
     await claimResult.txHash
     await claimResult.txPromise

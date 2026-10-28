@@ -22,7 +22,7 @@ describe("ObsidionAccountEntrypoint — sign boundary", () => {
     const createAuthWit = vi.fn(async () => {
       throw new Error(SIGN_REACHED)
     })
-    const authProvider = { createAuthWit } as any
+    const authProvider = { createAuthWit } as never
     const entrypoint = new ObsidionAccountEntrypoint(
       AztecAddress.fromBigIntUnsafe(0x1234n),
       authProvider,

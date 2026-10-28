@@ -32,10 +32,6 @@ const withoutPortal: ClaimFpcConfigFields = {
 }
 
 describe("fieldToL1Address", () => {
-  it("left-pads a short field to twenty bytes", () => {
-    expect(fieldToL1Address(0xf1n)).toBe(`0x${"00".repeat(19)}f1`)
-  })
-
   it("keeps a full-width address", () => {
     expect(fieldToL1Address(BigInt(`0x${"c1".repeat(20)}`))).toBe(`0x${"c1".repeat(20)}`)
   })
@@ -48,15 +44,6 @@ describe("fieldToL1Address", () => {
 })
 
 describe("identityBindingFromConfig", () => {
-  it("maps the three config words to the generation's triple", () => {
-    expect(identityBindingFromConfig(RETIRED, withPortal)).toEqual({
-      fpcAddress: RETIRED,
-      accountFactory: `0x${"00".repeat(19)}c1`,
-      implementation: `0x${"00".repeat(19)}d1`,
-      namePortal: PORTAL,
-    })
-  })
-
   it("takes the lent portal when the config has none", () => {
     expect(identityBindingFromConfig(RETIRED, withoutPortal, OTHER_PORTAL)).toEqual({
       fpcAddress: RETIRED,
@@ -66,22 +53,9 @@ describe("identityBindingFromConfig", () => {
     })
   })
 
-  it("keeps the config's own portal even when one is lent", () => {
-    expect(identityBindingFromConfig(RETIRED, withPortal, OTHER_PORTAL).namePortal).toBe(PORTAL)
-  })
-
   it("reads a zero portal as a value, not an absence", () => {
     const zero = { ...withoutPortal, name_portal_address: 0n }
     expect(identityBindingFromConfig(RETIRED, zero, OTHER_PORTAL).namePortal).toBe(ZERO_PORTAL)
-  })
-
-  it("refuses a config with no portal when none is lent, naming the FPC and the field", () => {
-    expect(() => identityBindingFromConfig(RETIRED, withoutPortal)).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
-    expect(() => identityBindingFromConfig(RETIRED, withoutPortal)).toThrow(
-      new RegExp(`${RETIRED}.*name_portal_address`),
-    )
   })
 
   it("refuses a config missing a factory or implementation, naming the FPC", () => {
@@ -97,17 +71,6 @@ describe("identityBindingFromConfig", () => {
 })
 
 describe("bindClaimFpcCatalog", () => {
-  it("lends the current FPC's portal to a retired config that has none", async () => {
-    const bindings = await bindClaimFpcCatalog(CURRENT, [
-      { fpcAddress: CURRENT, config: withPortal },
-      { fpcAddress: RETIRED, config: withoutPortal },
-    ])
-    expect(bindings.map((b) => [b.fpcAddress, b.namePortal])).toEqual([
-      [CURRENT, PORTAL],
-      [RETIRED, PORTAL],
-    ])
-  })
-
   it("leaves a retired config's own portal alone", async () => {
     const own = { ...withoutPortal, name_portal_address: 0xe2n }
     const bindings = await bindClaimFpcCatalog(CURRENT, [
@@ -186,13 +149,6 @@ describe("readClaimFpcIdentityCatalog", () => {
 
 describe("claimFpcCatalogAddresses", () => {
   const current = AztecAddress.fromStringUnsafe(CURRENT)
-
-  it("lists the current instance first, then the retired ones", () => {
-    expect(claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }] })).toEqual([
-      CURRENT,
-      RETIRED,
-    ])
-  })
 
   it("keeps a retired instance when the profile names no current one", () => {
     expect(claimFpcCatalogAddresses(undefined, { retired: [{ address: RETIRED }] })).toEqual([

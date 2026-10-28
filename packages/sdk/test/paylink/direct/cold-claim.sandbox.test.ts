@@ -24,7 +24,6 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 
 import {
-  DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
@@ -168,7 +167,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     const claim = await claimerPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams,
-      {} as any,
+      {},
       {},
     )
     await claim.txPromise

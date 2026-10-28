@@ -55,10 +55,9 @@ async function withProveLock<T>(work: () => Promise<T>): Promise<T> {
       mkdirSync(PROVE_LOCK)
       break
     } catch {
-      try {
-        if (Date.now() - statSync(PROVE_LOCK).mtimeMs > PROVE_LOCK_STALE_MS)
-          rmSync(PROVE_LOCK, { recursive: true })
-      } catch {}
+      const lock = statSync(PROVE_LOCK, { throwIfNoEntry: false })
+      if (lock && Date.now() - lock.mtimeMs > PROVE_LOCK_STALE_MS)
+        rmSync(PROVE_LOCK, { recursive: true, force: true })
       await new Promise((r) => setTimeout(r, 500))
     }
   }

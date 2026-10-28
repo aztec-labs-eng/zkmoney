@@ -149,7 +149,7 @@ export async function sendOxideTokenTransferViaTee(
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
   )
-  return batchCall.send(sendOptions as any)
+  return batchCall.send(sendOptions)
 }
 
 export async function sendAlphaTransferViaTee(
@@ -164,7 +164,7 @@ export async function sendAlphaTransferViaTee(
     to,
     amount,
   })
-  return batchCall.send(sendOptions as any)
+  return batchCall.send(sendOptions)
 }
 
 export async function profileTeeBatch(

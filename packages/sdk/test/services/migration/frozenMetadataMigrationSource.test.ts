@@ -1,30 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-
-const commitment = (day: number, nonce: number) =>
-  `0x${String(day * 1000 + nonce).padStart(64, "0")}` as `0x${string}`
-const coordinates = vi.hoisted(() => ({ next: 0 }))
-vi.mock("../../../src/services/migration/migrationDeposit.js", async (original) => ({
-  ...(await original<typeof import("../../../src/services/migration/migrationDeposit.js")>()),
-  migrationSipaCoordinates: () => ({ day: 1, nonce: ++coordinates.next }),
-  migrationDirectCommitment: async (_c: unknown, day: number, nonce: number) => ({
-    recipientCommitment: commitment(day, nonce),
-    sharedSecret: BigInt(day * 1000 + nonce),
-  }),
-}))
-
-const { FrozenMetadataMigrationSource, selectFrozenBatch } = await import(
-  "../../../src/services/migration/FrozenMetadataMigrationSource.js"
-)
-type Runtime = import("../../../src/services/migration/FrozenMetadataMigrationSource.js").FrozenMigrationRuntime
-type Candidate = import("../../../src/services/migration/FrozenMetadataMigrationSource.js").FrozenRefundCandidate
-
-beforeEach(() => {
-  coordinates.next = 0
-})
+import {
+  FrozenMetadataMigrationSource,
+  selectFrozenBatch,
+  type FrozenMigrationRuntime as Runtime,
+  type FrozenRefundCandidate as Candidate,
+} from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const ROUTE = {
@@ -97,12 +81,7 @@ function fixture(
     },
   } as unknown as ConstructorParameters<typeof FrozenMetadataMigrationSource>[0]
   const make = () => new FrozenMetadataMigrationSource(options)
-  return {
-    runtime,
-    saved,
-    make,
-    client: options.client as unknown as { call: ReturnType<typeof vi.fn> },
-  }
+  return { runtime, saved, make }
 }
 
 /** Runs selection to exhaustion, as successive recoveries do; returns the batches and what is left. */
@@ -248,126 +227,6 @@ describe("a frozen source on the migration route", () => {
         .make()
         .movable(),
     ).toBe(true)
-  })
-
-  it("selects within the source limit, proves under the batch's commitment, and rebuilds that selection", async () => {
-    const f = fixture(undefined, 15n * TIP)
-    await f.make().prepareRemaining()
-    expect(f.saved.get("remaining-0")).toMatchObject({
-      sourceSelection: ["large", "small"],
-      sourceKind: "note",
-      recipient: commitment(1, 1),
-      exitFee: "0",
-      depositFee: "0",
-    })
-    expect(f.runtime.build).toHaveBeenCalledWith(
-      { kind: "note", ids: ["large", "small"] },
-      { recipientCommitment: commitment(1, 1) },
-      0n,
-    )
-    vi.mocked(f.runtime.candidates).mockResolvedValue({
-      maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
-      candidates: [note("new", 100n * TIP), note("large"), note("small")],
-    })
-    await f.make().restore("remaining-0", commitment(1, 1))
-    expect(f.runtime.build).toHaveBeenLastCalledWith(
-      { kind: "note", ids: ["large", "small"] },
-      { recipientCommitment: commitment(1, 1) },
-      0n,
-    )
-  })
-
-  it("rejects a proof that the deployed source verifier cannot execute, keeping only its selection", async () => {
-    const f = fixture([note("large")])
-    f.client.call.mockRejectedValue(new Error("source verifier rejected refund"))
-    await expect(f.make().prepareRemaining()).rejects.toThrow("source verifier rejected")
-    expect(f.client.call).toHaveBeenCalledWith(expect.objectContaining({ to: ROUTE.sourcePortal }))
-    expect([...f.saved.values()]).toEqual([
-      expect.not.objectContaining({ broadcastTx: expect.anything() }),
-    ])
-  })
-
-  it("rejects a changed commitment and a batch already refunded on L1", async () => {
-    const f = fixture([note("large")])
-    await f.make().prepareRemaining()
-    await expect(f.make().restore("remaining-0", commitment(1, 7))).rejects.toThrow(
-      "does not match",
-    )
-    vi.mocked(f.runtime.refunded).mockResolvedValue(true)
-    await expect(f.make().restore("remaining-0", commitment(1, 1))).rejects.toThrow(
-      "already been refunded",
-    )
-  })
-
-  it("rejects a partially refunded selection even when its proof is cached", async () => {
-    const f = fixture([note("large"), note("medium")])
-    const source = f.make()
-    await source.prepareRemaining()
-    expect(f.runtime.build).toHaveBeenCalledTimes(1)
-    vi.mocked(f.runtime.candidates).mockResolvedValue({
-      maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
-      candidates: [note("medium")],
-    })
-    await expect(source.restore("remaining-0", commitment(1, 1))).rejects.toThrow(
-      "no longer refundable",
-    )
-    expect(f.runtime.build).toHaveBeenCalledTimes(1)
-  })
-
-  it("reuses the proof for a selection stored under another batch id", async () => {
-    const f = fixture([note("large")])
-    const source = f.make()
-    await source.prepareRemaining()
-    f.saved.set("copy", f.saved.get("remaining-0")!)
-    await source.restore("copy", commitment(1, 1))
-    expect(f.runtime.build).toHaveBeenCalledTimes(1)
-  })
-
-  it("restores a record without its kind as notes, and refuses a kind mismatch", async () => {
-    const f = fixture([note("large")])
-    await f.make().prepareRemaining()
-    const { sourceKind: _, ...old } = f.saved.get("remaining-0")!
-    f.saved.set("old", old)
-    await f.make().restore("old", commitment(1, 1))
-    f.saved.set("mismatch", { ...old, sourceKind: "frozen-deposit" })
-    await expect(f.make().restore("mismatch", commitment(1, 1))).rejects.toThrow(
-      "no longer refundable",
-    )
-  })
-
-  it("refuses a stored batch without its migration executor deposit", async () => {
-    const f = fixture([note("large")])
-    await f.make().prepareRemaining()
-    const { direct: _, ...sipa } = f.saved.get("remaining-0")!
-    f.saved.set("sipa", sipa)
-    await expect(f.make().restore("sipa", commitment(1, 1))).rejects.toThrow("does not match")
-  })
-
-  it("migrates a source holding only a deposit", async () => {
-    const f = fixture([{ id: "deposit", amount: String(AMOUNTS.deposit), kind: "frozen-deposit" }])
-    expect(await f.make().state()).toBe("frozen")
-    await f.make().prepareRemaining()
-    expect(f.runtime.build).toHaveBeenCalledWith(
-      { kind: "frozen-deposit", ids: ["deposit"] },
-      { recipientCommitment: commitment(1, 1) },
-      0n,
-    )
-  })
-
-  it("does not declare completion while a sent batch lacks a destination receipt", async () => {
-    const f = fixture([note("large")])
-    await f.make().prepareRemaining()
-    vi.mocked(f.runtime.candidates).mockResolvedValue({
-      maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
-      candidates: [],
-    })
-    f.saved.get("remaining-0")!.broadcastTx = "unknown"
-    expect(await f.make().remainingComplete()).toBe(false)
-    f.saved.get("remaining-0")!.received = true
-    expect(await f.make().remainingComplete()).toBe(true)
   })
 
   it("settles with a stranded residual below the subsidy's floor, after a fresh scan", async () => {

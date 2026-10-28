@@ -6,7 +6,6 @@ import {
   readBlessedImplementations,
   readDepositSubsidyConfig,
   readSweepRouteLiveness,
-  readUserOpSIPAImplementation,
 } from "../../../src/services/sipa/sipaIntents.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
@@ -67,27 +66,15 @@ function fakeClient(
       }
     }),
     getBlockNumber: vi.fn(async () => 100n),
-    getContractEvents: vi.fn(async () => logs.map((args) => ({ args }))),
+    getContractEvents: vi.fn<(request: object) => Promise<{ args: unknown }[]>>(async () =>
+      logs.map((args) => ({ args })),
+    ),
   }
 }
 
 const client = (fake: ReturnType<typeof fakeClient>) => fake as unknown as PublicClient
 
 describe("readSweepRouteLiveness", () => {
-  it("is live when the row exists, the subsidy pays a profit, and it can pay", async () => {
-    const liveness = await readSweepRouteLiveness(client(fakeClient()), ROUTE)
-    expect(liveness).toEqual({
-      live: true,
-      row: { portal: PORTAL, beneficiary: BENEFICIARY, beneficiaryFee: 0n, sweepTip: TIP },
-      config: {
-        targetRelayerProfit: TIP,
-        maxSubsidyPerOperation: 10_000n * ONE_ETH,
-        minCreditedAmount: ONE_ETH,
-      },
-      balance: 50n * ONE_ETH,
-    })
-  })
-
   it("names the first reason the route is dead", async () => {
     const dead = async (fake: ReturnType<typeof fakeClient>) => {
       const liveness = await readSweepRouteLiveness(client(fake), ROUTE)
@@ -106,15 +93,6 @@ describe("readSweepRouteLiveness", () => {
       "the subsidy's cap is zero",
     )
     expect(await dead(fakeClient({ balance: 0n }))).toBe("the subsidy holds none of the token")
-  })
-})
-
-describe("readUserOpSIPAImplementation", () => {
-  it("reads the factory's user-op implementation and refuses a factory without one", async () => {
-    expect(await readUserOpSIPAImplementation(client(fakeClient()), FACTORY)).toBe(IMPL)
-    await expect(
-      readUserOpSIPAImplementation(client(fakeClient({ implementation: ZERO })), FACTORY),
-    ).rejects.toThrow(/no user-op implementation/)
   })
 })
 

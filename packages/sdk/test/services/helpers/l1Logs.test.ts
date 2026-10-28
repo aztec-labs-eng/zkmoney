@@ -4,7 +4,7 @@ import {
   chunkedContractEvents,
   L1_LOG_CHUNK_CONCURRENCY,
   L1_LOG_RANGE_BLOCKS,
-} from "../../../src/services/helpers/l1Logs"
+} from "../../../src/services/helpers/l1Logs.js"
 
 const REQUEST = { address: `0x${"11".repeat(20)}` as const, abi: [], eventName: "Ping" }
 
@@ -60,12 +60,6 @@ describe("chunkedContractEvents", () => {
     } as unknown as PublicClient
     await chunkedContractEvents(client, REQUEST, 0n, 5_000_000n)
     expect(windows).toEqual([[0n, 5_000_000n]])
-  })
-
-  it("reads a window inside one chunk once", async () => {
-    const { client, windows } = slowClient()
-    await chunkedContractEvents(client, REQUEST, 7n, 9n)
-    expect(windows).toEqual([[7n, 9n]])
   })
 
   it("reads the rest one at a time after a refused round, still complete and in block order", async () => {

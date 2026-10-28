@@ -29,7 +29,10 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   escrowBalance,
   escrowInstance,
@@ -216,7 +219,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
         const r = await receiverPaylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           params,
-          {} as any,
+          {},
         )
         await r.txPromise
       })(),

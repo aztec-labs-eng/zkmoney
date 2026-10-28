@@ -117,7 +117,7 @@ export const createThirdJwtPayload = (basePayload: JwtPayload, nonce?: string): 
 export interface JwtMockingResult {
   jwt: string
   keyPairs: KeyPair[]
-  jwks: { keys: any[] }
+  jwks: ReturnType<typeof generateJwks>
   restoreFetch: () => void
 }
 
@@ -131,7 +131,7 @@ export interface JwtMockingResult {
 export const setupJwtMocking = (
   jwtPayload: JwtPayload,
   fixturesDir?: string,
-  appleJwks?: { keys: any[] },
+  appleJwks?: { keys: unknown[] },
 ): JwtMockingResult => {
   const keyFilePath = fixturesDir
     ? path.join(fixturesDir, "jwks.json")
@@ -144,7 +144,7 @@ export const setupJwtMocking = (
 
   const { restoreFetch } = setupFetchInterceptor({
     shouldIntercept: (url) => url === GOOGLE_CERTS_URL || url === APPLE_CERTS_URL,
-    mockResponse: (url: any) => {
+    mockResponse: (url: string) => {
       // Return Apple keys if URL is Apple and appleJwks is provided, otherwise return Google keys
       if (url === APPLE_CERTS_URL && appleJwks) {
         return appleJwks

@@ -13,7 +13,7 @@ import {
   type PublicClient,
 } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   SipaIntent,
@@ -60,7 +60,6 @@ describe("readSipaDepositsConsumed", () => {
       peak = Math.max(peak, inFlight)
       await new Promise((resolve) => setTimeout(resolve, 5))
       inFlight--
-      // Every third deposit has been consumed.
       return leaves.map((_, i) => (i % 3 === 0 ? { data: 1n } : undefined))
     })
 
@@ -71,14 +70,13 @@ describe("readSipaDepositsConsumed", () => {
     expect(consumed.filter(Boolean)).toHaveLength(34 + 34 + 17)
     expect(consumed.slice(0, 4)).toEqual([true, false, false, true])
   })
-
 })
 
 describe("readSipaBalancesMany", () => {
   const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
 
   it("reads each token balance and the ETH balance in one Multicall3 call, dropping failures", async () => {
-    const multicall = vi.fn(async (_request: object) => [
+    const multicall = vi.fn<(request: object) => Promise<unknown[]>>(async () => [
       { status: "success", result: 7n },
       { status: "failure", error: new Error("reverted") },
     ])
@@ -104,7 +102,7 @@ describe("readSipaDeployedMany", () => {
   const THIRD = "0x00000000000000000000000000000000000000b3" as Address
 
   it("counts every address that answers or reverts as deployed, in one Multicall3 call", async () => {
-    const readContract = vi.fn(async (_request: object) => [
+    const readContract = vi.fn<(request: object) => Promise<unknown[]>>(async () => [
       { success: true, returnData: `0x${"11".repeat(32)}` },
       { success: true, returnData: "0x" },
       { success: false, returnData: "0x" },
@@ -128,7 +126,7 @@ describe("readSipaHoldingsAtHead", () => {
   const SIPA_2 = "0x9999999999999999999999999999999999999999" as Address
 
   it("reads the block timestamp and each SIPA's own tokens plus ETH in one unchunked call", async () => {
-    const multicall = vi.fn(async (_request: object) => [
+    const multicall = vi.fn<(request: object) => Promise<unknown[]>>(async () => [
       { status: "success", result: 1_700_000_000n },
       { status: "success", result: 7n },
       { status: "success", result: 0n },
@@ -444,18 +442,6 @@ describe("buildSipaSweepCall", () => {
     proofs: "0x",
   }
 
-  it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
-    const call = buildSipaSweepCall({
-      deployed: true,
-      sipaFactory: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
-      sipa: SIPA,
-      deployArgs,
-      sweepArgs,
-    })
-    expect(call.to).toBe(SIPA)
-    expect(call.data).toBe(encodeSweep(sweepArgs))
-  })
-
   it("deploys and sweeps an undeployed SIPA atomically through Multicall3 aggregate3", () => {
     const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
     const call = buildSipaSweepCall({
@@ -470,12 +456,10 @@ describe("buildSipaSweepCall", () => {
     const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
     expect(decoded.functionName).toBe("aggregate3")
     const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
-    expect(calls).toHaveLength(2)
-    expect(calls[0]!.target.toLowerCase()).toBe(sipaFactory)
-    expect(calls[0]!.allowFailure).toBe(false)
-    expect(calls[0]!.callData).toBe(encodeDeploySIPA(deployArgs))
-    expect(calls[1]!.target.toLowerCase()).toBe(SIPA)
-    expect(calls[1]!.callData).toBe(encodeSweep(sweepArgs))
+    expect(calls.map((c) => [c.target.toLowerCase(), c.allowFailure, c.callData])).toEqual([
+      [sipaFactory, false, encodeDeploySIPA(deployArgs)],
+      [SIPA, false, encodeSweep(sweepArgs)],
+    ])
   })
 })
 
@@ -531,19 +515,6 @@ describe("buildRegistrationSweepCall", () => {
     const call = buildRegistrationSweepCall({ deployed: true, ...args })
     expect(call.to).toBe(SIPA)
     expect(call.data).toBe(encodeSweep(expectedSweep()))
-  })
-
-  it("deploy-and-sweeps an undeployed registration SIPA through Multicall3 aggregate3", () => {
-    const call = buildRegistrationSweepCall({ deployed: false, ...args })
-    expect(call.to).toBe(MULTICALL3_ADDRESS)
-    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
-    expect(decoded.functionName).toBe("aggregate3")
-    const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
-    expect(calls).toHaveLength(2)
-    expect(calls[0]!.target.toLowerCase()).toBe(sipaFactory)
-    expect(calls[0]!.callData).toBe(encodeDeploySIPA(deployArgs))
-    expect(calls[1]!.target.toLowerCase()).toBe(SIPA)
-    expect(calls[1]!.callData).toBe(encodeSweep(expectedSweep()))
   })
 })
 

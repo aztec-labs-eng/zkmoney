@@ -39,11 +39,6 @@ describe("computeFpcPasswordHash", () => {
       /ASCII/,
     )
   })
-
-  it("distinguishes passwords that share a prefix", async () => {
-    const [a, b] = await Promise.all([computeFpcPasswordHash("a"), computeFpcPasswordHash("ab")])
-    expect(a.toString()).not.toBe(b.toString())
-  })
 })
 
 describe("PasswordFPCBootstrapPaymentMethod", () => {

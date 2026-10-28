@@ -189,7 +189,7 @@ describe("SwapOnWithdrawSimulator", () => {
           },
         ]
       }),
-      call: vi.fn(async (_params: unknown) => ({
+      call: vi.fn<(params: unknown) => Promise<{ data: Hex }>>(async () => ({
         data: encodeFunctionResult({
           abi: multicall3Abi,
           functionName: "aggregate3",

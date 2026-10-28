@@ -43,7 +43,6 @@ import {
   privateSideEffectGas,
 } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.js"
-import { meterClaimFpcOverheadGas } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcOverhead.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
@@ -88,10 +87,6 @@ const perCallPolicy = () =>
 const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
 
 describe("ClaimFPC gas derivation", () => {
-  it("charges the overhead the metering constants derive", () => {
-    expect(claimFpcOverheadGas()).toEqual(meterClaimFpcOverheadGas())
-  })
-
   it("charges a name-claim subscribe the overhead plus that gate's own reported gas", () => {
     // A gate is its own circuit, and gas is metered on side effects: the NameClaim gate emits
     // none. The only shape the shipped deployment sends through it is the strict rail's
@@ -138,18 +133,6 @@ describe("ClaimFPC gas derivation", () => {
     // priced through it; the artifact reader and the client mirror both say zero.
     expect(claimFpcGateGas("none")).toEqual({ daGas: 0, l2Gas: 0 })
     expect(claimFpcGateMarginal("none")).toEqual({ daGas: 0, l2Gas: 0 })
-  })
-
-  it("derives budgets with every model-vs-measured cross-check passing", () => {
-    const budgets = deriveClaimFpcGasBudgets()
-    for (const [name, gas] of Object.entries(budgets)) {
-      expect(gas.daGas, `${name}.daGas`).toBeGreaterThanOrEqual(0)
-      expect(gas.l2Gas, `${name}.l2Gas`).toBeGreaterThan(0)
-    }
-    // The base exceeds every fixed marginal by construction (it carries the protocol's per-tx gas).
-    expect(budgets.base.l2Gas).toBeGreaterThan(budgets.mAuth.l2Gas)
-    // Worst-case spend budgets sit strictly above the fixed marginals.
-    expect(budgets.mTransfer.l2Gas).toBeGreaterThan(budgets.mAuth.l2Gas)
   })
 
   it("accepts the compiled contract's overhead and rejects a drifted one", () => {

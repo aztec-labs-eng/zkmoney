@@ -32,7 +32,10 @@ import type { ScannedTransferEvent } from "../../../../src/services/token/transf
 const target = (path: string) =>
   loadContractArtifact(
     JSON.parse(
-      readFileSync(resolve(__dirname, "../../../../../contracts/src/artifacts/target", path), "utf-8"),
+      readFileSync(
+        resolve(__dirname, "../../../../../contracts/src/artifacts/target", path),
+        "utf-8",
+      ),
     ) as NoirCompiledContract,
   )
 const ARTIFACT = target("paylink_direct/paylink_direct-PaylinkDirect.json")
@@ -46,13 +49,13 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     const creator = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
       .address
     const service = new PaylinkService(
-      { getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } as any,
-      { getAddress: () => creator } as any,
-      null as any,
+      { getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } as never,
+      { getAddress: () => creator } as never,
+      null as never,
       {
         getArtifactForContract: async () => ARTIFACT,
         getKnownClassIds: async () => [(await classIdOf(ARTIFACT)).toString()],
-      } as any,
+      } as never,
     )
     const masterSecret = Fr.random()
     const day = 20_000
@@ -123,7 +126,8 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     expect(await service.recoverPaylinkFromTransfer(wrongDay, masterSecret)).toBeNull()
 
     // Keys without a nonce (bring-your-own) announce no link.
-    const { nonce: _dropped, ...bare } = keys
+    const bare = { ...keys }
+    delete bare.nonce
     expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: bare })).toEqual(
       buildTransferMetaForSend({}),
     )
@@ -149,14 +153,14 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     const creator = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
       .address
     const service = new PaylinkService(
-      { getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } as any,
-      { getAddress: () => creator } as any,
-      null as any,
+      { getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } as never,
+      { getAddress: () => creator } as never,
+      null as never,
       {
         getArtifactForContract: async () => ARTIFACT,
         getKnownClassIds: async () =>
           [await classIdOf(ARTIFACT), await classIdOf(EARLIER)].map(String),
-      } as any,
+      } as never,
     )
     const masterSecret = Fr.random()
     const keys = await deriveDeterministicPaylinkKeys(

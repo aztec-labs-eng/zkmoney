@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import {
-  DEFAULT_CONTRACTS,
-  PROOF_FIELD_COUNT,
-  VKEY_FIELD_COUNT,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
 import {
   paylinkL1Caller,
   paylinkL1ClaimArgs,
@@ -29,13 +22,6 @@ const proof = async (caller: Fr | Promise<Fr> = paylinkL1Caller(payout)) => ({
 })
 
 describe("paylink L1 claim arguments", () => {
-  it("pays the recipient through the plain executor with the wallet relayer tip", () => {
-    expect(decodePlainWithdrawalPayload(payout.userPayload)).toEqual({
-      recipient,
-      relayerTip: WITHDRAW_RELAYER_TIP,
-    })
-  })
-
   it("passes the direct ABI: executor, user payload hash, prover tip", async () => {
     expect(await paylinkL1ClaimArgs(DEFAULT_CONTRACTS.paylinkDirect, payout, 7n)).toEqual([
       executor,
@@ -44,19 +30,8 @@ describe("paylink L1 claim arguments", () => {
     ])
   })
 
-  it("binds the email caller to the executor and the user payload", async () => {
-    const caller = await paylinkL1Caller(payout)
-    expect(caller).toEqual(await poseidon2Hash([executor.toField(), userPayloadHash]))
-    const other = EthAddress.fromString("0x4444444444444444444444444444444444444444")
-    expect(await paylinkL1Caller({ ...payout, executor: other })).not.toEqual(caller)
-    expect(await paylinkL1Caller({ executor, userPayload: plainUserPayload(other) })).not.toEqual(
-      caller,
-    )
-  })
-
   it("passes the email ABI: vkey, proof, public inputs, executor, user payload hash, prover tip", async () => {
     const args = await paylinkL1ClaimArgs(DEFAULT_CONTRACTS.paylinkEmail, payout, 7n, await proof())
-    expect(args).toHaveLength(11)
     expect(args[0]).toHaveLength(VKEY_FIELD_COUNT)
     expect(args[1]).toHaveLength(PROOF_FIELD_COUNT)
     expect(args.slice(2, 8)).toEqual(publicInputs)

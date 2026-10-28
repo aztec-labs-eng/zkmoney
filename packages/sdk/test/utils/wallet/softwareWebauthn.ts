@@ -14,7 +14,8 @@ import type { AlphaPasskeySet } from "../../../src/obsidion/alpha/account/alphaP
 const RP_ID = "test.zk.money"
 const ORIGIN = `https://${RP_ID}`
 
-const sha256 = (data: Uint8Array): Uint8Array => new Uint8Array(createHash("sha256").update(data).digest())
+const sha256 = (data: Uint8Array): Uint8Array =>
+  new Uint8Array(createHash("sha256").update(data).digest())
 
 const base64url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
@@ -48,7 +49,9 @@ export class SoftwareWebauthnKey {
   async sign(challenge: Buffer): Promise<WebAuthnSignResult> {
     return this.signClientData(
       new TextEncoder().encode(
-        `{"type":"webauthn.get","challenge":"${base64url(challenge)}","origin":"${ORIGIN}","crossOrigin":false}`,
+        `{"type":"webauthn.get","challenge":"${base64url(
+          challenge,
+        )}","origin":"${ORIGIN}","crossOrigin":false}`,
       ),
     )
   }

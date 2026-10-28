@@ -7,7 +7,7 @@ import { FeeUnavailableError } from "../../src/obsidion/FeeUnavailableError.js"
 
 describe("ObsidionWallet.getDefaultSendOptions", () => {
   it("throws FeeUnavailableError", async () => {
-    const wallet = new ObsidionWallet({} as any, {} as any)
+    const wallet = new ObsidionWallet({} as never, {} as never)
     await expect(
       wallet.getDefaultSendOptions(AztecAddress.fromBigIntUnsafe(0x42n)),
     ).rejects.toBeInstanceOf(FeeUnavailableError)

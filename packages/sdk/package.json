@@ -29,6 +29,7 @@
     "prove:zkjwt": "node scripts/jwt/generate-zkjwt-proof.mjs",
     "prove:zkjwt:bb": "node scripts/jwt/generate-zkjwt-proof.mjs --prove",
     "test": "CI=true vitest run",
+    "typecheck": "tsc --noEmit && eslint",
     "test:sandbox": "rm -rf pxe-* && CI=true vitest run --config vitest.sandbox.config.ts",
     "test:sandbox:parallel": "rm -rf pxe-* && CI=true vitest run --config vitest.sandbox.parallel.config.ts",
     "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run --config vitest.sandbox.config.ts",
@@ -85,9 +86,9 @@
   "devDependencies": {
     "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-foundation/noir-noir_js": "v6.0.0",
-    "@aztec-labs/standard-contracts": "v6.0.0",
     "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
+    "@obsidion/lint-config": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
     "@oxide/oxide-lib-tee": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
@@ -96,6 +97,7 @@
     "@types/node": "^18.19.83",
     "@vitest/coverage-v8": "2.1.9",
     "@xmtp/node-sdk": "^4.5.0",
+    "eslint": "^9.36.0",
     "fake-indexeddb": "^6.2.3",
     "jsonwebtoken": "^9.0.2",
     "tsx": "^4.21.0"

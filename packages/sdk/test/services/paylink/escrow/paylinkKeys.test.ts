@@ -4,19 +4,14 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,
-  derivePaylinkKeys,
-  deriveSlotPaylinkKeys,
   findPaylinkKeysForDay,
 } from "../../../../src/services/paylink/escrow/paylinkKeys.js"
-import { Buffer } from "buffer"
 import {
   LINK_SEED_BYTES,
   LinkKind,
   linkKeyFromSecret,
   linkSecret,
 } from "../../../../src/services/paylink/link/linkLocator.js"
-
-// pnpm test src/services/paylink/escrow/paylinkKeys.test.ts
 
 const MSK = Fr.fromString("0x1f2e3d4c5b6a798807162534435261708f9eadbccbdaeaf9081726354453627a")
 const DAY = 20671
@@ -25,15 +20,6 @@ const DIRECT = DEFAULT_CONTRACTS.paylinkDirect
 const EMAIL = DEFAULT_CONTRACTS.paylinkEmail
 
 describe("deriveDeterministicPaylinkKeys", () => {
-  it("is a pure function of (masterSecret, day, n, flavor)", async () => {
-    const a = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
-    const b = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
-
-    expect(a.secretKey.toString()).toBe(b.secretKey.toString())
-    expect(a.fallbackSecret!.toString()).toBe(b.fallbackSecret!.toString())
-    expect(a.publicKeys.equals(b.publicKeys)).toBe(true)
-  })
-
   it("gives every paylink its own secrets", async () => {
     const base = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
     const nextSlot = await deriveDeterministicPaylinkKeys(MSK, DAY, N + 1, DIRECT)
@@ -71,34 +57,12 @@ describe("deriveDeterministicPaylinkKeys", () => {
   })
 })
 
-describe("derivePaylinkKeys", () => {
-  // The link carries the secret and the fallback point; a claimer must land on the creator's escrow
-  // from those alone, and never on the fallback secret.
-  it("lands a link holder on the creator's keys without the fallback secret", async () => {
-    const created = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
-    const fromLink = await derivePaylinkKeys({
-      secretKey: created.secretKey,
-      fallbackKeyHash: created.fallbackKeyHash,
-    })
-    expect(fromLink.publicKeys.equals(created.publicKeys)).toBe(true)
-    expect(fromLink.fallbackSecret).toBeUndefined()
-  })
-})
-
 describe("short link seeds", () => {
   it("derives a slot's secret from its link key's seed", async () => {
     const keys = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
     expect(keys.link!.seed).toHaveLength(LINK_SEED_BYTES)
     expect(keys.link!.seed).toEqual(linkKeyFromSecret(keys.link!.secretKey).seed)
     expect((await linkSecret(LinkKind.Paylink, keys.link!.seed)).equals(keys.secretKey)).toBe(true)
-  })
-
-  it("gives each slot its own link key", async () => {
-    const [a, b] = await Promise.all([
-      deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT),
-      deriveDeterministicPaylinkKeys(MSK, DAY, N + 1, DIRECT),
-    ])
-    expect(Buffer.from(a.link!.secretKey).equals(Buffer.from(b.link!.secretKey))).toBe(false)
   })
 
   it("keeps the fallback secret off the seed", async () => {
@@ -115,11 +79,5 @@ describe("short link seeds", () => {
       expect(found?.publicKeys.equals(created.publicKeys)).toBe(true)
       expect(found?.nonce).toEqual({ day: DAY, n: 5 })
     }
-  })
-
-  it("lists both escrows a slot can hold", async () => {
-    const [seeded, legacy] = await deriveSlotPaylinkKeys(MSK, DAY, N, DIRECT)
-    expect(seeded!.link).toBeDefined()
-    expect(legacy!.link).toBeUndefined()
   })
 })

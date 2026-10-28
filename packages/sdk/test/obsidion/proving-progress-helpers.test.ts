@@ -37,11 +37,11 @@ describe("proveTxWithProgress", () => {
       async proveTx() {
         proveTxCalled = true
         emitsAtProveTxEntry = events.length
-        return { stub: true } as any
+        return { stub: true } as never
       },
     }
 
-    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] })
+    await proveTxWithProgress(stubPxe, {} as never, { scopes: [] })
     expect(proveTxCalled).toBe(true)
     expect(emitsAtProveTxEntry).toBe(1)
     expect(events[0]?.stage).toBe(ProvingStage.Simulating)
@@ -54,7 +54,7 @@ describe("proveTxWithProgress", () => {
         throw new Error("simulation reverted")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+    await expect(proveTxWithProgress(stubPxe, {} as never, { scopes: [] })).rejects.toThrow(
       "simulation reverted",
     )
   })
@@ -69,7 +69,7 @@ describe("proveTxWithProgress", () => {
         throw new Error("circuit failed")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow(
+    await expect(proveTxWithProgress(stubPxe, {} as never, { scopes: [] })).rejects.toThrow(
       "circuit failed",
     )
     expect(resetCount).toBe(1)
@@ -83,15 +83,15 @@ describe("proveTxWithProgress", () => {
       },
       async proveTx() {
         calls.push("proveTx")
-        return { stub: true } as any
+        return { stub: true } as never
       },
     }
 
-    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] }, { sync: true })
+    await proveTxWithProgress(stubPxe, {} as never, { scopes: [] }, { sync: true })
     expect(calls).toEqual(["sync", "proveTx"])
 
     calls.length = 0
-    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] })
+    await proveTxWithProgress(stubPxe, {} as never, { scopes: [] })
     expect(calls).toEqual(["proveTx"])
   })
 
@@ -106,12 +106,12 @@ describe("proveTxWithProgress", () => {
       },
       async proveTx() {
         proveTxCalled = true
-        return { stub: true } as any
+        return { stub: true } as never
       },
     }
 
     await expect(
-      proveTxWithProgress(stubPxe, {} as any, { scopes: [] }, { sync: true }),
+      proveTxWithProgress(stubPxe, {} as never, { scopes: [] }, { sync: true }),
     ).rejects.toThrow("sync failure")
     expect(resetCount).toBe(1) // sync runs inside the try → catch clears the stage
     expect(proveTxCalled).toBe(false)

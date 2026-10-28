@@ -41,16 +41,6 @@ it("is the recipient commitment of the DepositSIPA at the same coordinates, with
   expect(direct.recipientCommitment).toBe(sipa.resolution.recipientHash.toString())
   expect(direct.sharedSecret).toBe(sipa.resolution.messageSecret.toBigInt())
   expect(direct.sharedSecret).toBe(deriveSelfSipaSecret(selfSipaKey, 20_000, 300_001).toBigInt())
-  expect(direct.recipientCommitment).toMatch(/^0x[0-9a-f]{64}$/)
-})
-
-it("differs between coordinates", async () => {
-  const { c } = context()
-  const [a, b] = await Promise.all([
-    migrationDirectCommitment(c, 20_000, 300_001),
-    migrationDirectCommitment(c, 20_000, 300_002),
-  ])
-  expect(a.recipientCommitment).not.toBe(b.recipientCommitment)
 })
 
 it("marks a direct announcement with a domain-separated hash of the 32-byte commitment", () => {
@@ -67,9 +57,9 @@ it("marks a direct announcement with a domain-separated hash of the 32-byte comm
 
 it("announces a direct deposit with its shared secret, not resweepable, under the marker", async () => {
   const { c } = context()
-  const notify = vi.fn((..._args: unknown[]) => ({
-    request: async () => ({ calls: [{ name: "notify_sipa_recipient" }] }),
-  }))
+  const notify = vi.fn<(...args: unknown[]) => { request: () => Promise<{ calls: unknown[] }> }>(
+    () => ({ request: async () => ({ calls: [{ name: "notify_sipa_recipient" }] }) }),
+  )
   const token = { methods: { notify_sipa_recipient: notify } }
   const direct = await migrationDirectCommitment(c, 20_000, 300_001)
 

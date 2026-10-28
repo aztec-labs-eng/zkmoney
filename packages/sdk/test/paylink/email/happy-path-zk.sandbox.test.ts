@@ -112,8 +112,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
+      wallet as never,
       deployerAccount,
       networkID.toString(),
       contractService,
@@ -140,11 +139,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       fixture,
     })
 
-    oidcKeyRegistryService = new OidcKeyRegistryService(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
-      oidcKeyRegistryAddress,
-    )
+    oidcKeyRegistryService = new OidcKeyRegistryService(wallet, oidcKeyRegistryAddress)
     const jwkValid = await oidcKeyRegistryService.isValidJwk(
       fixture.public_inputs[5]!,
       deployerAccount,

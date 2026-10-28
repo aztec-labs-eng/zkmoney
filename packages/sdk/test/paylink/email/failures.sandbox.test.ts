@@ -46,7 +46,6 @@ import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/i
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
@@ -114,8 +113,7 @@ describe("PaylinkEmail: failure cases", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
+      wallet as never,
       deployerAccount,
       networkID.toString(),
       contractService,

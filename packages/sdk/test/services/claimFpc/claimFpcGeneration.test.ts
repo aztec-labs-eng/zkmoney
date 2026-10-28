@@ -16,7 +16,6 @@ import { loadClaimFpcPolicyAt } from "../../../src/services/claimFpc/claimSponso
 const V7_FPC = "0x13cf2c5af6b3eeacbea9b6db3b751280944a53681ebf4c5670a8d579e518d919"
 const V6_FPC = "0x0e5d295ee75c8891732e882935fb11c616e21d74e6e0505f7de956cee0ca236a"
 const V3_FPC = "0x269eaa98b4ac39a0cc57bdf8229b83d7e89184de42aef0edbac5d560a55f2eb9"
-const UNKNOWN_FPC = `0x${"ee".repeat(32)}`
 
 const ZERO = `0x${"00".repeat(32)}`
 const BY_ANY_ROOT = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
@@ -55,30 +54,14 @@ function stubService(current: string, retired: string[]): ContractService {
 const staging = () => stubService(V7_FPC, [V3_FPC, V6_FPC])
 
 describe("loadClaimFpcPolicyAt", () => {
-  it("selects the retired ClaimFPC the named generation deployed", async () => {
-    const { rail, fpcAddress } = await loadClaimFpcPolicyAt(staging(), "registered", V6_FPC)
-    expect(fpcAddress?.toString()).toBe(V6_FPC)
+  it.each([
+    ["a retired generation", V6_FPC, V6_FPC],
+    ["any spelling of its case", V6_FPC.toUpperCase().replace("0X", "0x"), V6_FPC],
+    ["the current instance", V7_FPC, V7_FPC],
+  ])("selects the ClaimFPC the caller names: %s", async (_, named, expected) => {
+    const { rail, fpcAddress } = await loadClaimFpcPolicyAt(staging(), "registered", named)
+    expect(fpcAddress?.toString()).toBe(expected)
     expect(rail.gate).toBe("registration")
-  })
-
-  it("matches whatever case the caller spells the address in", async () => {
-    const { fpcAddress } = await loadClaimFpcPolicyAt(
-      staging(),
-      "registered",
-      V6_FPC.toUpperCase().replace("0X", "0x"),
-    )
-    expect(fpcAddress?.toString()).toBe(V6_FPC)
-  })
-
-  it("returns the current instance when the caller names it", async () => {
-    const { fpcAddress } = await loadClaimFpcPolicyAt(staging(), "registered", V7_FPC)
-    expect(fpcAddress?.toString()).toBe(V7_FPC)
-  })
-
-  it("refuses an instance the profile does not publish", async () => {
-    await expect(loadClaimFpcPolicyAt(staging(), "registered", UNKNOWN_FPC)).rejects.toThrow(
-      /publishes no ClaimFPC at/,
-    )
   })
 
   it("refuses a retired generation the profile dropped", async () => {

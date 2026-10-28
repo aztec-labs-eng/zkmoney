@@ -32,7 +32,7 @@ function makeEntrypoint(address = ADDRESS) {
     signed.push(hash)
     return new AuthWitness(hash, [])
   })
-  return { entrypoint: new ObsidionAccountEntrypoint(address, { createAuthWit } as any), signed }
+  return { entrypoint: new ObsidionAccountEntrypoint(address, { createAuthWit } as never), signed }
 }
 
 const emptyExec = () => new ExecutionPayload([], [], [], [])

@@ -13,8 +13,6 @@ import {
 } from "../../../../src/services/paylink/link/paylinkInlineCodec.js"
 import type { PaylinkParams } from "../../../../src/services/paylink/PaylinkService.js"
 
-// pnpm test src/services/paylink/link/paylinkInlineCodec.test.ts
-
 const toBase64Url = (b64: string) => b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 const fromBase64Url = (u: string) => {
   let s = u.replace(/-/g, "+").replace(/_/g, "/")

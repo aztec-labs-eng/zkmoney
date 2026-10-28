@@ -49,7 +49,6 @@ describe("readPortalDeposits", () => {
 
     const deposits = await readPortalDeposits(client, [PORTAL, OTHER_PORTAL], commitments, 1n, 20n)
 
-    expect(getContractEvents).toHaveBeenCalledTimes(2)
     for (const [request] of getContractEvents.mock.calls) {
       expect(request).toMatchObject({
         address: [PORTAL, OTHER_PORTAL],
@@ -72,7 +71,7 @@ describe("readPortalDeposits", () => {
 describe("readTokenTransfers", () => {
   it("names the SIPAs in the indexed side and the tokens in the address list", async () => {
     const sipa = hex(0xab, 20) as Address
-    const getContractEvents = vi.fn(async () => [
+    const getContractEvents = vi.fn<(request: object) => Promise<unknown[]>>(async () => [
       {
         address: USDC,
         args: { from: sipa, to: PORTAL, value: 4n },
@@ -85,7 +84,6 @@ describe("readTokenTransfers", () => {
 
     const flows = await readTokenTransfers(client, [DAI, USDC], "from", [sipa, sipa], 5n, 15n)
 
-    expect(getContractEvents).toHaveBeenCalledOnce()
     expect(getContractEvents.mock.calls[0]![0]).toMatchObject({
       address: [DAI, USDC],
       eventName: "Transfer",

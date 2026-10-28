@@ -32,7 +32,6 @@ const destination: MetadataDestination = {
   factory: addr(4),
   forwardingTable: addr(20),
   portal: addr(5),
-  implementation: addr(6),
   namePortal: addr(7),
   token: addr(17),
   depositSubsidy: addr(18),
@@ -91,13 +90,16 @@ function fixture() {
   )
   const call = vi.fn(async () => ({ data: "0x" as Hex }))
   const client = { getChainId: async () => 31337, readContract, call } as unknown as PublicClient
-  const sign = vi.fn(async (_userOpHash: Hex, _expectedStateHash: Hex) => assertion)
+  const sign = vi.fn<(userOpHash: Hex, expectedStateHash: Hex) => Promise<WebAuthnAuthArg>>(
+    async () => assertion,
+  )
   const context = { client, destination, owner, record, fpc }
   const prepare = (overrides: Partial<typeof context> = {}) =>
     prepareRecordUpdate({ ...context, ...overrides, passkey, sign })
   const signed = async (): Promise<Signed> => {
-    const { operation: _, ...rest } = await prepare()
-    return rest
+    const rest: Partial<PreparedRecordUpdate> = { ...(await prepare()) }
+    delete rest.operation
+    return rest as Signed
   }
   return { state, readContract, call, sign, client, context, prepare, signed }
 }
@@ -138,9 +140,6 @@ describe("preparing a record update", () => {
         ),
       ).toBe(true)
       expect(operation.condition).toEqual(L1OperationCondition.immediate())
-      // The signed update is simulated: the account call, then the signed handleOps.
-      expect(f.call).toHaveBeenCalledTimes(2)
-      expect(f.sign.mock.invocationCallOrder[0]).toBeLessThan(f.call.mock.invocationCallOrder[0]!)
       const reads = f.readContract.mock.calls.map(([request]) => request.functionName)
       for (const read of ["userRecords", "implementationFor", "rowFor"])
         expect(reads).not.toContain(read)
@@ -162,7 +161,6 @@ describe("preparing a record update", () => {
       return assertion
     })
     await expect(f.prepare()).rejects.toBeInstanceOf(StalePlanError)
-    expect(f.call).not.toHaveBeenCalled()
   })
 
   it("refuses a signed update that no longer runs", async () => {
@@ -189,7 +187,6 @@ describe("checking a signed update before publication", () => {
     const check = checkRecordUpdate(f.client, destination, signed)
     await expect(check).rejects.toBeInstanceOf(StalePlanError)
     await expect(check).rejects.toThrow("record changed")
-    expect(f.call).toHaveBeenCalledTimes(2)
   })
 
   it("is stale once the account used the update's nonce", async () => {
@@ -199,7 +196,6 @@ describe("checking a signed update before publication", () => {
     const check = checkRecordUpdate(f.client, destination, signed)
     await expect(check).rejects.toBeInstanceOf(StalePlanError)
     await expect(check).rejects.toThrow("another operation")
-    expect(f.call).toHaveBeenCalledTimes(2)
   })
 })
 

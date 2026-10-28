@@ -23,7 +23,7 @@ export function generateKeyPair(): { privateKey: string; publicKey: string } {
 // Convert a PEM-formatted public key to a JWKS-compatible JSON format
 export function publicKeyToJWK(publicKey: string, kid: string) {
   // Extract the modulus (n) and exponent (e) from the public key
-  const keyObject = crypto.createPublicKey(publicKey).export({ format: "jwk" }) as any
+  const keyObject = crypto.createPublicKey(publicKey).export({ format: "jwk" })
 
   return {
     kty: "RSA",
@@ -36,7 +36,7 @@ export function publicKeyToJWK(publicKey: string, kid: string) {
 }
 
 // Verify a JWT token using JWKS
-export function verifyJwt(token: string, jwks: { keys: any[] }) {
+export function verifyJwt(token: string, jwks: { keys: crypto.JsonWebKey[] }) {
   try {
     // Extract the header from the JWT token
     const [headerBase64] = token.split(".") as [string]
@@ -79,7 +79,7 @@ export function loadKeyPairs(keyFilePath: string): KeyPair[] {
 
 // Generate key pairs
 export function generateKeyPairs(keyFilePath: string, numKeyPairs: number = 2): KeyPair[] {
-  let keyPairs: KeyPair[] = []
+  const keyPairs: KeyPair[] = []
   // Generate new key pairs
   console.log(`Generating ${numKeyPairs} new key pairs and saving to ${keyFilePath}`)
 
@@ -99,7 +99,7 @@ export function generateKeyPairs(keyFilePath: string, numKeyPairs: number = 2): 
 }
 
 // Generate JWT token
-export function generateJwt(payload: Record<string, any>, keyPair: KeyPair) {
+export function generateJwt(payload: object, keyPair: KeyPair) {
   // Sign JWT with RS256
   const token = jwt.sign(payload, keyPair.privateKey, {
     algorithm: "RS256",
