@@ -76,6 +76,7 @@ import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal
 import { wallClock } from "../../lib/clock"
 import { writeClipboard } from "../hooks"
 import { usdFigure } from "../format"
+import { PasskeysModal } from "../PasskeysModal"
 import { DepositDetailModal, TagPurchaseModal } from "../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../screens/TxDetailModal"
@@ -145,6 +146,8 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
+  /** Where a stopped backup attempt's funding is recovered. */
+  | { passkeys: true }
   | null
 
 export interface ActivityHost {
@@ -438,6 +441,7 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "passkeys" in sheet) return <PasskeysModal onClose={close} />
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
@@ -476,10 +480,19 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
+        const recovery = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.record.localId === record.localId ? [i] : [],
+        )[0]?.recovery
         return (
           <WithdrawalDetailModal
             record={record}
             amount={withdrawalHeroAmount(record)}
+            recovery={recovery}
+            onOpenPasskeys={
+              recovery && recovery.state !== "recovered"
+                ? () => setSheet({ passkeys: true })
+                : undefined
+            }
             notice={detailNoticeFor(notice, record)}
             onClose={close}
             onCheckAgain={

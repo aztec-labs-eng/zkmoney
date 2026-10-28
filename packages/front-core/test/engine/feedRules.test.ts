@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import {
   depositDetailOffer,
   depositExitOffer,
+  fundingRecovery,
   migrationAmounts,
   registrationTagForDeposit,
   type RegistrationRef,
@@ -120,6 +123,39 @@ describe("depositDetailOffer", () => {
       expect(depositExitOffer(rotation, at)).toBeNull()
       expect(depositDetailOffer(rotation, at)).toBeNull()
     }
+  })
+})
+
+describe("fundingRecovery", () => {
+  const funding = {
+    localId: "wdraw_backup_a1",
+    intent: "backup",
+    phase: "done",
+  } as WithdrawalRecord
+  const stopped = (over: Partial<BackupRotationRecord> = {}) =>
+    ({
+      attemptId: "a1",
+      phase: "attention",
+      attention: "stranded",
+      suspended: "funded",
+      fundings: [{ attemptId: "a1", localId: funding.localId, outcome: "mined" }],
+      ...over,
+    } as BackupRotationRecord)
+  const recovery = { txHash: `0x${"06".repeat(32)}` as Hex }
+
+  it("reads a paid funding from the attempt that did not add the backup", () => {
+    expect(fundingRecovery(funding, [stopped()])?.state).toBe("held")
+    expect(fundingRecovery(funding, [stopped({ recovery })])?.state).toBe("sent")
+    const ended = stopped({ phase: "recovered", attention: undefined, suspended: undefined })
+    expect(fundingRecovery(funding, [ended])?.state).toBe("recovered")
+  })
+
+  it("keeps the tracker's status for a landing funding, a backup added, or a healthy attempt", () => {
+    expect(fundingRecovery({ ...funding, phase: "finalizing_l1" }, [stopped()])).toBeUndefined()
+    expect(fundingRecovery(funding, [stopped({ suspended: "done" })])).toBeUndefined()
+    const healthy = stopped({ phase: "funded", attention: undefined, suspended: undefined })
+    expect(fundingRecovery(funding, [healthy])).toBeUndefined()
+    expect(fundingRecovery(funding, [stopped({ fundings: [] })])).toBeUndefined()
   })
 })
 

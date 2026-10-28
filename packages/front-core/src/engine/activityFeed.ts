@@ -9,6 +9,7 @@ import {
   type ActivityItem,
 } from "../core/services/bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BackupRotationRecord } from "../core/storages/BackupRotationStore"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -61,6 +62,7 @@ import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   bridgeItemTime,
   depositExitOffer,
+  fundingRecovery,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -70,6 +72,7 @@ import {
   tagPriceOf,
   withdrawalExit,
   type DepositOffer,
+  type FundingRecovery,
   type Registrations,
   type WithdrawalExit,
 } from "./feedRules"
@@ -110,6 +113,8 @@ export interface FeedSources {
   processing: ReadonlyMap<string, SipaProcessingState>
   /** Paylink secrets whose refund this page runs. */
   refunding: ReadonlySet<string>
+  /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
+  rotations?: readonly BackupRotationRecord[]
   catchingUp: boolean
   now: number
 }
@@ -187,6 +192,7 @@ export type FeedItem = Base &
         exit?: WithdrawalExit
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
+        recovery?: FundingRecovery
       }
     | {
         kind: "deposit"
@@ -194,7 +200,7 @@ export type FeedItem = Base &
         /** Another token the address credited, split out of its record. */
         credit?: string
         processing?: SipaProcessingState
-        intent: "deposit" | "registration" | "migration"
+        intent: "deposit" | "registration" | "migration" | "backup"
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -527,17 +533,19 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
+  const recovery = fundingRecovery(record, sources.rotations ?? [])
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
-    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
+    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) || recovery?.state === "sent",
     record,
     delayed:
       isWithdrawalDelayed(record, sources.now) ||
       (exit?.kind === "swap" && exit.reason === "stuck"),
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
+    recovery,
   }
 }
 
@@ -603,7 +611,13 @@ function depositItems(
       record,
       ...(credit ? { credit } : {}),
       processing,
-      intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
+      intent: tag
+        ? "registration"
+        : burn
+        ? "migration"
+        : isAccountMoveSipa(record)
+        ? "backup"
+        : "deposit",
       tag,
       offer,
       subline,

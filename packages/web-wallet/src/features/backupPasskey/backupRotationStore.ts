@@ -4,6 +4,7 @@ import {
   movesBalance,
   rerootAhead,
   type BackupRotationRecord,
+  type ReadonlyStore,
 } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -32,6 +33,12 @@ export function getBackupRotationStore(): BackupRotationStore {
     read(store)
   }
   return store
+}
+
+/** The saved records as a store, for the activity feed. */
+export function backupRotationRecords(): ReadonlyStore<BackupRotations> {
+  getBackupRotationStore()
+  return records
 }
 
 /** Reads the saved records again after a read failed. */
