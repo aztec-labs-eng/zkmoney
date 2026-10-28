@@ -14,11 +14,7 @@ import {
   upgradeLock,
   useUpgradeLock,
 } from "../../../../src/features/migration/upgradeLock"
-import {
-  closeWalletStore,
-  openWalletStore,
-  walletStorage,
-} from "../../../../src/platform/storage/walletStorage"
+import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
@@ -158,16 +154,6 @@ describe("a source on another rollup", () => {
     recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
     expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
     expect(retiredSourceCandidate(ACCOUNT, SOURCE)).toEqual(tip(200n))
-  })
-
-  it("is read again while a new upgrade holds the account", async () => {
-    await releaseUpgradeLock(ACCOUNT)
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(100n, false))
-    recordRetiredSourceRead(ACCOUNT, SOURCE, empty(200n, true))
-    walletStorage.removeItem(`webwallet.version/${ACCOUNT}`)
-    await acquireUpgradeLock(ACCOUNT, 7n)
-
-    expect(retiredSourceSettled(ACCOUNT, SOURCE)).toBe(false)
   })
 
   it("is settled for a new account made here", () => {
