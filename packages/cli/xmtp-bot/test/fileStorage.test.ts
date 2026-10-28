@@ -6,6 +6,7 @@ import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
 import * as stores from "@obsidion/front-core/dist/engine/store.js"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { kvContract } from "../../../front-core/test/engine/kvContract.ts"
+import { backendContract } from "../../../front-core/test/engine/backendContract.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "xmtp-bot-kv-"))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -17,6 +18,12 @@ kvContract("bot file store", () => new FileStorageAdapter((path = join(dir, `sto
   // A directory where the temp file goes makes every write fail.
   failing: (on) => (on ? mkdirSync(`${path}.tmp`) : rmSync(`${path}.tmp`, { recursive: true })),
   stores,
+})
+
+const failing = (on: boolean) => (on ? mkdirSync(`${path}.tmp`) : rmSync(`${path}.tmp`, { recursive: true }))
+backendContract("bot file backend", () => new FileStorageAdapter((path = join(dir, `db-${n++}.json`))).backend, {
+  reopen: () => new FileStorageAdapter(path).backend,
+  failing,
 })
 
 describe("bot activity", () => {

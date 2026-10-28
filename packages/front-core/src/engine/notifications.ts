@@ -1,4 +1,4 @@
-import { persistentStore } from "./persistentStore"
+import { kvPersistentStore } from "./kvPersistentStore"
 import type { KvStore } from "./kv"
 import { legacyNotificationEvents, legacyNotificationState } from "./notificationsLegacy"
 import type { ReadonlyStore } from "./store"
@@ -184,7 +184,7 @@ export interface Notifications {
 }
 
 export function createNotifications(kv: KvStore): Notifications {
-  const state = persistentStore<NotificationState>(kv, {
+  const state = kvPersistentStore<NotificationState>(kv, {
     scope: "acct",
     name: "notificationState",
     version: 1,
@@ -195,7 +195,7 @@ export function createNotifications(kv: KvStore): Notifications {
       return { records }
     },
   })
-  const events = persistentStore<NotificationEvent>(kv, {
+  const events = kvPersistentStore<NotificationEvent>(kv, {
     scope: "acct",
     name: "notificationEvents",
     version: 1,

@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
+import type { DatabaseBackend, Op } from "@obsidion/front-core/dist/engine/database.js"
+import { selectRange } from "@obsidion/front-core/dist/engine/memoryBackend.js"
 import type { KvOp, KvStore } from "@obsidion/front-core/dist/engine/kv.js"
 import { batch } from "@obsidion/front-core/dist/engine/store.js"
 import type { ResolvedConfig } from "../config.ts"
@@ -8,8 +10,26 @@ import type { ResolvedConfig } from "../config.ts"
 /**
  * File-backed `IStorageAdapter`: one JSON map per identity, atomic rename on write.
  * Backs every front-core store the bot mounts (contacts, activity, requests,
- * issued connects, driver cursors). `kv` is a synchronous view of the same map.
+ * issued connects, driver cursors). `kv` is a synchronous view of the same map, and
+ * `backend` an async one.
  */
+/** A `DatabaseBackend` over a JSON map whose `apply` saves the file before memory takes it. */
+export function fileBackend(file: {
+  entries(): Readonly<Record<string, string>>
+  apply(ops: readonly Op[]): void
+}): DatabaseBackend {
+  const read = (key: string) => {
+    const entries = file.entries()
+    return Object.hasOwn(entries, key) ? entries[key] : undefined
+  }
+  return {
+    get: async (key) => read(key),
+    getMany: async (keys) => keys.map(read),
+    range: async (prefix, opts) => selectRange(Object.entries(file.entries()), prefix, opts),
+    apply: async (ops) => file.apply(ops),
+  }
+}
+
 /** The bot's per-identity store file (same layout as the identity dir). */
 export function botStorage(config: ResolvedConfig, tag: string): FileStorageAdapter {
   return new FileStorageAdapter(join(config.home, config.network, tag, "store.json"))
@@ -18,10 +38,12 @@ export function botStorage(config: ResolvedConfig, tag: string): FileStorageAdap
 export class FileStorageAdapter implements IStorageAdapter {
   private map: Record<string, string>
   readonly kv: KvStore
+  readonly backend: DatabaseBackend
 
   constructor(private readonly path: string) {
     this.map = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {}
     this.kv = this.createKv()
+    this.backend = fileBackend({ entries: () => this.map, apply: (ops) => this.apply(ops) })
   }
 
   async getItem(key: string): Promise<string | null> {
