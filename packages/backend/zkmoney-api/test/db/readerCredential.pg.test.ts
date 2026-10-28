@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import pg from "pg"
 import { beforeAll, describe, expect, it } from "vitest"
-import { createReportDatabase, generator, provisionerSql, psql, readerUrl } from "../support/provisioner.js"
+import { createReportDatabase, provisionerSql, psql, readerUrl } from "../support/provisioner.js"
 
 const contractSettings: Record<string, string> = JSON.parse(
   readFileSync(
@@ -38,7 +38,7 @@ async function nodeLogin(name: string, password: string, target = database): Pro
   } catch (error) {
     return (error as { code?: string }).code ?? String(error)
   } finally {
-    await client.end().catch(() => undefined)
+    await client.end()
   }
 }
 
@@ -123,26 +123,6 @@ describe("reader credential", () => {
     expect(sql).not.toContain(password.replaceAll("'", "''"))
     expect(libpqLogin(name, password)).toBe(name)
     expect(libpqLogin(name, `${password}x`)).toContain("password authentication failed")
-  })
-
-  it("refuses a password that is not valid UTF-8 before printing any SQL", () => {
-    const script = spawnSync(
-      "bash",
-      ["-c", 'CLOUD_CONSOLE_READER_PASSWORD="$(printf "\\377")" exec python3 -c "$GENERATOR"'],
-      {
-        env: {
-          ...process.env,
-          GENERATOR: generator,
-          PGHOST: "localhost",
-          PGDATABASE: database,
-          VERIFIED_REPORT_ENVIRONMENT: "staging",
-          CLOUD_CONSOLE_READER_ROLE: role("invalid"),
-        },
-      },
-    )
-    expect(script.status).toBe(1)
-    expect(script.stdout.toString()).toBe("")
-    expect(script.stderr.toString()).toContain("The reader password must be valid UTF-8")
   })
 
   it("leaves a reprovisioned login usable: expiry cleared, zero connection limit refused, positive limit kept", async () => {

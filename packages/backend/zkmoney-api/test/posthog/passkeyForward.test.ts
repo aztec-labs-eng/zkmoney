@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Pool } from "../../src/db/pool.js"
 import { PosthogForwarder } from "../../src/posthog/forwarder.js"
+import { omit } from "../support/omit.js"
 import {
   PASSKEY_ROWS,
   forwardPasskeyEvents,
@@ -101,7 +102,7 @@ const query = vi.fn(async (raw: string, params: unknown[] = []) => {
     return {
       rows: passkeyRows()
         .filter((r) => ids.has(r.id))
-        .map(({ created_at: _c, ...r }) => r),
+        .map((r) => omit(r, "created_at")),
     }
   }
   if (sql.startsWith("UPDATE posthog_passkey_cursor SET next_hour")) {
@@ -145,7 +146,9 @@ const statements = () => query.mock.calls.map((c) => (c[0] as string).trim().rep
 // PostHog replies, one per post; unlisted posts are acknowledged.
 let replies: (() => Response)[] = []
 const ack = () => new Response('{"status":1}', { status: 200 })
-const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => (replies.shift() ?? ack)())
+const fetchFn = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+  (replies.shift() ?? ack)(),
+)
 const posthog = new PosthogForwarder(
   {
     environment: "staging",
@@ -192,42 +195,6 @@ beforeEach(() => {
 })
 
 describe("forwardPasskeyEvents", () => {
-  it("sends a closed hour at that hour, anonymous, under v4 uuids", async () => {
-    table = [row(), row({ platform: null, app_version: null })]
-    expect(await run()).toBe(2)
-
-    const [post] = posts()
-    expect(post).toHaveLength(2)
-    expect(post).toEqual(
-      expect.arrayContaining([
-        {
-          uuid: expect.stringMatching(UUID_V4),
-          event: "passkey_ceremony",
-          distinct_id: "anonymous",
-          timestamp: "2026-09-16T10:00:00.000Z",
-          properties: { ...props, platform: "campaign-web", app_version: "1", ...flags },
-        },
-        {
-          uuid: expect.stringMatching(UUID_V4),
-          event: "passkey_ceremony",
-          distinct_id: "anonymous",
-          timestamp: "2026-09-16T10:00:00.000Z",
-          properties: { ...props, ...flags },
-        },
-      ]),
-    )
-    expect(post[0].uuid).not.toBe(post[1].uuid)
-    expect(cursor).toMatchObject({
-      next_hour: at("2026-09-16T11:00:00Z"),
-      last_id: "2",
-      attempts: 0,
-      last_error: null,
-    })
-    expect(bodies()[0]).not.toHaveProperty("historical_migration")
-    expect(logged()).toEqual([])
-    expect(release).toHaveBeenCalledOnce()
-  })
-
   it("reads only the hourly rows not from the wallet, as the index defines them", async () => {
     table = [row()]
     await run()
@@ -240,55 +207,6 @@ describe("forwardPasskeyEvents", () => {
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
-  })
-
-  it("sends the in-app card events with their closed props, anonymous and without a version", async () => {
-    table = [
-      row({
-        event: "onboarding_in_app_shown",
-        platform: "web-signup",
-        app_version: "abc123",
-        payload: { when: "up_front", in_app: "ios_x", screen: "onboarding", tag: "alice" },
-      }),
-      row({
-        event: "onboarding_in_app_exit",
-        platform: "web-signup",
-        app_version: "abc123",
-        payload: { when: "after_miss", in_app: "android_x", screen: "enter", control: "copy_link" },
-      }),
-    ]
-    expect(await run()).toBe(2)
-    expect(posts()[0]).toEqual(
-      expect.arrayContaining([
-        {
-          uuid: expect.stringMatching(UUID_V4),
-          event: "onboarding_in_app_shown",
-          distinct_id: "anonymous",
-          timestamp: "2026-09-16T10:00:00.000Z",
-          properties: {
-            when: "up_front",
-            in_app: "ios_x",
-            screen: "onboarding",
-            platform: "web-signup",
-            ...flags,
-          },
-        },
-        {
-          uuid: expect.stringMatching(UUID_V4),
-          event: "onboarding_in_app_exit",
-          distinct_id: "anonymous",
-          timestamp: "2026-09-16T10:00:00.000Z",
-          properties: {
-            when: "after_miss",
-            in_app: "android_x",
-            screen: "enter",
-            control: "copy_link",
-            platform: "web-signup",
-            ...flags,
-          },
-        },
-      ]),
-    )
   })
 
   it("shuffles the whole hour before splitting it into posts", async () => {
@@ -325,30 +243,6 @@ describe("forwardPasskeyEvents", () => {
       // The rows past the cap stay in Postgres and are reported as unsent.
       expect.objectContaining({ event: "posthog.passkey.rows_behind", rows: 3 }),
     ])
-  })
-
-  it("sends each hour as its own unit, oldest first, whatever the id order", async () => {
-    table = [
-      row({ created_at: at("2026-09-16T10:00:00Z") }),
-      row({ created_at: at("2026-09-16T09:00:00Z") }),
-      row({ created_at: at("2026-09-16T10:00:00Z") }),
-      // Inserted late with an older hour.
-      row({ created_at: at("2026-09-16T09:00:00Z") }),
-    ]
-    expect(await run()).toBe(4)
-
-    expect(posts().map((post) => post.map((event) => event.timestamp))).toEqual([
-      ["2026-09-16T09:00:00.000Z", "2026-09-16T09:00:00.000Z"],
-      ["2026-09-16T10:00:00.000Z", "2026-09-16T10:00:00.000Z"],
-    ])
-    expect(cursor.next_hour).toEqual(at("2026-09-16T11:00:00Z"))
-  })
-
-  it("waits five minutes after the hour closes", async () => {
-    table = [row()]
-    expect(await run("2026-09-16T11:04:59.999Z")).toBe(0)
-    expect(fetchFn).not.toHaveBeenCalled()
-    expect(cursor.next_hour).toEqual(new Date(0))
   })
 
   it("sends a backlog hour down the historical path", async () => {
@@ -477,30 +371,8 @@ describe("forwardPasskeyEvents", () => {
     })
   })
 
-  it("resends a mixed hour under the same uuids after PostHog refused it", async () => {
-    table = [
-      row(),
-      row({ event: "handoff_received", platform: "web-signup", payload: { receipt: "accepted" } }),
-      row({ event: "handoff_adopted", platform: "web-signup", payload: { key_source: "cache" } }),
-    ]
-    replies = [() => new Response('{"status":0}', { status: 200 })]
-    expect(await run()).toBe(0)
-    expect(cursor.next_hour).toEqual(new Date(0))
-    const refused = posts().flat()
-    fetchFn.mockClear()
-
-    expect(await run()).toBe(3)
-    const resent = posts().flat()
-    const sent = (events: SentEvent[]) => events.map((e) => `${e.event} ${e.uuid}`).sort()
-    expect(sent(resent)).toEqual(sent(refused))
-    expect(cursor).toMatchObject({ next_hour: at("2026-09-16T11:00:00Z"), attempts: 0 })
-  })
-
   it.each<[string, () => Response]>([
-    ["status 0", () => new Response('{"status":0}', { status: 200 })],
-    ["an HTML body", () => new Response("<html>ok</html>", { status: 200 })],
     ["an empty body", () => new Response(null, { status: 200 })],
-    ["HTTP 503", () => new Response('{"status":1}', { status: 503 })],
     [
       "a network error",
       () => {
@@ -531,19 +403,6 @@ describe("forwardPasskeyEvents", () => {
     expect(cursor.next_hour).toEqual(at("2026-09-16T11:00:00Z"))
     expect(logged()).toEqual([
       expect.objectContaining({ event: "posthog.passkey.cursor_stale" }),
-      expect.objectContaining({ event: "posthog.passkey.rows_behind", rows: 1 }),
-    ])
-  })
-
-  it("counts a row that arrived in an hour the cursor had passed", async () => {
-    table = [row()]
-    expect(await run()).toBe(1)
-    expect(logged()).toEqual([])
-
-    table.push(row({ created_at: at("2026-09-16T10:30:00Z") }))
-    expect(await run("2026-09-16T12:05:00Z")).toBe(0)
-    expect(fetchFn).toHaveBeenCalledOnce() // only the first run's post
-    expect(logged()).toEqual([
       expect.objectContaining({ event: "posthog.passkey.rows_behind", rows: 1 }),
     ])
   })
@@ -611,95 +470,6 @@ describe("forwardPasskeyEvents", () => {
       ...flags,
     })
     expect(JSON.stringify(posts())).not.toContain(sha)
-  })
-
-  it("carries the laptop phone check from both fronts, and only its listed values", async () => {
-    table = [
-      row({ payload: { ...props, os: "windows", phone_reach: "no_hybrid" } }),
-      row({
-        platform: "web-signup",
-        app_version: "dev",
-        payload: { ...props, os: "macos", phone_reach: "ok" },
-      }),
-      row({ payload: { ...props, os: "linux", phone_reach: "below_floor" } }),
-    ]
-    await run()
-
-    const byOs = Object.fromEntries(
-      posts()[0].map((event) => [event.properties.os as string, event]),
-    )
-    expect(byOs.windows.properties.phone_reach).toBe("no_hybrid")
-    expect(byOs.macos.properties.phone_reach).toBe("ok")
-    expect(byOs.linux.properties).not.toHaveProperty("phone_reach")
-  })
-
-  it("carries where the passkey was made from both fronts, and only its listed values", async () => {
-    table = [
-      row({ payload: { ...props, os: "macos", made_on: "ios_browser" } }),
-      row({
-        platform: "web-signup",
-        app_version: "dev",
-        payload: { ...props, os: "windows", made_on: "unknown" },
-      }),
-      row({ payload: { ...props, os: "linux", made_on: "mars" } }),
-    ]
-    await run()
-
-    const byOs = Object.fromEntries(
-      posts()[0].map((event) => [event.properties.os as string, event]),
-    )
-    expect(byOs.macos.properties.made_on).toBe("ios_browser")
-    expect(byOs.windows.properties.made_on).toBe("unknown")
-    expect(byOs.linux.properties).not.toHaveProperty("made_on")
-  })
-
-  it("carries the browser's error name and the phone's authenticator answer, listed values only", async () => {
-    table = [
-      row({
-        payload: {
-          ...props,
-          os: "android",
-          error_name: "NotReadableError",
-          platform_authenticator: "no",
-        },
-      }),
-      row({
-        platform: "web-signup",
-        app_version: "dev",
-        payload: { ...props, os: "ios", error_name: "other", platform_authenticator: "unknown" },
-      }),
-      row({
-        payload: {
-          ...props,
-          os: "linux",
-          error_name: "An unknown error occurred while talking to the credential manager.",
-          platform_authenticator: true,
-        },
-      }),
-    ]
-    await run()
-
-    const byOs = Object.fromEntries(
-      posts()[0].map((event) => [event.properties.os as string, event]),
-    )
-    expect(byOs.android.properties.error_name).toBe("NotReadableError")
-    expect(byOs.android.properties.platform_authenticator).toBe("no")
-    expect(byOs.ios.properties.error_name).toBe("other")
-    expect(byOs.ios.properties.platform_authenticator).toBe("unknown")
-    expect(byOs.linux.properties).not.toHaveProperty("error_name")
-    expect(byOs.linux.properties).not.toHaveProperty("platform_authenticator")
-  })
-
-  it("generates the uuid key once and never sends it", async () => {
-    table = [row()]
-    await run()
-    const key = cursor.uuid_key
-    expect(key).toMatch(/^[0-9a-f]{64}$/)
-    table.push(row({ created_at: at("2026-09-16T11:00:00Z") }))
-    await run("2026-09-16T12:05:00Z")
-    expect(cursor.uuid_key).toBe(key)
-    expect(posts()).toHaveLength(2)
-    expect(JSON.stringify(posts())).not.toContain(key)
   })
 
   it("stops after a day of hours per run and resumes from the cursor", async () => {

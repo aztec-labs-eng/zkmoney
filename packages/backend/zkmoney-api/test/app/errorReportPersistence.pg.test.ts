@@ -11,7 +11,12 @@ import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp } from "../../app.js"
-import { createReportDatabase, migrationQueries, psql, testDatabaseUrl } from "../support/provisioner.js"
+import {
+  createReportDatabase,
+  migrationQueries,
+  psql,
+  testDatabaseUrl,
+} from "../support/provisioner.js"
 
 const database = `zkmoney_api_persistence_${process.pid}`
 const metricsKey = "local-persistence-ingest-key-".repeat(2)

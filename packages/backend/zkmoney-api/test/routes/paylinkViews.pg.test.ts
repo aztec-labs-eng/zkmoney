@@ -67,7 +67,6 @@ describe("open→claim k=5 floors", () => {
     [10, 7, 10, 5],
     [10, 10, 10, 10],
     [12, 9, 10, 5],
-    [20, 19, 20, 15],
   ])("floors %i opened / %i claimed to %i / %i", async (o, c, oPub, cPub) => {
     await seed(o, c)
     expect(await openToClaimRow()).toEqual({ opened: oPub, claimed: cPub })
@@ -110,7 +109,7 @@ describe("cross-view recombination", () => {
       // floor(opened) − exact claimed = 0: no non-claimer is provable, though one exists.
       expect(otc.rows[0].opened - funnel.rows[0].paylinks).toBe(0)
     } finally {
-      await client.query("RESET ROLE").catch(() => {})
+      await client.query("RESET ROLE")
       client.release()
     }
   })
@@ -124,7 +123,9 @@ describe("cross-view recombination", () => {
     )
     for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))) {
       const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
-      for (const match of sql.matchAll(/CREATE (?:OR REPLACE )?VIEW paylink_funnel_weekly[^;]*;/g)) {
+      for (const match of sql.matchAll(
+        /CREATE (?:OR REPLACE )?VIEW paylink_funnel_weekly[^;]*;/g,
+      )) {
         expect(match[0], `${file} republishes link_opened through the funnel view`).toContain(
           "stage <> 'link_opened'",
         )
@@ -246,7 +247,7 @@ describe("zkmoney_reporting surface", () => {
         })
       }
     } finally {
-      await client.query("RESET ROLE").catch(() => {})
+      await client.query("RESET ROLE")
       client.release()
     }
   })

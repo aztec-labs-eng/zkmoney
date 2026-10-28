@@ -64,7 +64,7 @@ it("keeps writers available and detects an interrupted concurrent build before r
       { title: "live fixture" },
     ])
   } finally {
-    await writer.query("ROLLBACK").catch(() => undefined)
+    await writer.query("ROLLBACK")
     await building
     await Promise.all([writer.end(), builder.end(), observer.end()])
   }

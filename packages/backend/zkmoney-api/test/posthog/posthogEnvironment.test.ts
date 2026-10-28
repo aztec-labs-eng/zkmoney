@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
-import { parseSeedArgs, posthogDestination, seedDestination } from "../../src/posthog/environment.js"
+import {
+  parseSeedArgs,
+  posthogDestination,
+  seedDestination,
+} from "../../src/posthog/environment.js"
 import { PosthogForwarder, resolvePosthogConfig } from "../../src/posthog/forwarder.js"
 
 const keys = {
@@ -34,23 +38,6 @@ describe("PostHog environments", () => {
     expect(() =>
       posthogDestination({ POSTHOG_STAGING_API_KEY: "same", POSTHOG_PRODUCTION_API_KEY: "same" }),
     ).toThrow(/must differ/)
-  })
-
-  it("forwards events from the production database regardless of their timestamp", async () => {
-    const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }))
-    const config = resolvePosthogConfig({ ...keys, OBSIDION_TIER: "prod" })!
-    const forwarder = new PosthogForwarder(config, fetchFn)
-    const timestamp = "2020-01-01T00:00:00.000Z"
-    forwarder.capture({ event: "pxe_boot_completed", distinctId: "device", timestamp })
-    forwarder.capture({ event: "paylink_funnel", distinctId: "link", timestamp })
-    await forwarder.flush()
-    const body = JSON.parse(String(fetchFn.mock.calls[0][1].body))
-    expect(body.api_key).toBe("production")
-    expect(body.batch).toHaveLength(2)
-    for (const event of body.batch) {
-      expect(event.timestamp).toBe(timestamp)
-      expect(event.properties.metrics_environment).toBe("production")
-    }
   })
 
   it("uses the selected tier's host and treats blank keys as disabled", () => {

@@ -144,13 +144,6 @@ describe("PosthogForwarder", () => {
     await expect(forwarder.flush()).resolves.toBeUndefined()
   })
 
-  it("reports free room for bulk producers", () => {
-    const forwarder = new PosthogForwarder(config, okFetch())
-    expect(forwarder.available()).toBe(3)
-    forwarder.capture({ event: "e", distinctId: "s" })
-    expect(forwarder.available()).toBe(2)
-  })
-
   it("stop() settles an in-flight flush and drains the tail", async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => {

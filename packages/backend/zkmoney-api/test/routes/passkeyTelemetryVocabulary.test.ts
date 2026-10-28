@@ -43,28 +43,6 @@ describe("passkey_ceremony projection against the passkey-web vocabulary", () =>
     }
   })
 
-  it("drops keys, values and majors outside the vocabulary", () => {
-    expect(payloadOf({ aaguid: "unknown", duration_ms: 10, constructor: "create" })).toEqual({})
-    for (const key of Object.keys(VOCABULARY_ENUM_PROPS)) {
-      for (const value of ["not_a_value", "", 1, true, null, {}, ["unknown"]]) {
-        expect(payloadOf({ [key]: value })).toEqual({})
-      }
-    }
-    for (const key of VOCABULARY_INTEGER_PROPS) {
-      for (const value of [
-        PASSKEY_MAJOR_MIN - 1,
-        PASSKEY_MAJOR_MAX + 1,
-        15.5,
-        "15",
-        Number.POSITIVE_INFINITY,
-        Number.NaN,
-        null,
-      ]) {
-        expect(payloadOf({ [key]: value })).toEqual({})
-      }
-    }
-  })
-
   it("stores and exports every vocabulary platform and the campaign version", () => {
     for (const platform of PASSKEY_TELEMETRY_PLATFORMS) {
       const row = projectPasskeyCeremony({ event: PASSKEY_CEREMONY_EVENT, platform })

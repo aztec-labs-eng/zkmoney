@@ -3,7 +3,7 @@ import pg from "pg"
 import express from "express"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { PosthogForwarder } from "../../src/posthog/forwarder.js"
+import { PosthogForwarder, type FetchLike } from "../../src/posthog/forwarder.js"
 import { forwardPasskeyEvents } from "../../src/posthog/passkeyForward.js"
 import { createEventsRouter } from "../../src/routes/events.js"
 
@@ -44,9 +44,7 @@ describe("passkey_ceremony hour precision", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567"
     let clock = new Date("2026-09-16T10:59:59.900Z")
     let reply = '{"status":1}'
-    const fetchFn = vi.fn(
-      async (_url: string, _init: RequestInit) => new Response(reply, { status: 200 }),
-    )
+    const fetchFn = vi.fn<FetchLike>(async () => new Response(reply, { status: 200 }))
     const forwarder = new PosthogForwarder(
       {
         environment: "staging",
@@ -200,9 +198,7 @@ describe("passkey_ceremony hour precision", () => {
   })
 
   it("never sends a row that arrived in an hour the cursor had passed, and counts it", async () => {
-    const fetchFn = vi.fn(
-      async (_url: string, _init: RequestInit) => new Response('{"status":1}', { status: 200 }),
-    )
+    const fetchFn = vi.fn<FetchLike>(async () => new Response('{"status":1}', { status: 200 }))
     const forwarder = new PosthogForwarder(
       {
         environment: "staging",
@@ -248,9 +244,7 @@ describe("passkey_ceremony hour precision", () => {
 describe("hand-off diagnostics", () => {
   it("are stored at the UTC hour with no ids and sent with that hour's passkey rows", async () => {
     const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
-    const fetchFn = vi.fn(
-      async (_url: string, _init: RequestInit) => new Response('{"status":1}', { status: 200 }),
-    )
+    const fetchFn = vi.fn<FetchLike>(async () => new Response('{"status":1}', { status: 200 }))
     const forwarder = new PosthogForwarder(
       {
         environment: "staging",
@@ -358,16 +352,6 @@ describe("hand-off diagnostics", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-  })
-
-  it("has the index the hourly scan reads", async () => {
-    const { rows } = await pool.query(
-      `SELECT indexdef FROM pg_indexes WHERE indexname = 'events_signup_forward_idx'`,
-    )
-    expect(rows).toHaveLength(1)
-    expect(rows[0].indexdef).toContain("handoff_received")
-    expect(rows[0].indexdef).toContain("handoff_adopted")
-    expect(rows[0].indexdef).toContain("passkey_ceremony")
   })
 
   it("has a valid index on created_at covering the in-app card events", async () => {

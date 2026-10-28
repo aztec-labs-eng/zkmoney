@@ -7,7 +7,10 @@ import {
 
 const repoRoot = new URL("../../../../../", import.meta.url)
 const contract = JSON.parse(
-  readFileSync(new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url), "utf8"),
+  readFileSync(
+    new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url),
+    "utf8",
+  ),
 )
 const migrationsDir = new URL(`${contract.migrations.directory}/`, repoRoot)
 const migration = (file: string) => readFileSync(new URL(file, migrationsDir), "utf8")

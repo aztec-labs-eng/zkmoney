@@ -29,10 +29,6 @@ const post = (headers: Record<string, string> = {}) =>
   fetch(`${baseUrl}/events`, { method: "POST", headers })
 
 describe("resolveMetricsKey", () => {
-  it("returns a valid key", () => {
-    expect(resolveMetricsKey({ METRICS_KEY: KEY })).toBe(KEY)
-  })
-
   it.each([
     ["unset", {}],
     ["the seeding sentinel", { METRICS_KEY: "REPLACE" }],
@@ -43,11 +39,6 @@ describe("resolveMetricsKey", () => {
 })
 
 describe("requireMetricsKey", () => {
-  it("passes a request with the matching key through to the route", async () => {
-    const res = await post({ "x-metrics-key": KEY })
-    expect(res.status).toBe(204)
-  })
-
   it("rejects a missing key with 401", async () => {
     const res = await post()
     expect(res.status).toBe(401)

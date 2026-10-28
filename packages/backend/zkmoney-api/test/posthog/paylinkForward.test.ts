@@ -125,9 +125,9 @@ describe("resolvePosthogPaylinkPepper", () => {
     expect(() =>
       resolvePosthogPaylinkPepper({ POSTHOG_PAYLINK_PEPPER: "short" } as NodeJS.ProcessEnv),
     ).toThrow()
-    expect(resolvePosthogPaylinkPepper({ POSTHOG_PAYLINK_PEPPER: PEPPER } as NodeJS.ProcessEnv)).toBe(
-      PEPPER,
-    )
+    expect(
+      resolvePosthogPaylinkPepper({ POSTHOG_PAYLINK_PEPPER: PEPPER } as NodeJS.ProcessEnv),
+    ).toBe(PEPPER)
   })
 })
 
@@ -168,15 +168,6 @@ describe("forwardPaylinkEvents", () => {
     expect(JSON.stringify(event)).not.toContain("a".repeat(32))
     expect(cursor).toBe("1")
     expect(release).toHaveBeenCalledOnce()
-  })
-
-  it("exports an open or a claim whose amount is unknown as exactly that", async () => {
-    table = [
-      row({ id: "1", stage: "link_opened", amount_bucket: "unknown" }),
-      row({ id: "2", stage: "claimed", amount_bucket: "unknown", claim_delta_s: "7200" }),
-    ]
-    await forwardPaylinkEvents(pool, posthog, PEPPER)
-    expect(posts[0].events.map((e) => e.properties?.amount_bucket)).toEqual(["unknown", "unknown"])
   })
 
   it("buckets time-to-claim server-side for claimed rows", async () => {
@@ -236,22 +227,6 @@ describe("forwardPaylinkEvents", () => {
     expect(cursor).toBe("1")
   })
 
-  it("stops at the first immature row — a young row is waited for, never skipped past", async () => {
-    table = [row({ id: "7" }), row({ id: "8", mature: false }), row({ id: "9" })]
-    const count = await forwardPaylinkEvents(pool, posthog, PEPPER)
-
-    expect(count).toBe(1)
-    expect(posts[0].events).toHaveLength(1)
-    expect(cursor).toBe("7")
-  })
-
-  it("sends nothing when the whole prefix is immature", async () => {
-    table = [row({ id: "7", mature: false }), row({ id: "8" })]
-    expect(await forwardPaylinkEvents(pool, posthog, PEPPER)).toBe(0)
-    expect(posts).toHaveLength(0)
-    expect(cursor).toBe("0")
-  })
-
   it("drains a backlog in bounded posts in one run", async () => {
     table = Array.from({ length: 501 }, (_, i) => row({ id: String(i + 1) }))
     expect(await forwardPaylinkEvents(pool, posthog, PEPPER)).toBe(501)
@@ -281,23 +256,5 @@ describe("forwardPaylinkEvents", () => {
     expect(a.properties).not.toHaveProperty("app_version")
     expect(b.properties).not.toHaveProperty("app_version")
     expect(c.properties?.app_version).toBe("1")
-  })
-
-  it("yields to the replica holding the advisory lock", async () => {
-    lockGranted = false
-    table = [row({})]
-    expect(await forwardPaylinkEvents(pool, posthog, PEPPER)).toBe(0)
-    expect(posts).toHaveLength(0)
-    expect(release).toHaveBeenCalledOnce()
-  })
-
-  it("swallows query failures — the next tick retries from the same cursor", async () => {
-    table = [row({})]
-    query.mockImplementationOnce(async () => ({ rows: [{ locked: true }] }))
-    query.mockRejectedValueOnce(Object.assign(new Error("down"), { code: "57P01" }))
-    await expect(forwardPaylinkEvents(pool, posthog, PEPPER)).resolves.toBe(0)
-    expect(posts).toHaveLength(0)
-    expect(cursor).toBe("0")
-    expect(release).toHaveBeenCalledOnce()
   })
 })

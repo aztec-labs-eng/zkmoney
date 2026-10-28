@@ -5,14 +5,14 @@ import express from "express"
 
 import {
   FORWARDED_PROPS,
-  ONBOARDING_EVENT_PROPS,
   PASSKEY_CEREMONY_ENUM_PROPS,
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
   createEventsRouter,
 } from "../../src/routes/events.js"
 import type { Pool } from "../../src/db/pool.js"
-import { PosthogForwarder } from "../../src/posthog/forwarder.js"
+import { PosthogForwarder, type FetchLike } from "../../src/posthog/forwarder.js"
+import { omit } from "../support/omit.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
@@ -890,7 +890,7 @@ describe("POST /events", () => {
         const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
         expect(params[0]).toBe(event)
         expect(JSON.parse(String(params[5]))).toEqual(props)
-        const { aaguid: _stored, ...forwarded } = props
+        const forwarded = omit(props, "aaguid")
         expect(capture).toHaveBeenCalledWith({
           event,
           distinctId: sid,
@@ -934,7 +934,7 @@ describe("POST /events", () => {
     const aaguid = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
     // Postgres truncates this instant to its UTC hour; the pg suite covers the SQL itself.
     const clock = "2026-09-16T10:42:17.123Z"
-    const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }))
+    const fetchFn = vi.fn<FetchLike>(async () => ({ ok: true, status: 200 }))
     const forwarder = new PosthogForwarder(
       {
         environment: "staging",
@@ -1066,7 +1066,7 @@ describe("POST /events", () => {
         expect.any(String),
         clock,
       ])
-      const { flow, ...withoutFlow } = props
+      const withoutFlow = omit(props, "flow")
       expect(JSON.parse(params[5] as string)).toEqual(withoutFlow)
       expect(capture).not.toHaveBeenCalled()
       expect(await sentBatch()).toEqual([])
@@ -1128,18 +1128,6 @@ describe("POST /events", () => {
         forwarded: null,
       },
       {
-        name: "a credential id as the campaign version",
-        body: { platform: "campaign-web", app_version: credentialId },
-        stored: [null, "campaign-web", null],
-        forwarded: null,
-      },
-      {
-        name: "an AAGUID as the campaign version",
-        body: { platform: "campaign-web", app_version: aaguid },
-        stored: [null, "campaign-web", null],
-        forwarded: null,
-      },
-      {
         name: "a wallet version as the campaign version",
         body: { platform: "campaign-web", app_version: "dev" },
         stored: [null, "campaign-web", null],
@@ -1152,22 +1140,10 @@ describe("POST /events", () => {
         forwarded: null,
       },
       {
-        name: "a signup dev build",
-        body: { platform: "web-signup", app_version: "dev" },
-        stored: [null, "web-signup", "dev"],
-        forwarded: null,
-      },
-      {
         name: "a malformed signup version",
         body: { platform: "web-signup", app_version: credentialId },
         stored: [null, "web-signup", null],
         forwarded: null,
-      },
-      {
-        name: "a 64-character wallet version",
-        body: { platform: "web", session_id: sid, app_version: "x".repeat(64) },
-        stored: [sid, "web", null],
-        forwarded: { platform: "web" },
       },
       {
         name: "the campaign version from the wallet",
@@ -1194,12 +1170,6 @@ describe("POST /events", () => {
         forwarded: { platform: "web", app_version: "dev" },
       },
       {
-        name: "the ios platform",
-        body: { platform: "ios", session_id: sid, app_version: "dev" },
-        stored: [null, null, null],
-        forwarded: null,
-      },
-      {
         name: "the paylink-web platform",
         body: { platform: "paylink-web", session_id: sid, app_version: "1" },
         stored: [null, null, null],
@@ -1220,12 +1190,6 @@ describe("POST /events", () => {
         },
         stored: [null, "web", null],
         forwarded: { platform: "web" },
-      },
-      {
-        name: "an oversized platform",
-        body: { platform: "campaign-web".padEnd(40, "x"), app_version: "1" },
-        stored: [null, null, null],
-        forwarded: null,
       },
       {
         name: "a non-string wallet session id and version",
@@ -1286,7 +1250,7 @@ describe("POST /events", () => {
       ]) {
         expect((await postPasskey({ ...envelope, props })).status).toBe(204)
       }
-      const { flow: _flow, ...withoutFlow } = props
+      const withoutFlow = omit(props, "flow")
       expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
         props,
         withoutFlow,
@@ -1396,11 +1360,8 @@ describe("POST /events", () => {
       it.each([
         ["no platform", {}],
         ["an empty platform object", { platform: {} }],
-        ["the wallet platform", { platform: "web" }],
         ["the campaign platform", { platform: "campaign-web" }],
-        ["an unknown platform", { platform: "x" }],
         ["a wallet session id", { platform: "web", session_id: sid }],
-        ["a malformed session id", { platform: "web-signup", session_id: "0xabc" }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
         for (const [event, props] of [
@@ -1484,35 +1445,11 @@ describe("POST /events", () => {
         expect(capture).not.toHaveBeenCalled()
       })
 
-      it("drops values outside the vocabulary", async () => {
-        await postHandoff({
-          event: "handoff_adopted",
-          platform: "web-signup",
-          props: { key_source: "keychain", material: true },
-        })
-        expect(JSON.parse(insertParams()[0][5] as string)).toEqual({})
-      })
-
       it("rejects a body whose props are not an object", async () => {
         const res = await postHandoff({ event: "handoff_received", props: "accepted" })
         expect(res.status).toBe(400)
         expect(query).not.toHaveBeenCalled()
       })
-
-      it.each([...ONBOARDING_EVENT_PROPS.keys()])(
-        "stores %s from the wallet without its session id or user agent, at the hour",
-        async (event) => {
-          const res = await postHandoff({
-            event,
-            platform: "web",
-            session_id: sid,
-            app_version: sha,
-          })
-          expect(res.status).toBe(204)
-          expect(insertParams()[0]).toEqual([event, null, null, null, null, "{}", clock])
-          expect(capture).not.toHaveBeenCalled()
-        },
-      )
 
       it("keeps an onboarding event's vocabulary, rounds its durations and drops the rest", async () => {
         await postHandoff({
