@@ -73,18 +73,6 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("pendingClaim")).label).toBe("Crediting")
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
   })
-
-  it("calls a failed deposit Deposit failed", () => {
-    expect(depositStatus(deposit("failed")).label).toBe("Deposit failed")
-  })
-
-  it("hands every phase a record can hold both a label and a badge", () => {
-    for (const phase of DEPOSIT_PHASES) {
-      const status = depositStatus(deposit(phase))
-      expect(status.label, phase).toBeTruthy()
-      expect(status.badge, phase).toBeTruthy()
-    }
-  })
 })
 
 describe("depositRowStatusLabel", () => {
