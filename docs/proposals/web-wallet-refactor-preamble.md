@@ -123,7 +123,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Only receipt evidence fails a mined burn.
 
 **Boot and balance**
-- `BOOT_ORDER` and its stages (notes → deposits → settled → history, with `restore`) are the one place where boot order is set. Every wait is bounded.
+- Boot order is the set of `after` declarations: each reader names the milestones it waits for (`firstBalance`, `depositsReplayed`, `movesReplayed`, `oldVersionsRead`, `historyAtHead`), and every wait is bounded.
 - The target is an operational app (balance settled, history loaded), not first paint.
 - The balance is read first. While the replay runs, show the early figure with the "Syncing deposits" pill and the shimmer.
 - The transfer-scan cursor never passes the PXE anchor. Only the first chunk syncs, because each sync wipes note discovery. The balance is read before ingest on every chunk.

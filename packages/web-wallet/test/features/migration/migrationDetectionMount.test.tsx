@@ -92,7 +92,13 @@ vi.mock("../../../src/platform/session", async () => {
   }
   bell.retract = async (id) => notes.store.remove(id)
   notes.bell = bell
-  return { useSession: () => ({ notifications: bell }) }
+  // Stable, like the session's: effects follow it.
+  const milestones = {
+    after: async () => true,
+    mark: (m: string) => void (m === "oldVersionsRead" && h.oldVersionsRead()),
+    progress: () => {},
+  }
+  return { useSession: () => ({ notifications: bell, milestones }) }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
@@ -103,11 +109,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     useAssetContext: () => ({ ...h.asset.current, balances: balancesOf(h.balance) }),
     useSavingsPosition: () => h.savings,
     useContractServiceContext: () => h.contracts,
-    bootPriority: {
-      whenReady: async () => {},
-      oldVersionsRead: h.oldVersionsRead,
-      oldVersionProgress: () => {},
-    },
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

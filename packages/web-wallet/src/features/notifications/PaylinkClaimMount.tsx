@@ -9,7 +9,6 @@
 import { useEffect } from "react"
 import {
   PaylinkClaimReconciler,
-  bootPriority,
   checkSpentViaPaylinkService,
   createTransferEventSource,
   getActiveNetworkId,
@@ -18,6 +17,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  type After,
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
@@ -25,6 +25,7 @@ import { useSession } from "../../platform/session"
 import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
+const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
 
 let active: PaylinkClaimReconciler | undefined
 
@@ -38,7 +39,7 @@ export function PaylinkClaimMount(): null {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { activity, db } = useSession()
+  const { activity, db, milestones } = useSession()
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
@@ -58,8 +59,7 @@ export function PaylinkClaimMount(): null {
     active = reconciler
     /** Whether the pass read every link the account made. */
     const rescan = async (): Promise<boolean> => {
-      await bootPriority.whenReady("paylinkRescan")
-      if (controller.signal.aborted) return false
+      if (!(await milestones.after(RESCAN_AFTER, controller.signal))) return false
       // Cached once the account is unlocked; a locked wallet skips this pass.
       const masterSecret = await getSecretKey()
       if (!masterSecret || controller.signal.aborted) return false
@@ -114,7 +114,7 @@ export function PaylinkClaimMount(): null {
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined
     }
-  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, db])
+  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, db, milestones])
 
   return null
 }

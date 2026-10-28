@@ -8,7 +8,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
-  bootPriority,
+  type After,
   type CheckSpent,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
@@ -35,7 +35,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { session } from "../../platform/session"
+import { session as openSession } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -44,6 +44,14 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
+
+/** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
+const REFUNDED_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
 import {
   recordRetiredSourceRead,
   retiredSourceCandidate,
@@ -58,7 +66,7 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const { activity, notifications } = session()
+  const { activity, notifications } = openSession()
   return {
     activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
@@ -336,7 +344,7 @@ export async function probeAccountResiduals(
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )
-        await bootPriority.whenReady("refundedLinks")
+        if (!(await openSession().milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
         await Promise.allSettled([replay, importHistoricActivityOnce()])
         await markRefundedSourceLinks({ session, tuple, current, storageId })
@@ -390,7 +398,7 @@ export async function probeAccountResiduals(
     console.info("[migration] account changed — probe results dropped")
     return null
   }
-  const { withdrawals } = session()
+  const { withdrawals } = openSession()
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
   await pendingPaylinks.recordPending(pending)

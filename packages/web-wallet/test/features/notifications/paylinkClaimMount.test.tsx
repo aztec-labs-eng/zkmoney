@@ -21,7 +21,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   getActiveNetworkId: () => h.networkId,
   rebuildPaylinks: h.rebuildPaylinks,
   createTransferEventSource: () => ({}),
-  bootPriority: { whenReady: async () => {} },
   checkSpentViaPaylinkService: () => async () => new Map(),
   PaylinkClaimReconciler: class {
     reconcile = h.reconcile
@@ -36,7 +35,11 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDige
 
 const { PaylinkClaimMount } = await import("../../../src/features/notifications/PaylinkClaimMount")
 const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => {
+  const { milestones } = openSession(activeAccount())
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+})
 afterEach(closeSession)
 const { markPaylinksRescanned, rescanPaylinks, usePaylinksRescanned } = await import(
   "../../../src/features/paylink/paylinkRescanState"

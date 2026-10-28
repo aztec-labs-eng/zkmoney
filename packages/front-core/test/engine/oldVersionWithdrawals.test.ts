@@ -48,14 +48,14 @@ describe("oldVersionWithdrawals task", () => {
     const task = oldVersionWithdrawalTask({ records: records.readonly, settle })
     const runtime = startRuntime([task], {
       db: openDatabase(memoryBackend()),
-      whenReady: () => opts.stage ?? Promise.resolve(),
+      milestones: { after: async () => (await opts.stage, true) },
       visible: visible.readonly,
     })
     runtimes.push(runtime)
     return { visible, records, checked, runtime }
   }
 
-  it("waits for its boot stage, then checks each sending record every 15 s while visible", async () => {
+  it("waits for its milestones, then checks each sending record every 15 s while visible", async () => {
     let open = () => {}
     const stage = new Promise<void>((resolve) => (open = resolve))
     const { checked, records } = start({ stage })

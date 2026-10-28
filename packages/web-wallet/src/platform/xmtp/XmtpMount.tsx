@@ -25,14 +25,15 @@ import {
   navigateIdFor,
   startArchivePublisher,
   startHistoryImporter,
-  useBootReady,
+  useAfter,
+  type After,
   useLocalConfigStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
-import { session } from "../session"
+import { session, useSession } from "../session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -214,9 +215,11 @@ async function mountReceivePipeline(
   }
 }
 
+/** The client is a large WASM, a database and a network sync. */
+const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
   const config = useLocalConfigStore()
-  const ready = useBootReady("messaging")
+  const ready = useAfter(useSession().milestones, AFTER)
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")

@@ -1,5 +1,6 @@
 import type { OldVersionWithdrawal } from "../core/migration/OldVersionWithdrawalStorage"
 import { bestEffort } from "./errors"
+import { BOOT_WAIT_MS } from "./milestones"
 import type { Loaded } from "./recordSource"
 import { within, type TaskDef } from "./runtime"
 import type { ReadonlyStore } from "./store"
@@ -14,7 +15,7 @@ export function oldVersionWithdrawalTask(deps: {
 }): TaskDef {
   return {
     id: "oldVersionWithdrawals",
-    stage: "oldVersionWithdrawals",
+    after: { firstBalance: BOOT_WAIT_MS },
     cadence: 15_000,
     async run({ signal }) {
       const sending = deps.records.get().records.filter((r) => r.phase === "sending")

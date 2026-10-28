@@ -2,7 +2,6 @@ import { useEffect } from "react"
 import {
   balanceScope,
   BalanceStorage,
-  bootPriority,
   ContactStorage,
   createSavingsLookup,
   createTagForwardResolver,
@@ -54,7 +53,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, reads, withdrawals, db } = useSession()
+  const { activity, reads, withdrawals, db, milestones } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -105,6 +104,7 @@ export function useWalletRuntime(enabled: boolean): void {
           // A pending row settles wherever it sits, even past the newest rows.
           transactions: mergedRows([activity.view, reads.pending]),
           withdrawals: withdrawals.list,
+          milestones,
         }),
     })
     const runtime = startRuntime(
@@ -112,7 +112,12 @@ export function useWalletRuntime(enabled: boolean): void {
         scan.task,
         {
           id: "historicActivity",
-          stage: "historicActivity",
+          after: {
+            firstBalance: true,
+            depositsReplayed: true,
+            movesReplayed: true,
+            historyAtHead: true,
+          },
           cadence: "once", // a failed import is retried next boot
           run: async () => void (await importHistoricActivityOnce()),
         },
@@ -123,7 +128,7 @@ export function useWalletRuntime(enabled: boolean): void {
         },
         {
           id: "withdrawalRescan",
-          stage: "withdrawalRescan",
+          after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
           cadence: "once", // not retried: the Savings replay runs it again
           run: async ({ signal }) => {
             const rescan = rescanWithdrawals(obsidionWallet, [{ tokenService }])
@@ -144,7 +149,7 @@ export function useWalletRuntime(enabled: boolean): void {
       ],
       {
         db,
-        whenReady: (stage) => bootPriority.whenReady(stage),
+        milestones,
         visible: documentVisible,
       },
     )
@@ -163,5 +168,6 @@ export function useWalletRuntime(enabled: boolean): void {
     reads,
     withdrawals,
     db,
+    milestones,
   ])
 }

@@ -6,6 +6,7 @@ import {
   type TransferScanPass,
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
+import { BOOT_WAIT_MS } from "./milestones"
 import { within, type TaskCtx, type TaskDef } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
@@ -101,7 +102,7 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
   }
 }
 
-/** Savings' token, looked up at its boot stage; from then on its shares are read beside Main's. */
+/** Savings' token, looked up after the first balance; from then on its shares are read beside Main's. */
 export function createSavingsLookup(deps: {
   lookup(): Promise<(BalanceReader & { tokenAddress: { toString(): string } }) | undefined>
   scan: Pick<TransferScan, "alsoRead">
@@ -109,7 +110,7 @@ export function createSavingsLookup(deps: {
 }): TaskDef {
   return {
     id: "savingsLookup",
-    stage: "savings",
+    after: { firstBalance: BOOT_WAIT_MS },
     cadence: "once",
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ signal }) {

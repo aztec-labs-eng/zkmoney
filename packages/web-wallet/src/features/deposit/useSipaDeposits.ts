@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from "react"
 import {
   SIPADepositStore,
-  bootPriority,
   useAssetContext,
   useAztecContext,
   useCachedRecords,
 } from "@obsidion/front-core"
 import type {
+  After,
+  Milestones,
   ResolverPaymentWatcher,
   SIPADepositRecord,
   SipaDepositSyncResult,
@@ -17,6 +18,11 @@ import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { fireEvent } from "../../lib/analytics"
 import { notePassLanded, observeDeposits } from "./depositPasses"
 import { getSipaDepositGateway } from "./sipaGateway"
+
+/** The SIPA pass; its first clean run is `depositsReplayed`. */
+const SYNC_AFTER: After = { firstBalance: true }
+/** L1 polls and address derivation, no PXE work. */
+const RESOLVER_AFTER: After = { firstBalance: true }
 
 /** Poll cadence while a deposit is in flight. */
 const SYNC_INTERVAL_MS = 12_000
@@ -128,11 +134,11 @@ export function startResolverPaymentLoop(
  * renders the result.
  * Sync is a no-op while the wallet is locked (the claim path needs the
  * unlocked key), so a refreshed session starts crediting deposits as soon as
- * it unlocks. The first pass runs right after the boot balance's note sync, and
- * the first pass that runs clean settles the boot balance. Resolver payments are polled beside it,
+ * it unlocks. The first pass runs after the first balance, and its first clean
+ * run is `depositsReplayed`. Resolver payments are polled beside it,
  * and one that lands runs a pass at once.
  */
-export function useSipaDeposits(): void {
+export function useSipaDeposits(milestones: Pick<Milestones, "after" | "progress" | "mark">): void {
   const { obsidionWallet } = useAztecContext()
   const { tokenService } = useAssetContext()
   const gateway = getSipaDepositGateway()
@@ -178,11 +184,10 @@ export function useSipaDeposits(): void {
       let nextDelay = SYNC_INTERVAL_MS
       let clean = false
       try {
-        await bootPriority.whenReady("deposits")
-        if (cancelled) return
+        if (!(await milestones.after(SYNC_AFTER)) || cancelled) return
         syncing = true
         const result = await gateway.sync(obsidionWallet, tokenService, {
-          onProgress: (done, total) => bootPriority.depositProgress(done, total),
+          onProgress: (done, total) => milestones.progress("deposits", done, total),
         })
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
@@ -205,7 +210,7 @@ export function useSipaDeposits(): void {
         running = false
         syncing = false
         if (!cancelled) {
-          if (clean) bootPriority.depositsReplayed()
+          if (clean) milestones.mark("depositsReplayed")
           if (wokenMidPass) nextDelay = 0
           wokenMidPass = false
           timer = setTimeout(runOnce, nextDelay)
@@ -228,7 +233,7 @@ export function useSipaDeposits(): void {
       clearTimeout(timer)
       wakeSync.current = () => {}
     }
-  }, [gateway, obsidionWallet, tokenService])
+  }, [gateway, obsidionWallet, tokenService, milestones])
 
   // Watching screens observe the wallet's own account; L1 reads alone, so never behind the PXE.
   const account = loadWalletIdentity()?.address
@@ -241,21 +246,15 @@ export function useSipaDeposits(): void {
     if (!obsidionWallet) return
     let cancelled = false
     let stop: (() => void) | undefined
-    void bootPriority.whenReady("resolverPayments").then(() => {
-      if (!cancelled)
+    void milestones.after(RESOLVER_AFTER).then((over) => {
+      if (over && !cancelled)
         stop = startResolverPaymentLoop(gateway.resolverPayments(() => wakeSync.current()))
     })
     return () => {
       cancelled = true
       stop?.()
     }
-  }, [gateway, obsidionWallet])
-}
-
-/** The deposit sync loop as a component. */
-export function SipaDepositsMount() {
-  useSipaDeposits()
-  return null
+  }, [gateway, obsidionWallet, milestones])
 }
 
 /**

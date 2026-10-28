@@ -13,11 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("@obsidion/front-core/dist/engine/legacyStore.js")),
   SIPADepositStore: { get: () => ({}) },
-  bootPriority: {
-    whenReady: (reader: string) => (reader === "deposits" ? h.booted : h.watching),
-    depositProgress: () => undefined,
-    depositsReplayed: () => undefined,
-  },
+  BOOT_WAIT_MS: 300_000,
   reconcileSipaRequestFulfillments: async () => undefined,
   useAztecContext: () => ({ obsidionWallet: {} }),
   useAssetContext: () => ({ tokenService: {} }),
@@ -40,8 +36,16 @@ const { useSipaDeposits } = await import("../../../../src/features/deposit/useSi
 
 const IDLE = { active: 0, failed: 0 }
 
+/** The pass's wait comes first; every later pass waits again. The resolver's is the second. */
+let waits = 0
+const milestones = {
+  after: () => (waits++ === 1 ? h.watching : h.booted).then(() => true),
+  progress: () => undefined,
+  mark: () => undefined,
+}
+
 function Probe() {
-  useSipaDeposits()
+  useSipaDeposits(milestones)
   return null
 }
 
@@ -51,6 +55,7 @@ describe("useSipaDeposits wake", () => {
 
   beforeEach(() => {
     h.passes.length = 0
+    waits = 0
     h.booted = Promise.resolve()
     h.watching = Promise.resolve()
     h.onFunded = undefined

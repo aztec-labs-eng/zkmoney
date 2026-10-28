@@ -83,7 +83,8 @@ import { CutoverLogoutMount } from "./features/cutover/account"
 import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useWalletRuntime } from "./platform/useWalletRuntime"
-import { SipaDepositsMount } from "./features/deposit/useSipaDeposits"
+import { useSession } from "./platform/session"
+import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
@@ -268,9 +269,10 @@ function AssetGate({
 }: {
   assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
 }) {
+  const { sync } = useSession().milestones
   if (!useBootReady()) return <Outlet />
   return (
-    <AssetProvider assetOptions={assetOptions}>
+    <AssetProvider assetOptions={{ ...assetOptions, sync }}>
       {import.meta.env.DEV && isDemoMode() && (
         <Suspense fallback={null}>
           <DemoEmptyBalance />
@@ -307,6 +309,11 @@ function DraftHome({ tag }: { tag: string }) {
   const location = useLocation()
   if (location.pathname !== "/") return <Navigate to="/" replace />
   return <OnboardingScreen embedded draftTag={tag} />
+}
+
+function SipaDepositsMount() {
+  useSipaDeposits(useSession().milestones)
+  return null
 }
 
 function WalletGate() {

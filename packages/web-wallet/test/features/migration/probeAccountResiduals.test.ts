@@ -49,7 +49,6 @@ vi.mock("@obsidion/front-core", async (original) => ({
     }
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
@@ -164,7 +163,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
+  const { milestones } = openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+  milestones.mark("historyAtHead")
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })

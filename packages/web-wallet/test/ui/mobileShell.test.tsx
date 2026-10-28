@@ -124,7 +124,6 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
 import { SidebarLayout, useShellActions } from "../../src/ui/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
 import { activeAccount, closeSession, openSession } from "../../src/platform/session"
-import { bootPriority } from "@obsidion/front-core"
 
 let host: HTMLDivElement
 let root: Root
@@ -194,11 +193,6 @@ const render = (
     )
   })
 beforeEach(async () => {
-  // Booted to the bell's stage: its list is complete, so new entries toast.
-  bootPriority.notesSynced()
-  bootPriority.depositsReplayed()
-  bootPriority.historyReplayed()
-  await bootPriority.whenReady("notifications")
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
@@ -214,7 +208,11 @@ beforeEach(async () => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
-  const { bell, notifications } = openSession(activeAccount())
+  const { bell, notifications, milestones } = openSession(activeAccount())
+  // Booted to the bell's milestones: its list is complete, so new entries toast.
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+  milestones.mark("historyAtHead")
   vi.spyOn(notifications, "markRead").mockImplementation(state.markAllRead)
   await vi.waitFor(() => expect(bell.get().sources.loaded).toBe(true))
   vi.stubGlobal("matchMedia", () => ({

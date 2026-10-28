@@ -9,6 +9,7 @@ import {
   ContactStorage,
   WalletError,
   createActivity,
+  createMilestones,
   createNotifications,
   createRequests,
   createWithdrawals,
@@ -16,11 +17,13 @@ import {
   getActiveNetworkId,
   memoryStore,
   openDatabase,
+  syncCatchUp,
   useStore,
   watchNotifications,
   watchPayerApprovals,
   type Activity,
   type Database,
+  type Milestones,
   type Notifications,
   type ReadonlyStore,
   type SipaProcessingObserver,
@@ -66,6 +69,7 @@ function views(
   withdrawals: Withdrawals,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
+  milestones: Milestones,
 ) {
   const reads = activityReads(activity)
   const requests = createRequests({
@@ -80,7 +84,8 @@ function views(
   })
   const identity = walletIdentity()
   const base = feedBase(requests, withdrawals, observer)
-  const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
+  const rows = bellRows(activity, notifications, reads.open)
+  const sources = notificationSources(base, rows, identity, milestones)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -103,6 +108,7 @@ function build(account: Account, database: Database) {
   const activity = createActivity({ db, networkId: getActiveNetworkId })
   const withdrawals = createWithdrawals({ db, networkId: getActiveNetworkId })
   const notifications = createNotifications(db)
+  const milestones = createMilestones({ catchUp: syncCatchUp })
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
@@ -113,6 +119,7 @@ function build(account: Account, database: Database) {
       withdrawals,
       notifications,
       account.id ? sipaProcessingObserver() : undefined,
+      milestones,
     )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (account.id) {
@@ -137,6 +144,7 @@ function build(account: Account, database: Database) {
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     notifications,
+    milestones,
     get requests() {
       return open().requests
     },
@@ -171,6 +179,7 @@ function build(account: Account, database: Database) {
     },
     /** Stops the session's watchers; its namespace stops hearing commits. */
     close: () => {
+      milestones.stop()
       for (const stop of stops) stop()
       ended.abort()
     },

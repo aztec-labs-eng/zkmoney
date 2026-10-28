@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
+import { createMilestones } from "../../src/engine/milestones"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import {
   startRuntime,
@@ -31,26 +33,35 @@ describe("task runtime", () => {
   const start = (tasks: TaskDef[], deps: Partial<RuntimeDeps> = {}) =>
     (runtime = startRuntime(tasks, {
       db: openDatabase(memoryBackend()),
-      whenReady: async () => {},
+      milestones: createMilestones({ catchUp: createCatchUp() }),
       ...deps,
     }))
 
-  it("waits for its boot stage", async () => {
-    const stage = gate()
+  it("waits for its milestones, and runs nothing once stopped before them", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
     const order: string[] = []
     const push = (id: string) => async () => void order.push(id)
     start(
       [
-        { id: "a", stage: "savings", cadence: "once", run: push("a") },
+        { id: "a", after: { firstBalance: 60_000 }, cadence: "once", run: push("a") },
         { id: "b", cadence: "once", run: push("b") },
       ],
-      { whenReady: (s) => (s === "savings" ? stage.opened : Promise.resolve()) },
+      { milestones },
     )
     await flush()
     expect(order).toEqual(["b"])
-    stage.open()
+    milestones.mark("firstBalance")
     await flush()
     expect(order).toEqual(["b", "a"])
+
+    order.length = 0
+    const later = createMilestones({ catchUp: createCatchUp() })
+    start([{ id: "a", after: { firstBalance: 60_000 }, cadence: "once", run: push("a") }], {
+      milestones: later,
+    }).stop()
+    later.mark("firstBalance")
+    await flush()
+    expect(order).toEqual([])
   })
 
   it("runs one at a time; wakes mid-run share one rerun, settled only once it ends", async () => {

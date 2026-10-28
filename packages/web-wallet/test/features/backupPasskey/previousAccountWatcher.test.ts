@@ -79,6 +79,7 @@ vi.mock("../../../src/platform/session", () => ({
       h.noSession
         ? null
         : {
+            milestones: { after: () => h.boot.then(() => true) },
             activity: {
               query: () => ({
                 get: () => ({ records: h.rows, loaded: true, failed: false }),
@@ -144,7 +145,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  bootPriority: { whenReady: () => h.boot },
   resolveOxideIdentity: h.identity,
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
 }))

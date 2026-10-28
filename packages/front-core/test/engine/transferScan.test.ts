@@ -63,7 +63,7 @@ describe("transferScan task", () => {
     }
     runtime = startRuntime([scan.task, createSavingsLookup({ lookup, scan, refreshBalance })], {
       db: openDatabase(memoryBackend()),
-      whenReady: async () => {},
+      milestones: { after: async () => true },
       visible: visible.readonly,
     })
     return { visible, events, shares, refreshBalance, read: () => readBalances() }
