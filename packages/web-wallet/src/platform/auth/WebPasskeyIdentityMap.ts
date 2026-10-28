@@ -48,6 +48,12 @@ function readMap(): StoredMap | undefined {
 /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the form every key comparison uses. */
 const normalKey = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
 
+function refuseForeignSet(meta: StoredRecoveryMetadata): void {
+  if (meta.passkeySet && !meta.passkeySet.some((k) => normalKey(k) === normalKey(meta.pubkey))) {
+    throw new Error("the passkey set does not contain the record's own key")
+  }
+}
+
 /**
  * Whether a record opens the wallet: its PRF derives the master key (a root), or opens an
  * envelope holding it (a backup). A rotated signing credential does neither.
@@ -293,32 +299,55 @@ export class WebPasskeyIdentityMap {
    * the lock. A write without a `backup` drops a stored one; a `backup` write is stored as a non-root.
    */
   async upsert(meta: StoredRecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
-    if (meta.passkeySet && !meta.passkeySet.some((k) => normalKey(k) === normalKey(meta.pubkey))) {
-      throw new Error("the passkey set does not contain the record's own key")
-    }
+    refuseForeignSet(meta)
     await withMapLock(async () => {
       if (stillOwns && !stillOwns()) return
       const map = await this.load()
       if (stillOwns && !stillOwns()) return
-      // Spread the existing entry first: re-recording a credential (every /enter) must not drop
-      // the usertag hint written after the claim.
-      const stored = map.entries[meta.credentialId]
-      const previous = stored?.rpId === this.rpId ? stored : undefined
-      // An inference is only ever written by `setInferredTransports`; a stored one survives here.
-      // A creation list is written once: a stored one stays, whatever this write carries.
-      const { inferredTransports: _, transports: incoming, backup: _backup, ...record } = meta
-      const transports = previous?.transports ?? incoming
-      const { backup: _stored, ...kept } = previous ?? {}
-      map.entries[meta.credentialId] = {
-        ...kept,
-        ...record,
-        ...(transports ? { transports } : {}),
-        ...(meta.backup ? { backup: meta.backup, isMskRoot: false } : {}),
-        rpId: this.rpId,
-        createdAt: Date.now(),
-      }
+      this.merge(map, meta)
       await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
     })
+  }
+
+  /**
+   * `upsert` for several records, saved in one transaction with the writes `alongside` starts: a
+   * reload reads all of them or none. `alongside` runs inside `walletStorage.batch`, so it must
+   * start every write before its first await.
+   */
+  async upsertWith(
+    metas: readonly StoredRecoveryMetadata[],
+    alongside: () => Promise<void>,
+  ): Promise<void> {
+    metas.forEach(refuseForeignSet)
+    await withMapLock(async () => {
+      const map = await this.load()
+      for (const meta of metas) this.merge(map, meta)
+      const saving: Promise<void>[] = []
+      const batch = walletStorage.batch(() => {
+        saving.push(this.storage.setItem(STORAGE_KEY, JSON.stringify(map)), alongside())
+      })
+      await Promise.all([batch, ...saving])
+    })
+  }
+
+  private merge(map: StoredMap, meta: StoredRecoveryMetadata): void {
+    // Spread the existing entry first: re-recording a credential (every /enter) must not drop
+    // the usertag hint written after the claim.
+    const stored = map.entries[meta.credentialId]
+    const previous = stored?.rpId === this.rpId ? stored : undefined
+    // An inference is only ever written by `setInferredTransports`; a stored one survives here.
+    // A creation list is written once: a stored one stays, whatever this write carries.
+    const { inferredTransports: _, transports: incoming, backup: _backup, ...record } = meta
+    const transports = previous?.transports ?? incoming
+    const { backup: _stored, ...kept } = previous ?? {}
+    map.entries[meta.credentialId] = {
+      ...kept,
+      ...record,
+      ...(transports ? { transports } : {}),
+      ...(meta.backup ? { backup: meta.backup, isMskRoot: false } : {}),
+      rpId: this.rpId,
+      createdAt: Date.now(),
+    }
   }
 
   /**

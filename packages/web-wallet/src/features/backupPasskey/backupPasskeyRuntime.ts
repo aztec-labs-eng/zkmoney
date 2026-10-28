@@ -14,6 +14,7 @@ import {
   type OutcomeNode,
   type RotationFlowDeps,
   type SignInput,
+  type WebAuthnData,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -64,6 +65,8 @@ import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
+import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/sipaRecovery"
@@ -231,6 +234,33 @@ export function signedChangeFor(
     throw new Error("the first passkey must be signed in to move the balance")
   }
   return { source: rotation.builtOver.l2Address, add: keyHex(rotation.add.pubkey) }
+}
+
+/**
+ * The re-root's `persist`: `records` and `account` as the browser's account in one transaction,
+ * then the identity at the account's address. `signer` is the account's passkey when the stored
+ * account names none.
+ */
+export async function saveRerootedAccount(
+  auth: Pick<WebAlphaAuthService, "recordRecoveryMetadataWith">,
+  account: ObsidionAccount,
+  records: readonly StoredRecoveryMetadata[],
+  signer: WebAuthnData,
+): Promise<void> {
+  const accounts = AccountStorage.get()
+  const stored = await accounts.getAccount()
+  await auth.recordRecoveryMetadataWith(records, () =>
+    accounts.addWebauthnAccount(
+      stored?.name ?? "Account 1",
+      account.getCompleteAddress().toString(),
+      stored?.signKeyConfig.webauthnData ?? signer,
+    ),
+  )
+  const address = account.getAddress().toString()
+  const identity = loadWalletIdentity()
+  if (identity) await saveWalletIdentity({ ...identity, address })
+  // New on this version: nothing older to upgrade.
+  markCreatedHere(address)
 }
 
 /**
@@ -628,9 +658,15 @@ export async function buildBackupFlowDeps(input: {
             (await wallet.deriveAccountAddress(keys.secretKey, set)).toString(),
           root: { credentialId, pubkeyHex: rootPubkeyHex },
           rootRecord: () => auth.accountRecord(keys.account.getAddress().toString()),
-          writeRecord: (meta) => auth.recordRecoveryMetadata(meta),
+          session: () => {
+            const generation = auth.sessionGeneration()
+            return () => auth.sessionHeld(generation)
+          },
           providerFor: (set) =>
             auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: set }),
+          account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
+          persist: (account, records) =>
+            saveRerootedAccount(auth, account, records, { credentialId, pubkey: rootPubkeyHex }),
           commit: async (authProvider) => {
             const generation = await auth.commitSecret(
               { secretKey: keys.secretKey, authProvider },
@@ -638,21 +674,6 @@ export async function buildBackupFlowDeps(input: {
             )
             if (generation === false) throw new SessionChangedError()
             return () => auth.sessionHeld(generation)
-          },
-          account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
-          persist: async (account) => {
-            const accounts = AccountStorage.get()
-            const stored = await accounts.getAccount()
-            await accounts.addWebauthnAccount(
-              stored?.name ?? "Account 1",
-              account.getCompleteAddress().toString(),
-              stored?.signKeyConfig.webauthnData ?? { credentialId, pubkey: rootPubkeyHex },
-            )
-            const identity = loadWalletIdentity()
-            if (identity)
-              await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
-            // New on this version: nothing older to upgrade.
-            markCreatedHere(account.getAddress().toString())
           },
           switchAccount: input.switchAccount ?? (() => {}),
         },

@@ -1231,26 +1231,48 @@ export class WebAlphaAuthService implements AlphaAuthService {
     meta: StoredRecoveryMetadata,
     stillOwns?: () => boolean,
   ): Promise<void> {
+    await this.identityMap.upsert(this.withCreation(meta), stillOwns)
+    await this.recordLearned(meta.credentialId, stillOwns)
+  }
+
+  /**
+   * `recordRecoveryMetadata` for several records, saved with `alongside`'s writes as the identity
+   * map's `upsertWith` saves them.
+   */
+  async recordRecoveryMetadataWith(
+    metas: readonly StoredRecoveryMetadata[],
+    alongside: () => Promise<void>,
+  ): Promise<void> {
+    await this.identityMap.upsertWith(
+      metas.map((meta) => this.withCreation(meta)),
+      alongside,
+    )
+    for (const meta of metas) await this.recordLearned(meta.credentialId)
+  }
+
+  /** `meta` with what this page's creation of the passkey knew. */
+  private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
-    await this.identityMap.upsert(
-      {
-        ...meta,
-        ...(userHandle ? { userHandle } : {}),
-        ...(securityKey ? { securityKey: true } : {}),
-      },
-      stillOwns,
-    )
-    const where = this.answerSeen(meta.credentialId)
+    return {
+      ...meta,
+      ...(userHandle ? { userHandle } : {}),
+      ...(securityKey ? { securityKey: true } : {}),
+    }
+  }
+
+  /** Where the passkey answered and the transports its assertions implied, as this page saw them. */
+  private async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
+    const where = this.answerSeen(credentialId)
     if (where) {
       await this.identityMap
-        .setAnswered(meta.credentialId, where, stillOwns)
+        .setAnswered(credentialId, where, stillOwns)
         .catch((err) => console.warn("passkey answer not recorded", err))
     }
-    const implied = this.implied.get(meta.credentialId)
+    const implied = this.implied.get(credentialId)
     if (!implied || implied === "refused") return
     await this.identityMap
-      .setInferredTransports(meta.credentialId, implied, stillOwns)
+      .setInferredTransports(credentialId, implied, stillOwns)
       .catch((err) => console.warn("passkey transports not recorded", err))
   }
 
@@ -1301,6 +1323,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   sessionHeld(generation: number): boolean {
     return this.epoch === generation && this.sessionWritesInFlight === 0
+  }
+
+  /** The current session's generation, for work that must not write into a session after it. */
+  sessionGeneration(): number {
+    return this.epoch
   }
 
   /** The address this browser's record names for the session's credential; none without a passkey session. */

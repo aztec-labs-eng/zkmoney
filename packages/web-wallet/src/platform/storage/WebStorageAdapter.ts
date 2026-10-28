@@ -43,6 +43,7 @@ export class WebStorageAdapter implements IStorageAdapter {
     return walletStorage.getItem(this.scoped(key))
   }
 
+  /** Queues the write before its first await, so a call inside `walletStorage.batch` joins it. */
   async setItem(key: string, value: string): Promise<void> {
     await walletStorage.commitItem(this.scoped(key), value)
   }
