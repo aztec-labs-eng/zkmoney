@@ -514,6 +514,7 @@ jobs:
             ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || startsWith(inputs.target,
             'playground/') && secrets.AWS_DEPLOY_ROLE_PLYG || inputs.target == 'dev' &&
             secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-duration-seconds: ${{ startsWith(inputs.target, 'playground/') && 7200 || 3600 }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The infra slice composed by prepare; the contracts slice composes on top of it, so the
