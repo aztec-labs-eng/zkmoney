@@ -2583,6 +2583,10 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     const choose = () => document.querySelector('[data-testid="cutover-choose"]')
     const splash = () => !!container.textContent?.includes("Loading zk.money")
     const card = () => document.querySelector('[data-testid="cutover-balance"]')!
+    const status = () => choose()!.querySelector('[role="status"]')
+    /** The total and both halves show their skeletons, not figures. */
+    const loading = () =>
+      card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
     const record = (amount: bigint) =>
       BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(funded.tuple.portal, "0xabc"),
@@ -2602,6 +2606,39 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     afterEach(async () => {
       await record(0n)
       walletStorage.removeItem(`webwallet.upgradeMovesFunds/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
+    })
+
+    it("stands in from boot when the last check offered funds to move, loading until it offers", async () => {
+      withTokenService()
+      session()
+      await record(10n ** 18n)
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("offered")
+
+      const answer = await reboot()
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(loading()).toBe(true)
+      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+      expect(status()!.textContent).toBe("Reading your balance")
+
+      await act(async () => vi.advanceTimersByTimeAsync(29_999))
+      expect(status()!.textContent).toBe("Reading your balance")
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+
+      expect(status()!.textContent).toBe("Reading your balance. This can take a few minutes.")
+
+      await act(async () => answer(found))
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(loading()).toBe(false)
+      expect(card().textContent).toContain("$1.00")
+      expect(status()).toBeNull()
+      expect(button("Upgrade now")!.disabled).toBe(false)
+      expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })
 
     it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
@@ -2658,6 +2695,36 @@ describe("MigrationDetectionMount — old-version holdings", () => {
         code: "unknown",
       })
       expect(choose()).not.toBeNull()
+    })
+
+    it("shows the probe's figure while it reads what moves, when a stale record chose it", async () => {
+      withTokenService()
+      session()
+      h.recordStale.mockResolvedValue(true)
+      let quoted = () => {}
+      quote.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            quoted = () => resolve({ movable: 10n ** 18n, stranded: 0n, waiting: 0n })
+          }),
+      )
+      h.probe.mockResolvedValue(found)
+
+      await render({ request: false })
+
+      expect(upgradeStatus().state).toBe("checking")
+      expect(choose()).not.toBeNull()
+      expect(loading()).toBe(false)
+      expect(card().textContent).toContain("$1.00")
+      expect(status()!.textContent).toBe("Preparing your upgrade")
+      expect(button("Upgrade now")!.disabled).toBe(true)
+      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+
+      await act(async () => quoted())
+
+      expect(upgradeStatus().state).toBe("offered")
+      expect(status()).toBeNull()
+      expect(button("Upgrade now")!.disabled).toBe(false)
     })
 
     it("leaves deposits still waiting out of the probe's figure", async () => {
