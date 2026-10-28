@@ -47,7 +47,7 @@ The stream selector depends on how the collector maps resource attributes to Lok
 | Failure rate on `next` | `sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion="failure" [7d])) / sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion=~"success\|failure" [7d]))` |
 | Failure rate on PRs | the same with `branch_class="pr"` |
 | Flake signal | `sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and run_attempt > 1 and previous_conclusion="failure" and conclusion="success" [7d]))` |
-| Wall clock p50, p90 | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" and conclusion="success" \| unwrap wall_s [7d])` |
+| Wall clock p50, p90 | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" and conclusion="success" \| unwrap wall_s [7d]) by ()` |
 | Time to a failure verdict | the same with `conclusion="failure"` and `0.5` |
 | Queue time by runner class | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap queue_s [7d]) by (runner_class)` |
 | Runner hours by runner class | `sum by (runner_class) (sum_over_time({service_name="ci-exporter"} \| json \| event="ci.job" \| unwrap duration_s [7d])) / 3600` |
@@ -55,7 +55,7 @@ The stream selector depends on how the collector maps resource attributes to Lok
 | Cost per PR | `topk(20, sum by (pr_number) (sum_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" \| unwrap cost_usd_est [30d])))` |
 | Runs per PR | `sum by (pr_number) (count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" [30d]))` |
 | Time and failures per job | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap duration_s [7d]) by (job_name)` |
-| Actions cache size | `max_over_time({service_name="ci-exporter"} \| json \| event="ci.cache_usage" \| unwrap actions_cache_bytes [1h])` |
+| Actions cache size | `max_over_time({service_name="ci-exporter"} \| json \| event="ci.cache_usage" \| unwrap actions_cache_bytes [1h]) by ()` |
 
 The time `next` stays red needs the ordered `ci.run` records for `next`, not a single query. Build it as a Grafana table transformation.
 

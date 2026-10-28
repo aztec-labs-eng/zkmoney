@@ -37,14 +37,15 @@ export const needsPrLookup = (run) =>
   run.event !== "push" && !run.pull_requests?.length && !LONG_LIVED.has(run.head_branch ?? "")
 
 /**
- * One record per job of the attempt. Skipped jobs never got a runner and are left out. A job that
+ * One record per job of the attempt that got a runner. Skipped jobs, and jobs cancelled while
+ * queued, have none and are left out. A job that
  * "re-run failed jobs" carried over from an earlier attempt keeps that attempt's timestamps; it is
  * marked `reused` and its time is not counted again.
  */
 export function jobRecords(run, jobs, { repo, costPerSelfHostedHour }) {
   const attemptStart = Date.parse(run.run_started_at)
   return jobs
-    .filter((j) => j.conclusion !== "skipped" && j.started_at)
+    .filter((j) => j.runner_id != null && j.started_at)
     .map((j) => {
       const reused = Date.parse(j.started_at) < attemptStart
       const cls = runnerClass(j.labels)

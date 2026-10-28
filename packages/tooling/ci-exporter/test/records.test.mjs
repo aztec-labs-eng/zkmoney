@@ -47,7 +47,15 @@ test("a PR run with no pull_requests resolves its PR from the commit", () => {
 })
 
 test("jobs carried over from the previous attempt count no time", () => {
-  const recs = jobRecords(run, jobs, opts)
+  const queuedThenCancelled = {
+    ...jobs[0],
+    id: 1,
+    name: "gate",
+    conclusion: "cancelled",
+    runner_id: null,
+    started_at: run.updated_at,
+  }
+  const recs = jobRecords(run, [...jobs, queuedThenCancelled], opts)
   assert.equal(recs.length, jobs.filter((j) => j.conclusion !== "skipped").length)
   const plan = recs.find((r) => r.job_name === "Plan package tasks")
   assert.equal(plan.reused, true)

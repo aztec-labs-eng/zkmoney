@@ -9,6 +9,7 @@
       "name": "Plan package tasks",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497252,
       "started_at": "2026-10-24T22:53:02Z",
       "status": "completed"
     },
@@ -21,6 +22,7 @@
       "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48294,
       "started_at": "2026-10-24T23:54:35Z",
       "status": "completed"
     },
@@ -33,6 +35,7 @@
       "name": "Sandbox Tests / Build Contracts",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48175,
       "started_at": "2026-10-24T22:55:51Z",
       "status": "completed"
     },
@@ -45,6 +48,7 @@
       "name": "Package Tasks / Declared package tasks",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48178,
       "started_at": "2026-10-24T22:56:39Z",
       "status": "completed"
     },
@@ -57,6 +61,7 @@
       "name": "Postgres Tests / account-service (Postgres stores + routes)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497256,
       "started_at": "2026-10-24T22:53:18Z",
       "status": "completed"
     },
@@ -69,6 +74,7 @@
       "name": "Sandbox Tests / E2E Suite Map",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497253,
       "started_at": "2026-10-24T22:53:18Z",
       "status": "completed"
     },
@@ -81,6 +87,7 @@
       "name": "Package Tasks / Repository invariants",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497257,
       "started_at": "2026-10-24T22:53:18Z",
       "status": "completed"
     },
@@ -93,6 +100,7 @@
       "name": "Postgres Tests / zkmoney-api (Postgres views)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497254,
       "started_at": "2026-10-24T22:53:17Z",
       "status": "completed"
     },
@@ -105,6 +113,7 @@
       "name": "Sandbox Tests / FPC (${{ matrix.group.name }})",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": null,
       "started_at": "2026-10-24T23:54:34Z",
       "status": "completed"
     },
@@ -117,6 +126,7 @@
       "name": "Sandbox Tests / Metadata Migration (settlement)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48231,
       "started_at": "2026-10-24T23:24:22Z",
       "status": "completed"
     },
@@ -129,6 +139,7 @@
       "name": "Postgres Tests / Report submission (web wallet)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497255,
       "started_at": "2026-10-24T22:53:18Z",
       "status": "completed"
     },
@@ -141,6 +152,7 @@
       "name": "Sandbox Tests / SDK Integration Tests (${{ matrix.index }}/4)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": null,
       "started_at": "2026-10-24T23:54:34Z",
       "status": "completed"
     },
@@ -153,6 +165,7 @@
       "name": "Sandbox Tests / Metadata Migration (bootstrap)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48207,
       "started_at": "2026-10-24T23:11:15Z",
       "status": "completed"
     },
@@ -165,6 +178,7 @@
       "name": "Sandbox Tests / front-core (anvil)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497271,
       "started_at": "2026-10-24T23:04:45Z",
       "status": "completed"
     },
@@ -177,6 +191,7 @@
       "name": "Sandbox Tests / Metadata Migration (frozen-source)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48197,
       "started_at": "2026-10-24T23:04:59Z",
       "status": "completed"
     },
@@ -189,6 +204,7 @@
       "name": "Sandbox Tests / Web Wallet E2E (migration)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48206,
       "started_at": "2026-10-24T23:10:19Z",
       "status": "completed"
     },
@@ -201,6 +217,7 @@
       "name": "Sandbox Tests / Web Wallet E2E (expiry)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48227,
       "started_at": "2026-10-24T23:21:49Z",
       "status": "completed"
     },
@@ -213,6 +230,7 @@
       "name": "Sandbox Tests / Metadata Migration (two-rollup-frozen)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48216,
       "started_at": "2026-10-24T23:13:43Z",
       "status": "completed"
     },
@@ -225,6 +243,7 @@
       "name": "Sandbox Tests / Metadata Migration (v5-frozen)",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 48217,
       "started_at": "2026-10-24T23:13:46Z",
       "status": "completed"
     },
@@ -237,6 +256,7 @@
       "name": "Infra Checks",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": null,
       "started_at": "2026-10-24T23:54:42Z",
       "status": "completed"
     },
@@ -249,6 +269,7 @@
       "name": "Desktop Launcher Checks",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": null,
       "started_at": "2026-10-24T23:54:44Z",
       "status": "completed"
     },
@@ -261,6 +282,7 @@
       "name": "gate",
       "run_attempt": 2,
       "run_id": 40140355446,
+      "runner_id": 1000497323,
       "started_at": "2026-10-25T00:19:03Z",
       "status": "completed"
     }

@@ -80,6 +80,11 @@ async function main() {
   if (!Number.isSafeInteger(runId) || !Number.isSafeInteger(attempt) || attempt < 1) {
     throw new Error("usage: main.mjs --run-id <id> [--attempt <n>] [--dry-run]")
   }
+  const dryRun = values["dry-run"]
+  if (!dryRun && !env.CI_OTEL_TOKEN) {
+    console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
+    return
+  }
   const costPerSelfHostedHour = Number(
     env.CI_COST_PER_SELF_HOSTED_HOUR || DEFAULT_COST_PER_SELF_HOSTED_HOUR,
   )
@@ -94,12 +99,8 @@ async function main() {
   const payload = encodeLogs(records, { repo })
   console.log(`run ${runId} attempt ${attempt}: ${records.length} records`)
 
-  if (values["dry-run"]) {
+  if (dryRun) {
     console.log(JSON.stringify(payload, null, 2))
-    return
-  }
-  if (!env.CI_OTEL_TOKEN) {
-    console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
     return
   }
   const endpoint = (env.CI_OTEL_ENDPOINT || DEFAULT_ENDPOINT).replace(/\/$/, "")
