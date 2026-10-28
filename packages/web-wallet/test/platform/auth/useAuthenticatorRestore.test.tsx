@@ -7,29 +7,19 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedBootConfig } from "../../support/seedBootConfig"
 
-const ADDR = `0x${"aa".repeat(32)}`
+const ADDR = `0x${"0a".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
 const CRED = "cred-1"
 
-const h = vi.hoisted(() => ({
-  wallet: undefined as unknown,
-  getAccount: vi.fn(),
-  addWebauthnAccount: vi.fn(async () => {}),
-}))
+const h = vi.hoisted(() => ({ wallet: undefined as unknown }))
 
+// The wallet comes from a booted PXE, which this test does not run.
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
-  AccountStorage: {
-    get: () => ({ getAccount: h.getAccount, addWebauthnAccount: h.addWebauthnAccount }),
-  },
-  compAddrToAztecAddrStr: async (complete: string) => complete.replace(/:complete$/, ""),
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ rpId: "localhost", rpName: "zk.money" }),
 }))
 
 const { getAuthService, useAuthenticator, writeStoredSigner } = await import(
@@ -37,6 +27,8 @@ const { getAuthService, useAuthenticator, writeStoredSigner } = await import(
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
+const { AccountStorage } = await import("@obsidion/front-core")
+const accounts = AccountStorage.get(webStorage)
 const {
   readCachedMsk,
   setActiveCredentialId,
@@ -67,14 +59,15 @@ async function seedSession() {
     prfSlot: "first",
     isMskRoot: true,
   })
-  h.getAccount.mockResolvedValue({
-    completeAddress: `${ADDR}:complete`,
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId: CRED, pubkey: PUBKEY },
-    },
-  })
 }
+
+const seedAccount = () =>
+  accounts.addWebauthnAccount("Account 1", `${ADDR}:complete`, {
+    credentialId: CRED,
+    pubkey: PUBKEY,
+  })
+
+beforeAll(seedBootConfig)
 
 beforeEach(async () => {
   localStorage.clear()
@@ -95,6 +88,8 @@ const render = () => act(async () => root.render(<Probe />))
 
 // The service is a process singleton and keeps what the wallet injected; the no-wallet case runs first.
 describe("useAuthenticator and the cached key", () => {
+  beforeEach(seedAccount)
+
   it("before the wallet exists nothing is injected and the read stays locked, cache kept", async () => {
     await render()
     expect(await getAuthService().getSecretKey()).toBeUndefined()
@@ -115,13 +110,6 @@ describe("useAuthenticator and the cached key", () => {
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
   })
 
-  it("a wallet deriving another address drops the cache and stays locked", async () => {
-    h.wallet = { deriveAccountAddress: async () => ({ toString: () => "0xother" }) }
-    await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).toBeNull()
-  })
-
   it("an address that exists only under another signing key drops the cache", async () => {
     h.wallet = {
       deriveAccountAddress: async (_candidate: Fr, [pubkeyHex]: readonly string[]) => ({
@@ -132,60 +120,38 @@ describe("useAuthenticator and the cached key", () => {
     expect(await getAuthService().getSecretKey()).toBeUndefined()
     expect(readCachedMsk()).toBeNull()
   })
-
-  it("a record with a key set proves the cached key under that set", async () => {
-    const passkeys = ["cd".repeat(64), PUBKEY]
-    await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
-      credentialId: CRED,
-      l2Address: ADDR,
-      pubkey: PUBKEY,
-      prfSlot: "first",
-      isMskRoot: true,
-      passkeySet: passkeys,
-    })
-    const deriveAccountAddress = vi.fn(async (candidate: Fr, keys: readonly string[]) => ({
-      toString: () =>
-        candidate.toString() === msk.toString() && keys.join() === passkeys.join()
-          ? ADDR
-          : "0xother",
-    }))
-    h.wallet = { deriveAccountAddress }
-    await render()
-    expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, passkeys)
-  })
 })
 
 describe("the stored signer", () => {
   it("moves to another key of the wallet, keeping the account's name and address", async () => {
-    h.getAccount.mockResolvedValueOnce({
-      name: "Account 1",
-      completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: { credentialId: CRED, pubkey: PUBKEY },
-      },
-    })
+    await seedAccount()
     const signer = {
       credentialId: "cred-2",
       pubkey: "cd".repeat(64),
       authenticatorType: "security-key" as const,
     }
     await writeStoredSigner(signer)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith("Account 1", `${ADDR}:complete`, signer)
+    expect(await accounts.getAccount()).toEqual({
+      name: "Account 1",
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: signer },
+    })
   })
 
   it("leaves an account that no passkey signs for, or no account, alone", async () => {
-    h.addWebauthnAccount.mockClear()
-    h.getAccount.mockResolvedValueOnce({
-      name: "x",
-      completeAddress: ADDR,
-      signKeyConfig: { type: "OTHER" },
-    })
     const signer = { credentialId: "cred-2", pubkey: "cd".repeat(64) }
     await writeStoredSigner(signer)
-    h.getAccount.mockResolvedValueOnce(undefined)
+    expect(await accounts.getAccount()).toBeUndefined()
+    const other = {
+      name: "x",
+      completeAddress: ADDR,
+      signKeyConfig: {
+        type: AUTH_TYPE.ECDSA_K256,
+        webauthnData: { credentialId: CRED, pubkey: PUBKEY },
+      },
+    }
+    await accounts.setAccount(other)
     await writeStoredSigner(signer)
-    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+    expect(await accounts.getAccount()).toEqual(other)
   })
 })

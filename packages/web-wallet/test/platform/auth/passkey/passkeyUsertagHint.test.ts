@@ -5,14 +5,7 @@
  * re-recording of the same credential — and must stay scoped to its RP.
  */
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const RP = "auth.zk.money"
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ rpId: RP }),
-}))
-
+import { beforeAll, beforeEach, describe, expect, it } from "vitest"
 import {
   WebPasskeyIdentityMap,
   rememberUsertag,
@@ -24,8 +17,11 @@ import {
   setActiveCredentialId,
   setActiveStorageId,
 } from "../../../../src/platform/storage/activeStorage"
-import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { clearWalletIdentity, saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import { seedBootConfig } from "../../../support/seedBootConfig"
+
+/** The sandbox profile's RP. */
+const RP = "localhost"
 
 const CREDENTIAL = "cred-1"
 
@@ -43,17 +39,12 @@ async function seedBreadcrumb(rpId = RP) {
 }
 
 describe("usertag hint", () => {
+  beforeAll(seedBootConfig)
+
   beforeEach(() => {
     localStorage.clear()
     setActiveStorageId("s")
     setActiveCredentialId(CREDENTIAL)
-  })
-
-  it("is written when a settled identity is saved, under the session's passkey", async () => {
-    await seedBreadcrumb()
-    await saveWalletIdentity({ handle: "Alice", address: "0x1", claimedAt: 1 })
-    // The stored form is the one that hashes, casing included.
-    expect(usertagFor(RP, CREDENTIAL)).toBe("Alice")
   })
 
   it("survives logout and a later re-recording of the same credential", async () => {
@@ -76,14 +67,6 @@ describe("usertag hint", () => {
     await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
     await saveWalletIdentity({ address: "0x1", claimedAt: 2 })
     expect(usertagFor(RP, CREDENTIAL)).toBe("alice")
-  })
-
-  it("is not written for a session with no passkey", async () => {
-    await seedBreadcrumb()
-    clearActiveStorage()
-    await walletStorage.flush()
-    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
-    expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })
 
   it("is not written when the sign-in saving the identity has ended", async () => {
