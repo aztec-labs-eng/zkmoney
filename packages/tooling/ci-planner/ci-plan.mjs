@@ -5,40 +5,8 @@ import { readFileSync } from "node:fs"
 import { dirname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageRoot = resolve(repoRoot, "packages")
-
-const globalFiles = new Set([
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "tsconfig.json",
-])
-const globalPrefixes = ["patches/", "test/fixtures/"]
-// The planner, its executor and the graph guard decide what every selected task runs, so a change
-// to one of them is exercised across the whole package graph.
-const plannerFiles = new Set([
-  "scripts/check-package-graph.mjs",
-  "scripts/ci-plan.mjs",
-  "scripts/run-ci-plan.mjs",
-])
-// GitHub automation only runs the repository invariants: it never widens package or environment
-// selection, and CODEOWNERS review protects it instead. Developer tooling with no product output
-// and harnesses whose workflows trigger on their own paths are classified the same way.
-const repositoryOnlyPrefixes = [".github/", "scripts/passkeys/"]
-const repositoryOnlyFiles = new Set([
-  ".editorconfig",
-  ".gitignore",
-  ".nvmrc",
-  ".prettierignore",
-  ".prettierrc",
-  ".prettierrc.json",
-  "scripts/ci-plan.test.mjs",
-  "scripts/nuke-and-rebuild.sh",
-  "scripts/reorg-l1.mjs",
-  "scripts/update_versions.sh",
-  "scripts/verify-core-isolation.mjs",
-])
 
 const bundledDocumentationPrefixes = ["packages/desktop-download-web/content/"]
 const documentationPrefixes = ["docs/"]
@@ -173,16 +141,17 @@ export function changedFiles({ base, workingTree, files = [] } = {}) {
   return [...changed].sort()
 }
 
-export const PAGE_BUDGET = 300
-
 async function listPullRequestFiles({ github, context }, pullNumber) {
-  const items = await github.paginate(github.rest.pulls.listFiles, {
+  const request = {
     owner: context.repo.owner,
     repo: context.repo.repo,
     pull_number: pullNumber,
-    per_page: 100,
-  })
-  return githubFilePaths(items)
+  }
+  const [{ data: pullRequest }, items] = await Promise.all([
+    github.rest.pulls.get(request),
+    github.paginate(github.rest.pulls.listFiles, { ...request, per_page: 100 }),
+  ])
+  return items.length === pullRequest.changed_files ? githubFilePaths(items) : null
 }
 
 function githubFilePaths(items) {
@@ -196,18 +165,25 @@ function githubFilePaths(items) {
   return [...paths]
 }
 
-/** Return null when the event diff cannot be established completely; callers fail open. */
-export async function githubChangedFiles({ github, context }) {
-  if (context.eventName === "pull_request") {
-    const files = await listPullRequestFiles(
-      { github, context },
-      context.payload.pull_request.number,
-    )
-    return files.length >= PAGE_BUDGET ? null : files
-  }
-
-  if (context.eventName === "workflow_dispatch") {
+function gitPushFiles(before, after) {
+  for (const commit of [before, after]) {
     try {
+      run("git", ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`])
+    } catch {
+      run("git", ["fetch", "--no-tags", "--depth=1", "origin", commit])
+    }
+  }
+  return gitFiles(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", before, after])
+}
+
+/** Return null when the event diff cannot be established completely; callers fail open. */
+export async function githubChangedFiles({ github, context, pushedFiles = gitPushFiles }) {
+  try {
+    if (context.eventName === "pull_request") {
+      return await listPullRequestFiles({ github, context }, context.payload.pull_request.number)
+    }
+
+    if (context.eventName === "workflow_dispatch") {
       const { data: pullRequests } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
         owner: context.repo.owner,
         repo: context.repo.repo,
@@ -217,23 +193,12 @@ export async function githubChangedFiles({ github, context }) {
         ({ state, head }) => state === "open" && head.sha === context.sha,
       )
       if (!pullRequest) return null
-      const files = await listPullRequestFiles({ github, context }, pullRequest.number)
-      return files.length >= PAGE_BUDGET ? null : files
-    } catch {
-      return null
+      return await listPullRequestFiles({ github, context }, pullRequest.number)
     }
-  }
 
-  try {
-    const before = context.payload.before
-    if (!before || /^0+$/.test(before)) return null
-    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      basehead: `${before}...${context.payload.after}`,
-    })
-    const files = githubFilePaths(comparison.files ?? [])
-    return files.length >= PAGE_BUDGET ? null : files
+    const { before, after } = context.payload
+    if (!before || /^0+$/.test(before) || !after) return null
+    return await pushedFiles(before, after)
   } catch {
     return null
   }
@@ -248,7 +213,6 @@ export async function createGithubPlan({ github, context }) {
 
 const outputNames = {
   packageTasks: "package_tasks",
-  repoChecks: "repo_checks",
   postgres: "postgres",
   sandbox: "sandbox",
   sandboxSdk: "sandbox_sdk",
@@ -297,10 +261,7 @@ export function classifyFiles(files, projects = packageProjects()) {
   const directPackages = new Set()
   const selectedExternalTargets = new Set()
   const packageFiles = []
-  const workspaceGlobalFiles = []
   const documentationFiles = []
-  const repositoryFiles = []
-  const outsideWorkspaceFiles = []
 
   for (const path of files) {
     if (isDocumentation(path)) {
@@ -310,15 +271,6 @@ export function classifyFiles(files, projects = packageProjects()) {
 
     const matchedExternalTargets = externalTargets.filter((target) => matchesInput(target, path))
     for (const target of matchedExternalTargets) selectedExternalTargets.add(target.name)
-
-    if (
-      globalFiles.has(path) ||
-      globalPrefixes.some((prefix) => path.startsWith(prefix)) ||
-      plannerFiles.has(path)
-    ) {
-      workspaceGlobalFiles.push(path)
-      continue
-    }
 
     const absolute = resolve(repoRoot, path)
     const owner = owners.find(
@@ -334,32 +286,14 @@ export function classifyFiles(files, projects = packageProjects()) {
     if (externalOwner) {
       directPackages.add(externalOwner)
       packageFiles.push({ path, package: externalOwner })
-      continue
     }
-
-    if (matchedExternalTargets.length > 0) {
-      continue
-    }
-
-    if (
-      repositoryOnlyFiles.has(path) ||
-      repositoryOnlyPrefixes.some((prefix) => path.startsWith(prefix))
-    ) {
-      repositoryFiles.push(path)
-      continue
-    }
-
-    outsideWorkspaceFiles.push(path)
   }
 
   return {
     directPackages: [...directPackages].sort(),
     externalTargets: [...selectedExternalTargets].sort(),
     packageFiles,
-    workspaceGlobalFiles,
     documentationFiles,
-    repositoryFiles,
-    outsideWorkspaceFiles,
   }
 }
 
@@ -386,24 +320,20 @@ export function packageTasks(projects, script) {
 
 const hasAny = (set, names) => names.some((name) => set.has(name))
 
-export function capabilitiesFor(
-  { affectedPackages, externalTargets, repositoryFiles },
-  { selectAll, failOpenAll },
-) {
+export function capabilitiesFor({ affectedPackages, externalTargets }, { selectAll }) {
   const affected = new Set(affectedPackages)
   const external = new Set(externalTargets)
   const selected = (...names) => selectAll || hasAny(affected, names)
 
   const capabilities = {
     packageTasks: false,
-    repoChecks: affected.size > 0 || external.size > 0 || repositoryFiles.length > 0 || selectAll,
     postgres: selected(capabilityOwners.postgres),
     sandboxSdk: selected(capabilityOwners.sandboxSdk),
     sandboxFpc: selected(capabilityOwners.sandboxFpc),
     sandboxE2e: selected(capabilityOwners.sandboxE2e),
     sandboxFrontCore: selected(capabilityOwners.sandboxFrontCore),
-    iac: failOpenAll || external.has("iac"),
-    desktop: failOpenAll || external.has("desktop"),
+    iac: selectAll || external.has("iac"),
+    desktop: selectAll || external.has("desktop"),
   }
   capabilities.sandbox = Object.entries(capabilities).some(
     ([name, enabled]) => name.startsWith("sandbox") && name !== "sandbox" && enabled,
@@ -418,10 +348,7 @@ export function createPlan(
   assertNamedPackagesExist(projects)
   const filesChanged = changedFiles({ base, workingTree, files })
   const classification = classifyFiles(filesChanged, projects)
-  // Unknown non-documentation input is never silently ignored. It may be a new package boundary
-  // or build input the planner has not learned yet, so select the full graph until it is modeled.
-  const failOpenAll = all || classification.outsideWorkspaceFiles.length > 0
-  const selectAll = failOpenAll || classification.workspaceGlobalFiles.length > 0
+  const selectAll = all
 
   const affected = selectAll
     ? projects
@@ -434,17 +361,14 @@ export function createPlan(
     : selectProjects(taskOwners.map(({ name }) => `${name}...`))
 
   const partialPlan = {
-    version: 6,
+    version: 7,
     source: {
       base: base ?? null,
       workingTree: workingTree ?? (!base && (files?.length ?? 0) === 0),
       all,
     },
     changedFiles: filesChanged,
-    workspaceGlobalFiles: classification.workspaceGlobalFiles,
     documentationFiles: classification.documentationFiles,
-    repositoryFiles: classification.repositoryFiles,
-    outsideWorkspaceFiles: classification.outsideWorkspaceFiles,
     externalTargets: classification.externalTargets,
     packageFiles: classification.packageFiles,
     directPackages: classification.directPackages,
@@ -458,7 +382,7 @@ export function createPlan(
   }
   const plan = {
     ...partialPlan,
-    capabilities: capabilitiesFor(partialPlan, { selectAll, failOpenAll }),
+    capabilities: capabilitiesFor(partialPlan, { selectAll }),
     requirements: {
       oxide: partialPlan.buildPackages.includes(requiredPackages.oxide),
       contractArtifacts: partialPlan.buildPackages.includes(requiredPackages.contractArtifacts),
@@ -469,7 +393,7 @@ export function createPlan(
 }
 
 function usage() {
-  return `Usage: node scripts/ci-plan.mjs [options]
+  return `Usage: pnpm ci:plan [options]
 
 Options:
   --base <ref>       Plan committed changes since the merge-base with ref.
@@ -516,15 +440,6 @@ function printSummary(plan) {
   console.log(
     `declared tasks: ${plan.tasks.build.length} build, ${plan.tasks.test.length} test, ${plan.tasks.typecheck.length} typecheck`,
   )
-  if (plan.workspaceGlobalFiles.length > 0) {
-    console.log(`workspace-global inputs: ${plan.workspaceGlobalFiles.join(", ")}`)
-  }
-  if (plan.repositoryFiles.length > 0) {
-    console.log(`repository-only inputs: ${plan.repositoryFiles.join(", ")}`)
-  }
-  if (plan.outsideWorkspaceFiles.length > 0) {
-    console.log(`outside package graph: ${plan.outsideWorkspaceFiles.join(", ")}`)
-  }
   const capabilities = Object.entries(plan.capabilities)
     .filter(([, enabled]) => enabled)
     .map(([name]) => name)

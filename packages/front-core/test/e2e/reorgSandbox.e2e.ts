@@ -10,7 +10,7 @@ import {
 } from "@aztec-labs/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
-import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
+import { healNonceGaps, makeRpc } from "./reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"

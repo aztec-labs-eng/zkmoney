@@ -6,7 +6,7 @@ import { dirname, extname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const packageRoot = resolve(repoRoot, "packages")
 const sourceExtensions = new Set([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"])
 const ignoredDirectories = new Set([
@@ -26,24 +26,12 @@ const ignoredGeneratedRoots = new Set([
   resolve(packageRoot, "generation-v5/adapter"),
   resolve(packageRoot, "generation-v5/.source"),
 ])
-const allowedUnownedRelativeImports = new Map([
-  [
-    "packages/front-core/test/e2e/reorgSandbox.e2e.ts",
-    new Set(["scripts/reorg-l1.mjs"]),
-  ],
-])
 
 const normalizePath = (path) => path.split(sep).join("/")
 
 function isWithin(directory, path) {
   const rel = relative(directory, path)
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`))
-}
-
-function allowsUnownedRelativeImport(sourcePath, targetPath) {
-  const source = normalizePath(relative(repoRoot, sourcePath))
-  const target = normalizePath(relative(repoRoot, targetPath))
-  return allowedUnownedRelativeImports.get(source)?.has(target) ?? false
 }
 
 function workspacePackages() {
@@ -235,7 +223,7 @@ for (const { name, root, manifest } of packages) {
           (candidate) =>
             targetPath === candidate.root || targetPath.startsWith(`${candidate.root}${sep}`),
         )
-        if (!target && !allowsUnownedRelativeImport(path, targetPath)) {
+        if (!target) {
           const targetDescription = isWithin(repoRoot, targetPath)
             ? normalizePath(relative(repoRoot, targetPath))
             : targetPath
