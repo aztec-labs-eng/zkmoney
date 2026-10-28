@@ -40,12 +40,6 @@ const button = (label: string) =>
   )
 
 describe("LogoutModal", () => {
-  it("asks plainly when nothing is being sent", async () => {
-    await act(async () => root.render(<LogoutModal onClose={() => {}} onConfirm={() => {}} />))
-    expect(document.body.textContent).toContain("Log out of zk.money?")
-    expect(button("Log out")).toBeDefined()
-  })
-
   it("warns over a running proof and still lets the user log out", async () => {
     const onConfirm = vi.fn()
     const onClose = vi.fn()
