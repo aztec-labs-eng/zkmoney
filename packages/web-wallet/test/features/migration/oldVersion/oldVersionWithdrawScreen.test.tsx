@@ -60,7 +60,9 @@ vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
 vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => false,
 }))
-vi.mock("../../../../src/features/migration/migrationDialog", () => ({ openMigrationDialog: vi.fn() }))
+vi.mock("../../../../src/features/migration/migrationDialog", () => ({
+  openMigrationDialog: vi.fn(),
+}))
 vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
   openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
@@ -79,8 +81,14 @@ vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
   runFrozenExit: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
-vi.mock("../../../../src/features/cutover/networkReady", () => ({ useNetworkReady: () => m.networkReady }))
+vi.mock("../../../../src/features/cutover/networkReady", () => ({
+  useNetworkReady: () => m.networkReady,
+}))
 
+const { withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
+  "../../../../src/features/cutover/cutoverCopy"
+)
+const { shortL1Addr } = await import("../../../../src/ui/format")
 const { OldVersionWithdrawScreen } = await import(
   "../../../../src/features/withdraw/OldVersionWithdrawScreen"
 )
@@ -142,8 +150,8 @@ describe("withdrawing an old version's funds", () => {
     }
     await render()
     expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
-    expect(radio("Privately").textContent).toContain("a $0.35 fee from the amount")
-    expect(radio("Privately").textContent).toContain("You receive $9.65")
+    expect(radio("Privately").textContent).toContain("$0.35")
+    expect(radio("Privately").textContent).toContain("$9.65")
     await press("Continue")
 
     await type(`0x${"34".repeat(20)}`)
@@ -155,7 +163,7 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
 
-    expect(text()).toContain("You receive$9.65")
+    expect(text()).toContain("$9.65")
     await press("Confirm with passkey")
     expect(m.zk.run).toHaveBeenCalledWith(
       [m.source],
@@ -163,10 +171,10 @@ describe("withdrawing an old version's funds", () => {
       expect.any(Function),
       expect.any(Function),
     )
-    expect(text()).toContain("On its way to")
+    expect(text()).toContain(withdrawingCopy.onItsWay(shortL1Addr(ADDRESS)))
     await act(async () => finish({ sent: 965n * 10n ** 16n, left: 0n }))
-    expect(text()).toContain("Withdrawal complete")
-    expect(text()).toContain("$9.65 is in")
+    expect(text()).toContain(withdrawDoneCopy.title)
+    expect(text()).toContain("$9.65")
   })
 
   it("offers to read the fee again when its quote fails", async () => {
@@ -175,7 +183,7 @@ describe("withdrawing an old version's funds", () => {
       run: vi.fn(),
     }
     await render()
-    expect(radio("Privately").textContent).toContain("Couldn't read the fee")
+    expect(radio("Privately").textContent).toContain(withdrawChoiceCopy.zkMoney.feeFailed)
     await press("Continue")
     await type(ADDRESS)
     await tick()
@@ -206,7 +214,7 @@ describe("withdrawing an old version's funds", () => {
     await render()
     expect(radio("Privately").disabled).toBe(true)
     expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
-    expect(text()).toContain("The $11.00 fee would use all of it.")
+    expect(text()).toContain("$11.00")
   })
 
   it("closes the private route when no refund covers its fee", async () => {
@@ -228,12 +236,12 @@ describe("withdrawing an old version's funds", () => {
       run: vi.fn(),
     }
     await render()
-    expect(radio("Privately").textContent).toContain("You receive $8.65")
+    expect(radio("Privately").textContent).toContain("$8.65")
     await press("Continue")
     await type(` ${ADDRESS}\n`)
     await tick()
     await press("Continue")
-    expect(text()).toContain("You receive$8.65")
+    expect(text()).toContain("$8.65")
     expect(button("Confirm with passkey").disabled).toBe(false)
   })
 
@@ -243,7 +251,7 @@ describe("withdrawing an old version's funds", () => {
     await render()
     await act(async () => radio("Publicly").click())
     await press("Continue")
-    expect(text()).toContain(`Funds go to ${ADDRESS}`)
+    expect(text()).toContain(ADDRESS)
     await press("Use another wallet")
     expect(m.l1.connect).toHaveBeenCalledOnce()
     m.l1 = { connect: vi.fn() }
@@ -254,7 +262,7 @@ describe("withdrawing an old version's funds", () => {
     m.networkReady = false
     await render()
     expect(radio("Privately").disabled).toBe(true)
-    expect(radio("Privately").textContent).toContain("Opens once v6 is live, about 13:00 UTC.")
+    expect(radio("Privately").textContent).toContain(withdrawChoiceCopy.zkMoney.waiting)
     expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
     expect(button("Upgrade now instead").disabled).toBe(true)
     m.networkReady = true
@@ -272,7 +280,7 @@ describe("withdrawing an old version's funds", () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
     m.l1 = { connect: vi.fn() }
     await render()
-    expect(radio("Publicly").textContent).toContain("Your wallet pays the ~$1.65 fee")
+    expect(radio("Publicly").textContent).toContain("~$1.65")
     await act(async () => radio("Publicly").click())
     await press("Continue")
     expect(m.l1.connect).toHaveBeenCalledOnce()

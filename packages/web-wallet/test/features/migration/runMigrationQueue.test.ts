@@ -1,53 +1,58 @@
+import type { runMetadataMigration } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-const h = vi.hoisted(() => ({ run: vi.fn() }))
-vi.mock("@obsidion/front-core", () => ({ runMetadataMigration: h.run }))
 import {
   runMigrationQueue,
   upgradeApprovals,
   type MigrationQueueJob,
 } from "../../../src/features/migration/runMigrationQueue"
+
+const h = { run: vi.fn<typeof runMetadataMigration>() }
 const jobs = [
   { controller: { asset: "DAI" } },
   { controller: { asset: "Savings" } },
 ] as unknown as MigrationQueueJob[]
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  h.run.mockReset()
+})
 describe("one upgrade for every asset", () => {
   it("approves both assets, then proves both, before sending DAI, then Savings without another prompt", async () => {
-    const order: string[] = []
+    const order: string[][] = []
     h.run.mockImplementation(async (controller, options) => {
       const pass = options.approvalsOnly ? "approve" : options.prepareOnly ? "prove" : "send"
-      order.push(`${pass} ${controller.asset}`)
+      const { asset } = controller as unknown as { asset: string }
+      order.push([pass, asset])
       if (pass === "send") expect(options).toMatchObject({ prompts: false, untilArriving: true })
-      return { phase: pass === "send" ? "arriving" : "broadcasting", plan: controller.asset }
+      return { phase: pass === "send" ? "arriving" : "broadcasting", plan: asset } as never
     })
-    const prepared = vi.fn(() => order.push("prepared"))
+    const prepared = vi.fn(() => order.push(["prepared"]))
     const unsubscribe = vi.fn()
     expect(
       await runMigrationQueue(jobs, {
         signal: new AbortController().signal,
+        run: h.run,
         onActive: () => unsubscribe,
         onPrepared: prepared,
         onArriving: vi.fn(),
       }),
     ).toBe(true)
     expect(order).toEqual([
-      "approve DAI",
-      "approve Savings",
-      "prove DAI",
-      "prove Savings",
-      "prepared",
-      "send DAI",
-      "send Savings",
+      ["approve", "DAI"],
+      ["approve", "Savings"],
+      ["prove", "DAI"],
+      ["prove", "Savings"],
+      ["prepared"],
+      ["send", "DAI"],
+      ["send", "Savings"],
     ])
     expect(unsubscribe).toHaveBeenCalledTimes(6)
   })
   it("runs only the prepare pass inside `prepare`, and gives the send pass `exclusive`", async () => {
     let inPrepare = false
     const seen: { prepare: boolean; inPrepare: boolean; exclusive: unknown }[] = []
-    h.run.mockImplementation(async (_controller, options) => {
+    h.run.mockImplementation(async (...[, options]) => {
       const prepare = !!(options.prepareOnly || options.approvalsOnly)
       seen.push({ prepare, inPrepare, exclusive: options.exclusive })
-      return { phase: prepare ? "broadcasting" : "arriving", plan: "p" }
+      return { phase: prepare ? "broadcasting" : "arriving", plan: "p" } as never
     })
     const exclusive = vi.fn()
     let prepares = 0
@@ -63,6 +68,7 @@ describe("one upgrade for every asset", () => {
     expect(
       await runMigrationQueue(jobs, {
         signal: new AbortController().signal,
+        run: h.run,
         onActive: () => () => {},
         onPrepared: () => expect(inPrepare).toBe(false),
         onArriving: vi.fn(),
@@ -82,12 +88,13 @@ describe("one upgrade for every asset", () => {
   })
   it("sends nothing when the Savings approval is refused", async () => {
     h.run
-      .mockResolvedValueOnce({ phase: "broadcasting", plan: "DAI" })
-      .mockResolvedValueOnce({ phase: "needsAttention", refused: true })
+      .mockResolvedValueOnce({ phase: "broadcasting", plan: "DAI" } as never)
+      .mockResolvedValueOnce({ phase: "needsAttention", refused: true } as never)
     const onPrepared = vi.fn()
     expect(
       await runMigrationQueue(jobs, {
         signal: new AbortController().signal,
+        run: h.run,
         onActive: () => () => {},
         onPrepared,
         onArriving: vi.fn(),
@@ -99,12 +106,13 @@ describe("one upgrade for every asset", () => {
   })
   it("does not send Savings if the registration run stops", async () => {
     h.run
-      .mockResolvedValueOnce({ phase: "broadcasting" })
-      .mockResolvedValueOnce({ phase: "broadcasting" })
-      .mockResolvedValueOnce({ phase: "needsApproval" })
+      .mockResolvedValueOnce({ phase: "broadcasting" } as never)
+      .mockResolvedValueOnce({ phase: "broadcasting" } as never)
+      .mockResolvedValueOnce({ phase: "needsApproval" } as never)
     expect(
       await runMigrationQueue(jobs, {
         signal: new AbortController().signal,
+        run: h.run,
         onActive: () => () => {},
         onPrepared: vi.fn(),
         onArriving: vi.fn(),

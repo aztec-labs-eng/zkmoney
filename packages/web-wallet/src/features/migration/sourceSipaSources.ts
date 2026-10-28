@@ -45,19 +45,23 @@ async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
     : undefined
 }
 
+/** The L1 reads that find a deployment's resolver senders. */
+const resolverReads = () => ({ deploymentScanRange, fetchHistoricalSipaResolverOperators })
+
 /** What another generation's session needs to find the deployment's SIPAs, in plain data. */
 export async function sourceSipaScanParams(
   o: Omit<SourceSipaScan, "chain">,
+  reads = resolverReads(),
 ): Promise<SourceSipaScanParams> {
   const { tuple, publicClient } = o
   if (!tuple.accountMetadataRegistry)
     throw new Error("The source deployment has no resolver registry")
   const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
   const senders = (
-    await fetchHistoricalSipaResolverOperators(
+    await reads.fetchHistoricalSipaResolverOperators(
       publicClient,
       tuple.accountMetadataRegistry as Address,
-      await deploymentScanRange(publicClient, tuple, o.scanHead),
+      await reads.deploymentScanRange(publicClient, tuple, o.scanHead),
       {
         forwardingTable: tuple.forwardingTable ?? tuple.portal,
         resolverGatewayUrl: tuple.resolverGatewayUrl,
@@ -73,12 +77,12 @@ export async function sourceSipaScanParams(
   }
 }
 
-export async function sourceSipaSources(o: SourceSipaScan) {
+export async function sourceSipaSources(o: SourceSipaScan, reads = resolverReads()) {
   const { chain, tuple } = o
   // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
   if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
   if (chain.kind === "generation") {
-    const sources = await chain.session.sipaSources(await sourceSipaScanParams(o))
+    const sources = await chain.session.sipaSources(await sourceSipaScanParams(o, reads))
     return sources.map((source) => ({ ...source, origin: "sipa-event" as const }))
   }
   const { recipient, events } = await pxeSipaEvents({ ...o, chain })

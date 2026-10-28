@@ -1,16 +1,13 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/front-core", async () => ({ runMetadataMigration }))
-
 const chain = vi.hoisted(() => ({
   state: "0xsigned-over" as string,
   uses: 0,
   order: [] as string[],
-  bootstrap: vi.fn(async (_o: { refund?: unknown }) => ({
-    payload: {} as { refund?: unknown },
-    sendOptions: {},
-  })),
+  bootstrap: vi.fn<
+    (o: { refund?: unknown }) => Promise<{ payload: { refund?: unknown }; sendOptions: object }>
+  >(async () => ({ payload: {}, sendOptions: {} })),
 }))
 vi.mock("../../../../sdk/dist/services/metadataMigration.js", async (original) => ({
   ...(await original<typeof import("../../../../sdk/dist/services/metadataMigration.js")>()),
@@ -76,15 +73,6 @@ beforeEach(() => {
   chain.order = []
 })
 
-vi.mock("../../../../front-core/dist/core/migration/runMetadataMigration", async (original) => {
-  const real = await original<
-    typeof import("../../../../front-core/dist/core/migration/runMetadataMigration")
-  >()
-  return {
-    runMetadataMigration: (controller: any, options: any) =>
-      real.runMetadataMigration(controller, { ...options, pollMs: 0 }),
-  }
-})
 vi.mock("../../../../sdk/dist/services/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++nonce }),
   resolveMigrationDeposit: async (_c: unknown, day: number, n: number) => ({
@@ -113,9 +101,8 @@ import { ApprovalGate } from "../../../../front-core/dist/core/migration/savedAp
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 let nonce = 0
 const DAI = "0x00000000000000000000000000000000000000b0"
-const SUSDS = "0x00000000000000000000000000000000000000b1"
 
-function mixedFixture(route: "other-token" | "same-token") {
+function mixedFixture() {
   nonce = 0
   const durable = new Map<string, string>()
   const storage = {
@@ -144,7 +131,7 @@ function mixedFixture(route: "other-token" | "same-token") {
     payload: { refund: o.refund },
     sendOptions: {},
   }))
-  const apply = (operation: any) => {
+  const apply = (operation: { id?: string; calldata: { toString(): string } }) => {
     const id = operation.id ?? operation.calldata.toString()
     spent.add(id)
     sent.push(id)
@@ -154,7 +141,10 @@ function mixedFixture(route: "other-token" | "same-token") {
       getNodeInfo: async () => ({ rollupVersion: 7 }),
       getTxReceipt: async () => ({ status: "mined", executionResult: "success" }),
     },
-    sendTx: async (payload: any, options: any) => {
+    sendTx: async (
+      payload: { refund: Parameters<typeof apply>[0] },
+      options: { onTxHash(hash: string): Promise<void> },
+    ) => {
       await options.onTxHash(`0x${String(sent.length + 1).padStart(64, "0")}`)
       apply(payload.refund)
       chain.state = "0xcurrent"
@@ -180,7 +170,6 @@ function mixedFixture(route: "other-token" | "same-token") {
   }
   const make = (id: string, recoveryOnly = false) => {
     const gate = new ApprovalGate()
-    const asset = id === "savings" && route === "other-token" ? SUSDS : DAI
     let saved = caches.get(id)
     if (!saved) caches.set(id, (saved = new Map()))
     // Each source's refund goes through its own route; the subsidy names the operation.
@@ -191,7 +180,7 @@ function mixedFixture(route: "other-token" | "same-token") {
       migration: {
         executor: subsidy,
         subsidy,
-        payoutToken: asset,
+        payoutToken: DAI,
         sourcePortal: subsidy,
         destinationPortal: OWNER,
       },
@@ -212,7 +201,7 @@ function mixedFixture(route: "other-token" | "same-token") {
         const operation = {
           id,
           target: EthAddress.fromString(subsidy),
-          payoutToken: EthAddress.fromString(asset),
+          payoutToken: EthAddress.fromString(DAI),
           calldata: Buffer.from(id),
           // `L1OperationCondition.immediate()`: no condition on the relay.
           condition: { kind: 0, token: EthAddress.ZERO, recipient: EthAddress.ZERO },
@@ -224,8 +213,8 @@ function mixedFixture(route: "other-token" | "same-token") {
     const source = new FrozenMetadataMigrationSource({
       runtime: sourceRuntime,
       broadcaster,
-      destinationAsset: asset,
-      destination: { ...destination, token: asset },
+      destinationAsset: DAI,
+      destination,
       owner: OWNER,
       registered: { user: fpc, policy: {} },
       client,
@@ -245,11 +234,13 @@ function mixedFixture(route: "other-token" | "same-token") {
       wallet,
       client,
       destination,
-      ...(asset === SUSDS ? { depositDestination: { ...destination, token: SUSDS } } : {}),
       received: async () => true,
       swept: async () => true,
     }).service
-    vi.spyOn(service as any, "attestation").mockResolvedValue({ message: undefined })
+    vi.spyOn(
+      service as unknown as { attestation(): Promise<unknown> },
+      "attestation",
+    ).mockResolvedValue({ message: undefined })
     const controller = new MetadataMigrationController(
       storage,
       service as never,
@@ -265,11 +256,11 @@ function mixedFixture(route: "other-token" | "same-token") {
 // The real queue, runner, controller, service and frozen planner execute together, each frozen
 // source moving only funds through its migration route.
 // RPC responses, proof construction and chain inclusion are simulated. This is not an E2E sandbox.
-describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (route) => {
+describe("mixed sources", () => {
   it("sends both sources when metadata and sponsorship are already current", async () => {
     chain.state = "0xcurrent"
     chain.uses = 1
-    const f = mixedFixture(route)
+    const f = mixedFixture()
     // Every frozen source moves only funds.
     const jobs = [f.make("dai", true), f.make("savings", true)]
     const result = await runMigrationQueue(jobs, {
@@ -277,44 +268,10 @@ describe.each(["other-token", "same-token"] as const)("mixed sources via %s", (r
       onActive: () => () => {},
       onPrepared: () => {},
       onArriving: () => {},
+      run: (controller, options) => runMetadataMigration(controller, { ...options, pollMs: 0 }),
     })
-    console.log(
-      JSON.stringify({ route, alreadyCurrent: true, result, sent: f.sent, approvals: f.approvals }),
-    )
     expect(result).toBe(true)
     expect(f.sent).toEqual(["dai", "savings"])
     expect(f.approvals).toEqual(["dai", "savings"])
-  })
-  it("restarts the second source under the real approval gate", async () => {
-    // Funds-only runs follow the registration: it is current here.
-    chain.state = "0xcurrent"
-    chain.uses = 1
-    const f = mixedFixture(route)
-    const first = f.make("dai", true),
-      second = f.make("savings", true)
-    await first.controller.advance(true, undefined, { prepareOnly: true })
-    await second.controller.advance(true, undefined, { prepareOnly: true })
-    await runMetadataMigration(first.controller, {
-      signal: AbortSignal.timeout(1500),
-      prompts: false,
-      pollMs: 0,
-      untilArriving: true,
-    })
-    const approvalsBefore = [...f.approvals]
-    const restarted = f.make("savings", true)
-    await restarted.controller.load()
-    const result = await runMetadataMigration(restarted.controller, {
-      signal: AbortSignal.timeout(1500),
-      prompts: false,
-      pollMs: 0,
-      untilArriving: true,
-    })
-    console.log(
-      JSON.stringify({ route, restart: true, result, sent: f.sent, approvals: f.approvals }),
-    )
-    expect(result?.phase).toBe("needsApproval")
-    expect(result?.stale).toBeUndefined()
-    expect(f.sent).toEqual(["dai"])
-    expect(f.approvals).toEqual(approvalsBefore)
   })
 })

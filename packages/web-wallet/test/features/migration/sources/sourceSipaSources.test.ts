@@ -1,31 +1,25 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
+import { sourceSipaSources } from "../../../../src/features/migration/sourceSipaSources"
+import { seedBootConfig } from "../../../support/seedBootConfig"
 
-const h = vi.hoisted(() => ({
-  sender: "0x" + "12".repeat(32),
-  deriveSources: vi.fn(() => []),
-  history: vi.fn(),
-  range: vi.fn(async () => ({ fromBlock: 1n, toBlock: 42n })),
-}))
+type Reads = NonNullable<Parameters<typeof sourceSipaSources>[1]>
 
-vi.mock("@obsidion/front-core", () => ({
-  createRefundDepositL1Reads: vi.fn(),
-  deploymentScanRange: h.range,
-  deriveBootstrapKey: vi.fn(),
-  deriveRefundableSipaSources: h.deriveSources,
-  deriveStealthKey: () => ({ publicKey: { x: 3n, y: 4n } }),
-  scanSweptDeposits: vi.fn(),
-  setupSipaDiscovery: vi.fn(),
-}))
-vi.mock("@obsidion/sdk", () => ({
-  fetchSipaEvents: vi.fn(),
-  predictAccountAddress: vi.fn(),
-  fetchHistoricalSipaResolverOperators: h.history,
-  resolverSelectionPolicy: () => ({ failOnAmbiguousMatch: true }),
-}))
-vi.mock("../../../../src/config/classArtifacts", () => ({ getWebBroadcasterArtifact: vi.fn() }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+const sender = "0x" + "12".repeat(32)
+const masterSecret = { toString: () => "0x07" }
 
-const { sourceSipaSources } = await import("../../../../src/features/migration/sourceSipaSources")
+beforeAll(seedBootConfig)
+
+function fakeReads() {
+  return {
+    deploymentScanRange: vi.fn<Reads["deploymentScanRange"]>(async () => ({
+      fromBlock: 1n,
+      toBlock: 42n,
+    })),
+    fetchHistoricalSipaResolverOperators: vi.fn<Reads["fetchHistoricalSipaResolverOperators"]>(
+      async () => [{ l2Address: sender }, { l2Address: "rotated" }] as never,
+    ),
+  }
+}
 
 describe("sourceSipaSources", () => {
   it.each([
@@ -34,7 +28,7 @@ describe("sourceSipaSources", () => {
   ])(
     "passes historical senders with resolver target $expectedTarget",
     async ({ forwardingTable, expectedTarget }) => {
-      h.history.mockResolvedValue([{ l2Address: h.sender }, { l2Address: "rotated" }])
+      const reads = fakeReads()
       const sipaSources = vi.fn(async () => [])
       const tuple = {
         portal: "0xabc",
@@ -43,17 +37,20 @@ describe("sourceSipaSources", () => {
         forwardingTable,
       } as never
       const publicClient = {} as never
-      await sourceSipaSources({
-        chain: { kind: "generation", session: { address: "account", sipaSources } as never },
-        tuple,
-        publicClient,
-        masterSecret: {} as never,
-        scanHead: 42n,
-      })
-      expect(sipaSources).toHaveBeenCalledWith(
-        expect.objectContaining({ resolverL2Addresses: [h.sender, "rotated"] }),
+      await sourceSipaSources(
+        {
+          chain: { kind: "generation", session: { address: "account", sipaSources } as never },
+          tuple,
+          publicClient,
+          masterSecret,
+          scanHead: 42n,
+        },
+        reads,
       )
-      expect(h.history).toHaveBeenCalledWith(
+      expect(sipaSources).toHaveBeenCalledWith(
+        expect.objectContaining({ resolverL2Addresses: [sender, "rotated"] }),
+      )
+      expect(reads.fetchHistoricalSipaResolverOperators).toHaveBeenCalledWith(
         publicClient,
         "registry",
         { fromBlock: 1n, toBlock: 42n },
@@ -61,19 +58,23 @@ describe("sourceSipaSources", () => {
       )
     },
   )
+
   it("finds no SIPAs on a deployment without SIPA implementations", async () => {
-    h.history.mockClear()
+    const reads = fakeReads()
     const sipaSources = vi.fn(async () => [])
     await expect(
-      sourceSipaSources({
-        chain: { kind: "generation", session: { address: "account", sipaSources } as never },
-        tuple: { portal: "0xabc", accountMetadataRegistry: "registry" } as never,
-        publicClient: {} as never,
-        masterSecret: {} as never,
-        scanHead: 42n,
-      }),
+      sourceSipaSources(
+        {
+          chain: { kind: "generation", session: { address: "account", sipaSources } as never },
+          tuple: { portal: "0xabc", accountMetadataRegistry: "registry" } as never,
+          publicClient: {} as never,
+          masterSecret,
+          scanHead: 42n,
+        },
+        reads,
+      ),
     ).resolves.toEqual([])
-    expect(h.history).not.toHaveBeenCalled()
+    expect(reads.fetchHistoricalSipaResolverOperators).not.toHaveBeenCalled()
     expect(sipaSources).not.toHaveBeenCalled()
   })
 })

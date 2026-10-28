@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  PROBE_FIRST_WAIT_MS,
+  RECORD_CHECK_WAIT_MS,
+  UpgradeFirst,
+} from "../../../../src/features/migration/upgradeFirst"
 
-const h = vi.hoisted(() => ({ whenReady: vi.fn() }))
-vi.mock("@obsidion/front-core", () => ({ bootPriority: { whenReady: h.whenReady } }))
-
-const { PROBE_FIRST_WAIT_MS, RECORD_CHECK_WAIT_MS, UpgradeFirst } = await import(
-  "../../../../src/features/migration/upgradeFirst"
-)
+// The probe's boot stage waits on the v6 balance, which these tests never reach.
+const newGate = () => new UpgradeFirst(() => new Promise(() => {}))
 
 /** Whether `promise` has settled once pending callbacks run. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
@@ -15,16 +16,12 @@ async function settled(promise: Promise<unknown>): Promise<boolean> {
   return done
 }
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  // The probe's boot stage waits on the v6 balance, which these tests never reach.
-  h.whenReady.mockReturnValue(new Promise(() => {}))
-})
+beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe("UpgradeFirst", () => {
   it("lets v6 start at once when the record is current, and the probe wait for its stage", async () => {
-    const gate = new UpgradeFirst()
+    const gate = newGate()
     const v6 = gate.v6MayStart()
     const probe = gate.probeMayStart()
 
@@ -35,7 +32,7 @@ describe("UpgradeFirst", () => {
   })
 
   it("starts the probe at once for a stale record and holds v6 until it answers", async () => {
-    const gate = new UpgradeFirst()
+    const gate = newGate()
     const v6 = gate.v6MayStart()
     const probe = gate.probeMayStart()
 
@@ -48,7 +45,7 @@ describe("UpgradeFirst", () => {
   })
 
   it("keeps the first answer, so this browser's last check outranks the record", async () => {
-    const gate = new UpgradeFirst()
+    const gate = newGate()
     gate.recordChecked(false)
     gate.recordChecked(true)
 
@@ -63,7 +60,7 @@ describe("UpgradeFirst", () => {
       PROBE_FIRST_WAIT_MS,
     ],
   ])("lets v6 start when %s", async (_, act, ms) => {
-    const gate = new UpgradeFirst()
+    const gate = newGate()
     act(gate)
     const v6 = gate.v6MayStart()
 

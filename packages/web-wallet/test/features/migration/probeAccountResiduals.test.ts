@@ -17,18 +17,18 @@ const h = vi.hoisted(() => ({
   sourceChain: vi.fn(),
   isReadableSource: vi.fn(),
   otherSources: vi.fn(),
-  readSipaDepositsConsumed: vi.fn(async (_node: unknown, _scope: unknown, _keys: unknown[]) => [
-    false,
-  ]),
+  readSipaDepositsConsumed: vi.fn<
+    (node: unknown, scope: unknown, keys: unknown[]) => Promise<boolean[]>
+  >(async () => [false]),
   sourceFrozenEscrows: vi.fn(),
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async () => null),
-  settled: vi.fn((_account: string, _source: string) => false),
+  settled: vi.fn<(account: string, source: string) => boolean>(() => false),
   recordRead: vi.fn(),
-  candidate: vi.fn((_account: string, _source: string): unknown => undefined),
+  candidate: vi.fn<(account: string, source: string) => unknown>(),
   getBlock: vi.fn(),
-  getItem: vi.fn(async (_key: string): Promise<string | null> => null),
+  getItem: vi.fn<(key: string) => Promise<string | null>>(async () => null),
   serviceDeps: [] as unknown[],
   storageId: "acct" as string | null,
   onSecretKey: () => {},
@@ -101,12 +101,16 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => h.storageId }))
+vi.mock("../../../src/platform/storage/activeStorage", () => ({
+  getActiveStorageId: () => h.storageId,
+}))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   isReadableSource: h.isReadableSource,
 }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
+vi.mock("../../../src/features/paylink/chainTime", () => ({
+  latestChainSeconds: h.latestChainSeconds,
+}))
 vi.mock("../../../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
 vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
@@ -655,8 +659,8 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         historic: [v5, v5Savings],
         destinations: new Map([["0xv5susds", savings]]),
       })
-      h.settled.mockImplementation((_account, source) => source === v5Savings.portal)
-      const history = vi.fn(async (_scan: { deployments: unknown[] }) => ({}))
+      h.settled.mockImplementation((...[, source]) => source === v5Savings.portal)
+      const history = vi.fn<(scan: { deployments: unknown[] }) => Promise<object>>(async () => ({}))
       h.sourceChain.mockResolvedValue({
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },
@@ -839,7 +843,8 @@ describe("migrationFeatureListed", () => {
   })
 
   it("throws when the manifest can't be read", async () => {
-    h.deployment.mockRejectedValue(new Error("fetch failed"))
-    await expect(migrationFeatureListed([{ source, destination }])).rejects.toThrow("fetch failed")
+    const failed = new Error("fetch failed")
+    h.deployment.mockRejectedValue(failed)
+    await expect(migrationFeatureListed([{ source, destination }])).rejects.toBe(failed)
   })
 })

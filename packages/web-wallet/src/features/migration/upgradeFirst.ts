@@ -27,6 +27,10 @@ export class UpgradeFirst {
   private readonly stale = deferred<boolean>()
   private readonly probed = deferred<void>()
 
+  constructor(
+    private readonly probeStage = (): Promise<void> => bootPriority.whenReady("migrationProbe"),
+  ) {}
+
   /** Whether the old versions go first: the first answer holds; a failed check answers false. */
   recordChecked(stale: boolean): void {
     this.stale.resolve(stale)
@@ -40,7 +44,7 @@ export class UpgradeFirst {
   /** Resolves when the probe may start: at once for a stale record, else at its boot stage. */
   probeMayStart(): Promise<void> {
     return Promise.race([
-      bootPriority.whenReady("migrationProbe"),
+      this.probeStage(),
       this.stale.promise.then((stale) => (stale ? undefined : new Promise<void>(() => {}))),
     ])
   }

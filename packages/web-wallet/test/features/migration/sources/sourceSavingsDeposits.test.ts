@@ -1,18 +1,9 @@
+import { savingsRoute } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-const h = vi.hoisted(() => ({ scan: vi.fn(), source: vi.fn(), domain: vi.fn(), executor: vi.fn() }))
-vi.mock("@obsidion/front-core", () => ({
-  deploymentScanRange: async () => ({ fromBlock: 112n, toBlock: 2000n }),
-  refundableSavingsDeposits: h.scan,
-  savingsRoute: () => 0,
-}))
-vi.mock("@obsidion/sdk", () => ({
-  createWithdrawEventSource: h.source,
-  readWithdrawalExecutor: h.executor,
-}))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  portalContract: () => ({ getPortalDomain: h.domain }),
-}))
-const { sourceSavingsDeposits } = await import("../../../../src/features/migration/sourceSavingsDeposits")
+import { sourceSavingsDeposits } from "../../../../src/features/migration/sourceSavingsDeposits"
+
+type Reads = NonNullable<Parameters<typeof sourceSavingsDeposits>[1]>
+
 const target = {
   portal: "sky-v5",
   rollupVersion: "5",
@@ -37,20 +28,36 @@ const input = (chain: unknown) => ({
   scanHead: 2000n,
   onUnverified,
 })
+
+let reads: {
+  [K in keyof Reads]: ReturnType<typeof vi.fn<Reads[K]>>
+}
 beforeEach(() => {
-  vi.clearAllMocks()
-  h.scan.mockResolvedValue([descriptor])
+  reads = {
+    deploymentScanRange: vi.fn<Reads["deploymentScanRange"]>(async () => ({
+      fromBlock: 112n,
+      toBlock: 2000n,
+    })),
+    refundableSavingsDeposits: vi.fn<Reads["refundableSavingsDeposits"]>(
+      async () => [descriptor] as never,
+    ),
+    createWithdrawEventSource: vi.fn<Reads["createWithdrawEventSource"]>(),
+    readWithdrawalExecutor: vi.fn<Reads["readWithdrawalExecutor"]>(),
+    portalDomain: vi.fn<Reads["portalDomain"]>(),
+  }
 })
+
 describe("source Savings deposit recovery", () => {
   it("reads every source token's withdrawals through its generation without saved move records", async () => {
     const savingsMoves = vi.fn(async ({ tuple }) => (tuple === main ? [move] : []))
     await expect(
       sourceSavingsDeposits(
         input({ kind: "generation", session: { address: "v5-account", savingsMoves } }),
+        reads,
       ),
     ).resolves.toEqual([descriptor])
     expect(savingsMoves.mock.calls.map(([o]) => o.tuple)).toEqual([main, target])
-    expect(h.scan).toHaveBeenCalledWith(
+    expect(reads.refundableSavingsDeposits).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient: "v5-account",
         moves: [move],
@@ -61,19 +68,28 @@ describe("source Savings deposit recovery", () => {
       }),
     )
   })
+
   it("reads the current generation's verified withdrawal memos through its SDK", async () => {
-    const list = vi.fn(async () => [{ sky: { ...move, route: 0 } }, {}])
-    h.source.mockReturnValue({ headBlock: async () => 913, listWithdrawals: list })
+    const list = vi.fn(async () => [{ sky: { ...move, route: savingsRoute("in") } }, {}])
+    reads.createWithdrawEventSource.mockReturnValue({
+      headBlock: async () => 913,
+      listWithdrawals: list,
+    } as never)
     await sourceSavingsDeposits(
       input({ kind: "pxe", wallet: {}, account: { getAddress: () => "account" } }),
+      reads,
     )
-    await h.source.mock.calls[0][0].readExecutor("plain-executor")
-    expect(h.executor).toHaveBeenCalledWith({}, "plain-executor", "plain")
+    await reads.createWithdrawEventSource.mock.calls[0][0].readExecutor("plain-executor" as never)
+    expect(reads.readWithdrawalExecutor).toHaveBeenCalledWith({}, "plain-executor", "plain")
     expect(list).toHaveBeenCalledWith(1, 914)
-    expect(h.scan.mock.calls[0][0].moves).toEqual([move, move])
+    expect(reads.refundableSavingsDeposits.mock.calls[0][0].moves).toEqual([move, move])
   })
+
   it("reads the Sky executor model for burns through a source feature's converting executor", async () => {
-    h.source.mockReturnValue({ headBlock: async () => 913, listWithdrawals: async () => [] })
+    reads.createWithdrawEventSource.mockReturnValue({
+      headBlock: async () => 913,
+      listWithdrawals: async () => [],
+    } as never)
     const args = input({ kind: "pxe", wallet: {}, account: { getAddress: () => "account" } })
     args.sourceTuples = [
       {
@@ -81,19 +97,22 @@ describe("source Savings deposit recovery", () => {
         features: [{ project: "sky", contracts: { skyWithdrawalExecutor: "sky-executor" } }],
       },
     ] as never
-    await sourceSavingsDeposits(args)
-    await h.source.mock.calls[0][0].readExecutor("sky-executor")
-    expect(h.executor).toHaveBeenCalledWith({}, "sky-executor", "sky")
+    await sourceSavingsDeposits(args, reads)
+    await reads.createWithdrawEventSource.mock.calls[0][0].readExecutor("sky-executor" as never)
+    expect(reads.readWithdrawalExecutor).toHaveBeenCalledWith({}, "sky-executor", "sky")
   })
+
   it("propagates source-event failures instead of reporting an empty deposit list", async () => {
+    const unavailable = new Error("source unavailable")
     const savingsMoves = vi.fn(async () => {
-      throw new Error("source unavailable")
+      throw unavailable
     })
     await expect(
       sourceSavingsDeposits(
         input({ kind: "generation", session: { address: "account", savingsMoves } }),
+        reads,
       ),
-    ).rejects.toThrow("source unavailable")
-    expect(h.scan).not.toHaveBeenCalled()
+    ).rejects.toBe(unavailable)
+    expect(reads.refundableSavingsDeposits).not.toHaveBeenCalled()
   })
 })
