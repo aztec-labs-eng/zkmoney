@@ -117,6 +117,8 @@ const bridgeSchema = z.discriminatedUnion("provider", [
   z.strictObject({
     provider: z.literal("across"),
     apiUrl: httpUrl,
+    /** Oxide's AcrossBridgeEscrowFactory, used when the pinned manifest names none. */
+    escrowFactory: l1Address.optional(),
     chains: z.array(escrowBridgeChain),
   }),
   z.strictObject({

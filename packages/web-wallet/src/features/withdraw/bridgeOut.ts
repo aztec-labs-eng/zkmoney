@@ -38,15 +38,30 @@ export interface BridgeOutChain {
   tokens: { symbol: BridgeOutToken; address: Address }[]
 }
 
+/** Oxide's Across escrow factory: the pinned manifest's, else the profile's. */
+export function acrossEscrowFactory(
+  tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory">,
+): Address | undefined {
+  const bridge = profileBridge()
+  if (bridge?.provider !== "across") return undefined
+  return (tuple.acrossBridgeEscrowFactory ?? bridge.escrowFactory) as Address | undefined
+}
+
+const requireAcrossEscrowFactory = (tuple: OxideEnvTuple): Address => {
+  const factory = acrossEscrowFactory(tuple)
+  if (!factory) throw new Error("No Across escrow factory for this deployment")
+  return factory
+}
+
 /**
- * The profile's destinations Across can serve from oxide's escrow: none until the pinned manifest
- * names the escrow factory, and only the tokens oxide's route table delivers to that chain.
+ * The profile's destinations Across can serve from oxide's escrow: none without an escrow factory,
+ * and only the tokens oxide's route table delivers to that chain.
  */
 export function bridgeOutChains(
   tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory">,
 ): BridgeOutChain[] {
   const bridge = profileBridge()
-  if (!bridge || bridge.provider !== "across" || !tuple.acrossBridgeEscrowFactory) return []
+  if (!bridge || bridge.provider !== "across" || !acrossEscrowFactory(tuple)) return []
   return bridge.chains
     .map((chain) => ({
       chain,
@@ -78,7 +93,7 @@ export async function quoteBridgeOut(args: {
   const quote = await quoteAcrossBridgeOnWithdraw(
     l1PublicClient(getConfig()),
     {
-      acrossBridgeEscrowFactory: requireTupleField(tuple, "acrossBridgeEscrowFactory") as Address,
+      acrossBridgeEscrowFactory: requireAcrossEscrowFactory(tuple),
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       dai: requireTupleField(tuple, "token") as Address,
       withdrawalSubsidy: requireTupleField(tuple, "withdrawalSubsidy") as Address,
@@ -124,7 +139,7 @@ export async function planBridgeLeg(
 }> {
   const route = acrossBridgeRoute(args.token, args.chain.chainId)
   if (!route) throw new Error("Across has no route there")
-  const factory = requireTupleField(tuple, "acrossBridgeEscrowFactory") as Address
+  const factory = requireAcrossEscrowFactory(tuple)
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster] = await Promise.all([
     withdrawalExecutor(tuple),

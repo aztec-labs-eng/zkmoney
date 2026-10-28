@@ -317,6 +317,13 @@ describe("versions", () => {
       expect(parseConfigProfile(withBridge(bridge)).versions["0.0.2"]).toMatchObject({ bridge })
     })
 
+    it("may name the Across escrow factory", () => {
+      const bridge = { ...across([]), escrowFactory: `0x${"ac".repeat(20)}` }
+      expect(parseConfigProfile(withBridge(bridge)).versions["0.0.2"]).toMatchObject({ bridge })
+      const short = withBridge({ ...bridge, escrowFactory: "0xac" })
+      expect(() => parseConfigProfile(short)).toThrow(/L1 address/)
+    })
+
     it("lets a provider without an oxide escrow bridge in only", () => {
       const lifi = { provider: "lifi", apiUrl: "https://lifi.example", integrator: "zkmoney", chains: [base] }
       expect(() => parseConfigProfile(withBridge(lifi))).not.toThrow()

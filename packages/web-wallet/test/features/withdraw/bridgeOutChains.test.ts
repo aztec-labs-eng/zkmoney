@@ -15,13 +15,24 @@ const chain = (chainId: number, name: string) => ({
 const config = vi.hoisted(() => ({ bridge: undefined as object | undefined }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ bridge: config.bridge }) }))
 
-const { bridgeOutChains } = await import("../../../src/features/withdraw/bridgeOut")
+const { acrossEscrowFactory, bridgeOutChains } = await import(
+  "../../../src/features/withdraw/bridgeOut"
+)
 
 describe("bridgeOutChains", () => {
-  it("offers nothing until the pinned manifest names the escrow factory", () => {
-    config.bridge = { provider: "across", apiUrl: "https://a", chains: [chain(8453, "Base")] }
+  it("offers nothing until the manifest or the profile names the escrow factory", () => {
+    const across = { provider: "across", apiUrl: "https://a", chains: [chain(8453, "Base")] }
+    config.bridge = across
     expect(bridgeOutChains({})).toEqual([])
     expect(bridgeOutChains({ acrossBridgeEscrowFactory: "0xfa" })).toHaveLength(1)
+    config.bridge = { ...across, escrowFactory: "0xfb" }
+    expect(bridgeOutChains({})).toHaveLength(1)
+  })
+
+  it("prefers the manifest's escrow factory to the profile's", () => {
+    config.bridge = { provider: "across", apiUrl: "https://a", escrowFactory: "0xfb", chains: [] }
+    expect(acrossEscrowFactory({ acrossBridgeEscrowFactory: "0xfa" })).toBe("0xfa")
+    expect(acrossEscrowFactory({})).toBe("0xfb")
   })
 
   it("keeps the profile's tokens oxide's Across table delivers there, and drops chains it reaches none on", () => {
