@@ -3,8 +3,14 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { deriveDeterministicPaylinkKeys, deriveLegacyPaylinkKeys } from "../../../../src/services/paylink/escrow/paylinkKeys.js"
-import { scanPaylinkEscrows, type PaylinkScanNode } from "../../../../src/services/paylink/escrow/paylinkRecovery.js"
+import {
+  deriveDeterministicPaylinkKeys,
+  deriveLegacyPaylinkKeys,
+} from "../../../../src/services/paylink/escrow/paylinkKeys.js"
+import {
+  scanPaylinkEscrows,
+  type PaylinkScanNode,
+} from "../../../../src/services/paylink/escrow/paylinkRecovery.js"
 
 const DIRECT = DEFAULT_CONTRACTS.paylinkDirect
 const DAY = 20_700

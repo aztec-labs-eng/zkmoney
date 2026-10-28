@@ -25,111 +25,62 @@ function rawNote(data: Fr, refundable_until: Fr = Fr.ZERO): RawPaylinkNote {
 }
 
 describe("unpackPaylinkData", () => {
-  it("matches paylink_note::test_pack_unpack_timestamp_like_values", () => {
+  it("round-trips timestamp-like values through Fr and bigint encodings", () => {
     const amount = 1_000_000_000_000_000_000n
     const from_claimable = 1_704_067_200n
     const until_claimable = 1_735_689_600n
-
     const packed = packPaylinkData(amount, from_claimable, until_claimable)
-    expect(unpackPaylinkData(packed)).toEqual({ amount, from_claimable, until_claimable })
-  })
+    const expected = { amount, from_claimable, until_claimable }
 
-  it("accepts Fr and bigint field encodings", () => {
-    const amount = 100n
-    const from_claimable = 1n
-    const until_claimable = 2n
-    const packed = packPaylinkData(amount, from_claimable, until_claimable)
-
-    expect(unpackPaylinkData(packed)).toEqual({ amount, from_claimable, until_claimable })
-    expect(unpackPaylinkData(packed.toBigInt())).toEqual({
-      amount,
-      from_claimable,
-      until_claimable,
-    })
-  })
-})
-
-describe("buildPaylinkNoteView refund window", () => {
-  const packed = packPaylinkData(500n, 1_000n, 2_000n)
-  const note = rawNote(packed, new Fr(1_500n))
-
-  it("exposes refundableUntil", () => {
-    expect(buildPaylinkNoteView(note, 1_100).refundableUntil).toBe(1_500)
-  })
-
-  it("refundable from creation while still claimable, boundary inclusive", () => {
-    expect(buildPaylinkNoteView(note, 500).isRefundable).toBe(true)
-    const view = buildPaylinkNoteView(note, 1_300)
-    expect(view.isClaimable).toBe(true)
-    expect(view.isRefundable).toBe(true)
-    expect(buildPaylinkNoteView(note, 1_500).isRefundable).toBe(true)
-  })
-
-  it("not refundable between refundableUntil and claimableUntil", () => {
-    expect(buildPaylinkNoteView(note, 1_501).isRefundable).toBe(false)
-    expect(buildPaylinkNoteView(note, 2_000).isRefundable).toBe(false)
-  })
-
-  it("refundable again after expiry", () => {
-    expect(buildPaylinkNoteView(note, 2_001).isRefundable).toBe(true)
-  })
-
-  it("zero refundableUntil is refundable only after expiry", () => {
-    expect(buildPaylinkNoteView(rawNote(packed), 1_300).isRefundable).toBe(false)
-    expect(buildPaylinkNoteView(rawNote(packed), 2_001).isRefundable).toBe(true)
+    expect(unpackPaylinkData(packed)).toEqual(expected)
+    expect(unpackPaylinkData(packed.toBigInt())).toEqual(expected)
   })
 })
 
 describe("buildPaylinkNoteView", () => {
-  const amount = 500n
-  const from = 1_000n
-  const until = 2_000n
-  const packed = packPaylinkData(amount, from, until)
-  const note = rawNote(packed)
+  const packed = packPaylinkData(500n, 1_000n, 2_000n)
+  const note = rawNote(packed, new Fr(1_500n))
 
-  it("exposes amount, validUntil, expiresAt, and tokenAddress", () => {
+  it("exposes the note's amount, token and windows", () => {
     const view = buildPaylinkNoteView(note, 1_500)
-    expect(view.amount).toBe(amount)
+    expect(view.amount).toBe(500n)
     expect(view.tokenAddress.toString()).toBe(note.token_address.toString())
-    expect(view.claimableFrom).toBe(1_000)
-    expect(view.claimableUntil).toBe(2_000)
-    expect(view.expiresAt).toBe(2_000)
-    expect(view.validUntil).toBe(new Date(2_000_000).toISOString())
+    expect(view).toMatchObject({
+      claimableFrom: 1_000,
+      claimableUntil: 2_000,
+      expiresAt: 2_000,
+      refundableUntil: 1_500,
+      validUntil: new Date(2_000_000).toISOString(),
+    })
   })
 
-  it("gracePeriod before claimableFrom", () => {
-    const view = buildPaylinkNoteView(note, 999)
-    expect(view.status).toBe("gracePeriod")
-    expect(view.isInGracePeriod).toBe(true)
-    expect(view.isClaimable).toBe(false)
-    expect(view.isExpired).toBe(false)
+  it.each([
+    [999, "gracePeriod", true, false, false],
+    [1_000, "claimable", false, true, false],
+    [1_500, "claimable", false, true, false],
+    [2_000, "claimable", false, true, false],
+    [2_001, "expired", false, false, true],
+  ])("at %i is %s", (now, status, isInGracePeriod, isClaimable, isExpired) => {
+    expect(buildPaylinkNoteView(note, now)).toMatchObject({
+      status,
+      isInGracePeriod,
+      isClaimable,
+      isExpired,
+    })
   })
 
-  it("claimable within the window", () => {
-    const view = buildPaylinkNoteView(note, 1_500)
-    expect(view.status).toBe("claimable")
-    expect(view.isClaimable).toBe(true)
-    expect(view.isInGracePeriod).toBe(false)
-    expect(view.isExpired).toBe(false)
-  })
-
-  it("expired after claimableUntil", () => {
-    const view = buildPaylinkNoteView(note, 2_001)
-    expect(view.status).toBe("expired")
-    expect(view.isExpired).toBe(true)
-    expect(view.isClaimable).toBe(false)
-  })
-
-  it("claimable at claimableFrom boundary", () => {
-    const view = buildPaylinkNoteView(note, 1_000)
-    expect(view.status).toBe("claimable")
-    expect(view.isClaimable).toBe(true)
-  })
-
-  it("not expired exactly at claimableUntil", () => {
-    const view = buildPaylinkNoteView(note, 2_000)
-    expect(view.isExpired).toBe(false)
-    expect(view.isClaimable).toBe(true)
+  it.each([
+    [1_500n, 500, true],
+    [1_500n, 1_300, true],
+    [1_500n, 1_500, true],
+    [1_500n, 1_501, false],
+    [1_500n, 2_000, false],
+    [1_500n, 2_001, true],
+    [0n, 1_300, false],
+    [0n, 2_001, true],
+  ])("with refundableUntil %i, at %i refundable is %s", (refundableUntil, now, isRefundable) => {
+    const view = buildPaylinkNoteView(rawNote(packed, new Fr(refundableUntil)), now)
+    expect(view.isRefundable).toBe(isRefundable)
   })
 })
 

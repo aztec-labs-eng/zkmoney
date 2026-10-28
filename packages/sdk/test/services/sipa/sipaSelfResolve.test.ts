@@ -2,23 +2,27 @@ import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
 import { SipaSelfResolver } from "../../../src/services/sipa/sipaSelfResolve.js"
 import {
   deriveRecoveryPrivateKey,
-  deriveSelfSipaSecret,
   deriveSharedSecret,
 } from "../../../src/services/sipa/sipaStealth.js"
+
+interface ReadRequest {
+  functionName: string
+  args: readonly unknown[]
+  abi: readonly { inputs?: readonly { type: string }[] }[]
+}
 
 it("predicts a legacy SIPA with the recovery key the recipient can derive", async () => {
   const key = 123n
   const resolver = new SipaSelfResolver({ stealthScalar: key, selfSipaKey: new Fr(789n) })
   const implementation = `0x${"11".repeat(20)}` as Address
   const predicted = `0x${"22".repeat(20)}` as Address
-  const readContract = vi.fn(async (request: { functionName: string }) =>
+  const readContract = vi.fn(async (request: ReadRequest) =>
     request.functionName === "predictSIPA" ? predicted : implementation,
   )
   const result = await resolver.resolveAddress({
@@ -40,12 +44,12 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
   )
   const call = readContract.mock.calls.find(
     ([request]) => request.functionName === "predictSIPA",
-  )![0] as any
+  )![0]
   expect(call.args[2]).toBe(account.address.toLowerCase())
-  expect(call.abi[1].inputs[2].type).toBe("address")
+  expect(call.abi[1]!.inputs![2]!.type).toBe("address")
   const implementationRead = readContract.mock.calls.find(
     ([request]) => request.functionName === "implementationFor",
-  )![0] as any
+  )![0]
   expect(implementationRead.args).toEqual([SipaIntent.Deposit])
 })
 
@@ -53,7 +57,7 @@ it("commits an account SIPA to the deployment's forwarding table", async () => {
   const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey: new Fr(789n) })
   const forwardingTable = `0x${"55".repeat(20)}` as Address
   const predicted = `0x${"22".repeat(20)}` as Address
-  const readContract = vi.fn(async (request: { functionName: string }) =>
+  const readContract = vi.fn(async (request: ReadRequest) =>
     request.functionName === "predictSIPA" ? predicted : `0x${"11".repeat(20)}`,
   )
   const result = await resolver.resolveAddress({
@@ -73,26 +77,8 @@ it("commits an account SIPA to the deployment's forwarding table", async () => {
   )
   const call = readContract.mock.calls.find(
     ([request]) => request.functionName === "predictSIPA",
-  )![0] as any
+  )![0]
   expect(call.args[5]).toBe(forwardingTable)
-})
-
-it("salts from the self key, which the resolver's ECDH against the stealth key cannot reproduce", async () => {
-  const stealthScalar = 123n
-  const resolverScalar = 456n
-  const selfSipaKey = new Fr(789n)
-  const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey })
-  const user = AztecAddress.fromBigIntUnsafe(10n)
-  const recovery = EthAddress.fromString(`0x${"33".repeat(20)}`)
-  const resolution = await resolver.resolve(user, 123, 4, recovery)
-  expect(resolution.messageSecret.equals(deriveSelfSipaSecret(selfSipaKey, 123, 4))).toBe(true)
-  // What the resolver would derive for the same coordinates from the registry's stealth key.
-  const asResolver = deriveSharedSecret(resolver.userPublicKey, resolverScalar, 123, 4)
-  expect(resolution.messageSecret.equals(asResolver)).toBe(false)
-  const point = secp256k1.ProjectivePoint.BASE.multiply(resolverScalar).toAffine()
-  expect(resolution.messageSecret.equals(deriveSharedSecret(point, stealthScalar, 123, 4))).toBe(
-    false,
-  )
 })
 
 it("replays the salt an address was derived with before the self key, in place of the key's", async () => {

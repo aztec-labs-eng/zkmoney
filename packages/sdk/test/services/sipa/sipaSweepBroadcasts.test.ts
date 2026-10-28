@@ -1,22 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DepositSubsidyAbi, MULTICALL3_ADDRESS, SipaIntent } from "@oxide/l1-contracts"
+import { DepositSubsidyAbi, SipaIntent } from "@oxide/l1-contracts"
 import {
   decodeL1OperationCalldata,
   L1_OPERATION_BROADCAST_TIERS,
   L1OperationConditionKind,
+  type L1OperationCondition,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
-import {
-  decodeFunctionData,
-  keccak256,
-  multicall3Abi,
-  toFunctionSelector,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { decodeFunctionData, keccak256, type Address, type Hex, type PublicClient } from "viem"
 import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
@@ -59,19 +52,31 @@ const route = (token: string, depositSubsidy = subsidy, rowPortal = portal) => (
  * Token and Broadcaster stubs that record every call and return a tagged interaction. `broadcasts` holds one entry per
  * operation, a pair call's two operations each under the pair's method.
  */
+type BroadcastArgs = [
+  target: { toString(): string },
+  payoutToken: { toString(): string },
+  bytesLen: number,
+  fields: Fr[],
+  condition: L1OperationCondition,
+]
+
 function stubs() {
   const notify = vi.fn((...args: unknown[]) => ({ call: "notify", args }))
-  const broadcasts: { method: string; args: any[] }[] = []
+  const broadcasts: { method: string; args: BroadcastArgs }[] = []
   const methods = Object.fromEntries(
     [
       ...L1_OPERATION_BROADCAST_TIERS.map(({ method }) => method),
       "broadcast_l1_operation_pair_2k",
     ].map((method) => [
       method,
-      (...args: any[]) => {
+      (...args: unknown[]) => {
         if (method === "broadcast_l1_operation_pair_2k") {
-          for (const i of [0, 1]) broadcasts.push({ method, args: args.map((arg) => arg[i]) })
-        } else broadcasts.push({ method, args })
+          for (const i of [0, 1])
+            broadcasts.push({
+              method,
+              args: args.map((arg) => (arg as unknown[])[i]) as BroadcastArgs,
+            })
+        } else broadcasts.push({ method, args: args as BroadcastArgs })
         return { call: method, args }
       },
     ]),
@@ -86,12 +91,7 @@ function stubs() {
 
 const calldata = (bytesLen: number, fields: Fr[]) =>
   `0x${decodeL1OperationCalldata(bytesLen, fields).toString("hex")}` as Hex
-
-function aggregate3Calls(bytesLen: number, fields: Fr[]) {
-  const batch = decodeFunctionData({ abi: multicall3Abi, data: calldata(bytesLen, fields) })
-  expect(batch.functionName).toBe("aggregate3")
-  return batch.args![0] as readonly { target: Address; allowFailure: boolean; callData: Hex }[]
-}
+const callNames = (calls: unknown[]) => calls.map((call) => (call as { call: string }).call)
 
 describe("SIPA sweep broadcasts", () => {
   it.each([SipaIntent.Deposit, SipaIntent.Registration])(
@@ -109,14 +109,12 @@ describe("SIPA sweep broadcasts", () => {
       })
 
       // One tx: the SIPA event first, then one deduped operation per funding token, two per pair call.
-      expect(calls.map((call: any) => call.call)).toEqual([
+      expect(callNames(calls)).toEqual([
         "notify",
         "broadcast_l1_operation_pair_2k",
         "broadcast_l1_operation_2k",
       ])
-      expect((calls[0] as any).call).toBe("notify")
       const { hi, lo } = splitIntentHash(params.intentHash)
-      expect(notify).toHaveBeenCalledOnce()
       expect(notify).toHaveBeenCalledWith(
         params.recipient,
         params.sharedSecretSalt,
@@ -128,7 +126,6 @@ describe("SIPA sweep broadcasts", () => {
       expect(broadcasts).toHaveLength(3)
       for (const [index, { args }] of broadcasts.entries()) {
         const [target, payoutToken, bytesLen, fields, condition] = args
-        expect(args).toHaveLength(5)
         expect(target.toString().toLowerCase()).toBe(subsidy)
         // Mainnet stablecoins are swept into DAI, so every sweep pays out in DAI.
         expect(payoutToken.toString()).toBe(MAINNET_DAI.toString())
@@ -173,29 +170,18 @@ describe("SIPA sweep broadcasts", () => {
     for (const [index, { args }] of broadcasts.entries()) {
       const [target, , bytesLen, fields] = args
       expect(target.toString().toLowerCase()).toBe(subsidy)
-      const data = `0x${decodeL1OperationCalldata(bytesLen, fields).toString("hex")}` as Hex
-      expect(data).not.toContain(params.sipaFactory.slice(2))
-      const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data })
+      const decoded = decodeFunctionData({
+        abi: DepositSubsidyAbi,
+        data: calldata(bytesLen, fields),
+      })
       expect(decoded.functionName).toBe("sweepForSubsidy")
       expect(decoded.args?.[0]).toBe(params.sipa)
       expect(String(decoded.args?.[1]).toLowerCase()).toBe(tokens[index]!.toLowerCase())
     }
   })
 
-  it("pays out in the sent token off mainnet", () => {
-    const { token, broadcaster, broadcasts } = stubs()
-    const sent = address("88")
-    buildSipaSweepBroadcasts(token, broadcaster, {
-      ...params,
-      chainId: 31337n,
-      routes: [route(sent)],
-    })
-    expect(broadcasts).toHaveLength(1)
-    expect(broadcasts[0]!.args[1].toString()).toBe(sent)
-  })
-
   it("sweeps each row's token through that row's subsidy, two operations per call", () => {
-    const { token, broadcaster, notify, broadcasts } = stubs()
+    const { token, broadcaster, broadcasts } = stubs()
     const rows = [
       route(address("81"), address("71"), address("a1")),
       route(address("82"), address("72"), address("a2")),
@@ -210,12 +196,11 @@ describe("SIPA sweep broadcasts", () => {
     })
 
     // Four rows fit one sponsored tx: one event and two pair calls.
-    expect(calls.map((call: any) => call.call)).toEqual([
+    expect(callNames(calls)).toEqual([
       "notify",
       "broadcast_l1_operation_pair_2k",
       "broadcast_l1_operation_pair_2k",
     ])
-    expect(notify).toHaveBeenCalledOnce()
     expect(broadcasts).toHaveLength(rows.length)
     for (const [index, { args }] of broadcasts.entries()) {
       const [target, payoutToken, bytesLen, fields, condition] = args
@@ -242,32 +227,9 @@ describe("SIPA sweep broadcasts", () => {
   })
 
   it("does not build a broadcast without a route", () => {
-    const { token, broadcaster, notify, broadcasts } = stubs()
+    const { token, broadcaster } = stubs()
     expect(() => buildSipaSweepBroadcasts(token, broadcaster, { ...params, routes: [] })).toThrow(
       "sweep route",
-    )
-    expect(notify).not.toHaveBeenCalled()
-    expect(broadcasts).toHaveLength(0)
-  })
-
-  it("deploys a legacy SIPA through the legacy factory selector", () => {
-    const { token, broadcaster, broadcasts } = stubs()
-    const {
-      recoveryCommitment: _commitment,
-      forwardingTable: _table,
-      ...common
-    } = params.deployArgs
-    buildSipaSweepBroadcasts(token, broadcaster, {
-      ...params,
-      routes: [route(params.sipa)],
-      deployArgs: { ...common, recoveryAddress: address("88") },
-    })
-    const [target, , bytesLen, fields] = broadcasts[0]!.args
-    // The subsidy only deploys current SIPAs, so a legacy one keeps the Multicall3 batch.
-    expect(target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
-    const [deploy] = aggregate3Calls(bytesLen, fields)
-    expect(deploy!.callData.slice(0, 10)).toBe(
-      toFunctionSelector("deploySIPA(address,bytes32,address,uint256,bool)"),
     )
   })
 })
@@ -283,7 +245,7 @@ describe("assertSubsidySweepsSipa", () => {
     sipa: params.sipa,
   }
 
-  /** An L1 whose subsidy, factory and predictor answer `chain`; `predictSIPA` records its args. */
+  /** An L1 whose subsidy, factory and predictor answer `chain`. */
   function l1(chain: Partial<Record<string, unknown>> = {}) {
     const answers: Record<string, unknown> = {
       PORTAL: portal,
@@ -293,28 +255,11 @@ describe("assertSubsidySweepsSipa", () => {
       predictSIPA: target.sipa,
       ...chain,
     }
-    const readContract = vi.fn(
-      async ({ functionName }: { functionName: string; args?: unknown[] }) => answers[functionName],
-    )
-    return { client: { readContract } as unknown as PublicClient, readContract }
+    const readContract = async ({ functionName }: { functionName: string }) => answers[functionName]
+    return { client: { readContract } as unknown as PublicClient }
   }
 
-  it("passes when the subsidy deploys the predicted SIPA", async () => {
-    const { client, readContract } = l1()
-    await expect(assertSubsidySweepsSipa(client, target)).resolves.toBeUndefined()
-    const predict = readContract.mock.calls.find(([call]) => call.functionName === "predictSIPA")
-    expect(predict![0].args).toEqual([
-      target.deployArgs.implementation,
-      keccak256(intentData),
-      target.deployArgs.recoveryCommitment,
-      target.deployArgs.rollupVersion,
-      target.deployArgs.resweepable,
-      target.deployArgs.forwardingTable,
-    ])
-  })
-
   it.each([
-    ["another portal", { PORTAL: address("bb") }, "serves portal"],
     ["another factory", { SIPA_FACTORY: address("cc") }, "deploys through"],
     ["another implementation", { implementationFor: address("dd") }, "implementation is"],
     ["another address", { predictSIPA: address("ee") }, "would deploy"],

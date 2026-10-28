@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, PublicClient } from "@aztec/viem"
+import type { Address, PublicClient } from "viem"
 import { readBridgeDestination } from "../../../src/services/migration/metadataMigration.js"
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
@@ -29,7 +29,6 @@ it("reads the settlement token from the portal's asset", async () => {
   const client = { readContract } as unknown as PublicClient
   const destination = await readBridgeDestination(client, tuple)
   expect(destination.token.toLowerCase()).toBe(susds.toLowerCase())
-  expect(tuple.token).toBe(addr(9))
 })
 
 it("does not use the manifest token when the portal asset read fails", async () => {

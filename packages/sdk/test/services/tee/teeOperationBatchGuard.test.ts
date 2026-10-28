@@ -5,14 +5,12 @@ import { ACCOUNT_MAX_CALLS, buildTeeOperation } from "../../../src/services/tee/
 // Guard math: [...ops, publish_da] + 1 wallet-merged fee call must fit ACCOUNT_MAX_CALLS.
 const MAX_OPS = ACCOUNT_MAX_CALLS - 2
 
-const op = { kind: "transfer" } as any
-
 function build(opCount: number) {
-  return buildTeeOperation({} as any, {} as any, {
-    tokenContract: { address: AztecAddress.fromNumberUnsafe(3) } as any,
-    signer: {} as any,
-    operations: Array(opCount).fill(op),
-    buildOperationCall: () => ({} as any),
+  return buildTeeOperation({} as never, {} as never, {
+    tokenContract: { address: AztecAddress.fromNumberUnsafe(3) } as never,
+    signer: {} as never,
+    operations: Array(opCount).fill({ kind: "transfer" }),
+    buildOperationCall: () => ({} as never),
   })
 }
 
@@ -22,11 +20,6 @@ describe("buildTeeOperation payload-capacity guard", () => {
   })
 
   it("lets the largest fitting batch past the guard", async () => {
-    // Stub args crash later in the pipeline; only assert the guard didn't fire.
-    const err = await build(MAX_OPS).then(
-      () => undefined,
-      (e) => e,
-    )
-    expect(String(err)).not.toMatch(/ACCOUNT_MAX_CALLS/)
+    await expect(build(MAX_OPS)).resolves.toHaveProperty("batchCall")
   })
 })

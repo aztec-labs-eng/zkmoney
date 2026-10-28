@@ -932,7 +932,11 @@ describe("backup passkey rotation on the sandbox L1", () => {
           0n,
         ),
         // Signed with the flags as given: only the flag policy can refuse these.
-        "signed without user verification": await signedOver(clientData, 0n, authDataWithFlags(0x01)),
+        "signed without user verification": await signedOver(
+          clientData,
+          0n,
+          authDataWithFlags(0x01),
+        ),
         "signed without user presence": await signedOver(clientData, 0n, authDataWithFlags(0x04)),
         "signed backed up without eligibility": await signedOver(
           clientData,
@@ -990,7 +994,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(verdicts["a signed byte after the client data"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed without user verification"]).toEqual({ sdk: false, account: false })
       expect(verdicts["signed without user presence"]).toEqual({ sdk: false, account: false })
-      expect(verdicts["signed backed up without eligibility"]).toEqual({ sdk: false, account: false })
+      expect(verdicts["signed backed up without eligibility"]).toEqual({
+        sdk: false,
+        account: false,
+      })
       expect(verdicts["signed backup eligible"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed backed up"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed short authenticator data"]).toEqual({ sdk: false, account: false })

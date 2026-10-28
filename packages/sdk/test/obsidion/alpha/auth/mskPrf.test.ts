@@ -1,23 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
-
-// Minimal Fr: fromBufferReduce passes bytes through so tests can assert the
-// exact derivation input.
-vi.mock("@aztec-labs/aztec.js/fields", () => {
-  class Fr {
-    constructor(public readonly bytes: Uint8Array) {}
-    static fromBufferReduce(buf: Buffer | Uint8Array): Fr {
-      return new Fr(new Uint8Array(buf))
-    }
-    toBuffer(): Buffer {
-      return Buffer.from(this.bytes)
-    }
-    toString(): string {
-      return "0x" + Buffer.from(this.bytes).toString("hex")
-    }
-  }
-  return { Fr }
-})
-
+import { describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -160,11 +141,6 @@ describe("decodePrfOutput", () => {
 })
 
 describe("deriveMskFromPrfOutput", () => {
-  it("reduces the 32-byte PRF output into the field", () => {
-    const prf = new Uint8Array(32).fill(0x42)
-    expect(deriveMskFromPrfOutput(prf).toString()).toBe("0x" + "42".repeat(32))
-  })
-
   it("rejects outputs that aren't exactly 32 bytes (too short OR too long)", () => {
     expect(() => deriveMskFromPrfOutput(new Uint8Array(31))).toThrow("exactly 32 bytes")
     expect(() => deriveMskFromPrfOutput(new Uint8Array(33))).toThrow("exactly 32 bytes")

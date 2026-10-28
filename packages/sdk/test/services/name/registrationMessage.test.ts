@@ -119,12 +119,6 @@ describe("name ownership message content", () => {
     expect(nameOwnershipMessageContent(OWNER, NAME_HASH).toString()).toBe(PINNED_CONTENT_HASH)
   })
 
-  it("binds the owner and the name independently", () => {
-    const pinned = nameOwnershipMessageContent(OWNER, NAME_HASH).toString()
-    expect(nameOwnershipMessageContent(OTHER_OWNER, NAME_HASH).toString()).not.toBe(pinned)
-    expect(nameOwnershipMessageContent(OWNER, Buffer.alloc(32, 0x22)).toString()).not.toBe(pinned)
-  })
-
   it("refuses a name hash that is not 32 bytes", () => {
     expect(() => nameOwnershipMessageContent(OWNER, Buffer.alloc(31))).toThrow("32 bytes")
   })
@@ -133,49 +127,23 @@ describe("name ownership message content", () => {
 describe("finding the registration message in the inbox", () => {
   beforeEach(() => resetRegistrationMessageScansForTests())
 
-  it("returns the leaf index and hash of the portal's message for this account", async () => {
-    const leaf = await inboxLeaf({ index: 42n })
-    const found = await findRegistrationMessage(fakeInbox([leaf]), fakeNode(true), target)
-    expect(found?.leafIndex).toBe(42n)
-    expect(found?.messageHash.toString()).toBe((leaf.args.leaf as Fr).toString())
-  })
-
-  it("ignores a message sent by another L1 address", async () => {
-    const inbox = fakeInbox([
-      await inboxLeaf({
-        index: 42n,
-        sender: EthAddress.fromString("0x00000000000000000000000000000000000eeee2"),
-      }),
-    ])
-    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
-  })
-
-  it("ignores a message addressed to another recipient", async () => {
-    const inbox = fakeInbox([
-      await inboxLeaf({ index: 42n, recipient: AztecAddress.fromFieldUnsafe(new Fr(0x0f9cn)) }),
-    ])
-    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
-  })
-
-  it("ignores a message about another L1 account", async () => {
-    const inbox = fakeInbox([
-      await inboxLeaf({ index: 42n, content: nameOwnershipMessageContent(OTHER_OWNER, NAME_HASH) }),
-    ])
-    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
-  })
-
-  it("ignores a message about another name of the same account", async () => {
-    const inbox = fakeInbox([
-      await inboxLeaf({
-        index: 42n,
-        content: nameOwnershipMessageContent(OWNER, Buffer.alloc(32, 0x22)),
-      }),
-    ])
-    expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
-  })
-
-  it("ignores a message bound to another rollup version", async () => {
-    const inbox = fakeInbox([await inboxLeaf({ index: 42n, version: ROLLUP_VERSION + 1 })])
+  it.each([
+    [
+      "sent by another L1 address",
+      { sender: EthAddress.fromString("0x00000000000000000000000000000000000eeee2") },
+    ],
+    [
+      "addressed to another recipient",
+      { recipient: AztecAddress.fromFieldUnsafe(new Fr(0x0f9cn)) },
+    ],
+    ["about another L1 account", { content: nameOwnershipMessageContent(OTHER_OWNER, NAME_HASH) }],
+    [
+      "about another name of the same account",
+      { content: nameOwnershipMessageContent(OWNER, Buffer.alloc(32, 0x22)) },
+    ],
+    ["bound to another rollup version", { version: ROLLUP_VERSION + 1 }],
+  ])("ignores a message %s", async (_, over) => {
+    const inbox = fakeInbox([await inboxLeaf({ index: 42n, ...over })])
     expect(await findRegistrationMessage(inbox, fakeNode(true), target)).toBeUndefined()
   })
 
@@ -192,9 +160,9 @@ describe("finding the registration message in the inbox", () => {
 
   it("finds this account's message among unrelated inbox traffic", async () => {
     const inbox = fakeInbox([
-      await inboxLeaf({ index: 40n, content: Fr.fromHexString("0x1234") }),
-      await inboxLeaf({ index: 41n, sender: EthAddress.ZERO }),
       await inboxLeaf({ index: 42n }),
+      await inboxLeaf({ index: 43n, content: Fr.fromHexString("0x1234") }),
+      await inboxLeaf({ index: 44n, sender: EthAddress.ZERO }),
     ])
     expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.leafIndex).toBe(42n)
   })

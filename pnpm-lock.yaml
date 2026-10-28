@@ -995,6 +995,9 @@ importers:
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
@@ -1019,6 +1022,9 @@ importers:
       '@xmtp/node-sdk':
         specifier: ^4.5.0
         version: 4.6.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       fake-indexeddb:
         specifier: ^6.2.3
         version: 6.2.5

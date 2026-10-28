@@ -61,10 +61,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
-import {
-  buildRegistrationSweepCall,
-  readDepositFee,
-} from "../../src/services/sipa/sipaClaim.js"
+import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
   readRegistrationSIPAImplementation,
@@ -72,7 +69,7 @@ import {
 import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
-import { getChainTimestamp, waitForPaylinkDepositMined, TIMEOUT } from "../utils/index.js"
+import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import {
   type ClaimFPCFixture,
@@ -142,7 +139,7 @@ async function startPostgres(): Promise<void> {
       await pool.query(readFileSync(resolve(MIGRATIONS, file), "utf-8"))
     }
   } finally {
-    await pool.end().catch(() => undefined)
+    await pool.end()
   }
 }
 
@@ -169,7 +166,7 @@ async function waitForPostgres(port: number): Promise<void> {
       last = err
       await new Promise((r) => setTimeout(r, 500))
     } finally {
-      await pool.end().catch(() => undefined)
+      await pool.end()
     }
   }
   throw new Error(
@@ -359,11 +356,17 @@ describe.skipIf(!dockerAvailable())(
     }, E2E_TIMEOUT)
 
     afterAll(async () => {
-      await recipient?.stop().catch(() => undefined)
-      if (recipientDir)
-        rmSync(resolve(process.cwd(), recipientDir), { recursive: true, force: true })
-      await service?.shutdown().catch(() => undefined)
-      stopPostgres()
+      try {
+        await recipient?.stop()
+      } finally {
+        if (recipientDir)
+          rmSync(resolve(process.cwd(), recipientDir), { recursive: true, force: true })
+        try {
+          await service?.shutdown()
+        } finally {
+          stopPostgres()
+        }
+      }
     })
 
     it(

@@ -26,31 +26,25 @@ import type { AlphaAuthProvider } from "../../../../src/obsidion/alpha/auth/Alph
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
-const FAKE_CHAIN_ID = 31337n
-const FAKE_ROLLUP_VERSION = 1n
+const FAKE_CHAIN_ID = 31337
+const FAKE_ROLLUP_VERSION = 1
 
-function makeStubAuthProvider(): AlphaAuthProvider & { createAuthWit: ReturnType<typeof vi.fn> } {
+function makeStubAuthProvider() {
   return {
     getPubkeys: vi.fn(async () => [Buffer.alloc(32), Buffer.alloc(32)] as [Buffer, Buffer]),
-    createAuthWit: vi.fn(async () => {
+    createAuthWit: vi.fn<AlphaAuthProvider["createAuthWit"]>(async () => {
       throw new Error("authProvider.createAuthWit should not be invoked for intent authwits")
     }),
-  } as any
+  }
 }
 
-function makeAccount(authProvider: AlphaAuthProvider) {
-  // We bypass `ObsidionAccountContractManager` because none of its methods are
-  // exercised by `createAuthWit`. Construct a minimal stand-in.
-  const address = AztecAddress.fromBigIntUnsafe(0x1234n)
-  const completeAddress = {
-    address,
-  } as any
-  const manager = {} as any
-  const nodeInfo = {
+function makeAccount(authProvider: ReturnType<typeof makeStubAuthProvider>) {
+  // `createAuthWit` reads only the address, never the contract manager.
+  const completeAddress = { address: AztecAddress.fromBigIntUnsafe(0x1234n) }
+  return new ObsidionAccount(completeAddress as never, {} as never, authProvider as never, {
     l1ChainId: FAKE_CHAIN_ID,
     rollupVersion: FAKE_ROLLUP_VERSION,
-  }
-  return new ObsidionAccount(completeAddress, manager, authProvider, nodeInfo as any)
+  })
 }
 
 async function buildIntent(): Promise<{ caller: AztecAddress; call: FunctionCall }> {

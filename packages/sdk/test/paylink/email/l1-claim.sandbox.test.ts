@@ -33,7 +33,10 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -130,8 +133,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
+      wallet as never,
       deployerAccount,
       networkID.toString(),
       contractService,

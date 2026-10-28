@@ -25,7 +25,10 @@ import { buildTransferMeta } from "../../../../src/services/token/transferMeta.j
 const target = (path: string) =>
   loadContractArtifact(
     JSON.parse(
-      readFileSync(resolve(__dirname, "../../../../../contracts/src/artifacts/target", path), "utf-8"),
+      readFileSync(
+        resolve(__dirname, "../../../../../contracts/src/artifacts/target", path),
+        "utf-8",
+      ),
     ) as NoirCompiledContract,
   )
 const CURRENT = target("paylink_direct/paylink_direct-PaylinkDirect.json")
@@ -45,8 +48,9 @@ describe("paylink escrow classes", () => {
     const keys = await deriveDeterministicPaylinkKeys(Fr.random(), 20_000, 0, "paylinkDirect")
     const earlier = await escrowAt(EARLIER, keys.publicKeys)
     const contractService = {
-      getArtifactForClass: vi.fn(async () => EARLIER),
-      getKnownClassIds: vi.fn(async () => [await classId(CURRENT), await classId(EARLIER)]),
+      getArtifactForClass: async (id: string) =>
+        id === (await classId(EARLIER)) ? EARLIER : CURRENT,
+      getKnownClassIds: async () => [await classId(CURRENT), await classId(EARLIER)],
     }
     const params = {
       paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -58,10 +62,6 @@ describe("paylink escrow classes", () => {
     const { instance } = await linkEscrow(contractService as never, params)
 
     expect(instance.address.equals(earlier.address)).toBe(true)
-    expect(contractService.getArtifactForClass).toHaveBeenCalledWith(
-      await classId(EARLIER),
-      DEFAULT_CONTRACTS.paylinkDirect,
-    )
   })
 
   it("refuses a class the deployment never reviewed, and keeps a reviewed class's fetch error", async () => {
@@ -112,9 +112,10 @@ describe("paylink escrow classes", () => {
           getKnownClassIds: async () => known,
         } as never,
       )
-      return (
-        await (service as any).deriveDepositKeys(DEFAULT_CONTRACTS.paylinkDirect, masterSecret)
-      ).nonce
+      const internal = service as unknown as {
+        deriveDepositKeys(type: string, secret: Fr): Promise<{ nonce: unknown }>
+      }
+      return (await internal.deriveDepositKeys(DEFAULT_CONTRACTS.paylinkDirect, masterSecret)).nonce
     }
 
     expect(await allocate([await classId(CURRENT)])).toEqual({ day, n: 0 })

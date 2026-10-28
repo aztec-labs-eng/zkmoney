@@ -17,8 +17,6 @@ import {
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
   TestTokenContract,
-  ObsidionAccount,
-  EcdsaK256AlphaAuthProvider,
   Network,
   ObsidionWallet,
   sendEmptyTxs,
@@ -323,7 +321,7 @@ export async function mintTokensToPrivate(
     throw new Error("Token contract methods not available")
   }
 
-  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options)
+  await tokenAsMinter.methods.mint_to_private(recipient, amount).send(options)
 }
 
 /**
@@ -345,7 +343,9 @@ export async function waitForPaylinkDepositMined(
   await waitForTx(node, txHash)
 }
 
-export function calculateTotalGates(profileResult: any): number {
+export function calculateTotalGates(profileResult: {
+  executionSteps?: { gateCount?: number }[]
+}): number {
   let totalGates = 0
 
   if (profileResult && profileResult.executionSteps) {

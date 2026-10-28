@@ -9,7 +9,8 @@ export async function liveSwapSandbox() {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
   const manifest = await response.json()
-  const portal = process.env.OXIDE_PORTAL ?? (oxideManifestEntries(manifest).at(-1)?.portal as string)
+  const portal =
+    process.env.OXIDE_PORTAL ?? (oxideManifestEntries(manifest).at(-1)?.portal as string)
   if (!portal)
     throw new Error(
       "Expected a current sandbox manifest with a deployments array; rebuild the sandbox from this branch",

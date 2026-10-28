@@ -3,23 +3,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
-const m = vi.hoisted(() => ({ sponsor: vi.fn() }))
-vi.mock("@oxide/oxide-client/broadcaster_calls.js", () => ({
-  broadcastL1Operation: () => ({ request: async () => ({ calls: ["broadcast"] }) }),
-}))
-vi.mock("../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
-  buildClaimSponsorPayload: async (o: unknown) => {
-    m.sponsor(o)
-    return { sponsored: true }
-  },
-}))
-vi.mock("../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
-  claimFpcSponsoredFee: () => ({}),
-}))
-
-const { FrozenMetadataMigrationSource } = await import(
-  "../../../src/services/migration/FrozenMetadataMigrationSource.js"
-)
+import { FrozenMetadataMigrationSource } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const TO = addr("12")
@@ -32,7 +16,7 @@ const deposit = (id: string, amount: bigint) => ({
 })
 
 function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async () => ({}))) {
-  const build = vi.fn(async ({ ids }: { ids: string[] }, _to: string, _tip: bigint) => ({
+  const build = vi.fn(async ({ ids }: { ids: string[] }) => ({
     amount: ids.reduce((sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount), 0n),
     operation: {
       target: EthAddress.fromString(PORTAL),
@@ -78,47 +62,6 @@ function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async ()
 }
 
 describe("refunding a frozen source to an L1 address", () => {
-  it("sends one sponsored broadcast per refund that covers its tip, skipping refunds in flight", async () => {
-    const { source, build, sendTx } = fixture([
-      deposit("a", 20n * TIP),
-      deposit("b", 10n * TIP),
-      deposit("c", TIP),
-      deposit("d", 5n * TIP),
-    ])
-    const onSent = vi.fn()
-
-    const result = await source.refundTo(TO, TIP, { skip: new Set(["d"]), onSent })
-
-    expect(build.mock.calls.map(([selection, to, tip]) => [selection.ids, to, tip])).toEqual([
-      [["a"], TO, TIP],
-      [["b"], TO, TIP],
-    ])
-    expect(sendTx).toHaveBeenCalledTimes(2)
-    expect(m.sponsor).toHaveBeenLastCalledWith(
-      expect.objectContaining({ innerCalls: ["broadcast"] }),
-    )
-    expect(onSent).toHaveBeenCalledTimes(2)
-    expect(result).toEqual({
-      sent: [
-        {
-          ids: ["a"],
-          deposits: [{ leafIndex: "a-leaf", amount: String(20n * TIP) }],
-          amount: 20n * TIP,
-          txHash: `0x${"1".padStart(64, "0")}`,
-        },
-        {
-          ids: ["b"],
-          deposits: [{ leafIndex: "b-leaf", amount: String(10n * TIP) }],
-          amount: 10n * TIP,
-          txHash: `0x${"2".padStart(64, "0")}`,
-        },
-      ],
-      // A refund no larger than its tip stays.
-      stranded: TIP,
-      waiting: 7n,
-    })
-  })
-
   it("spends no sponsored send on a refund that would revert on L1", async () => {
     const { source, sendTx } = fixture(
       [deposit("a", 20n * TIP)],

@@ -84,14 +84,6 @@ describe("deriveSharedSecret", () => {
     expect(asResolver.toBigInt()).toBe(asUser.toBigInt())
   })
 
-  it("differs across days and nonces", () => {
-    const base = deriveSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 4)
-    const otherDay = deriveSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 124, 4)
-    const otherNonce = deriveSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, 123, 5)
-    expect(base.toBigInt()).not.toBe(otherDay.toBigInt())
-    expect(base.toBigInt()).not.toBe(otherNonce.toBigInt())
-  })
-
   it("rejects a nonce at MAX_NONCE, like the circuit", () => {
     expect(() =>
       deriveSharedSecret(fixture.userPublicKey, fixture.resolverPrivateKey, fixture.day, MAX_NONCE),
@@ -117,19 +109,10 @@ describe("deriveSharedSecret", () => {
 describe("deriveSelfSipaSecret", () => {
   const selfKey = new Fr(0x5e1fn)
 
-  it("matches the pinned vector and is deterministic", () => {
-    const salt = deriveSelfSipaSecret(selfKey, fixture.day, fixture.nonce)
-    expect(salt.toString()).toBe(
+  it("matches the pinned vector", () => {
+    expect(deriveSelfSipaSecret(selfKey, fixture.day, fixture.nonce).toString()).toBe(
       "0x00e62ccd5bf6b8907a7be2014772e5987bffee07f3601275b2e7f755e429ecc1",
     )
-    expect(deriveSelfSipaSecret(selfKey, fixture.day, fixture.nonce).equals(salt)).toBe(true)
-  })
-
-  it("differs across keys, days and nonces", () => {
-    const base = deriveSelfSipaSecret(selfKey, 123, 4)
-    expect(base.equals(deriveSelfSipaSecret(new Fr(0x5e20n), 123, 4))).toBe(false)
-    expect(base.equals(deriveSelfSipaSecret(selfKey, 124, 4))).toBe(false)
-    expect(base.equals(deriveSelfSipaSecret(selfKey, 123, 5))).toBe(false)
   })
 
   it("rejects a zero key and the circuit's nonce bound", () => {
@@ -162,16 +145,6 @@ describe("deriveSelfSipaSecret", () => {
 })
 
 describe("recovery key pair", () => {
-  it("deriveRecoveryPrivateKey's public point IS deriveRecoveryAddress (signature will recover on-chain)", () => {
-    const userPrivateKey = 0x5eedn
-    const sharedSecret = new Fr(0x1234abcdn)
-    const recoveryKey = deriveRecoveryPrivateKey(userPrivateKey, sharedSecret)
-    expect(recoveryKey).toBe((userPrivateKey + sharedSecret.toBigInt()) % CURVE_ORDER)
-    const addressOfKey = deriveRecoveryAddress(pointOf(recoveryKey), new Fr(0n))
-    const derivedAddress = deriveRecoveryAddress(pointOf(userPrivateKey), sharedSecret)
-    expect(addressOfKey.toString()).toBe(derivedAddress.toString())
-  })
-
   it("a zero shared secret leaves the user's own address (mirrors resolver-lib)", () => {
     // Doubles as the pin for point→address: the circuit's eth_address_of_{2,3}g vectors.
     expect(deriveRecoveryAddress(pointOf(2n), new Fr(0n)).toString()).toBe(

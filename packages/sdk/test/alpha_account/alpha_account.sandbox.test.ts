@@ -76,7 +76,7 @@ async function deployDepositContract(
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   const result = await DepositContract.deploy(wallet, artifact).send({ from })
-  return ((result as any).contract ?? result) as DepositContract
+  return result.contract
 }
 
 let obsidionWallet: ObsidionWalletTest
@@ -103,7 +103,7 @@ beforeAll(async () => {
 /**
  * Helper: extract tx status from rc.4 send result ({ receipt: { status } }).
  */
-function getTxStatus(result: any): string | undefined {
+function getTxStatus(result: { receipt?: { status?: string }; status?: string }) {
   return result?.receipt?.status ?? result?.status
 }
 

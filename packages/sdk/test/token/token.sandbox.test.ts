@@ -2,11 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import {
-  NO_WAIT,
-  type ContractFunctionInteraction,
-  type NoWait,
-} from "@aztec-labs/aztec.js/contracts"
+import { NO_WAIT, type NoWait } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import { Gas } from "@aztec-labs/stdlib/gas"
 import { waitForTx, type AztecNode } from "@aztec-labs/aztec.js/node"
@@ -29,13 +25,15 @@ import {
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { planWithdrawal, type WithdrawalOptions } from "../../src/services/withdrawal/plainWithdrawal.js"
+import {
+  planWithdrawal,
+  type WithdrawalOptions,
+} from "../../src/services/withdrawal/plainWithdrawal.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/bench/testFlags.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const profile = shouldProfile()
 
@@ -198,7 +196,7 @@ describe("TokenService (OxideToken)", () => {
       await expect(tokenService.parseAmount("not-a-number")).rejects.toThrowError(
         /Invalid amount format/,
       )
-      await expect(tokenService.formatAmount("not-a-number" as any)).rejects.toThrowError(
+      await expect(tokenService.formatAmount("not-a-number" as never)).rejects.toThrowError(
         /Invalid amount format/,
       )
     })

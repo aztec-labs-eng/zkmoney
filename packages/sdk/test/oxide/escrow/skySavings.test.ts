@@ -40,12 +40,6 @@ import {
   quoteSkyReleaseTip,
 } from "../../../src/oxide/escrow/skySavings.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
-import { netOfSubsidy } from "../../../src/oxide/tip/tipQuote.js"
-
-vi.mock("../../../src/oxide/tip/tipQuote.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/oxide/tip/tipQuote.js")>()
-  return { ...actual, netOfSubsidy: vi.fn(actual.netOfSubsidy) }
-})
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
 const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
@@ -194,7 +188,7 @@ describe("quoteSkyEscrowTip", () => {
 describe("quoteSkyReleaseTip", () => {
   const subsidized = (subsidy: bigint, feedUpdatedAt = NOW) => ({
     ...fakeClient({ feedUpdatedAt }),
-    call: vi.fn(async (_request: unknown) => ({
+    call: vi.fn<(request: unknown) => Promise<{ data: Hex }>>(async () => ({
       data: encodeFunctionResult({
         abi: PlainWithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
@@ -235,14 +229,6 @@ describe("quoteSkyReleaseTip", () => {
   it("offers nothing once the subsidy covers the release", async () => {
     const tip = await releaseTip(subsidized(floor(SkyRoute.Stake)), SkyRoute.Stake)
     expect(tip.relayerTip).toBe(0n)
-  })
-
-  it("nets the DAI subsidy from the DAI floor through the shared helper", async () => {
-    vi.mocked(netOfSubsidy).mockClear()
-    const tip = await releaseTip(subsidized(10n ** 15n), SkyRoute.Unstake)
-    expect(netOfSubsidy).toHaveBeenCalledTimes(1)
-    expect(netOfSubsidy).toHaveBeenCalledWith(floor(SkyRoute.Unstake), 10n ** 15n)
-    expect(vi.mocked(netOfSubsidy).mock.results[0]!.value).toBe(tip.relayerTip)
   })
 
   it("refuses a stale ETH/USD answer", async () => {

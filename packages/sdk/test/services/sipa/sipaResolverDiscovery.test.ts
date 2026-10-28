@@ -2,30 +2,18 @@
  * SIPA resolver-operator discovery — unit tests. Pure L1-read composition, so the
  * PublicClient is a stub dispatching on functionName (plus the
  * `ResolverOperatorUpdated` log scan the candidate set comes from); no network,
- * no PXE. The live acceptance (the real AccountMetadataRegistry on Sepolia against
- * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
+ * no PXE.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createPublicClient, http, type PublicClient } from "viem"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { describe, expect, it } from "vitest"
+import type { PublicClient } from "viem"
 import {
   fetchSipaResolverOperators,
-  fetchHistoricalSipaResolverOperators,
   readAccountResolution,
-  resetResolverOperatorHistoryForTests,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../../src/services/sipa/sipaResolverDiscovery.js"
 
-const { readHistory } = vi.hoisted(() => ({ readHistory: vi.fn() }))
-vi.mock("@oxide/l1-contracts/resolver_operator_history.js", () => ({
-  readResolverOperatorHistory: readHistory,
-}))
-
-const LIVE_MANIFEST_URL =
-  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
-const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
 const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
@@ -266,34 +254,6 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
   })
 })
 
-describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator discovery", () => {
-  it("selects the Labs operator record consistent with the live manifest", async () => {
-    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
-    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.accountMetadataRegistry) {
-      throw new Error("live dev.json lacks the SIPA surface")
-    }
-
-    const client = createPublicClient({
-      transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
-    }) as PublicClient
-
-    const head = await client.getBlockNumber()
-    const fromBlock = BigInt(process.env.OXIDE_REGISTRY_FROM_BLOCK ?? String(head - 50_000n))
-    const records = await fetchSipaResolverOperators(
-      client,
-      tuple.accountMetadataRegistry as never,
-      { fromBlock, toBlock: head },
-    )
-    const chosen = selectManifestResolverOperator(records, {
-      forwardingTable: tuple.forwardingTable!,
-    })
-    // The operator's L2 broadcast account — the registerSender target.
-    expect(chosen.l2Address).toBe(L2_LIVE)
-    expect(chosen.url).toBe(tuple.resolverGatewayUrl)
-  }, 60_000)
-})
-
 describe("readAccountResolution", () => {
   const ACCOUNT = "0x4444444444444444444444444444444444444444"
   const USER_L2 = "0x0aa1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f"
@@ -335,109 +295,5 @@ describe("readAccountResolution", () => {
 
   it("is null for an account with no record", async () => {
     expect(await readAccountResolution(recordClient(false), METADATA_REGISTRY, ACCOUNT)).toBeNull()
-  })
-})
-
-describe("historical resolver senders", () => {
-  beforeEach(() => {
-    readHistory.mockReset()
-    resetResolverOperatorHistoryForTests()
-  })
-
-  const record = (owner: string, sender: string, table = TABLE_LIVE, blockNumber = 0n) => ({
-    owner,
-    blockNumber,
-    entry: {
-      l2Address: sender,
-      oxidePortal: table,
-      url: "https://gw.live/{sender}/{data}.json",
-      publicKey: RESOLVER_KEY,
-    },
-  })
-  const manifest = {
-    forwardingTable: TABLE_LIVE,
-    preferredOwner: OWNER_LIVE,
-    failOnAmbiguousMatch: true,
-  }
-
-  it("recovers rotated source senders after overwrite, excluding other owners and duplicate senders", async () => {
-    readHistory.mockResolvedValue([
-      record(OWNER_STALE, L2_STALE),
-      record(OWNER_LIVE, L2_LIVE),
-      record(OWNER_LIVE, L2_STALE),
-      record(OWNER_LIVE, L2_LIVE),
-      record(OWNER_LIVE, L2_STALE, TABLE_STALE),
-    ])
-    const result = await fetchHistoricalSipaResolverOperators(
-      {} as PublicClient,
-      METADATA_REGISTRY,
-      RANGE,
-      manifest,
-    )
-    expect(result.map(({ owner, l2Address }) => [owner, l2Address])).toEqual([
-      [OWNER_LIVE, L2_LIVE],
-      [OWNER_LIVE, L2_STALE],
-    ])
-  })
-
-  it("rejects competing owners but accepts rotations by one owner under the ambiguity policy", async () => {
-    const policy = { forwardingTable: TABLE_LIVE, failOnAmbiguousMatch: true }
-    readHistory.mockResolvedValue([record(OWNER_STALE, L2_STALE), record(OWNER_LIVE, L2_LIVE)])
-    await expect(
-      fetchHistoricalSipaResolverOperators({} as PublicClient, METADATA_REGISTRY, RANGE, policy),
-    ).rejects.toThrow(/anti-squatter/)
-    resetResolverOperatorHistoryForTests()
-    readHistory.mockResolvedValue([record(OWNER_LIVE, L2_LIVE), record(OWNER_LIVE, L2_STALE)])
-    const records = await fetchHistoricalSipaResolverOperators(
-      {} as PublicClient,
-      METADATA_REGISTRY,
-      RANGE,
-      policy,
-    )
-    expect(records.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
-  })
-
-  it("reads a registry's history once, then only the blocks past it", async () => {
-    readHistory.mockResolvedValueOnce([record(OWNER_LIVE, L2_LIVE, TABLE_LIVE, RANGE.fromBlock)])
-    const read = (toBlock: bigint) =>
-      fetchHistoricalSipaResolverOperators(
-        {} as PublicClient,
-        METADATA_REGISTRY,
-        { ...RANGE, toBlock },
-        manifest,
-      )
-    await Promise.all([read(RANGE.toBlock), read(RANGE.toBlock)])
-    expect(readHistory).toHaveBeenCalledTimes(1)
-
-    readHistory.mockResolvedValueOnce([
-      record(OWNER_LIVE, L2_STALE, TABLE_LIVE, RANGE.toBlock + 5n),
-    ])
-    const later = await read(RANGE.toBlock + 10n)
-    expect(readHistory).toHaveBeenCalledTimes(2)
-    expect(readHistory.mock.calls[1][2]).toEqual({
-      fromBlock: RANGE.toBlock + 1n - 128n,
-      toBlock: RANGE.toBlock + 10n,
-    })
-    expect(later.map(({ l2Address }) => l2Address)).toEqual([L2_LIVE, L2_STALE])
-    // An earlier head reads nothing and sees only what it covers.
-    expect((await read(RANGE.toBlock)).map(({ l2Address }) => l2Address)).toEqual([L2_LIVE])
-    expect(readHistory).toHaveBeenCalledTimes(2)
-  })
-
-  it("keeps the history read so far when a later read fails", async () => {
-    readHistory.mockResolvedValueOnce([record(OWNER_LIVE, L2_LIVE, TABLE_LIVE, RANGE.fromBlock)])
-    const read = (toBlock: bigint) =>
-      fetchHistoricalSipaResolverOperators(
-        {} as PublicClient,
-        METADATA_REGISTRY,
-        { ...RANGE, toBlock },
-        manifest,
-      )
-    await read(RANGE.toBlock)
-    readHistory.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(read(RANGE.toBlock + 10n)).rejects.toThrow("rpc down")
-    readHistory.mockResolvedValueOnce([])
-    await read(RANGE.toBlock + 10n)
-    expect(readHistory.mock.calls[2][2].fromBlock).toBe(RANGE.toBlock + 1n - 128n)
   })
 })

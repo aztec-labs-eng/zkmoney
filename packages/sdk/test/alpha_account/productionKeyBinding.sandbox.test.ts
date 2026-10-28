@@ -40,7 +40,10 @@ import {
 } from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { ForeignKeyAlphaAuthProvider, SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
+import {
+  ForeignKeyAlphaAuthProvider,
+  SoftwareWebauthnKey,
+} from "../utils/wallet/softwareWebauthn.js"
 
 /** The test wallet, re-pointed at the production WebAuthn account class. */
 class ProductionAccountWallet extends ObsidionWalletTest {

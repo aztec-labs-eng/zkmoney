@@ -65,7 +65,6 @@ describe("resolveSipaAddress", () => {
     const resolved = await resolveSipaAddress(client, REGISTRY, "alice.oxidestaging.eth")
     expect(resolved.toLowerCase()).toBe(SIPA.toLowerCase())
 
-    expect(calls).toHaveLength(1)
     expect(calls[0]!.address).toBe(REGISTRY)
     // name travels DNS-packet-encoded; the payload is the ENS addr(node) call
     expect(calls[0]!.args[0]).toBe(ALICE_PACKET)

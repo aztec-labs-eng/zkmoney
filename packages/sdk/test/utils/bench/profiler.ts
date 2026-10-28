@@ -3,7 +3,9 @@ import {
   DeployMethod,
   SimulateInteractionOptions,
 } from "@aztec-labs/aztec.js/contracts"
-import { TxProfileResult } from "@aztec-labs/stdlib/tx"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { ExecutionPayload, TxProfileResult } from "@aztec-labs/stdlib/tx"
 
 export interface ExecutionStep {
   id: number
@@ -33,9 +35,9 @@ const toProfiled = (result: TxProfileResult): Profiled => {
  * per-call capsules.
  */
 export const profileExecutionPayload = async (
-  wallet: { profileTx(payload: any, opts: any): Promise<TxProfileResult> },
-  payload: unknown,
-  opts: { from: unknown; label?: string },
+  wallet: Pick<Wallet, "profileTx">,
+  payload: ExecutionPayload,
+  opts: { from: AztecAddress; label?: string },
 ): Promise<Profiled> => {
   const result = await wallet.profileTx(payload, {
     from: opts.from,

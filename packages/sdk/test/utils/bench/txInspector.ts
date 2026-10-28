@@ -4,6 +4,7 @@
  */
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 
 export interface TxInspection {
@@ -28,7 +29,7 @@ export interface TxInspection {
  */
 export async function inspectTransaction(
   txHash: TxHash,
-  node: { getTxEffect(txHash: any): Promise<any> },
+  node: Pick<AztecNode, "getTxEffect">,
   gasUsed?: { l2Gas: number; daGas: number },
 ): Promise<TxInspection> {
   const txEffect = await node.getTxEffect(txHash)

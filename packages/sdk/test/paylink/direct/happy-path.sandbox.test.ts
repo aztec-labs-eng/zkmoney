@@ -19,7 +19,6 @@
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import {
-  DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
@@ -60,7 +59,6 @@ const REFUND_MEMO = "rent, refunded"
 describe("PaylinkDirect: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
-  let deployerAccount: BaseAccount
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
@@ -97,7 +95,6 @@ describe("PaylinkDirect: deposit flows", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
 
@@ -205,7 +202,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams,
-      {} as any, // DirectClaimInput — empty
+      {},
       { profile },
     )
     await claimResult.txHash
@@ -316,7 +313,7 @@ describe("PaylinkDirect: deposit flows", () => {
       receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkDirect,
         paylinkParams,
-        {} as any,
+        {},
         { profile },
       ),
     )
@@ -347,7 +344,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams,
-      {} as any,
+      {},
       { profile },
     )
     await claimResult.txHash

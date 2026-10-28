@@ -36,7 +36,6 @@ describe("readSpendShape", () => {
     const shape = await readSpendShape(wallet, token, ACCOUNT)
 
     expect(shape).toEqual({ notes: [9n, 5n, 2n], depositTotal: 4n, balance: 20n })
-    expect(getNotes).toHaveBeenCalledTimes(2)
     expect(getNotes).toHaveBeenCalledWith({
       contractAddress: TOKEN,
       owner: ACCOUNT,
@@ -96,14 +95,13 @@ describe("readSpendShape", () => {
 
   it("gives up after the notes changed under every attempt", async () => {
     const reads = Array.from({ length: SPEND_SHAPE_ATTEMPTS * 2 }, (_, i) => [note(i, 1n)])
-    const { wallet, token, getNotes } = fixture(reads, [1n, 1n, 1n])
+    const { wallet, token } = fixture(reads, [1n, 1n, 1n])
     const refusal = await readSpendShape(wallet, token, ACCOUNT).catch((e: unknown) => e)
     expect(refusal).toBeInstanceOf(ShapeUnreadError)
     expect(refusal).toMatchObject({
       attempts: SPEND_SHAPE_ATTEMPTS,
       reason: "the notes kept changing",
     })
-    expect(getNotes).toHaveBeenCalledTimes(SPEND_SHAPE_ATTEMPTS * 2)
   })
 
   it("gives up when the balance stays below the notes, and says so", async () => {

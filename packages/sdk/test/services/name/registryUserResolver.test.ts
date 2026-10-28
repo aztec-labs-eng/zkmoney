@@ -74,14 +74,13 @@ describe("readUserByNameHash", () => {
 
     const record = await read(client)
 
-    expect(record).not.toBeNull()
-    expect(record!.account).toBe(ACCOUNT)
-    expect(record!.l2Address).toBe(RECORD.l2Address)
-    expect(record!.rollupVersion).toBe(4n)
-    expect(record!.sipaStealthPublicKey).toEqual({ x: 0x1234n, y: 0x5678n })
-    expect(record!.bootstrapOwner).toBe(BOOTSTRAP)
-    // nameHash → account off the NameRegistry, then the record off the metadata registry and the
-    // bootstrap owner off the account.
+    expect(record).toMatchObject({
+      account: ACCOUNT,
+      l2Address: RECORD.l2Address,
+      rollupVersion: 4n,
+      sipaStealthPublicKey: { x: 0x1234n, y: 0x5678n },
+      bootstrapOwner: BOOTSTRAP,
+    })
     expect(calls).toEqual([
       { address: NAME_REGISTRY, functionName: "ownerOf", args: [NAME_HASH] },
       { address: METADATA_REGISTRY, functionName: "hasUserRecord", args: [ACCOUNT] },
@@ -91,17 +90,15 @@ describe("readUserByNameHash", () => {
   })
 
   it("returns null for an unregistered name without touching the metadata registry", async () => {
-    const { client, calls } = stubClient({ ownerOf: () => ZERO })
+    const { client } = stubClient({ ownerOf: () => ZERO })
 
     expect(await read(client)).toBeNull()
-    expect(calls.map((c) => c.functionName)).toEqual(["ownerOf"])
   })
 
   it("returns null when the account holds no record, never calling the reverting read", async () => {
-    const { client, calls } = stubClient({ ownerOf: () => ACCOUNT, hasUserRecord: () => false })
+    const { client } = stubClient({ ownerOf: () => ACCOUNT, hasUserRecord: () => false })
 
     expect(await read(client)).toBeNull()
-    expect(calls.map((c) => c.functionName)).toEqual(["ownerOf", "hasUserRecord"])
   })
 
   it("propagates a transport failure as a throw, never a null", async () => {

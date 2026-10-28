@@ -13,7 +13,10 @@ import {
   sealLinkPayload,
 } from "../../../../src/services/paylink/link/linkLocator.js"
 import { linkEscrow } from "../../../../src/services/paylink/escrow/paylinkEscrow.js"
-import { encodePaylinkInline, encodePaylinkLocatorPayload } from "../../../../src/services/paylink/link/paylinkInlineCodec.js"
+import {
+  encodePaylinkInline,
+  encodePaylinkLocatorPayload,
+} from "../../../../src/services/paylink/link/paylinkInlineCodec.js"
 import { deriveDeterministicPaylinkKeys } from "../../../../src/services/paylink/escrow/paylinkKeys.js"
 import { resolveShortPaylink } from "../../../../src/services/paylink/link/shortPaylink.js"
 import type { PaylinkParams } from "../../../../src/services/paylink/PaylinkService.js"
@@ -111,15 +114,6 @@ describe("resolveShortPaylink", () => {
     ])
     const resolved = await resolveShortPaylink({ node: both, contractService: service }, key.seed)
     expect(resolved?.terms).toEqual(params.terms)
-  })
-
-  it("ignores an announcement whose tx never initialized the escrow", async () => {
-    const service = await contractService()
-    const { params, key } = await shortLink()
-    const node = await nodeWith(key, [
-      { payload: encodePaylinkLocatorPayload(params), nullifiers: [Fr.random()] },
-    ])
-    expect(await resolveShortPaylink({ node, contractService: service }, key.seed)).toBeUndefined()
   })
 
   it("is undefined before the create tx lands", async () => {

@@ -167,9 +167,9 @@ export async function escrowBalance(
   from: AztecAddress,
 ): Promise<bigint> {
   const token = await tokenService.getTokenContract()
-  const result = await token.methods.balance_of!(escrow).simulate({
+  const { result } = await token.methods.balance_of!(escrow).simulate({
     from,
     additionalScopes: [escrow],
-  } as any)
-  return BigInt((result as any).result?.toString?.() ?? (result as any).toString())
+  })
+  return BigInt(result.toString())
 }

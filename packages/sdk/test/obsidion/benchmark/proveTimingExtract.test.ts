@@ -7,7 +7,10 @@
  */
 import { describe, it, expect } from "vitest"
 import type { ProvingTimings } from "@aztec-labs/stdlib/tx"
-import { extractProveTimings, formatProveTxPerfLine } from "../../../src/obsidion/benchmark/proveTimingExtract.js"
+import {
+  extractProveTimings,
+  formatProveTxPerfLine,
+} from "../../../src/obsidion/benchmark/proveTimingExtract.js"
 
 function timings(over: Partial<ProvingTimings> = {}): ProvingTimings {
   return {
