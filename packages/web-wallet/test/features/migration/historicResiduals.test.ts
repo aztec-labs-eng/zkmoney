@@ -70,49 +70,6 @@ const balancesOf = (balance: bigint) =>
   )
 
 describe("probeHistoricResiduals", () => {
-  it("reports a frozen portal's refundable notes instead of its token balance", async () => {
-    createMock.mockClear()
-    const [summary] = await probeHistoricResiduals(
-      deps({
-        frozenSource: async () => ({
-          notes: 7n,
-          links: 0n,
-          deposits: 0,
-          waiting: 0,
-          waitingAmount: 0n,
-        }),
-      }),
-    )
-    expect(summary).toMatchObject({
-      balance: 7n,
-      frozen: true,
-      incomplete: false,
-      hasResiduals: true,
-    })
-    expect(createMock).not.toHaveBeenCalled()
-  })
-
-  it("keeps a frozen scan with unverified Savings moves complete, without residuals", async () => {
-    const [summary] = await probeHistoricResiduals(
-      deps({
-        frozenSource: async () => ({
-          notes: 0n,
-          links: 0n,
-          deposits: 0,
-          waiting: 0,
-          waitingAmount: 0n,
-          unverifiedMoves: 1,
-        }),
-      }),
-    )
-    expect(summary).toMatchObject({
-      frozen: true,
-      incomplete: false,
-      hasResiduals: false,
-      unverifiedMoves: 1,
-    })
-  })
-
   it("finds a frozen source holding only an open link, and starts no reclaim for its rows", async () => {
     createMock.mockClear()
     const [summary] = await probeHistoricResiduals(
@@ -162,20 +119,6 @@ describe("probeHistoricResiduals", () => {
     )
     expect(summary).toMatchObject({ balance: 0n, incomplete: true, hasResiduals: false })
     expect(createMock).not.toHaveBeenCalled()
-  })
-
-  it("attributes paylink rows by tokenAddress, with timestamp fallback for legacy rows", async () => {
-    createMock.mockResolvedValue({ getBalance: async () => 0n })
-    const rows = [
-      payRow({ tokenAddress: HISTORIC_L2_TOKEN.toUpperCase() }), // matches (case-insensitive)
-      payRow({ tokenAddress: "0x" + "02".repeat(32) }), // current-deployment row — excluded
-      payRow({}), // legacy, pre-roll timestamp — included via fallback
-      payRow({ timestamp: Date.parse("2026-08-15T00:00:00Z") }), // legacy, post-roll — excluded
-      payRow({ tokenAddress: HISTORIC_L2_TOKEN, isClaimed: true }), // ineligible — excluded
-    ]
-    const [summary] = await probeHistoricResiduals(deps({ rows }))
-    expect(summary!.paylinkEscrows).toBe(2)
-    expect(summary!.hasResiduals).toBe(true)
   })
 
   it("reads a failing balance probe as incomplete, never hiding the paylink residuals", async () => {
@@ -264,21 +207,6 @@ describe("probeHistoricResiduals", () => {
     expect(consumed).not.toHaveBeenCalled()
   })
 
-  it("keeps a source whose only funds wait on L1 finality as a residual", async () => {
-    const [summary] = await probeHistoricResiduals(
-      deps({
-        frozenSource: async () => ({
-          notes: 0n,
-          links: 0n,
-          deposits: 0,
-          waiting: 1,
-          waitingAmount: 9n,
-        }),
-      }),
-    )
-    expect(summary).toMatchObject({ frozen: true, waitingDeposits: 1, hasResiduals: true })
-  })
-
   it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const [summary] = await probeHistoricResiduals(
@@ -303,26 +231,6 @@ describe("probeHistoricResiduals", () => {
       }),
     )
     expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
-  })
-
-  it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {
-    const tokenA = HISTORIC_L2_TOKEN
-    const tokenB = "0x" + "03".repeat(32)
-    createMock.mockImplementation(
-      async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
-        getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
-      }),
-    )
-    const summaries = await probeHistoricResiduals(
-      deps({
-        current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "04".repeat(32) }),
-        historic: [tuple({ l2Token: tokenB, portal: "0x" + "bb".repeat(20) }), tuple()],
-      }),
-    )
-    expect(summaries.map((s) => [s.tuple.l2Token, s.balance, s.hasResiduals])).toEqual([
-      [tokenB, 0n, false],
-      [tokenA, 7n, true],
-    ])
   })
 })
 

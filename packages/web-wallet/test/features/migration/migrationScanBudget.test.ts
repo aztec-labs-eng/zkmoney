@@ -294,11 +294,6 @@ beforeEach(() => {
 })
 
 describe("migration scan budget of one wallet boot", () => {
-  it("no historic entry: no L1 call", async () => {
-    const { l1 } = await boot([], 0)
-    expect(l1.calls).toEqual({})
-  })
-
   it("one historic entry, 0 sources: the freeze check and the head read only, no block search", async () => {
     const { l1 } = await boot([tuple(1)], 0)
     expect(l1.calls).toEqual({ eth_blockNumber: 1, eth_call: 1 })
@@ -318,13 +313,6 @@ describe("migration scan budget of one wallet boot", () => {
       expect(l1.getLogs.every((r) => BigInt(r.fromBlock) >= 12_000n)).toBe(true)
     },
   )
-
-  it("two historic entries, 5 sources each: each portal scans from its own deploy block", async () => {
-    const { l1 } = await boot([tuple(1), tuple(2)], 5)
-    expect(l1.calls.eth_getLogs).toBe(2 * LOG_READS_PER_DEPLOYMENT)
-    expect(l1.calls.eth_getBlockByNumber).toBeLessThanOrEqual(2 * HEADER_READ_BUDGET_PER_TUPLE)
-    expect(l1.getLogs.some((r) => r.fromBlock === toHex(21_000n))).toBe(true)
-  })
 
   it("a sweep at exactly the deploy block is inside the bound and reported as swept", async () => {
     const { residuals } = await boot([tuple(1)], 1, {

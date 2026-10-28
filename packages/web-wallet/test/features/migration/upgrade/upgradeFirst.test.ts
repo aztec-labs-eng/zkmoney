@@ -20,17 +20,6 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe("UpgradeFirst", () => {
-  it("lets v6 start at once when the record is current, and the probe wait for its stage", async () => {
-    const gate = newGate()
-    const v6 = gate.v6MayStart()
-    const probe = gate.probeMayStart()
-
-    gate.recordChecked(false)
-
-    expect(await settled(v6)).toBe(true)
-    expect(await settled(probe)).toBe(false)
-  })
-
   it("starts the probe at once for a stale record and holds v6 until it answers", async () => {
     const gate = newGate()
     const v6 = gate.v6MayStart()

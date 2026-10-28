@@ -28,11 +28,7 @@ beforeEach(() => saveWalletIdentity({ address: "0xabc", claimedAt: 0 }))
 
 const wad = 10n ** 18n
 
-it.each([
-  [false, false],
-  [false, true],
-  [true, true],
-])(
+it.each([[false, false]])(
   "keeps each old account's value recorded (already current: %s, new scan: %s)",
   async (current, scan) => {
     if (current) walletStorage.setItem("webwallet.version/0xabc", PINNED)

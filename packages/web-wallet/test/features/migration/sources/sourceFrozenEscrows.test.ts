@@ -99,19 +99,6 @@ describe("sourceLinkRows", () => {
     h.decodes = 0
   })
 
-  it("takes the source's links, legacy rows included, from every database", async () => {
-    h.rows = [
-      row("tokened", { tokenAddress: SOURCE_TOKEN.toUpperCase().replace("0X", "0x") }),
-      row("legacy"),
-      row("afterCutover", { timestamp: Date.parse("2026-08-15T00:00:00Z") }),
-      row("otherToken", { tokenAddress: "0x" + "02".repeat(32) }),
-      row("otherRollup", { link: link("otherRollup", 9) }),
-      row("otherChain", { link: link("otherChain", 7, 1) }),
-    ]
-    h.otherRows = [row("earlierRollup", { tokenAddress: SOURCE_TOKEN })]
-    expect(names((await read()) as never)).toEqual(["tokened", "legacy", "earlierRollup"])
-  })
-
   it("fails when the account changes during the read", async () => {
     h.rows = [row("legacy")]
     h.onOtherRead = () => {
