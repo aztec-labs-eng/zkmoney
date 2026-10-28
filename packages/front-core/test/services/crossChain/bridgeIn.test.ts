@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
+import { decodeFunctionData, erc20Abi, type Hex } from "viem"
 import quoteFixture from "../../fixtures/across/swapApprovalExactOutput.json"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
@@ -45,6 +45,14 @@ describe("AcrossBridgeIn", () => {
     expect(quote).toMatchObject({ inputAmount: 5_025_000n, outputAmount: 5_000_000n, fee: 25_013n, fillSeconds: 10 })
     expect(quote.expiresAt).toBe(quoteFixture.quoteExpiryTimestamp * 1000)
     expect(quote.txs.map((tx) => tx.to)).toEqual([quoteFixture.approvalTxns[0].to, quoteFixture.swapTx.to])
+  })
+
+  it("approves only what the bridge call may pull", async () => {
+    const body = { ...quoteFixture, maxInputAmount: "5050000" }
+    const quote = await new AcrossBridgeIn("https://a", respond(200, body)).quote(request)
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: quote.txs[0].data })
+    expect(functionName).toBe("approve")
+    expect(args).toEqual([quoteFixture.swapTx.to, 5_050_000n])
   })
 
   it("refuses a quote that would land less than asked", async () => {

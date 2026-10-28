@@ -1,4 +1,4 @@
-import type { Address, Hex } from "viem"
+import { decodeFunctionData, encodeFunctionData, erc20Abi, type Address, type Hex } from "viem"
 import type { BridgeInProvider, BridgeInQuote, BridgeInQuoteRequest, BridgeInStatus, BridgeTx } from "./types"
 
 const TIMEOUT_MS = 10_000
@@ -12,6 +12,8 @@ interface AcrossTx {
 
 interface AcrossSwapApproval {
   inputAmount: string
+  /** What the bridge call may pull, slippage included. */
+  maxInputAmount?: string
   expectedOutputAmount: string
   fees: { total: { amount: string } }
   expectedFillTime: number
@@ -32,6 +34,16 @@ const tx = ({ chainId, to, data, value }: AcrossTx): BridgeTx => ({
   data,
   ...(value && value !== "0" ? { value: BigInt(value) } : {}),
 })
+
+/** Across asks for an unlimited allowance; this grants only what the bridge call may pull. */
+function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
+  const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: approval.data })
+  if (functionName !== "approve") throw new Error(`Across sent a ${functionName} as an approval`)
+  return {
+    ...approval,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [args[0], amount] }),
+  }
+}
 
 /** Across's Swap API, exact output: the deposit address receives `outputAmount` and the user pays the fee on top. */
 export class AcrossBridgeIn implements BridgeInProvider {
@@ -56,13 +68,15 @@ export class AcrossBridgeIn implements BridgeInProvider {
     if (outputAmount < request.outputAmount) {
       throw new Error(`Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`)
     }
+    const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
+    const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
     return {
       inputAmount: BigInt(body.inputAmount),
       outputAmount,
       fee: BigInt(body.fees.total.amount),
       fillSeconds: body.expectedFillTime,
       expiresAt: body.quoteExpiryTimestamp * 1000,
-      txs: [...(body.approvalTxns ?? []), body.swapTx].map(tx),
+      txs: [...approvals, body.swapTx].map(tx),
     }
   }
 
