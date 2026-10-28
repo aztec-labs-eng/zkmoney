@@ -124,6 +124,18 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   )
 }
 
+export const REASON_OPTIONS = [
+  "Saw it on X and wanted to try it",
+  "Paying friends privately",
+  "Keeping my balance private",
+  "Someone sent me a payment link",
+  "A private place to save",
+  "Moving funds off an exchange",
+  "Trying Aztec",
+  "I used zk.money before",
+  "Something else",
+]
+
 export const KEEP_OPTIONS = [
   "Private payments to friends",
   "Earning on my savings",
@@ -134,6 +146,37 @@ export const KEEP_OPTIONS = [
   "Lower fees",
   "Something else",
 ]
+
+function Chips({
+  options,
+  picked,
+  onChange,
+}: {
+  options: string[]
+  picked: string[]
+  onChange: (picked: string[]) => void
+}) {
+  return (
+    <div className="ww-survey__chips">
+      {options.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className="zkm-btn-reset ww-survey__chip"
+          data-active={picked.includes(option) || undefined}
+          aria-pressed={picked.includes(option)}
+          onClick={() =>
+            onChange(
+              picked.includes(option) ? picked.filter((o) => o !== option) : [...picked, option],
+            )
+          }
+        >
+          {option}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 const CHANNELS: { id: ContactChannel; label: string }[] = [
   { id: "telegram", label: "Telegram" },
@@ -150,7 +193,7 @@ export function SurveyModal({
   onClose: () => void
   onSent: () => void
 }) {
-  const [reason, setReason] = useState("")
+  const [reason, setReason] = useState<string[]>([])
   const [keep, setKeep] = useState<string[]>([])
   const [today, setToday] = useState("")
   const [text, setText] = useState("")
@@ -170,9 +213,7 @@ export function SurveyModal({
     if (sent) onSent()
     return sent
   })
-  const answered = !!(reason.trim() || keep.length || today.trim() || text.trim())
-  const toggleKeep = (option: string) =>
-    setKeep((prev) => (prev.includes(option) ? prev.filter((o) => o !== option) : [...prev, option]))
+  const answered = !!(reason.length || keep.length || today.trim() || text.trim())
 
   return (
     <Sheet title="Help shape zk.money" onClose={onClose}>
@@ -188,29 +229,11 @@ export function SurveyModal({
             A few quick questions. Finish them and we'll send a tip to your zk.money tag.
           </p>
           <div className="ww-feedback__body">
-            <Field label="Why did you first come to zk.money?">
-              <textarea
-                className="ww-feedback__textarea ww-survey__textarea"
-                placeholder="What brought you here?"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
+            <Field label="Why did you first come to zk.money? Pick any." as="div">
+              <Chips options={REASON_OPTIONS} picked={reason} onChange={setReason} />
             </Field>
             <Field label="What would keep you coming back? Pick any." as="div">
-              <div className="ww-survey__chips">
-                {KEEP_OPTIONS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    className="zkm-btn-reset ww-survey__chip"
-                    data-active={keep.includes(option) || undefined}
-                    aria-pressed={keep.includes(option)}
-                    onClick={() => toggleKeep(option)}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
+              <Chips options={KEEP_OPTIONS} picked={keep} onChange={setKeep} />
             </Field>
             <Field label="How is the app working for you today?">
               <textarea

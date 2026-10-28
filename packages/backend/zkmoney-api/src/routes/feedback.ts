@@ -16,7 +16,7 @@ export const FeedbackSchema = z
     kind: z.enum(["feedback", "bug", "survey"]),
     rating: z.enum(["good", "bad"]).optional(),
     text: z.string().max(4_096).optional(),
-    reason: z.string().max(1_024).optional(),
+    reason: z.array(z.string().max(64)).max(12).optional(),
     keep: z.array(z.string().max(64)).max(12).optional(),
     today: z.string().max(2_048).optional(),
     tip_tag: z.string().max(64).optional(),
@@ -31,7 +31,7 @@ export const FeedbackSchema = z
     (f) => {
       if (f.kind === "bug") return !!f.text?.trim()
       if (f.kind === "feedback") return !!f.rating || !!f.text?.trim()
-      return !!(f.reason?.trim() || f.keep?.length || f.today?.trim() || f.text?.trim())
+      return !!(f.reason?.length || f.keep?.length || f.today?.trim() || f.text?.trim())
     },
     { message: "empty submission" },
   )
@@ -71,7 +71,7 @@ export function emailText(f: Feedback, userAgent: string | undefined): string {
     value?.trim() ? `${label}:\n${value.trim()}` : null
   return [
     f.rating ? `Rating: ${f.rating}` : null,
-    answer("Why they came", f.reason),
+    f.reason?.length ? `Why they came: ${f.reason.join(", ")}` : null,
     f.keep?.length ? `What would keep them: ${f.keep.join(", ")}` : null,
     answer("The app today", f.today),
     answer(f.kind === "survey" ? "Anything else" : "Message", f.text),

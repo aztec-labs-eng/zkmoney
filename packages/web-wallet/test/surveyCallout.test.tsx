@@ -86,8 +86,9 @@ describe("SurveyCallout", () => {
     const send = button("Send answers")
     expect(send.disabled).toBe(true)
 
-    await click(button("Private payments to friends"))
+    await click(button("Trying Aztec"))
     expect(send.disabled).toBe(false)
+    await click(button("Private payments to friends"))
     await click(button("Telegram"))
     expect(send.disabled).toBe(true)
     await type(byLabel("Your Telegram username") as HTMLInputElement, "@alice_tg")
@@ -97,6 +98,7 @@ describe("SurveyCallout", () => {
     expect(sendFeedback).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "survey",
+        reason: ["Trying Aztec"],
         keep: ["Private payments to friends"],
         tipTag: "@alice",
         contact: { channel: "telegram", handle: "@alice_tg" },

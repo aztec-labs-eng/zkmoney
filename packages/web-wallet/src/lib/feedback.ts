@@ -7,7 +7,7 @@ export type FeedbackPayload =
   | { kind: "feedback" | "bug"; rating?: "good" | "bad"; text: string }
   | {
       kind: "survey"
-      reason: string
+      reason: string[]
       keep: string[]
       today: string
       text: string
@@ -29,7 +29,7 @@ export async function sendFeedback(payload: FeedbackPayload): Promise<boolean> {
   const answers =
     payload.kind === "survey"
       ? {
-          reason: trimmed(payload.reason, 1_024),
+          reason: payload.reason.length ? payload.reason : undefined,
           keep: payload.keep.length ? payload.keep : undefined,
           today: trimmed(payload.today, 2_048),
           tip_tag: trimmed(payload.tipTag, 64),
