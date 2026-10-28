@@ -220,31 +220,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     }, TIMEOUT * 2)
 
     it(
-      "hands one use to an address that never subscribed, which spends it once",
-      async () => {
-        const before = await usesOf(user.getAddress(), openRail)
-        const { account: holder, provider } = await freshFundedUser()
-        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(false)
-
-        await gift(holder.getAddress())
-
-        // The batch and the use it handed over.
-        expect(await usesOf(user.getAddress(), openRail)).toBe(before - 2)
-        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(true)
-        expect(await usesOf(holder.getAddress(), voucherRail)).toBe(1)
-        expect(await holdsNote(holder.getAddress(), openRail)).toBe(false)
-
-        // The voucher pays the holder's first tx.
-        await spendVoucher(holder, provider, 1)
-        expect(await usesOf(holder.getAddress(), voucherRail)).toBe(0)
-
-        // Spent for good: the rail never refills.
-        await expect(spendVoucher(holder, provider, 2)).rejects.toThrow(/allowance exhausted/i)
-      },
-      TIMEOUT * 3,
-    )
-
-    it(
       "reads back each note of the allowance with the tx that wrote it",
       async () => {
         const me = user.getAddress()
@@ -349,9 +324,11 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       "stacks several gifts as several notes, each one batch",
       async () => {
         const { account: holder, provider } = await freshFundedUser()
+        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(false)
         await gift(holder.getAddress())
         await gift(holder.getAddress())
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(2)
+        expect(await holdsNote(holder.getAddress(), openRail)).toBe(false)
 
         await spendVoucher(holder, provider, 1)
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(1)

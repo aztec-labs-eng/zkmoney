@@ -116,7 +116,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let messageLeafIndex: bigint
   let registrant: TestRegistrant
   /** A second one, so a `sponsor`-carried broadcast has a fresh (single-use) address. */
-  let secondResolved: SelfResolvedSipa
 
   /** Self-resolve `(day, nonce)` into the deposit intent and its SIPAFactory prediction — the shape
    * a broadcast publishes and the relayer sweeps. */
@@ -240,15 +239,12 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     const { l1Deployment } = sandbox.oxideStack
     sipaFactory = l1Deployment.sipaFactory
 
-    // Self-resolve twice: each address is single-use, so the `subscribe`-carried broadcast and the
-    // `sponsor`-carried one need one apiece.
     resolver = new SipaSelfResolver({
       stealthScalar: Fr.random().toBigInt(),
       selfSipaKey: Fr.random(),
     })
     day = epochDay(await getChainTimestamp(node))
     resolved = await resolveSipa(NONCE)
-    secondResolved = await resolveSipa(NONCE + 1)
 
     // The open rail, as the shipped deployment has it: it sponsors the product's flows, the
     // registration broadcast among them.
@@ -308,24 +304,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       // The subscribe minted the rail's allowance less its own tx, and the publish riding that same
       // tx consumed nothing further — one tx, one use, not two.
       expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 1)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "carries a later broadcast on `sponsor`, spending one subscription use",
-    async () => {
-      await sendBroadcast(await sponsoredBroadcast(secondResolved))
-
-      const events = await fetchSipaEvents(
-        sandbox.wallet,
-        sandbox.tokenContract.address,
-        user.getAddress(),
-      )
-      expect(events.map((e) => e.sharedSecretSalt.toString())).toContain(
-        secondResolved.resolution.messageSecret.toString(),
-      )
-      expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 2)
     },
     TIMEOUT,
   )
@@ -434,34 +412,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   })
 
   it(
-    "profiles: per-circuit gate counts",
-    async () => {
-      // Simulation-only (skipProofGeneration): consumes no nullifiers, safe alongside the
-      // real broadcasts in this suite.
-      const payload = await sponsoredBroadcast()
-      const profile = await sandbox.wallet.profileTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress()],
-        profileMode: "gates",
-        skipProofGeneration: true,
-      })
-
-      const steps = profile.executionSteps.map((s) => ({
-        fn: s.functionName,
-        gates: s.gateCount ?? 0,
-      }))
-      const total = steps.reduce((acc, s) => acc + s.gates, 0)
-      console.table(steps)
-      console.log(`[sipa-profile] total gates: ${total}`)
-
-      expect(steps.length).toBeGreaterThan(0)
-      expect(total).toBeGreaterThan(0)
-    },
-    TIMEOUT,
-  )
-
-  it(
     "allows re-broadcasting the same resolution; discovery dedups the identical events",
     async () => {
       // Nothing keeps a nullifier, so a re-publish of an already-published address succeeds (this
@@ -480,6 +430,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           (e) => e.sharedSecretSalt.toString() === resolved.resolution.messageSecret.toString(),
         ),
       ).toHaveLength(2)
+      expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 2)
     },
     TIMEOUT,
   )

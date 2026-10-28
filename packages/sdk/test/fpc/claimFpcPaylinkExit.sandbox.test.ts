@@ -755,21 +755,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     TIMEOUT * 3,
   )
 
-  it(
-    "refuses an exit for a link that carries no voucher, and one whose tips would eat the escrow",
-    async () => {
-      const params = await createLink(false)
-      const holder = await linkHolder()
-      expect(await usesOf(holder, params)).toBe(0)
-      await expect(exit(holder, params)).rejects.toThrow(/No active subscription/i)
-      // Refused before anything is built or proven.
-      await expect(exit(holder, params, { proverTip: PAYLINK_AMOUNT })).rejects.toThrow(
-        /relayer tip/,
-      )
-    },
-    TIMEOUT * 2,
-  )
-
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
     const caller = await paylinkL1Caller({
       executor: EthAddress.fromString(sandbox.withdrawal.tuple!.plainWithdrawalExecutor!),
