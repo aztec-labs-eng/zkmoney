@@ -46,7 +46,7 @@ function moveStatus(
 /** The burn's error names the active-tab takeover: another tab became the wallet before the send. */
 /**
  * Why a failed burn failed, for the sheet's status: a reorg that took it back or a burn that never
- * got sent (no L2 hash: the move didn't start), both leaving the funds in `direction`'s source, else
+ * got sent (no L2 hash), both leaving the funds in `direction`'s source, else
  * the error's first line, or a plain drop by the network when it recorded none.
  */
 function burnFailureReason(
@@ -54,7 +54,7 @@ function burnFailureReason(
   direction: SavingsDirection,
 ): string | undefined {
   if (burn.phase !== "failed") return undefined
-  const kept = `Your funds are still in ${direction === "in" ? "Main Account" : "Savings"}.`
+  const kept = `Funds still in ${direction === "in" ? "Main Account" : "Savings"}.`
   if (burn.droppedBurn) return `${REORGED_ERROR} ${kept}`
   const code = burn.failure?.code
   const dropped =
@@ -64,8 +64,8 @@ function burnFailureReason(
   if (!dropped && !burn.l2TxHash) {
     const why =
       code === "withdrawal.inactiveTab"
-        ? "Another zk.money tab took over before this move was sent, so nothing moved."
-        : "This move didn't start, so nothing moved."
+        ? "Another zk.money tab took over before this move was sent."
+        : "Transaction not sent."
     return `${why} ${kept}`
   }
   const failure = withdrawalFailureText(burn)
