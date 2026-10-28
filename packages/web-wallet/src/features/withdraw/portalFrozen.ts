@@ -12,43 +12,61 @@ import { createExternalState } from "../../lib/externalState"
 import { FREEZE_POLL_MS, watchForFreeze } from "../migration/freezeWatch"
 import { portalContract } from "../token/oxideToken"
 
-const frozen = createExternalState<OxideEnvTuple | null>(null)
+const NONE: readonly OxideEnvTuple[] = []
+const frozen = createExternalState<readonly OxideEnvTuple[]>(NONE)
 
-/** The pinned deployment once its portal is frozen and the account has not migrated off it. */
-export const walletFrozenTuple = frozen.get
+/** The pinned deployments the refund exit takes: Main first, then Savings once its portal is frozen. */
+export const walletFrozenTuples = frozen.get
+
+export function useWalletFrozenTuples(): readonly OxideEnvTuple[] {
+  return useSyncExternalStore(frozen.subscribe, frozen.get)
+}
 
 export function useWalletFrozen(): boolean {
-  return useSyncExternalStore(frozen.subscribe, frozen.get) !== null
+  return useWalletFrozenTuples().length > 0
 }
 
 /**
- * Reads `tuple`'s portal now, then each poll until it freezes. A frozen portal freezes the wallet
+ * Reads each portal now, then each poll until it freezes. A frozen Main portal freezes the wallet
  * unless `migrated` says the account's record names another rollup. A failed record read counts as
- * not migrated. Returns the stop function, which unfreezes.
+ * not migrated. Savings joins the exit once its own portal is frozen. Returns the stop function,
+ * which unfreezes.
  */
 export function watchWalletFrozen(
-  tuple: OxideEnvTuple,
+  { main, savings }: { main: OxideEnvTuple; savings?: OxideEnvTuple },
   migrated: () => Promise<boolean>,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (t: OxideEnvTuple) =>
     portalContract(l1PublicClient(getConfig()), t.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false
-  let stopWatch = () => {}
-  const onFrozen = async () => {
-    const moved = await migrated().catch(() => false)
-    if (!stopped && !moved) frozen.set(tuple)
+  let mainFrozen = false
+  let savingsFrozen = false
+  const stops: (() => void)[] = []
+  const publish = () => {
+    if (!stopped && mainFrozen) frozen.set(savings && savingsFrozen ? [main, savings] : [main])
   }
-  void isFrozen(tuple)
-    .catch(() => false)
-    .then((now) => {
-      if (stopped) return
-      if (now) void onFrozen()
-      else stopWatch = watchForFreeze([tuple], () => void onFrozen(), intervalMs, isFrozen)
+  const watch = (tuple: OxideEnvTuple, onFrozen: () => void) =>
+    void isFrozen(tuple)
+      .catch(() => false)
+      .then((now) => {
+        if (stopped) return
+        if (now) onFrozen()
+        else stops.push(watchForFreeze([tuple], onFrozen, intervalMs, isFrozen))
+      })
+  watch(main, async () => {
+    if (await migrated().catch(() => false)) return
+    mainFrozen = true
+    publish()
+  })
+  if (savings)
+    watch(savings, () => {
+      savingsFrozen = true
+      publish()
     })
   return () => {
     stopped = true
-    stopWatch()
-    frozen.set(null)
+    stops.forEach((stop) => stop())
+    frozen.set(NONE)
   }
 }

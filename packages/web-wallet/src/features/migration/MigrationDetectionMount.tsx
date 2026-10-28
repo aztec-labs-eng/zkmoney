@@ -60,7 +60,8 @@ import {
 import { formatUnits, type Address } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
-import { useWalletFrozen, walletFrozenTuple, watchWalletFrozen } from "../withdraw/portalFrozen"
+import { useWalletFrozenTuples, watchWalletFrozen } from "../withdraw/portalFrozen"
+import { getSavingsTuple } from "../savings/savingsGateway"
 import { showReportableError } from "../../errors/errorModal"
 import { BootSplash } from "../../ui/PxeBoot"
 import { fireEvent } from "../../lib/analytics"
@@ -867,39 +868,50 @@ export function MigrationDetectionMount() {
     if (!obsidionAccount) return
     let stop: (() => void) | undefined
     let live = true
-    void getOxideTuple(getConfig()).then((tuple) => {
-      if (live) stop = watchWalletFrozen(tuple, () => webAccountRecordStale(obsidionAccount))
+    const config = getConfig()
+    // Without a Savings read, Main still freezes and refunds.
+    const savingsTuple = getSavingsTuple(config).catch((error) => {
+      console.warn("[migration] the Savings deployment could not be read:", error)
+      return undefined
+    })
+    void Promise.all([getOxideTuple(config), savingsTuple]).then(([main, savings]) => {
+      if (live)
+        stop = watchWalletFrozen({ main, savings }, () => webAccountRecordStale(obsidionAccount))
     })
     return () => {
       live = false
       stop?.()
     }
   }, [obsidionAccount])
-  const walletFrozen = useWalletFrozen()
+  const frozenTuples = useWalletFrozenTuples()
   // A frozen pinned portal refunds the account's own funds, with no destination to upgrade into.
   const ownWithdrawable = useMemo(() => {
-    const own = walletFrozen ? walletFrozenTuple() : null
-    if (!own || !obsidionWallet || !obsidionAccount || !tokenService || !contractService) return []
-    const open = (withdrawal: boolean, tipRecipient?: Address) =>
+    const [main] = frozenTuples
+    if (!main || !obsidionWallet || !obsidionAccount || !tokenService || !contractService) return []
+    const open = async (own: OxideEnvTuple, withdrawal: boolean, tipRecipient?: Address) =>
       createWebMetadataMigration({
         wallet: obsidionWallet,
         account: obsidionAccount,
         contractService,
-        toTokenService: tokenService,
+        toTokenService: await destinationTokenService(
+          obsidionWallet,
+          obsidionAccount,
+          own,
+          main,
+          tokenService,
+        ),
         historic: own,
         current: own,
         withdrawal,
         tipRecipient,
       })
-    return [
-      {
-        source: own,
-        savings: false,
-        open: (tipRecipient?: Address) => open(true, tipRecipient),
-        registration: () => open(false),
-      },
-    ]
-  }, [walletFrozen, obsidionWallet, obsidionAccount, tokenService, contractService])
+    return frozenTuples.map((own) => ({
+      source: own,
+      savings: own !== main,
+      open: (tipRecipient?: Address) => open(own, true, tipRecipient),
+      registration: () => open(main, false),
+    }))
+  }, [frozenTuples, obsidionWallet, obsidionAccount, tokenService, contractService])
   useEffect(
     () => setWithdrawableSources([...ownWithdrawable, ...withdrawable]),
     [ownWithdrawable, withdrawable],
