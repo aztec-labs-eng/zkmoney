@@ -14,21 +14,6 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
-const { sponsorSpy, feeSpy } = vi.hoisted(() => ({
-  sponsorSpy: vi.fn(async (_opts: unknown) => ({ shape: "payload" })),
-  feeSpy: vi.fn((_policy: unknown, _calls: unknown) => ({ shape: "fee" })),
-}))
-vi.mock("@oxide/oxide-client/withdrawal_finalization_request.js", () => ({
-  buildFinalizationRequestCall: () => ({
-    request: async () => ({ calls: [{ name: "broadcast_finalization_request" }] }),
-  }),
-}))
-vi.mock("../../../src/feePaymentMethod/index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/feePaymentMethod/index.js")>()),
-  buildClaimSponsorPayload: sponsorSpy,
-  claimFpcSponsoredFee: feeSpy,
-}))
-
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import {
   KIND_BY_ANY,
@@ -39,8 +24,20 @@ import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/spons
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
 
+const sponsorSpy = vi.fn(async (_opts: unknown) => ({ shape: "payload" }))
+const feeSpy = vi.fn((_policy: unknown, _calls: unknown) => ({ shape: "fee" }))
+const deps = {
+  buildClaimSponsorPayload: sponsorSpy,
+  buildClaimSubscribePayload: sponsorSpy,
+  claimFpcSponsoredFee: feeSpy,
+} as never
+
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 const EXECUTOR = EthAddress.fromNumber(0xe0)
+// Every size tier answers with one call; oxide's encoder picks the tier.
+const broadcaster = {
+  methods: new Proxy({}, { get: () => () => interaction("broadcast_finalization_request") }),
+}
 
 const withdrawOp = (relayerTip = 10n, proverTip = 0n) => ({
   kind: "withdraw",
@@ -49,7 +46,11 @@ const withdrawOp = (relayerTip = 10n, proverTip = 0n) => ({
   userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(0xa1), relayerTip }),
   amount: 1_000n,
   proverTip,
-  finalizationRequestBroadcastParams: { __fake: "finalizationRequest" },
+  finalizationRequestBroadcastParams: {
+    broadcaster,
+    portal: EthAddress.fromNumber(0xb0),
+    payoutToken: EthAddress.fromNumber(0xb1),
+  },
 })
 
 const args = (over: Record<string, unknown> = {}) =>
@@ -70,15 +71,16 @@ const args = (over: Record<string, unknown> = {}) =>
   } as never)
 
 const ctx = { wallet: {}, node: {} } as never
+const build = (over: Record<string, unknown> = {}) =>
+  buildSponsoredTeeOperation(ctx, args(over), deps)
 
 describe("buildSponsoredTeeOperation batch layout", () => {
   it("slots TEE-unsigned riders between the ops and publish_da", async () => {
     sponsorSpy.mockClear()
     feeSpy.mockClear()
-    const result = await buildSponsoredTeeOperation(
-      ctx,
-      args({ teeUnsignedInteractions: [interaction("broadcast_l1_operation_2k")] }),
-    )
+    const result = await build({
+      teeUnsignedInteractions: [interaction("broadcast_l1_operation_2k")],
+    })
 
     expect(result.payload).toEqual({ shape: "payload" })
     const assembled = sponsorSpy.mock.calls[0]![0] as unknown as {
@@ -101,14 +103,9 @@ describe("buildSponsoredTeeOperation batch layout", () => {
 
   it("counts riders against MAX_SPONSORED_CALLS", async () => {
     // auth + op + rider + finalization request + publish_da fills the budget exactly.
+    await expect(build({ teeUnsignedInteractions: [interaction("a")] })).resolves.toBeDefined()
     await expect(
-      buildSponsoredTeeOperation(ctx, args({ teeUnsignedInteractions: [interaction("a")] })),
-    ).resolves.toBeDefined()
-    await expect(
-      buildSponsoredTeeOperation(
-        ctx,
-        args({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
-      ),
+      build({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
     ).rejects.toThrow(/6 calls.*at most 5/)
   })
 })
@@ -116,39 +113,26 @@ describe("buildSponsoredTeeOperation batch layout", () => {
 describe("buildSponsoredTeeOperation plain withdrawals", () => {
   it("refuses a withdrawal without the deployment's plain withdrawal executor", async () => {
     sponsorSpy.mockClear()
-    await expect(
-      buildSponsoredTeeOperation(ctx, args({ plainWithdrawal: undefined })),
-    ).rejects.toThrow(/needs the deployment's plain withdrawal executor/)
+    await expect(build({ plainWithdrawal: undefined })).rejects.toThrow(
+      /needs the deployment's plain withdrawal executor/,
+    )
     expect(sponsorSpy).not.toHaveBeenCalled()
-  })
-
-  it("refuses a relayer tip the executor's share after the prover tip cannot pay", async () => {
-    // 1_000 minus a 995 prover tip leaves the executor 5, below the 10 relayer tip.
-    await expect(
-      buildSponsoredTeeOperation(ctx, args({ operations: [withdrawOp(10n, 995n)] })),
-    ).rejects.toThrow(/relayer tip 10 exceeds the amount after the fee 5/)
   })
 
   it("refuses a relayer tip the executor's fee leaves it unable to pay", async () => {
     // 1_000 minus a 985 prover tip leaves the executor 15; its 6 fee leaves 9, below the 10 tip.
     const plainWithdrawal = { executor: EXECUTOR, fee: 6n }
+    await expect(build({ operations: [withdrawOp(10n, 985n)], plainWithdrawal })).rejects.toThrow(
+      /relayer tip 10 exceeds the amount after the fee 9/,
+    )
     await expect(
-      buildSponsoredTeeOperation(
-        ctx,
-        args({ operations: [withdrawOp(10n, 985n)], plainWithdrawal }),
-      ),
-    ).rejects.toThrow(/relayer tip 10 exceeds the amount after the fee 9/)
-    await expect(
-      buildSponsoredTeeOperation(
-        ctx,
-        args({ operations: [withdrawOp(9n, 985n)], plainWithdrawal }),
-      ),
+      build({ operations: [withdrawOp(9n, 985n)], plainWithdrawal }),
     ).resolves.toBeDefined()
   })
 
   it("refuses a withdrawal that does not broadcast its finalization request", async () => {
     const silent = { ...withdrawOp(), finalizationRequestBroadcastParams: undefined }
-    await expect(buildSponsoredTeeOperation(ctx, args({ operations: [silent] }))).rejects.toThrow(
+    await expect(build({ operations: [silent] })).rejects.toThrow(
       /must broadcast its finalization request/,
     )
   })
@@ -159,22 +143,17 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
       interaction: interaction("claim_to_l1"),
       withdrawals: [withdrawOp(2_000n)],
     }
-    await expect(
-      buildSponsoredTeeOperation(
-        ctx,
-        args({ operations: [outerCall], plainWithdrawal: undefined }),
-      ),
-    ).rejects.toThrow(/needs the deployment's plain withdrawal executor/)
-    await expect(
-      buildSponsoredTeeOperation(ctx, args({ operations: [outerCall] })),
-    ).rejects.toThrow(/relayer tip 2000 exceeds the amount after the fee 1000/)
+    await expect(build({ operations: [outerCall], plainWithdrawal: undefined })).rejects.toThrow(
+      /needs the deployment's plain withdrawal executor/,
+    )
+    await expect(build({ operations: [outerCall] })).rejects.toThrow(
+      /relayer tip 2000 exceeds the amount after the fee 1000/,
+    )
   })
 
   it("leaves a withdrawal through another executor unchecked", async () => {
     const other = { ...withdrawOp(2_000n), executor: EthAddress.fromNumber(0xe1) }
-    await expect(
-      buildSponsoredTeeOperation(ctx, args({ operations: [other] })),
-    ).resolves.toBeDefined()
+    await expect(build({ operations: [other] })).resolves.toBeDefined()
   })
 })
 

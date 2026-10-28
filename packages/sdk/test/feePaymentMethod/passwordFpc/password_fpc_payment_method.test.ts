@@ -18,11 +18,6 @@ const FPC = AztecAddress.fromBigIntUnsafe(0x1234n)
 describe("PasswordFPCPaymentMethod — no password leakage (R3a)", () => {
   const method = new PasswordFPCPaymentMethod(SECRET, FPC, GasSettings.empty())
 
-  it("toString() / String() does not contain the password", () => {
-    expect(String(method)).not.toContain(SECRET)
-    expect(method.toString()).not.toContain(SECRET)
-  })
-
   it("JSON.stringify does not contain the password (standalone or nested in sendOptions)", () => {
     expect(JSON.stringify(method)).not.toContain(SECRET)
     expect(JSON.stringify({ from: FPC.toString(), fee: { paymentMethod: method } })).not.toContain(

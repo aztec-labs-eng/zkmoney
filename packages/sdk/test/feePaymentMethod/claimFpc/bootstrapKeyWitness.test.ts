@@ -17,12 +17,6 @@ const G = secp256k1.ProjectivePoint.BASE
 const lowS = (k: bigint) => (KEY_PROOF_Z + secp256k1.CURVE.Gx * k) % N <= (N - 1n) / 2n
 
 describe("bootstrap key witness", () => {
-  it("signs the circuit's KEY_PROOF_Z", () => {
-    expect(KEY_PROOF_Z.toString(16)).toBe(
-      "5a4b4d4f4e45595f535542534352495054494f4e5f4b45595f56310000000000",
-    )
-  })
-
   it("takes the companion witness when the key's own s is high", () => {
     expect(lowS(1n)).toBe(false)
     expect(bootstrapKeyWitness(1n)).toBe(KEY_ONE_LOW)

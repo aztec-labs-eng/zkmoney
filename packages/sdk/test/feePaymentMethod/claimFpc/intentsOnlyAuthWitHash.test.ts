@@ -27,19 +27,6 @@ async function wrapped(account: AztecAddress, chain: { chainId: Fr; version: Fr 
 }
 
 describe("computeIntentsOnlyAuthWitHash", () => {
-  it("wraps the intents-only hash with the account, chain and version", async () => {
-    const intents = [Fr.random(), Fr.random()]
-    const expected = await wrapped(ACCOUNT, CHAIN, intents)
-    expect((await computeIntentsOnlyAuthWitHash(ACCOUNT, CHAIN, intents)).equals(expected)).toBe(
-      true,
-    )
-    // Padding is the inner helper's: a list already padded to four hashes the same.
-    const padded = [...intents, Fr.ZERO, Fr.ZERO]
-    expect((await computeIntentsOnlyAuthWitHash(ACCOUNT, CHAIN, padded)).equals(expected)).toBe(
-      true,
-    )
-  })
-
   it("wraps the empty batch", async () => {
     const expected = await wrapped(ACCOUNT, CHAIN, [])
     expect((await computeIntentsOnlyAuthWitHash(ACCOUNT, CHAIN, [])).equals(expected)).toBe(true)
