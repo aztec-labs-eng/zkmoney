@@ -28,7 +28,7 @@ space, never joinable to a device.
 
 The wallet's analytics have two streams.
 
-- **Onboarding**, from the "Create wallet" screen to the confirmed tag, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
 The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
@@ -75,12 +75,12 @@ The deposit that registers a new account's tag. Shown, funded, swept and lapsed 
 
 ### 1c. Signup funnel
 
-Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket signup, its payment link's offer) to the confirmed tag (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people, and a reload counts again.
+Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket signup, its payment link's offer) to the confirmed tag (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people. The signup screen counts once per browser tab, so a reload does not count again.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones. `onboarding_tag_drawn` with `shuffle` is a re-roll on the activation card and counts as `shuffles`, not a new draw. A ticket signup's start is its payment link's offer, and its passkey requests count as attempts (both carry `entry` = `ticket`). `accounts` counts only accounts made with a new passkey (`mode = create`): an account entered with an existing passkey, as after the reload that follows a session switch, reports `enter` | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
-| Landings by source | Trends, breakdown by `source` (`email` \| `x-post` \| `x-ads` \| `invite` \| `direct`) — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`) | `onboarding_started` |
+| Landings by source | Trends, breakdown by `source` — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`). | `onboarding_started` |
 | Tag choice at passkey | HogQL table: accounts made with a new passkey (`mode = create`) per `route` (`random` \| `paid` \| `past_user` \| `ticket`) and each route's percent — the tag held when the passkey was made, so `paid` + `past_user` is the share that chose their own. A tag changed after the passkey shows in the name sheet routes | `onboarding_account_created` |
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
@@ -106,6 +106,20 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
+
+### 1e. Acquisition
+
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `unknown` is an older build.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
+| Accounts by link type | HogQL stacked bars: accounts with a new passkey per week by `channel` | `onboarding_account_created` |
+| Accounts by source | HogQL stacked bars: accounts with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
+| Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
+| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
+| Signups and logins by week | HogQL bars: accounts with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
+| Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
 ### 2. Send (contact send + pay-a-request)
 

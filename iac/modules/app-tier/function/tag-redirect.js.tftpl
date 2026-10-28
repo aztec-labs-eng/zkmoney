@@ -19,6 +19,19 @@ function found(location) {
   }
 }
 
+// utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.
+function utmParams(querystring) {
+  const parts = []
+  for (const name in querystring || {}) {
+    if (name.startsWith("utm_")) parts.push(name + "=" + querystring[name].value)
+  }
+  return parts
+}
+
+function query(parts) {
+  return parts.length ? "?" + parts.join("&") : ""
+}
+
 function inviteFrom(uri) {
   const path = uri.startsWith("/invite/") ? uri.slice("/invite".length) : uri
   const code = INVITE_CODE.exec(path)
@@ -37,10 +50,11 @@ function handler(event) {
   const suffix = "." + ZONE
   const tag = host && host.endsWith(suffix) ? host.slice(0, -suffix.length) : ""
 
+  const utm = utmParams(request.querystring)
   if (CAMPAIGN_HOSTS.includes(tag)) {
     const invite = inviteFrom(request.uri)
-    return found(WALLET + "/" + (invite ? "?invite=" + invite : ""))
+    return found(WALLET + "/" + query((invite ? ["invite=" + invite] : []).concat(utm)))
   }
 
-  return found(TAG.test(tag) ? WALLET + "/pay/" + tag : WALLET + "/")
+  return found((TAG.test(tag) ? WALLET + "/pay/" + tag : WALLET + "/") + query(utm))
 }
