@@ -807,9 +807,15 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
@@ -986,15 +992,15 @@ importers:
       '@aztec-foundation/noir-noir_js':
         specifier: v6.0.0
         version: 6.0.0
-      '@aztec-labs/standard-contracts':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../backend/account-service
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
@@ -1019,6 +1025,9 @@ importers:
       '@xmtp/node-sdk':
         specifier: ^4.5.0
         version: 4.6.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       fake-indexeddb:
         specifier: ^6.2.3
         version: 6.2.5

@@ -30,7 +30,7 @@ import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { claimFpcRefuelFee, type ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
-import { FpcRefuelService } from "../../src/services/FpcRefuelService.js"
+import { FpcRefuelService } from "../../src/services/claimFpc/FpcRefuelService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
@@ -42,8 +42,11 @@ import {
   makeTestClaimFpcConfig,
   openRailSpec,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import {
+  withClaimFpcGasCapture,
+  withClaimFpcGasRecord,
+} from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest

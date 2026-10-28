@@ -335,4 +335,4 @@ The note stores the runtime bindings used at claim or refund:
 | Shared note + logic | `packages/contracts/contracts/libs/paylink_note/src/lib.nr`       |
 | Direct              | `packages/contracts/contracts/paylink/paylink_direct/src/main.nr` |
 | Email (zkJWT)       | `packages/contracts/contracts/paylink/paylink_email/src/main.nr`  |
-| SDK service layer   | `packages/sdk/src/services/PaylinkService.ts` + `paylink/`        |
+| SDK service layer   | `packages/sdk/src/services/paylink/PaylinkService.ts` + `paylink/`        |

@@ -16,7 +16,7 @@ import {
   derivePotSigningKey,
   encodePotSignature,
   verifyOver,
-} from "../services/paylink/potSigning.js"
+} from "../services/paylink/pot/potSigning.js"
 import type { GroupReactionActionWire, GroupReactionSymbolWire } from "./types.js"
 
 const GROUP_MESSAGE_DOMAIN = "obsidion/group-message:1"

@@ -894,6 +894,45 @@ jobs:
       - name: Publish web wallet
         run: packages/tooling/deployctl/bin/deployctl web deploy --target "${REQUESTED_TARGET}"
 
+  # The tier's PostHog dashboards from zkmoney-api's seedSpec.ts, once the API that accepts their
+  # events has rolled. Creates and updates only: removing a panel stays a manual `--prune`. Nothing
+  # waits on it and a failure leaves the release green, so a dashboard never holds a deploy.
+  seed-dashboards:
+    name: Seed PostHog dashboards (${{ inputs.target }})
+    needs: [roll]
+    if:
+      ${{ !cancelled() && (inputs.target == 'staging' || inputs.target == 'prod') &&
+      needs.roll.result == 'success' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/zkmoney-api
+
+      - name: Seed dashboards
+        working-directory: packages/backend/zkmoney-api
+        env:
+          SEED_ENV: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          SEED_API_KEY: ${{ secrets.POSTHOG_SEED_API_KEY }}
+          SEED_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+        run: |
+          if [ -z "$SEED_API_KEY" ] || [ -z "$SEED_PROJECT_ID" ]; then
+            echo "::notice::POSTHOG_SEED_API_KEY or POSTHOG_PROJECT_ID is unset for this environment; dashboards not seeded"
+            exit 0
+          fi
+          prefix=POSTHOG_$(echo "$SEED_ENV" | tr '[:lower:]' '[:upper:]')
+          export "${prefix}_PERSONAL_API_KEY=$SEED_API_KEY" "${prefix}_PROJECT_ID=$SEED_PROJECT_ID"
+          pnpm posthog:seed --env "$SEED_ENV"
+
   finalize:
     name: Promote (${{ inputs.target }})
     needs: [prepare, toolchain, contracts, publish-profile, roll, publish-web]

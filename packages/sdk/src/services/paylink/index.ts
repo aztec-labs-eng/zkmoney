@@ -3,17 +3,20 @@
  * Provides type-specific processors for handling different paylink commitments
  */
 
-export { PaylinkProcessorFactory } from "./PaylinkProcessorFactory.js"
-export { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
-export type { DepositArg, PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
-export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
-export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
+export { PaylinkProcessorFactory } from "./create/PaylinkProcessorFactory.js"
+export { BasePaylinkProcessor } from "./create/processors/BasePaylinkProcessor.js"
+export type {
+  DepositArg,
+  PaylinkConstructorArgs,
+} from "./create/processors/BasePaylinkProcessor.js"
+export { DirectPaylinkProcessor } from "./create/processors/DirectPaylinkProcessor.js"
+export { EmailPaylinkProcessor } from "./create/processors/EmailPaylinkProcessor.js"
 export {
   SplitPaylinkProcessor,
   padSplitMembers,
   splitModeFromCode,
   SPLIT_MODE_CODES,
-} from "./processors/SplitPaylinkProcessor.js"
+} from "./create/processors/SplitPaylinkProcessor.js"
 export {
   assertLinkChain,
   assertLinkClass,
@@ -22,7 +25,7 @@ export {
   MAX_ROSTER_FRAGMENT_BYTES,
   MAX_PAYLINK_NAME_BYTES,
   LINK_CLASS_REFUSAL,
-} from "./paylinkInlineCodec.js"
+} from "./link/paylinkInlineCodec.js"
 export {
   buildPotSignatures,
   computePotJoinMessage,
@@ -90,7 +93,7 @@ export {
   type GroupSettlementRoundSigningInput,
   type GroupSettlementSigningInput,
   type PotMemberSignature,
-} from "./potSigning.js"
+} from "./pot/potSigning.js"
 export {
   POT_CREDIT_BATCH,
   POT_ESCROW_TIP_LADDER,
@@ -116,22 +119,22 @@ export {
   type PayoutTicket,
   type PotArrival,
   type PotOutDestination,
-} from "./potArrivals.js"
-export { resolveShortPaylink } from "./shortPaylink.js"
-export { buildOperationCall } from "./paylinkClaimSubmit.js"
-export { paylinkL1Caller } from "./paylinkL1Claim.js"
-export type { PaylinkL1Payout, PaylinkL1Proof } from "./paylinkL1Claim.js"
+} from "./pot/potArrivals.js"
+export { resolveShortPaylink } from "./link/shortPaylink.js"
+export { buildOperationCall } from "./claim/paylinkClaimSubmit.js"
+export { paylinkL1Caller } from "./claim/paylinkL1Claim.js"
+export type { PaylinkL1Payout, PaylinkL1Proof } from "./claim/paylinkL1Claim.js"
 export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
   readPaylinkEscrowNote,
   type PaylinkExitArgs,
   type PaylinkVoucherDeps,
-} from "./paylinkVoucher.js"
+} from "./claim/paylinkVoucher.js"
 export {
   makePaylinkDepositSpendMetadataResolver,
   makePaylinkSpendMetadataResolver,
-} from "./paylinkSpendMetadata.js"
+} from "./claim/paylinkSpendMetadata.js"
 export {
   estimatePotBatch,
   estimatePotCredit,
@@ -147,9 +150,9 @@ export {
   type PotBatchContext,
   type PotBatchEstimate,
   type PotFrameEffects,
-} from "./potBatch.js"
+} from "./pot/potBatch.js"
 
-export { discoverFrozenEscrows, paylinkRefundOwner } from "./frozenEscrows.js"
+export { discoverFrozenEscrows, paylinkRefundOwner } from "./escrow/frozenEscrows.js"
 export {
   assertPaylinkTerms,
   buildPaylinkNoteView,
@@ -161,7 +164,7 @@ export {
   type PaylinkNoteData,
   type PaylinkNoteView,
   type RawPaylinkNote,
-} from "./paylinkNoteData.js"
+} from "./escrow/paylinkNoteData.js"
 export {
   buildPaylinkCompleteAddress,
   deriveDeterministicPaylinkKeys,
@@ -172,7 +175,7 @@ export {
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
-} from "./paylinkKeys.js"
+} from "./escrow/paylinkKeys.js"
 export {
   findDepositTxHash,
   findEscrowDepositTx,
@@ -180,7 +183,7 @@ export {
   scanPaylinkEscrows,
   type PaylinkScanNode,
   type RecoveredPaylinkEscrow,
-} from "./paylinkRecovery.js"
+} from "./escrow/paylinkRecovery.js"
 export type {
   CommitmentInput,
   DirectClaimInput,

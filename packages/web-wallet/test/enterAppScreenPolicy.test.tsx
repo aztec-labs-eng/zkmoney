@@ -122,6 +122,7 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportab
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
   fireOnboardingEvent: vi.fn(),
+  reportLanding: vi.fn(),
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({

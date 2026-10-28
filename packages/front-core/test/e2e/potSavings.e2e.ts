@@ -40,7 +40,7 @@ import {
   setupTest,
   waitForBridgeMessage,
 } from "../../../sdk/test/utils/index.js"
-import { fundOxideDeposit } from "../../../sdk/test/utils/oxideDeposit.js"
+import { fundOxideDeposit } from "../../../sdk/test/utils/relayer/oxideDeposit.js"
 import {
   TEST_RAIL_REGISTERED,
   fixtureRail,
@@ -49,8 +49,8 @@ import {
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
-} from "../../../sdk/test/utils/claimFpcFixture.js"
-import { liveSkySandbox } from "../../../sdk/test/utils/liveSkySandbox.js"
+} from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
+import { liveSkySandbox } from "../../../sdk/test/utils/relayer/liveSkySandbox.js"
 import {
   buildPotPayoutTicket,
   landPotPayouts,

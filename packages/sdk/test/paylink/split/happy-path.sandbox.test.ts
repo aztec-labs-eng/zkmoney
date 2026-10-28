@@ -25,11 +25,11 @@ import {
   setupAdditionalPXE,
   getChainTimestamp,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
@@ -51,9 +51,9 @@ import {
   type PotAction,
   type PotMemberSignature,
   type PotProposal,
-} from "../../../src/services/paylink/potSigning.js"
-import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
-import { computePotProposalHash as computeHash } from "../../../src/services/paylink/potSigning.js"
+} from "../../../src/services/paylink/pot/potSigning.js"
+import type { PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
+import { computePotProposalHash as computeHash } from "../../../src/services/paylink/pot/potSigning.js"
 
 describe("PaylinkSplit: shared-pot lifecycle", () => {
   let wallet: ObsidionWalletTest

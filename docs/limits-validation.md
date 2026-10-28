@@ -215,9 +215,9 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 
 | Case | Kind | Evidence |
 | --- | --- | --- |
-| Reader at one block; zero capacity kept as a value | Sandbox, Unit | protocol run; [`portalCapacity.test.ts`](../packages/sdk/test/oxide/portalCapacity.test.ts) |
+| Reader at one block; zero capacity kept as a value | Sandbox, Unit | protocol run; [`portalCapacity.test.ts`](../packages/sdk/test/oxide/portal/portalCapacity.test.ts) |
 | One atomic unit short; exactly enough; empty bucket; zero rate | Sandbox | protocol run |
-| Operation cap on a direct sweep | Sandbox, Unit | protocol run; [`portalCapError.test.ts`](../packages/sdk/test/oxide/portalCapError.test.ts) |
+| Operation cap on a direct sweep | Sandbox, Unit | protocol run; [`portalCapError.test.ts`](../packages/sdk/test/oxide/portal/portalCapError.test.ts) |
 | Full bucket refuses the ceiling plus one | Sandbox | protocol run |
 | Ceiling below the requested amount: no wait is offered | Unit, Upstream | [`portalCapacityEligibility.test.ts`](../packages/front-core/test/oxide/portalCapacityEligibility.test.ts) "never offers a wait for an amount above the bucket ceiling"; Oxide `l1-contracts/test/core/Caps.t.sol` (`test_rateAccrual_capsAtGlobalLimit`, `test_markUsage_revertsWhenOverGlobalLimit`) |
 | Less than one maximum operation (low); the 2,000 / 500 shortfall | Unit | `portalCapacityEligibility.test.ts`; `fundingCapacity.test.ts` |
@@ -263,7 +263,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 
 | Case | Kind | Evidence |
 | --- | --- | --- |
-| The allowance comes from the existing ClaimFPC reads `has_subscription`, `get_subscription_uses` and `get_config`: not started, uses left, renewal status unknown (no stored uses on a renewing rail), a rail that never renews with none left, and a failed read. No renewal date or countdown is shown, and only a never-renewing rail with none left refuses a sponsored action | Unit, Capture | sdk [`claimFpcAllowance.test.ts`](../packages/sdk/test/services/claimFpcAllowance.test.ts); front-core `test/sponsorship`; web-wallet `sponsoredAllowanceView.test.ts`, `sponsoredActionGate.test.tsx`, `useSponsoredAllowance.test.tsx`, `readSponsoredAllowance.test.ts`, `aboutLimitsFacts.test.ts`; screenshot gallery run `sponsorship` at f7fc9bc111 |
+| The allowance comes from the existing ClaimFPC reads `has_subscription`, `get_subscription_uses` and `get_config`: not started, uses left, renewal status unknown (no stored uses on a renewing rail), a rail that never renews with none left, and a failed read. No renewal date or countdown is shown, and only a never-renewing rail with none left refuses a sponsored action | Unit, Capture | sdk [`claimFpcAllowance.test.ts`](../packages/sdk/test/services/claimFpc/claimFpcAllowance.test.ts); front-core `test/sponsorship`; web-wallet `sponsoredAllowanceView.test.ts`, `sponsoredActionGate.test.tsx`, `useSponsoredAllowance.test.tsx`, `readSponsoredAllowance.test.ts`, `aboutLimitsFacts.test.ts`; screenshot gallery run `sponsorship` at f7fc9bc111 |
 | Settings shows the allowance as "42 left", "Not started", "Unknown", "0 left" or "Unavailable". The row opens the shared sheet on sponsorship, whose status reads "42 sponsored transactions left", "Sponsored transactions not started yet", "Renewal status unknown" or "No sponsored transactions left", and Check again recovers a failed read. The not-started state has unit evidence only | Unit, Capture | [`settingsLimitsRow.test.tsx`](../packages/web-wallet/test/settingsLimitsRow.test.tsx), `aboutLimitsSheet.test.tsx`, [`aboutLimitsView.test.ts`](../packages/web-wallet/test/aboutLimitsView.test.ts); screenshot gallery runs `sponsorship` at f7fc9bc111 and `limits` (four sizes) at 5ec7f5c213 |
 | Account change clears the allowance state | Unit | front-core sponsorship tests |
 | Help and sheet states, settled and scrolled | Unit, Capture | `aboutLimitsView.test.ts`, `aboutLimitsContent.test.tsx`, `aboutLimitsCapacity.test.tsx`, `aboutLimitsSheet.test.tsx`; screenshot gallery runs `limits` (four sizes) and `sponsorship` |

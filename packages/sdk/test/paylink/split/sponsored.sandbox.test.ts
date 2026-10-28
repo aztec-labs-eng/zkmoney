@@ -35,8 +35,8 @@ import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpcBatchGas.js"
-import { classWitnessFor } from "../../utils/claimFpcFixture.js"
+import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { classWitnessFor } from "../../utils/claimFpc/claimFpcFixture.js"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
@@ -46,8 +46,8 @@ import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
-import { TokenService } from "../../../src/services/TokenService.js"
+import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../../src/services/token/TokenService.js"
 import { ContractService } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import {
@@ -56,14 +56,14 @@ import {
   getChainTimestamp,
   setupAdditionalPXE,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   estimatePotBatch,
   estimatePotPush,
   maxInlinePotPushes,
   maxPotPushes,
-} from "../../../src/services/paylink/potBatch.js"
-import { withClaimFpcGasCapture } from "../../utils/claimFpcGasRecorder.js"
+} from "../../../src/services/paylink/pot/potBatch.js"
+import { withClaimFpcGasCapture } from "../../utils/claimFpc/claimFpcGasRecorder.js"
 import { CLAIM_FPC_MAX_BATCH_DA_GAS } from "@obsidion/core/constants"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import {
@@ -72,7 +72,7 @@ import {
   signPotProposal,
   type PotAction,
   type PotProposal,
-} from "../../../src/services/paylink/potSigning.js"
+} from "../../../src/services/paylink/pot/potSigning.js"
 import {
   type ClaimFPCFixture,
   TEST_RAIL_REGISTERED,
@@ -82,7 +82,7 @@ import {
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
-} from "../../utils/claimFpcFixture.js"
+} from "../../utils/claimFpc/claimFpcFixture.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("split-sponsored")))

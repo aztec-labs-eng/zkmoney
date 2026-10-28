@@ -18,8 +18,8 @@ const { createAuthWit, plainPayloads, teeOps } = vi.hoisted(() => ({
 }))
 
 // The real guard, then the signer; the account call is a stand-in.
-vi.mock("../../../src/services/claimSponsor.js", async (importActual) => {
-  const actual = await importActual<typeof import("../../../src/services/claimSponsor.js")>()
+vi.mock("../../../src/services/claimFpc/claimSponsor.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../../src/services/claimFpc/claimSponsor.js")>()
   return {
     ...actual,
     chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
@@ -38,8 +38,8 @@ vi.mock("../../../src/services/claimSponsor.js", async (importActual) => {
   }
 })
 
-vi.mock("../../../src/feePaymentMethod/claimSponsoredCall.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../../src/feePaymentMethod/claimSponsoredCall.js")>()),
+vi.mock("../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js")>()),
   buildClaimSponsorPayload: vi.fn(async (opts: Record<string, unknown>) => {
     plainPayloads.push({ kind: "sponsor", opts })
     return { __fake: "payload" }
@@ -50,12 +50,12 @@ vi.mock("../../../src/feePaymentMethod/claimSponsoredCall.js", async (importActu
   }),
 }))
 
-vi.mock("../../../src/feePaymentMethod/claimFpcBatchGas.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../../src/feePaymentMethod/claimFpcBatchGas.js")>()),
+vi.mock("../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js")>()),
   claimFpcSponsoredFee: vi.fn(() => ({ __fake: "fee" })),
 }))
 
-vi.mock("../../../src/services/sponsoredTeeOperation.js", () => ({
+vi.mock("../../../src/services/tee/sponsoredTeeOperation.js", () => ({
   buildSponsoredTeeOperation: vi.fn(async (_ctx: unknown, args: Record<string, unknown>) => {
     teeOps.push(args)
     return { payload: { __fake: "teePayload" }, sendOpts: { additionalScopes: [] } }
@@ -66,11 +66,11 @@ vi.mock("@aztec-labs/aztec.js/authorization", () => ({
   computeAuthWitMessageHash: vi.fn(async () => Fr.fromString("0xa11ce")),
 }))
 
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { NeedsUserTap } from "../../../src/services/claimSponsor.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
+import { NeedsUserTap } from "../../../src/services/claimFpc/claimSponsor.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { newPotProposal } from "../../../src/services/paylink/potSigning.js"
-import type { PotArrival } from "../../../src/services/paylink/potArrivals.js"
+import { newPotProposal } from "../../../src/services/paylink/pot/potSigning.js"
+import type { PotArrival } from "../../../src/services/paylink/pot/potArrivals.js"
 
 const call = (name: string) => ({
   __fake: name,

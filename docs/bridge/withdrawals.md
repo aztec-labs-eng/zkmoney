@@ -7,15 +7,15 @@ title: Withdrawals
 Withdrawals use the live L2→L1 flow. The user authorizes a private L2 burn that settles into the deployment's `PlainWithdrawalExecutor`, and the same L2 transaction broadcasts the withdrawal's finalization request to relayers. Once the burn's checkpoint is proven, a relayer calls `OxidePortal.withdraw`; the Portal keeps the prover tip and hands the rest to the executor, which pays the relayer tip and forwards the rest to the recipient. The wallet does not run a production relayer. Oxide's hosted relayer normally releases withdrawals, the owner can submit the same call from chain data alone, and the wallet watches chain state.
 
 The behavior below was verified against
-[`TokenService.exitToL1Private`](../../packages/sdk/src/services/TokenService.ts),
-[`planWithdrawal`](../../packages/sdk/src/services/plainWithdrawal.ts),
-[`buildTeeOperation`](../../packages/sdk/src/services/teeOperation.ts),
+[`TokenService.exitToL1Private`](../../packages/sdk/src/services/token/TokenService.ts),
+[`planWithdrawal`](../../packages/sdk/src/services/withdrawal/plainWithdrawal.ts),
+[`buildTeeOperation`](../../packages/sdk/src/services/tee/teeOperation.ts),
 [`WithdrawalTrackingService`](../../packages/front-core/src/core/services/bridge/WithdrawalTrackingService.ts),
 the persisted [withdrawal types](../../packages/front-core/src/core/services/bridge/types.ts),
 the sdk's
-[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawalFinalization.ts),
-[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/burnWithdrawals.ts), and
-[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
+[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawal/withdrawalFinalization.ts),
+[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/withdrawal/burnWithdrawals.ts), and
+[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawal/withdrawFinalizationCall.ts).
 
 
 ## End-to-end flow

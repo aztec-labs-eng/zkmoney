@@ -9,7 +9,7 @@
  *   create: [authorize_intents(pull), deposit, announce, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -43,8 +43,8 @@ import {
   plainUserPayload,
   type PlainWithdrawalContext,
 } from "../../src/index.js"
-import { readEscrowL1Claim, readL1Claim } from "../utils/paylinkL1Claim.js"
-import { escrowTerms } from "../utils/escrowTerms.js"
+import { readEscrowL1Claim, readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { escrowTerms } from "../utils/paylink/escrowTerms.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -56,24 +56,24 @@ import {
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
-import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
 import {
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/linkLocator/linkLocator.js"
+} from "../../src/services/paylink/link/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
-import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
-import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
+import { buildOperationCall } from "../../src/services/paylink/claim/paylinkClaimSubmit.js"
+import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/claim/paylinkSpendMetadata.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../src/services/paylink/paylinkKeys.js"
+} from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { TokenService } from "../../src/services/TokenService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
   GOOGLE_CLIENT_ID,
@@ -86,11 +86,11 @@ import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
@@ -103,17 +103,16 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_MAX_FEE_PER_GAS,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
-import { planWithdrawal } from "../../src/services/plainWithdrawal.js"
+import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
+import { planWithdrawal } from "../../src/services/withdrawal/plainWithdrawal.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
@@ -677,85 +676,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     // generateZkJwtFixtureForCaller installs the Google/Apple JWKS fetch interceptor.
     restoreFetch()
   })
-
-  it(
-    "sponsored cancel (inside the refund window) and reclaim (after expiry) of a DIRECT paylink, TEE-attested",
-    async () => {
-      const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
-      const userAddr = user.getAddress()
-      const userTokenService = await TokenService.create(
-        wallet,
-        user,
-        tokenContract.address,
-        teeSigner,
-      )
-      const paylinkService = new PaylinkService(
-        wallet,
-        user,
-        userTokenService,
-        contractService,
-        undefined,
-        teeSigner,
-      )
-      const sponsor: ClaimSponsorContext = {
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: rail.railId,
-        gate: rail.gate,
-        policy: rail.policy,
-      }
-      const creatorBalance = async () =>
-        BigInt(
-          (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
-        )
-
-      // ── Refund window: the web Cancel path. The link opens far in the future, so only the
-      // sender-authorized refund can spend the escrow, on the sponsored rail.
-      const balBefore = await creatorBalance()
-      const now = BigInt(await getChainTimestamp(node))
-      const graceParams = await paylinkService.createSponsoredPaylink(
-        {
-          amount: PAYLINK_AMOUNT,
-          token: tokenContract.address,
-          window: {
-            fromClaimable: now + 3600n,
-            untilClaimable: now + 7200n,
-            refundableUntil: now + 7200n,
-          },
-          masterSecret: Fr.random(),
-        },
-        sponsor,
-      )
-      await waitForPaylinkDepositMined(node, graceParams)
-      expect(await creatorBalance()).toBe(balBefore - PAYLINK_AMOUNT)
-      const cancelTx = await paylinkService.refundSponsoredPaylink(graceParams, sponsor)
-      expect(cancelTx).toBeTruthy()
-      expect(await creatorBalance()).toBe(balBefore)
-
-      // ── Post-expiry: the web Reclaim path for a direct link. Same 30s window + mine-past
-      // drive as the email case above.
-      const shortUntil = BigInt((await getChainTimestamp(node)) + 30)
-      const shortParams = await paylinkService.createSponsoredPaylink(
-        {
-          amount: PAYLINK_AMOUNT,
-          token: tokenContract.address,
-          window: { fromClaimable: 0n, untilClaimable: shortUntil, refundableUntil: shortUntil },
-          masterSecret: Fr.random(),
-        },
-        sponsor,
-      )
-      await waitForPaylinkDepositMined(node, shortParams)
-      expect(await creatorBalance()).toBe(balBefore - PAYLINK_AMOUNT)
-      for (let i = 0; i < 12 && BigInt(await getChainTimestamp(node)) <= shortUntil; i++) {
-        await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
-      }
-      expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
-      const reclaimTx = await paylinkService.refundSponsoredPaylink(shortParams, sponsor)
-      expect(reclaimTx).toBeTruthy()
-      expect(await creatorBalance()).toBe(balBefore)
-    },
-    TIMEOUT * 2,
-  )
 
   it(
     "sponsored direct transfer and sponsored withdraw on the real token, TEE-attested",

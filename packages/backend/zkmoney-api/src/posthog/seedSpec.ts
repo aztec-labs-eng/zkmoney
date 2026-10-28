@@ -46,7 +46,11 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "node_identity_unverified",
   "profile_rollup_skew",
   "tx_timing",
+  "landing_viewed",
   "onboarding_started",
+  "login_opened",
+  "login_succeeded",
+  "login_failed",
   "onboarding_handle_checked",
   "onboarding_account_created",
   "onboarding_tag_claimed",
@@ -174,6 +178,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "duration_ms",
   "enclave_ms",
   "entry",
+  "channel",
   "fee_waived",
   "flow",
   "fulfills_request",
@@ -308,7 +313,25 @@ export const WALLET_VALUES: ReadonlySet<string> = new Set([
 ])
 
 /** Signup stream prop values that seeded HogQL quotes, from zkmoney-api's ONBOARDING_EVENT_PROPS. */
-export const ONBOARDING_VALUES: ReadonlySet<string> = new Set(["ticket"])
+export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
+  "ticket",
+  // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
+  "paylink",
+  "request_link",
+  "pay_page",
+  "invite",
+  "none",
+  "x-post",
+  "x-ads",
+  "email",
+  "search",
+  "telegram",
+  "discord",
+  "reddit",
+  "other",
+  "direct",
+  "unknown",
+])
 
 /**
  * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS,
@@ -651,6 +674,160 @@ const PAYLINK_FAILURE_ACTIONS = [
   "paylink_settle",
 ]
 
+/** Signup-stream rows, once each: the hourly send can repeat an hour. */
+const ACQUISITION_ROWS = `
+  select distinct uuid, event, timestamp, properties.mode as mode, properties.attempt as attempt,
+    coalesce(properties.channel, 'unknown') as channel, coalesce(properties.source, 'unknown') as source,
+    properties.page as page, properties.method as method, properties.code as code
+  from events
+  where event in ('landing_viewed', 'onboarding_started', 'onboarding_create_attempted',
+      'onboarding_account_created', 'wallet_entered', 'login_opened', 'login_succeeded', 'login_failed')
+    and {filters}`
+
+/** Links someone shared: everything but a visit with no link. */
+const REFERRED_CHANNELS = "('invite', 'paylink', 'ticket', 'request_link', 'pay_page')"
+
+const ACQUISITION: DashboardSpec = {
+  name: "Acquisition",
+  description:
+    "Where new users come from and how many get an account. Every step carries the landing's channel (the link type) and source (utm tag or referrer). The steps carry no identifier, so ratios are counts per week, not people. unknown is a build from before channel and source.",
+  insights: [
+    {
+      name: "Acquisition steps by week",
+      description:
+        "Weekly counts: landings (first page of a tab with no account), signup screens, first Create wallet clicks, accounts with a new passkey, wallet entries, login screens and logins. accounts_per_landing divides two counts, not the same people.",
+      query: hogql(
+        `
+select toStartOfWeek(timestamp) as week,
+  countIf(event = 'landing_viewed') as landings,
+  countIf(event = 'onboarding_started') as signup_screens,
+  countIf(event = 'onboarding_create_attempted' and attempt = '1') as first_create_clicks,
+  countIf(event = 'onboarding_account_created' and mode = 'create') as accounts,
+  countIf(event = 'wallet_entered') as entered,
+  countIf(event = 'login_opened') as login_screens,
+  countIf(event = 'login_succeeded') as logins,
+  round(accounts / nullIf(landings, 0), 3) as accounts_per_landing
+from (${ACQUISITION_ROWS})
+group by week order by week desc`,
+        "-90d",
+        { display: "table" },
+      ),
+    },
+    {
+      name: "Accounts by link type",
+      description:
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, or none.",
+      query: hogql(
+        `
+select toStartOfWeek(timestamp) as week,
+  countIf(channel = 'paylink') as paylink,
+  countIf(channel = 'ticket') as ticket,
+  countIf(channel = 'request_link') as request_link,
+  countIf(channel = 'pay_page') as pay_page,
+  countIf(channel = 'invite') as invite,
+  countIf(channel = 'none') as none,
+  countIf(channel = 'unknown') as unknown
+from (${ACQUISITION_ROWS})
+where event = 'onboarding_account_created' and mode = 'create'
+group by week order by week`,
+        "-90d",
+        {
+          display: "stackedBar",
+          x: "week",
+          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "none", "unknown"],
+        },
+      ),
+    },
+    {
+      name: "Accounts by source",
+      description:
+        "Accounts with a new passkey per week, by where the visit came from: a utm_source tag, else the referrer's site. x is posts and ads; communities is Telegram, Discord and Reddit. The table below splits every source.",
+      query: hogql(
+        `
+select toStartOfWeek(timestamp) as week,
+  countIf(source in ('x-post', 'x-ads')) as x,
+  countIf(source = 'search') as search,
+  countIf(source in ('telegram', 'discord', 'reddit')) as communities,
+  countIf(source = 'email') as email,
+  countIf(source = 'other') as other_sites,
+  countIf(source = 'direct') as direct,
+  countIf(source = 'unknown') as unknown
+from (${ACQUISITION_ROWS})
+where event = 'onboarding_account_created' and mode = 'create'
+group by week order by week`,
+        "-90d",
+        {
+          display: "stackedBar",
+          x: "week",
+          y: ["x", "search", "communities", "email", "other_sites", "direct", "unknown"],
+        },
+      ),
+    },
+    {
+      name: "Link types, landing to account",
+      description:
+        "Last 30 days per link type and source: landings, signup screens, accounts with a new passkey and logins. accounts_per_landing divides two counts, not the same people.",
+      query: hogql(
+        `
+select channel, source,
+  countIf(event = 'landing_viewed') as landings,
+  countIf(event = 'onboarding_started') as signup_screens,
+  countIf(event = 'onboarding_account_created' and mode = 'create') as accounts,
+  countIf(event = 'login_succeeded') as logins,
+  round(accounts / nullIf(landings, 0), 3) as accounts_per_landing
+from (${ACQUISITION_ROWS})
+group by channel, source order by accounts desc, landings desc`,
+        "-30d",
+        { display: "table" },
+      ),
+    },
+    {
+      name: "Referred share of accounts",
+      description:
+        "Share of each week's accounts with a new passkey that landed on a shared link: invite, paylink, ticket, request_link or pay_page.",
+      query: hogql(
+        `
+select toStartOfWeek(timestamp) as week,
+  countIf(channel in ${REFERRED_CHANNELS}) / count() as referred_share
+from (${ACQUISITION_ROWS})
+where event = 'onboarding_account_created' and mode = 'create' and channel != 'unknown'
+group by week order by week`,
+        "-90d",
+        { display: "line", x: "week", y: ["referred_share"], percent: true },
+      ),
+    },
+    {
+      name: "Signups and logins by week",
+      description:
+        "Accounts with a new passkey and logins on the login screen, per week. A login inside the signup wizard with an existing passkey counts as neither.",
+      query: hogql(
+        `
+select toStartOfWeek(timestamp) as week,
+  countIf(event = 'onboarding_account_created' and mode = 'create') as signups,
+  countIf(event = 'login_succeeded') as logins
+from (${ACQUISITION_ROWS})
+group by week order by week`,
+        "-90d",
+        { display: "bar", x: "week", y: ["signups", "logins"] },
+      ),
+    },
+    {
+      name: "Login failures",
+      description:
+        "Failed logins in the last 30 days by method (chooser or pinned) and failure code.",
+      query: hogql(
+        `
+select method, code, count() as failures
+from (${ACQUISITION_ROWS})
+where event = 'login_failed'
+group by method, code order by failures desc`,
+        "-30d",
+        { display: "table" },
+      ),
+    },
+  ],
+}
+
 export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
@@ -767,7 +944,7 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Signup funnel",
     description:
-      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people; a reload counts again.",
+      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people.",
     insights: [
       {
         name: "Signup steps by day",
@@ -915,6 +1092,7 @@ group by day order by day desc`,
       },
     ],
   },
+  ACQUISITION,
   {
     name: "Registration deposit",
     formerNames: ["Registration deposit (deposit-to-skip)"],

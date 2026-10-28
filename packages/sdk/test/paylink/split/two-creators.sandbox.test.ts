@@ -26,18 +26,18 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
-import { TokenService } from "../../../src/services/TokenService.js"
+import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../../src/services/token/TokenService.js"
 import { ContractService } from "../../../src/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
-import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
+import type { PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import {
   derivePotSigningPubkey,
   newPotProposal,
   signPotProposal,
-} from "../../../src/services/paylink/potSigning.js"
+} from "../../../src/services/paylink/pot/potSigning.js"
 import {
   type ClaimFPCFixture,
   TEST_RAIL_REGISTERED,
@@ -48,7 +48,7 @@ import {
   openRailSpec,
   predictOxideAccount,
   setupClaimFPC,
-} from "../../utils/claimFpcFixture.js"
+} from "../../utils/claimFpc/claimFpcFixture.js"
 
 const ALICE_BOOTSTRAP_PK =
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex

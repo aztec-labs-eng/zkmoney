@@ -61,8 +61,8 @@ import {
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
-} from "../../../sdk/test/utils/claimFpcFixture.js"
-import { liveSkySandbox } from "../../../sdk/test/utils/liveSkySandbox.js"
+} from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
+import { liveSkySandbox } from "../../../sdk/test/utils/relayer/liveSkySandbox.js"
 import { potBalance } from "../../src/core/services/pots/potBalance"
 import {
   buildPotDepositEscrow,

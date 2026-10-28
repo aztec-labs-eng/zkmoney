@@ -2,11 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import {
-  NO_WAIT,
-  type ContractFunctionInteraction,
-  type NoWait,
-} from "@aztec-labs/aztec.js/contracts"
+import { NO_WAIT, type NoWait } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import { Gas } from "@aztec-labs/stdlib/gas"
 import { waitForTx, type AztecNode } from "@aztec-labs/aztec.js/node"
@@ -15,7 +11,7 @@ import { TxHash, type TxReceipt } from "@aztec-labs/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
+import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
@@ -29,13 +25,15 @@ import {
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { planWithdrawal, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import {
+  planWithdrawal,
+  type WithdrawalOptions,
+} from "../../src/services/withdrawal/plainWithdrawal.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { shouldProfile } from "../utils/testFlags.js"
-import { inspectTransaction } from "../utils/txInspector.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { shouldProfile } from "../utils/bench/testFlags.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
 
 const profile = shouldProfile()
 
@@ -198,7 +196,7 @@ describe("TokenService (OxideToken)", () => {
       await expect(tokenService.parseAmount("not-a-number")).rejects.toThrowError(
         /Invalid amount format/,
       )
-      await expect(tokenService.formatAmount("not-a-number" as any)).rejects.toThrowError(
+      await expect(tokenService.formatAmount("not-a-number" as never)).rejects.toThrowError(
         /Invalid amount format/,
       )
     })

@@ -80,7 +80,7 @@ import {
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
-} from "../../../sdk/test/utils/claimFpcFixture.js"
+} from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
 import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
