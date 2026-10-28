@@ -18,7 +18,7 @@ import {
   unlockIfLocked,
   forwardBrowserProblems,
   raceErrorModal,
-  readAccountStorage,
+  readAccountRecords,
   readWalletKey,
   writeWalletKey,
 } from "../support/browser"
@@ -67,8 +67,6 @@ const L1_RPC_URL = "http://localhost:8545"
  *  an earlier run's release into the balance checks. */
 const WITHDRAW_EOA = "0x" + randomBytes(20).toString("hex")
 const WITHDRAW_AMOUNT = "10"
-// WithdrawalStore key, under the account-scoped namespace.
-const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
@@ -123,11 +121,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .poll(
         async () => {
           await mineCreate()
-          const rows = await readAccountStorage<Array<{ kind?: string; status: string }>>(
-            page,
-            "obsidion_transactions",
-          )
-          return rows?.find((row) => row.kind === "paylink-create")?.status
+          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "activity")
+          return rows.find((row) => row.kind === "paylink-create")?.status
         },
         { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
       )
@@ -167,11 +162,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     await expect
       .poll(
         async () => {
-          const records = await readAccountStorage<Record<string, { phase: string }>>(
-            page,
-            WITHDRAWALS_KEY,
-          )
-          return records ? Object.values(records)[0]?.phase ?? "none" : "none"
+          const records = await readAccountRecords<{ phase: string }>(page, "withdrawals")
+          return records[0]?.phase ?? "none"
         },
         { timeout: 300_000, intervals: [5_000] },
       )

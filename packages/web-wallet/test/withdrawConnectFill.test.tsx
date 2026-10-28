@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }) }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({ getWithdrawalStore: () => ({}) }))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({}))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),

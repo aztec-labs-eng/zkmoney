@@ -16,7 +16,12 @@ import {
 } from "viem"
 import { mineBlocks } from "../support/chain"
 import { continueToAmount, startExistingWithdrawal } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems, walletEntries } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  storedRecords,
+  walletEntries,
+} from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -136,25 +141,17 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
   const swapRecord = async () => {
-    const [raw] = Object.entries(await walletEntries(page))
-      .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
-      .map(([, v]) => v)
-    const records = Object.values(
-      JSON.parse(raw ?? "{}") as Record<
-        string,
-        {
-          phase: string
-          swapOutput?: string
-          swapEscrow?: string
-          swapNonce?: string
-          swapRecoveryCommitment?: string
-          swapRelayerTip?: string
-          swapEstimatedOut?: string
-          swapExecuteTxHash?: string
-          recipient: string
-        }
-      >,
-    )
+    const records = storedRecords<{
+      phase: string
+      swapOutput?: string
+      swapEscrow?: string
+      swapNonce?: string
+      swapRecoveryCommitment?: string
+      swapRelayerTip?: string
+      swapEstimatedOut?: string
+      swapExecuteTxHash?: string
+      recipient: string
+    }>(await walletEntries(page), "withdrawals")
     return records.find((r) => r.swapOutput) ?? null
   }
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);

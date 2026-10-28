@@ -92,7 +92,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
-import { markCreatedHere } from "../migration/upgradeLock"
+import { markNewAccountHere } from "../migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -135,7 +135,6 @@ import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../paylink/registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
@@ -216,7 +215,7 @@ import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
-import { canManualRegistrationSweep } from "./registrationSweep"
+import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
@@ -259,6 +258,7 @@ import {
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
 } from "./registrationFunnel"
+import { session } from "../../platform/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
@@ -1458,7 +1458,7 @@ export function OnboardingScreen({
     }
     setIdentityRetry(undefined)
     // An account created here is new on this version: nothing older to upgrade.
-    if (createdRef.current === addressRef.current) markCreatedHere(addressRef.current!)
+    if (createdRef.current === addressRef.current) markNewAccountHere(addressRef.current!)
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // Home shows what the account still owes, the deposit included.
     enterWallet()
@@ -1914,12 +1914,10 @@ export function OnboardingScreen({
     const rec = record
     if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
     // Decided at the click, not the render: lapsed terms or a burn already out are sent to their own
-    // step before the batch spends the note.
-    const ticket = ticketActivation(
-      rec,
-      loadRegistrationTerms(rec.account, rec.tag),
-      getWithdrawalStore().list(),
-    )
+    // step before the batch spends the note. Nothing is decided before the burns load.
+    const burns = session().withdrawals.list.get()
+    if (!burns.hydrated) return
+    const ticket = ticketActivation(rec, loadRegistrationTerms(rec.account, rec.tag), burns.records)
     if (!ticket) return
     if (ticket.state !== "ready") {
       setInlineNotice(ticketHoldNotice(ticket.state, rec.tag))
@@ -2110,15 +2108,16 @@ export function OnboardingScreen({
   const alreadyEntered = loadOnboardedIdentity() !== null
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const stage = useRegistrationStage(record)
+  // Unknown while the withdrawals load: nothing is owed or held until then.
   const openPending =
     record !== null &&
-    stage !== null &&
+    stage != null &&
     (depositOwed(stage) || stage === "funding" || fundsIn(stage))
-  const custodyHeld = openPending && fundsIn(stage)
+  const custodyHeld = openPending && stage != null && fundsIn(stage)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
-  const awaitingDeposit = openPending && !fundsIn(stage)
+  const awaitingDeposit = openPending && stage != null && !fundsIn(stage)
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)

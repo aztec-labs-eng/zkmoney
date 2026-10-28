@@ -2,14 +2,13 @@
  * Creator-side paylink upkeep: rebuilds the sent paylink rows this browser never had from the
  * account's own funding `Transfer` copies, then sweeps sent rows against the on-chain nullifier —
  * once the wallet is live, whenever the tab becomes visible, and on a timer while it stays visible.
- * The reconciler owns the isClaimed write and the `paylinkClaimed` event the notification producer
- * listens to.
+ * The reconciler flips sent rows to claimed, which stamps the `claimedAt` the bell's entry reads,
+ * and fires the `paylinkClaimed` event an open detail sheet listens to.
  */
 
 import { useEffect } from "react"
 import {
   PaylinkClaimReconciler,
-  TransactionStorage,
   bootPriority,
   checkSpentViaPaylinkService,
   createTransferEventSource,
@@ -22,7 +21,8 @@ import {
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useSession } from "../../platform/session"
+import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 
@@ -38,6 +38,7 @@ export function PaylinkClaimMount(): null {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { activity, db } = useSession()
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
@@ -51,23 +52,25 @@ export function PaylinkClaimMount(): null {
     )
     const reconciler = new PaylinkClaimReconciler({
       checkSpent: checkSpentViaPaylinkService(paylinkService),
+      storage: activity,
       getActiveAccount: () => accountAddress,
     })
     active = reconciler
-    const rescan = async () => {
+    /** Whether the pass read every link the account made. */
+    const rescan = async (): Promise<boolean> => {
       await bootPriority.whenReady("paylinkRescan")
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) return false
       // Cached once the account is unlocked; a locked wallet skips this pass.
       const masterSecret = await getSecretKey()
-      if (!masterSecret || controller.signal.aborted) return
+      if (!masterSecret || controller.signal.aborted) return false
       // Stamped from the pinned identity at boot; the rows this rebuild writes are scoped to it.
       const networkId = getActiveNetworkId()
       if (!networkId) {
         console.warn("[PaylinkClaimMount] no active network id; paylink rebuild skipped")
-        return
+        return false
       }
       const token = await tokenService.fetchTokenInformation()
-      await rebuildPaylinks({
+      const { complete } = await rebuildPaylinks({
         source: createTransferEventSource({
           wallet: obsidionWallet,
           tokenAddress: token.address,
@@ -81,29 +84,37 @@ export function PaylinkClaimMount(): null {
         signal: controller.signal,
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-        store: TransactionStorage.get(webStorage),
-        storage: webStorage,
+        store: activity,
+        db,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
+      return complete
     }
     const run = () => {
       if (controller.signal.aborted || document.visibilityState !== "visible") return
       void rescan()
-        .catch((err) => console.warn("[PaylinkClaimMount] paylink rescan failed", err))
-        .then(() => {
-          if (!controller.signal.aborted) return reconciler.reconcile()
+        .catch((err) => {
+          console.warn("[PaylinkClaimMount] paylink rescan failed", err)
+          return false
+        })
+        .then((complete) => {
+          if (controller.signal.aborted) return
+          markPaylinksRescanned(accountAddress, complete)
+          return reconciler.reconcile()
         })
     }
+    const withdrawRescan = providePaylinkRescan(run)
     run()
     document.addEventListener("visibilitychange", run)
     const timer = setInterval(run, SWEEP_MS)
     return () => {
       controller.abort()
+      withdrawRescan()
       clearInterval(timer)
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined
     }
-  }, [obsidionWallet, obsidionAccount, tokenService, contractService])
+  }, [obsidionWallet, obsidionAccount, tokenService, contractService, activity, db])
 
   return null
 }

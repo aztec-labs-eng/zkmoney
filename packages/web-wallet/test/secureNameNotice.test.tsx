@@ -190,6 +190,10 @@ const render = () =>
   })
 const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 beforeEach(async () => {
   vi.clearAllMocks()
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")

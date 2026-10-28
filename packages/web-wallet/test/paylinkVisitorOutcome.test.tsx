@@ -9,34 +9,18 @@ const m = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   error: vi.fn(),
   uses: 1,
-  records: [] as WithdrawalRecord[],
-  listeners: new Set<(records: WithdrawalRecord[]) => void>(),
   deps: {},
 }))
-const store = {
-  load: async () => {},
-  list: () => m.records,
-  failInterruptedSubmissions: async () => [],
-  onListChanged: (listener: (records: WithdrawalRecord[]) => void) => {
-    m.listeners.add(listener)
-    return () => {
-      m.listeners.delete(listener)
-    }
-  },
-}
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
 }))
-// Keep the real useLinkWithdrawal, useWithdrawals and useCachedRecords subscriptions.
+// Keep the real useLinkWithdrawal and useWithdrawals subscriptions.
 vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/paylink/usePaylinkDeps")>()),
   useLinkVoucher: () => ({ uses: m.uses, deps: m.deps }),
 }))
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => store,
-  ensureWithdrawalTracker: vi.fn(),
-}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({ ensureWithdrawalTracker: vi.fn() }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: vi.fn() }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
@@ -68,8 +52,8 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/OnboardingScreen", () => ({ OnboardingScreen: () => null }))
-vi.mock("../src/features/notifications/NotificationsMount", () => ({
-  NotificationsMount: () => null,
+vi.mock("../src/features/notifications/ReorgMonitorMount", () => ({
+  ReorgMonitorMount: () => null,
 }))
 vi.mock("../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -127,6 +111,7 @@ vi.mock("../src/ui/format", () => ({
 }))
 
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
+import { activeAccount, closeSession, openSession, session } from "../src/platform/session"
 
 const recipient = "0x2222222222222222222222222222222222222222"
 const record: WithdrawalRecord = {
@@ -146,9 +131,8 @@ let root: Root
 let link: PaymentLink
 let resolveCashOut: (record: WithdrawalRecord) => void
 let rejectCashOut: (error: Error) => void
-const publish = (records: WithdrawalRecord[]) => {
-  m.records = records
-  for (const listener of m.listeners) listener(records)
+const publish = async (records: WithdrawalRecord[]) => {
+  for (const record of records) await session().withdrawals.create(record)
 }
 // Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
 const button = (label: string) => {
@@ -185,8 +169,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  m.records = []
-  m.listeners.clear()
+  openSession(activeAccount())
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>
@@ -210,6 +193,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  closeSession()
 })
 
 describe("visitor cash-out outcome tracking", () => {

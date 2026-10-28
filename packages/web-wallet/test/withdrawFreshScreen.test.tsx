@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({ getWithdrawalStore: () => ({}) }))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({}))
 vi.mock("../src/features/withdraw/freshAddressCheck", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/freshAddressCheck")>()),
   useFreshAddressVerdict: (address: unknown) => (h.hook(address), h.verdict),

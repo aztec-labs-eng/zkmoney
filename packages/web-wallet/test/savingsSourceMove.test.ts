@@ -2,7 +2,7 @@
  * The Savings source's move flow up to the burn: a move out connects its co-signer then, and tries
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SavingsMoveStorage,
   SkyFactoryMismatchError,
@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   setTeeSigner: vi.fn(),
   runBurn: vi.fn(),
   factoryPortals: vi.fn(),
+  exit: vi.fn(),
 }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -106,7 +107,6 @@ vi.mock("../src/features/operations/operations", async (importOriginal) => ({
   runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ get: () => undefined, load: async () => {}, list: () => [] }),
   noteSponsoredMine: () => {},
   ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
@@ -121,6 +121,9 @@ const { createSavingsSource, savingsFinalizeDeployment } = await import(
   "../src/features/savings/savingsGateway"
 )
 const { SavingsQuoteChangedError } = await import("../src/features/savings/quoteChanged")
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({
   direction: "in",
@@ -144,6 +147,7 @@ const source = () =>
       tokenService: {
         getBalance: async () => 10n ** 30n,
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
+        exitToL1PrivateSponsored: h.exit,
       },
     } as never,
     TUPLE as never,
@@ -221,6 +225,15 @@ describe("createSavingsSource move", () => {
       l2Token: TUPLE.l2Token,
       executor: SKY_EXECUTOR,
     })
+  })
+
+  // `runBurn`'s tests hold that the hash is saved before the node, and a failed save sends nothing.
+  it("hands the sdk the burn's hash save, awaited before the node takes the burn", async () => {
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await source().move("in", 100n, () => {})
+    const stamp = async () => {}
+    await h.runBurn.mock.calls[0][0].burn({}, stamp)
+    expect(h.exit.mock.calls[0][3]).toMatchObject({ onTxHash: stamp })
   })
 
   it("burns a move in through Main's plain executor", async () => {

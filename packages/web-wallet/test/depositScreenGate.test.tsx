@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   PendingRegistrationStore,
   ScreeningProvider,
@@ -163,6 +163,10 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "./support/registrationPrices"
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 describe("DepositScreen — claiming gate", () => {
   beforeAll(seedBootConfig)
 

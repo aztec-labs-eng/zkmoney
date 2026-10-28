@@ -5,7 +5,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import { l1AddressParts, shortL1Addr } from "../src/ui/format"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
@@ -140,6 +140,10 @@ const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
 const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")
 const qr = () => document.querySelector("[aria-label='Deposit address QR code']")
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 describe("DepositScreen with the address sheet", () => {
   beforeAll(seedBootConfig)

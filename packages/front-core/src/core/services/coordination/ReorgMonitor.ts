@@ -14,10 +14,12 @@ import {
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
 import { getActiveNetworkId } from "../../activeNetworkId"
+import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
-// services barrel (TransactionStorage → services index → coordination → this file)
-import type { TransactionStorage } from "../../storages/TransactionStorage"
-import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
+// services barrel (a store → services index → coordination → this file). `activity` reaches no
+// services module.
+import { PENDING, type Activity } from "../../../engine/activity"
+import type { Withdrawals } from "../../../engine/withdrawals"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { Transaction } from "src/types"
@@ -26,7 +28,7 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
-// `source: "withdrawal"` marks a withdrawal record's burn; its own producer reports the failure and the corrective says so.
+// `source: "withdrawal"` marks a withdrawal record's burn; its record reports the failure and the corrective says so.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
   | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number; source?: "withdrawal" }
@@ -38,13 +40,10 @@ export type ConfirmationOutcome = { txHash: string } & (
 export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
-  TransactionStorage,
-  "getTransactions" | "demoteByTxHash" | "updateByTxHash" | "updateTransaction"
+  Activity,
+  "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
-export type ReorgWithdrawalStore = Pick<
-  WithdrawalStorage,
-  "load" | "list" | "demote" | "reviveDroppedBurn" | "setBurnDroppedAt"
->
+export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
 
 export interface ReorgMonitorDeps {
@@ -79,6 +78,8 @@ export interface ReorgPassSummary {
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_POLL_INTERVAL_MS = 30_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
+/** How far back a pass reads settled rows; a pending row is read at any age. */
+export const REORG_MARGIN_MS = 24 * 60 * 60 * 1000
 /**
  * How long to wait before believing a "dropped" answer for a tx that is still being sent. Shorter
  * than the poll interval, so the very next poll is the one that decides: if the node still says
@@ -214,12 +215,17 @@ export class ReorgMonitor {
       )
     }
 
-    // --- TransactionStorage rows: every txHash-bearing row across all kinds, including
+    // --- Activity rows: every txHash-bearing row across all kinds, including
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
     // submit and carry no receipt to reconcile.
     const txStore = this.deps.transactionStorage
     if (txStore) {
-      const rows = (await txStore.getTransactions()).filter(
+      const [recent, pending] = await Promise.all([
+        loadRecords(txStore.query("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
+        loadRecords(txStore.query("pending", PENDING)),
+      ])
+      const read = new Map([...recent, ...pending].map((row) => [row.id, row]))
+      const rows = [...read.values()].filter(
         (tx) =>
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
@@ -248,17 +254,14 @@ export class ReorgMonitor {
     // WithdrawalTrackingService.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
-      await withdrawalStore.load()
-      const rows = withdrawalStore
-        .list()
-        .filter(
-          (r) =>
-            !!r.l2TxHash &&
-            r.phase !== "done" &&
-            (r.phase !== "failed" || !!r.droppedBurn) &&
-            r.phase !== "submitting" &&
-            isActiveNetwork(r.networkId),
-        )
+      const rows = (await withdrawalStore.all()).filter(
+        (r) =>
+          !!r.l2TxHash &&
+          r.phase !== "done" &&
+          (r.phase !== "failed" || !!r.droppedBurn) &&
+          r.phase !== "submitting" &&
+          isActiveNetwork(r.networkId),
+      )
       for (const row of rows) {
         push(() => this.reconcileWithdrawal(withdrawalStore, row, fetchReceipt, summary))
       }
@@ -330,14 +333,14 @@ export class ReorgMonitor {
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      await store.updateTransaction(
-        (tx) => (tx.txHash ?? "").toLowerCase() === key,
-        (tx) => {
-          if (receipt.blockNumber !== undefined) tx.blockNumber = receipt.blockNumber
-          if (receipt.blockHash !== undefined) tx.blockHash = receipt.blockHash
-          tx.tier = tier
-        },
-      )
+      const current = await store.byHash(txHash)
+      if (!current) return
+      await store.apply(current.id, {
+        type: "anchored",
+        tier,
+        blockNumber: receipt.blockNumber,
+        blockHash: receipt.blockHash,
+      })
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
@@ -358,7 +361,7 @@ export class ReorgMonitor {
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
-          await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch)
+          await store.settleByHash(txHash, QueueStatus.FAILED, this.now(), epoch)
           summary.failed++
           this.grace.delete(key)
           this.emit({ type: "failed", txHash, reorgEpoch: epoch, ...incoming })
@@ -392,7 +395,7 @@ export class ReorgMonitor {
         if (row.status === "failed" && !canCorrectFailed) return
         const hadAlerted = row.status === "failed" || (this.grace.get(key)?.alerted ?? false)
         await writeAnchor(status)
-        await store.updateByTxHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
+        await store.settleByHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
         summary.reConfirmed++
         this.grace.delete(key)
         this.emit({ type: "re-confirmed", txHash, hadAlerted, reorgEpoch: epoch })
@@ -403,8 +406,8 @@ export class ReorgMonitor {
 
     if (status === TxStatus.PENDING) {
       // A confirmed row regressed to the mempool: demote and start the grace window.
-      // Still-pending in-flight rows stay with TxLifecycleService (its epoch-less SUCCESS
-      // write must not be fenced by a needless demote); failed rows wait for inclusion.
+      // Still-pending in-flight rows stay with their flow (its epoch-less settle must not be
+      // fenced by a needless demote); failed rows wait for inclusion.
       if (row.status === "success") {
         await store.demoteByTxHash(txHash)
         summary.demoted++
@@ -439,7 +442,7 @@ export class ReorgMonitor {
       // The vouching a payment's corrective needs: an included receipt that says SUCCESS.
       const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
       if (!included || receipt.executionResult !== TxExecutionResult.SUCCESS) return
-      if (!(await store.reviveDroppedBurn(row.localId))) return
+      if (!(await store.apply(row.localId, { type: "revived" }))) return
       summary.reConfirmed++
       // The failure's epoch, so the corrective pairs with the alert it answers.
       this.emit({
@@ -456,25 +459,24 @@ export class ReorgMonitor {
       // The node answers "dropped" for any hash it has not seen, and a replica may not have seen
       // a burn mined moments ago. Fail only if a look past the settle window still reads dropped.
       if (row.burnDroppedAt === undefined) {
-        await store.setBurnDroppedAt(row.localId, this.now())
+        await store.apply(row.localId, { type: "burnDropped", at: this.now() })
         return
       }
       if (this.now() - row.burnDroppedAt < DROPPED_BURN_SETTLE_MS) return
     }
 
-    // The store refuses a released record; only a record it changed is reported.
+    // The transition refuses a released record; only a record it changed is reported.
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
-      const failed = await store.demote(row.localId, { droppedBurn: true })
-      if (failed.phase !== "failed") return
+      const failed = await store.apply(row.localId, { type: "demoted", droppedBurn: true })
+      if (!failed) return
       summary.failed++
       this.emit({ type: "failed", txHash, reorgEpoch: failed.reorgEpoch, source: "withdrawal" })
     } else if (status === TxStatus.PENDING) {
-      const demoted = await store.demote(row.localId)
-      if (demoted.reorgEpoch === row.reorgEpoch) return
+      if (!(await store.apply(row.localId, { type: "demoted" }))) return
       summary.demoted++
       this.emit({ type: "demoted", txHash })
     } else if (row.burnDroppedAt !== undefined) {
-      await store.setBurnDroppedAt(row.localId, undefined)
+      await store.apply(row.localId, { type: "burnDropped", at: undefined })
     }
   }
 }

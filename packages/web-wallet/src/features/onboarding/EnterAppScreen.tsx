@@ -31,6 +31,7 @@ import {
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
+import { servesAnotherAccount } from "../../platform/session"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
@@ -69,6 +70,7 @@ import {
   listRetiredUsertagCandidates,
   listUsertagCandidates,
   usertagFor,
+  walletKeysFor,
   type RememberedAccount,
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveSignInTag } from "../contacts/registryResolution"
@@ -97,7 +99,6 @@ import {
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
-  type SignInHints,
 } from "./oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
 import { confirmRegistrationTag } from "./openRegistration"
@@ -106,17 +107,9 @@ import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
+import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "./rowKeys"
 import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
-
-/** What a tap pins the sign-in to: the tag's account and keys as L1 lists them, or a remembered credential. */
-type Found = {
-  tag: string
-  l2Address: string
-  hints: SignInHints
-  /** The L1 read found keys beyond the first; unset on a remembered account, which had no read. */
-  moreKeys?: boolean
-}
 
 // How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
 const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const
@@ -337,6 +330,9 @@ export function EnterAppScreen() {
   // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
   const chooser = params.get("choose") === "1"
   const avoid = params.get("avoid") ?? undefined
+  // `pick` names a remembered row whose keys the screen opens with: the unlock pane's way to a key
+  // this browser holds no record of.
+  const pick = params.get("pick") ?? undefined
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
@@ -353,6 +349,7 @@ export function EnterAppScreen() {
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
+  const rows = useRowKeys(config.rpId)
   const [notice, setNotice] = useState<ByTagNotice>()
   const [resolving, setResolving] = useState(false)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
@@ -417,16 +414,31 @@ export function EnterAppScreen() {
       cancelled = true
     }
   }, [config.rpId, start])
+  // This rollup's remembered rows, one per wallet; `avoid` hides the failed key's record first.
+  const ownRows = () =>
+    oneRowPerWallet(
+      listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
+      (c) => walletKeysFor(config.rpId, c.credentialId)?.length ?? 1,
+    )
   // The accounts this browser remembers, re-read whenever the screen shows.
   const candidates = useMemo(
     () => {
       const seen = new Set<string>()
-      return [...listUsertagCandidates(config.rpId), ...retired].filter(
+      return [...ownRows(), ...retired].filter(
         (c) => c.credentialId !== avoid && !seen.has(c.credentialId) && !!seen.add(c.credentialId),
       )
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [config.rpId, avoid, start, retired],
+  )
+  const keyed = useMemo(
+    () =>
+      new Set(
+        candidates
+          .filter((c) => (walletKeysFor(config.rpId, c.credentialId)?.length ?? 0) > 1)
+          .map((c) => c.credentialId),
+      ),
+    [config.rpId, candidates],
   )
 
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
@@ -492,22 +504,25 @@ export function EnterAppScreen() {
 
   // The account active when this screen opened.
   const previousStorageId = useRef(getActiveStorageId())
-  // The account changed while this screen was open, or a commit on this page (possibly before it
-  // opened, e.g. a signed-out page entering an account this browser holds) left the stores stale.
+  // The account changed while this screen was open, the page served another account before it, or
+  // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
+  // stores stale.
   const storesStale = () =>
     peekAuthService()?.recordsStale() === true ||
+    servesAnotherAccount() ||
     (previousStorageId.current !== null && previousStorageId.current !== getActiveStorageId())
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
-   * destination come along, and `strict=1` when only that tag may name the claim; the chooser flag
-   * does not, so the reloaded document opens from the cached key instead of asking for another
-   * passkey.
+   * destination come along, and `strict=1` when only that tag may name the claim; the chooser and
+   * `pick` flags do not, so the reloaded document opens from the cached key instead of asking for
+   * another passkey.
    */
   const enterAgain = (entry: { tag: string; strict: boolean; named?: string }) => {
     const carried = new URLSearchParams(params)
     carried.delete("choose")
     carried.delete("avoid")
+    carried.delete("pick")
     carried.delete("next")
     if (entry.tag) carried.set("handle", entry.tag)
     else carried.delete("handle")
@@ -749,12 +764,13 @@ export function EnterAppScreen() {
         if (read.kind !== "notFound") setResolving(false)
         if (read.kind === "resolved") {
           setNotice(undefined)
-          setFound({
+          const resolved: AccountFound = {
             tag,
             l2Address: read.l2Address,
             hints: { account: read.account, l2Address: read.l2Address, keys: read.keys },
             moreKeys: read.moreKeys,
-          })
+          }
+          setFound({ ...resolved, keys: keyOptions(resolved) })
           return
         }
         setFound(undefined)
@@ -805,6 +821,8 @@ export function EnterAppScreen() {
     setFound(undefined)
     setNotice(undefined)
     dropResolve()
+    // Typing a tag leaves the selected row: one account's keys show at a time.
+    rows.close()
     const tag = normalizeTag(value)
     if (!tag) return
     debounceRef.current = setTimeout(() => {
@@ -1236,17 +1254,46 @@ export function EnterAppScreen() {
   }
   const chooseAccount = (account: RememberedAccount) => {
     dropResolve()
+    const keys = walletKeysFor(config.rpId, account.credentialId)
+    if (keys && keys.length > 1) {
+      if (rows.selected?.credentialId === account.credentialId) {
+        rows.close()
+        return
+      }
+      // The selected row's keys take Login's place, so the tag field steps aside.
+      setTyped("")
+      setFound(undefined)
+      setNotice(undefined)
+      rows.open(account, keys)
+      return
+    }
+    rows.close()
     pinned({
       tag: account.usertag,
       l2Address: account.l2Address,
       hints: { credentialId: account.credentialId },
     })
   }
+  const chooseRowKey = (credentialId: string) => {
+    const option = rows.optionFor(credentialId)
+    if (!option) return
+    dropResolve()
+    pinned(option.target)
+  }
   const login = () => {
-    if (!submitReady || !found) return
+    if (!submitReady || !found || found.keys) return
     dropResolve()
     fireEvent("passkey_by_tag_lookup_resolved", { more_keys: found.moreKeys ?? false })
     pinned(found)
+  }
+  const chooseTagKey = (credentialId: string) => {
+    const option = submitReady
+      ? found?.keys?.find((o) => o.credentialId === credentialId)
+      : undefined
+    if (!option) return
+    dropResolve()
+    fireEvent("passkey_by_tag_lookup_resolved", { more_keys: found?.moreKeys ?? false })
+    pinned(option.target)
   }
 
   // Once the wallet is ready. Restartable: StrictMode replays this effect, and only the replayed
@@ -1254,8 +1301,17 @@ export function EnterAppScreen() {
   const walletReady = !!obsidionWallet && !!contractService
   useEffect(() => {
     if (!walletReady || mock) return
-    if (chooser) {
+    if (chooser || pick) {
       activateStart(true)
+      // The picked record's wallet, as the row the screen shows for it.
+      const picked = pick
+        ? listUsertagCandidates(config.rpId).find((c) => c.credentialId === pick)
+        : undefined
+      const row = picked
+        ? ownRows().find((c) => c.l2Address.toLowerCase() === picked.l2Address.toLowerCase())
+        : undefined
+      const keys = row ? walletKeysFor(config.rpId, row.credentialId) : undefined
+      if (row && keys && keys.length > 1) rows.open(row, keys)
       // The unmount drops the seed's read, so the replay seeds again.
       return () => {
         seeded.current = false
@@ -1325,6 +1381,7 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
+    rows.close()
     setNotice(undefined)
     setFound(undefined)
     setTyped("")
@@ -1470,6 +1527,12 @@ export function EnterAppScreen() {
             start={{
               candidates,
               onCandidate: chooseAccount,
+              keyed,
+              rowKeys: rows.rowKeys,
+              onRowKey: chooseRowKey,
+              onRowKeysAgain: rows.again,
+              tagKeys: found?.keys,
+              onTagKey: chooseTagKey,
               value: typed,
               onTagChange,
               onTagBlur,
