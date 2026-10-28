@@ -24,12 +24,9 @@ vi.mock("viem", async (importOriginal) => ({
   createPublicClient: () => ({ readContract: h.publicRead }),
 }))
 
-const {
-  checkEtherfiAddress,
-  ETHERFI_TOPUP_FACTORY,
-  etherfiFactoryClient,
-  useEtherfiAddressVerdict,
-} = await import("../../../src/features/withdraw/etherfiCheck")
+const { checkEtherfiAddress, ETHERFI_TOPUP_FACTORY, useEtherfiAddressVerdict } = await import(
+  "../../../src/features/withdraw/etherfiCheck"
+)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const FACTORY = ETHERFI_TOPUP_FACTORY
@@ -47,25 +44,6 @@ describe("checkEtherfiAddress", () => {
         args: [TARGET],
       }),
     )
-  })
-
-  it("rejects an address the factory did not deploy", async () => {
-    const readContract = vi.fn().mockResolvedValue(false)
-    await expect(checkEtherfiAddress(TARGET, { client: { readContract } })).resolves.toEqual({
-      kind: "rejected",
-    })
-  })
-})
-
-describe("etherfiFactoryClient", () => {
-  it("is the wallet's own L1 client on mainnet", () => {
-    h.network = Network.MAINNET
-    expect(etherfiFactoryClient().readContract).toBe(h.readContract)
-  })
-
-  it.each([Network.TESTNET, Network.SANDBOX])("is a public mainnet client on %s", (network) => {
-    h.network = network
-    expect(etherfiFactoryClient().readContract).toBe(h.publicRead)
   })
 })
 

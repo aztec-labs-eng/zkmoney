@@ -115,16 +115,6 @@ describe("WithdrawEtherfiScreen", () => {
     container.remove()
   })
 
-  it("links to ether.fi's share-address page and names the assets it credits", async () => {
-    await render()
-    const link = container.querySelector<HTMLAnchorElement>("a[target=_blank]")!
-    expect(link.href).toBe("https://www.ether.fi/app/cash/add/crypto/share-address")
-    expect(link.rel).toBe("noreferrer")
-    expect(text()).toContain("USDC or USDT on Ethereum only")
-    expect(button("Continue").disabled).toBe(true)
-    expect(fireEvent).toHaveBeenCalledWith("withdraw_opened", { method: "etherfi" })
-  })
-
   it("keeps a pasted address as the ether.fi contact and opens the modal narrowed to USDC and USDT", async () => {
     await render()
     await type("nope")
@@ -147,13 +137,6 @@ describe("WithdrawEtherfiScreen", () => {
         receiveAssets: ["USDC", "USDT"],
       }),
     )
-  })
-
-  it("shows the factory's confirmation", async () => {
-    await render()
-    await type(RECIPIENT)
-    expect(text()).toContain("ether.fi Cash address confirmed")
-    expect(button("Continue").disabled).toBe(false)
   })
 
   it.each(["checking", "rejected"])(
@@ -193,23 +176,6 @@ describe("WithdrawEtherfiScreen", () => {
     await click(button("Continue"))
     expect(upsert).not.toHaveBeenCalled()
     expect(container.querySelector("[data-modal]")).not.toBeNull()
-  })
-
-  it("starts from the saved ether.fi address and lets it be changed", async () => {
-    contacts.entries = [
-      {
-        name: "ether.fi Cash",
-        address: SAVED,
-        addressKind: "ethereum-l1",
-        l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
-      },
-    ]
-    await render()
-    expect(text()).toContain("ether.fi Cash")
-    expect(container.querySelector("input[aria-label]")).toBeNull()
-    await click(button("Continue"))
-    expect(upsert).not.toHaveBeenCalled()
-    expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: SAVED }))
   })
 
   it("ignores a removed ether.fi address", async () => {

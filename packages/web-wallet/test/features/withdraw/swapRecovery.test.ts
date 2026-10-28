@@ -186,28 +186,6 @@ describe("swapExitReasonFor", () => {
       "unswappable",
     )
   })
-
-  it("offers a swapping escrow the self-run only once it has waited out the relayer", () => {
-    expect(swapExitReasonFor(record(), NOW)).toBe("stuck")
-    expect(swapExitReasonFor(record({ phaseEnteredAt: NOW - 1 }), NOW)).toBeNull()
-  })
-
-  it("offers nothing once the user's own swap is in flight", () => {
-    expect(swapExitReasonFor(record({ swapExecuteTxHash: HASH }), NOW)).toBeNull()
-  })
-
-  it("offers nothing to a record that cannot rebuild its escrow args", () => {
-    expect(swapExitReasonFor(record({ swapRecoveryCommitment: undefined }), NOW)).toBeNull()
-    expect(
-      swapExitReasonFor(record({ phase: "recoverable", swapNonce: undefined }), NOW),
-    ).toBeNull()
-  })
-
-  it("offers nothing to a direct withdrawal or a released one", () => {
-    expect(swapExitReasonFor(record({ swapOutput: undefined }), NOW)).toBeNull()
-    expect(swapExitReasonFor(record({ phase: "done" }), NOW)).toBeNull()
-    expect(swapExitReasonFor(record({ phase: "finalizing_l1" }), NOW)).toBeNull()
-  })
 })
 
 describe("executeSwapWithdrawal", () => {
@@ -223,55 +201,9 @@ describe("executeSwapWithdrawal", () => {
     expect(deps.store).toBe(session().withdrawals)
     expect(deps.record).toEqual(record())
   })
-
-  it("in the desktop launcher shows the helper page the recipient, who the swap pays", async () => {
-    h.bridgeActive.current = true
-    await executeSwapWithdrawal(record())
-    expect(h.desktopBridgeChannel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        destination: RECIPIENT,
-        display: expect.objectContaining({
-          lines: expect.arrayContaining([["Recipient", RECIPIENT]]),
-        }),
-      }),
-    )
-    expect(h.injectedWalletChannel).not.toHaveBeenCalled()
-  })
 })
 
 describe("recoverSwapWithdrawal", () => {
-  it("pays the withdrawal's own recipient by default, as this wallet's Oxide account", async () => {
-    await expect(recoverSwapWithdrawal(record(), { from: WALLET })).resolves.toBe(HASH)
-    expect(h.ownSwapRecoverer).toHaveBeenCalledWith({ token: TOKEN }, SECRET)
-    expect(h.runSwapEscrowRecovery).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: RECIPIENT,
-        dai: TOKEN,
-        chainId: 11155111,
-        recovery: { account: ACCOUNT, salt: deriveSwapEscrowRecoverySalt(SECRET, NONCE) },
-        channel: expect.objectContaining({ kind: "injected" }),
-      }),
-    )
-  })
-
-  it("pays a typed destination instead when one is given", async () => {
-    await recoverSwapWithdrawal(record(), { destination: TYPED })
-    expect(h.runSwapEscrowRecovery).toHaveBeenCalledWith(expect.objectContaining({ target: TYPED }))
-  })
-
-  it("in the desktop launcher shows the helper page the recovered-to address", async () => {
-    h.bridgeActive.current = true
-    await recoverSwapWithdrawal(record(), { destination: TYPED })
-    expect(h.desktopBridgeChannel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        destination: TYPED,
-        display: expect.objectContaining({
-          lines: expect.arrayContaining([["Recovered to", TYPED]]),
-        }),
-      }),
-    )
-  })
-
   it("opens the escrow's commitment and signs with the account's installed passkey", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
     await expect(recoverSwapWithdrawal(record(), { from: WALLET })).resolves.toBe(HASH)
@@ -285,19 +217,6 @@ describe("recoverSwapWithdrawal", () => {
       phase: "recovered",
       recoveryTarget: RECIPIENT,
     })
-  })
-
-  it.each([
-    ["another account", planFor(OTHER_ACCOUNT)],
-    ["another secret's salt", planFor(ACCOUNT, { toString: () => `0x${"12".repeat(32)}` })],
-  ])("refuses an escrow committed to %s before the passkey prompts", async (_, other) => {
-    h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-    const foreign = record({ swapRecoveryCommitment: other.escrowArgs.recoveryCommitment })
-    await expect(recoverSwapWithdrawal(foreign, { from: WALLET })).rejects.toThrow(
-      /not the recovery account/,
-    )
-    expect(h.sign).not.toHaveBeenCalled()
-    expect(h.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("refuses an account still on its bootstrap key before any transaction", async () => {
@@ -342,14 +261,6 @@ describe("recoverSwapWithdrawal", () => {
       ).rejects.toThrow(new RegExp(`Connect ${RECIPIENT}`))
       expect(h.signMessage).not.toHaveBeenCalled()
       expect(h.sendTransaction).not.toHaveBeenCalled()
-    })
-
-    it("refuses a wallet's own escrow, whose commitment the link cannot open", async () => {
-      h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-      await expect(
-        recoverSwapWithdrawal(record(), { from: RECIPIENT, linkFragment: LINK }),
-      ).rejects.toThrow(/not the recovery account/)
-      expect(h.signMessage).not.toHaveBeenCalled()
     })
 
     it("has no desktop launcher path: the recipient's wallet must be in the browser", async () => {

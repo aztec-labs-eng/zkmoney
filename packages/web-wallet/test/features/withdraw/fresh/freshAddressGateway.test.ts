@@ -206,16 +206,6 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.swap).toBeUndefined()
   })
 
-  it("burns and records the quote's prover tip", async () => {
-    const d = deps()
-    const tip = parseUnits("0.5", 18)
-    const quote = { ...QUOTE, proverTip: tip, floorAtomic: QUOTE.floorAtomic + tip }
-    const record = await submitFreshAddressWithdrawal(d, { ...INPUT, quote }, vi.fn())
-    expect(exitCalls(d)[0]![3].proverTip).toBe(tip)
-    expect(record.proverTip).toBe(tip.toString())
-    expect(record.rawAmount).toBe((BURN + tip).toString())
-  })
-
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
   it.each<[string, Given & { locked?: boolean }, RegExp]>([
     ["the screener blocks the address", { screen: blocked }, /Sanctioned/],

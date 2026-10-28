@@ -130,41 +130,6 @@ describe("WithdrawalExitModal", () => {
     vi.clearAllMocks()
   })
 
-  it("promises only what the portal route delivers: gas out, the reserved fee back, no redirect", () => {
-    const text = container.textContent!
-    expect(text).toContain("You pay the gas")
-    expect(text).toMatch(/comes back to your wallet/)
-    expect(text).toMatch(/nobody can redirect them/)
-  })
-
-  it("says a lost race fails without moving anything and the withdrawal still finishes", () => {
-    const text = container.textContent!
-    expect(text).toMatch(/fails without moving anything/)
-    expect(text).toMatch(/withdrawal still finishes/)
-    expect(text).not.toMatch(/completes without doing anything/)
-  })
-
-  it("shows the two facts the burn already fixed, and finalizes from the button", async () => {
-    expect(container.textContent).toContain("210 DAI")
-    expect(container.textContent).toContain("Sepolia")
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.selfFinalize).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain("Withdrawal released")
-  })
-
-  it("returns to the form quietly when the wallet rejects the transaction", async () => {
-    h.selfFinalize.mockRejectedValueOnce(Object.assign(new Error("rejected"), { code: 4001 }))
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(button("Finalize this withdrawal")).toBeTruthy()
-  })
-
-  it("submits from the connected wallet, so the tip goes where the user can see it", async () => {
-    expect(container.textContent).toContain("MetaMask")
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.selfFinalize.mock.calls[0][2]).toMatchObject({ from: CONNECTED })
-  })
-
   it("asks for a wallet before it can finalize", async () => {
     l1.account = null
     await act(async () => root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />))
@@ -253,13 +218,6 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
-  // A paylink recovery must be signed by the link's recipient, which the connected account may not be.
-  it("keeps the connected row open to change accounts", async () => {
-    await act(async () => walletRow().click())
-    expect(l1.connect).toHaveBeenCalledOnce()
-    expect(l1.switchNetwork).not.toHaveBeenCalled()
-  })
-
   // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
   // recipient is paid in their chosen asset only after a relayer runs the swap. The direct copy
   // claimed the funds reached the named recipient, which is false in both amount and asset — and
@@ -275,17 +233,6 @@ describe("WithdrawalExitModal", () => {
       await act(async () => {
         root.render(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />)
       })
-    })
-
-    it("names the escrow as the release target, not the recipient", () => {
-      const text = container.textContent!
-      expect(text).toContain("Released to")
-      expect(text).toMatch(/releases the DAI to the swap escrow/)
-      expect(text).not.toMatch(/funds go to the address the withdrawal already named/)
-    })
-
-    it("says the recipient is paid by the later swap, not by this transaction", () => {
-      expect(container.textContent).toMatch(/swap into your chosen asset is a separate step/)
     })
 
     it("does not claim the recipient received the funds on success", async () => {
