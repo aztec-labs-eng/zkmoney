@@ -155,6 +155,10 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 describe("DepositScreen limits in the address sheet", () => {
   beforeAll(seedBootConfig)
 

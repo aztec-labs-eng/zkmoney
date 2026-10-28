@@ -5,6 +5,14 @@ export type ErrorCode =
   | "balance.unread"
   | "scan.incomplete"
   | "refund.unchecked"
+  | "withdrawal.interrupted"
+  | "withdrawal.reorged"
+  | "withdrawal.dropped"
+  | "withdrawal.inactiveTab"
+  | "withdrawal.failed"
+  | "sponsorship.paused"
+  | "sponsorship.feesTooHigh"
+  | "sponsorship.allowanceExhausted"
   | "unknown"
 
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */

@@ -79,7 +79,6 @@ import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
-  getWithdrawalStore,
   noteSponsoredMine,
   runBurn,
   withdrawalOptions,
@@ -92,6 +91,7 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
+import { session as openedStores } from "../../platform/session"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -456,9 +456,9 @@ export async function buildBackupFlowDeps(input: {
     node: walletOutcomeNode(wallet),
     tracker: {
       row: async (localId) => {
-        const rows = getWithdrawalStore()
-        await rows.load()
-        const row = rows.get(localId)
+        const rows = openedStores().withdrawals
+        await rows.ready
+        const row = await rows.get(localId)
         return row
           ? {
               phase: row.phase,
@@ -470,13 +470,13 @@ export async function buildBackupFlowDeps(input: {
           : undefined
       },
       stamp: async (localId, txHash) => {
-        const rows = getWithdrawalStore()
-        await rows.load()
-        await rows.patch(
-          localId,
-          { phase: "submitting", l2TxHash: txHash as Hex },
-          { strict: true },
-        )
+        const rows = openedStores().withdrawals
+        await rows.ready
+        if (!(await rows.get(localId))) throw new Error(`no withdrawal record ${localId} to stamp`)
+        await rows.apply(localId, {
+          type: "patch",
+          fields: { phase: "submitting", l2TxHash: txHash as Hex },
+        })
       },
     },
 

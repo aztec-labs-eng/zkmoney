@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Measures slice 1 of the web wallet refactor against its frozen baseline.
+// Measures a slice of the web wallet refactor against its frozen baseline.
 // Baseline: the files the slice owns, at the commit the slice started from. Result: the net line change of every
 // source and test file in the wallet packages since that commit, committed or not, so call-site edits count too.
+// Usage: node scripts/slice-loc.mjs [--base <commit>] [--baseline <path>]...
+// Without arguments it measures slice 1.
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
+import { parseArgs } from "node:util"
 
-const BASE = "e6d8ee810c"
-
-const BASELINE = [
+const SLICE_1_BASELINE = [
   "packages/front-core/src/core/paymentsChat.ts",
   "packages/front-core/src/core/services/bridge/BridgeActivityFeed.ts",
   "packages/front-core/src/core/services/GlobalEventEmitter.ts",
@@ -45,6 +46,12 @@ const BASELINE = [
   "packages/web-wallet/src/ui/screens/HomeScreen.tsx",
   "packages/web-wallet/src/ui/screens/useActivityEntries.tsx",
 ]
+
+const { values: args } = parseArgs({
+  options: { base: { type: "string" }, baseline: { type: "string", multiple: true } },
+})
+const BASE = args.base ?? "e6d8ee810c"
+const BASELINE = args.baseline ?? SLICE_1_BASELINE
 
 const PACKAGES = [
   "packages/front-core",

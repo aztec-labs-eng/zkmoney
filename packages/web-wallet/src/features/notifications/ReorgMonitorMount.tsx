@@ -11,7 +11,7 @@ import { recordReorgOutcome } from "./notifications"
 
 export function ReorgMonitorMount(): null {
   const { obsidionWallet } = useAztecContext()
-  const { activity, notifications } = useSession()
+  const { activity, withdrawals, notifications } = useSession()
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -19,6 +19,7 @@ export function ReorgMonitorMount(): null {
       wallet: obsidionWallet,
       storage: webStorage,
       activity,
+      withdrawals,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     })
@@ -35,7 +36,7 @@ export function ReorgMonitorMount(): null {
       unwatch()
       monitor.stop()
     }
-  }, [obsidionWallet, activity, notifications])
+  }, [obsidionWallet, activity, withdrawals, notifications])
 
   return null
 }

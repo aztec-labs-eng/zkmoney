@@ -51,7 +51,6 @@ vi.mock("@obsidion/front-core", async () => ({
   useAztecContext: () => ({ obsidionWallet: undefined }),
   useCachedRecords: () => ({ records: [] }),
   useConfigValue: () => ({ value: true, setValue: async () => {} }),
-  WithdrawalStorage: { get: () => null },
 }))
 // The bell over this suite's operations, with no records and no notification state.
 vi.mock("../src/platform/session", async () => {

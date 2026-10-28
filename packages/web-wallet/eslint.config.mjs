@@ -43,6 +43,7 @@ export default migrated({
     "src/features/withdraw/WithdrawToWalletModal.tsx",
     "src/features/withdraw/frozenExit.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
+    "src/features/withdraw/withdrawalFailure.ts",
     "src/lib/clock.ts",
     "src/lib/fmt.ts",
     "src/platform/auth/WebAlphaAuthService.ts",
@@ -68,6 +69,7 @@ export default migrated({
   tests: [
     "test/activityStore.test.ts",
     "test/configNotice.test.tsx",
+    "test/depositTokensReadIntent.test.tsx",
     "test/fixedCents.test.ts",
     "test/notificationsPanel.test.tsx",
     "test/operationSurfaces.test.tsx",

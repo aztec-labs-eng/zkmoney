@@ -19,6 +19,7 @@ import type { PaylinkL1Proof } from "@obsidion/sdk"
 import {
   bestEffort,
   isRefundInFlight,
+  withdrawalFailure,
   loadRecords,
   paylinkIdentity,
   type Write,
@@ -125,7 +126,6 @@ import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
   ensureWithdrawalTracker,
-  getWithdrawalStore,
   planSwapLeg,
   runBurn,
   swapRecordFields,
@@ -900,10 +900,15 @@ async function claimSponsoredLinkFlow(
     const send = (broadcasts?: ContractFunctionInteraction[]) =>
       svc.claimSponsoredPaylink(params, sponsor, {
         operationId,
-        // The claim's row and the burn riding it both hold the hash before the node takes it.
+        // The claim's row and the burn riding it hold the hash, in one write, before the node
+        // takes it.
         onTxHash: async (hash) => {
-          await saveRowTxHash(operationId)(hash)
-          await burn?.stamp(hash)
+          const { activity, db } = session()
+          await activity.ready
+          await db.write(async (w) => {
+            await activity.setHash(operationId, hash, w)
+            await burn?.stamp(hash, w)
+          })
         },
         ...(isEmail ? { zkProof } : {}),
         ...(voucherRail
@@ -1244,8 +1249,8 @@ async function seedRegistrationBurn(
   slice: RegistrationSlice,
   operationId: string,
 ) {
-  const store = getWithdrawalStore()
-  await store.load()
+  const store = session().withdrawals
+  await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
   const tuple = await getOxideTuple(getConfig())
   const localId = newWithdrawalLocalId()
@@ -1278,7 +1283,7 @@ async function seedRegistrationBurn(
       .catch((e) => console.warn("registration burn: watcher arm failed, resumed on next load", e))
   return {
     /** Saves the burn's hash on its record; rejects when it did not persist. */
-    stamp: submission.stamp,
+    stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
      * the claim went out with it; null once the record is dropped (a cancel) or failed.
@@ -1295,9 +1300,10 @@ async function seedRegistrationBurn(
           sponsorshipErrorCopy(err, "registration:burn")?.message ??
           (err instanceof Error ? err.message : "Withdrawal failed")
         if (isFlowCancelled(err)) {
-          await store.remove(localId).catch(() => {})
+          await bestEffort("unknown", store.remove(localId))
         } else {
-          await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+          const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+          await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null
       } finally {
@@ -1314,16 +1320,20 @@ async function seedRegistrationBurn(
           .catch(() => undefined)
         const record =
           receipt?.blockNumber !== undefined
-            ? await store.markMined(
-                localId,
-                txHash,
-                receipt.blockNumber,
-                slice.amount.toString(),
-                slice.relayerTip.toString(),
-              )
-            : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
+            ? await store.apply(localId, {
+                type: "mined",
+                l2TxHash: txHash,
+                blockNumber: receipt.blockNumber,
+                rawAmount: slice.amount.toString(),
+                relayerTip: slice.relayerTip.toString(),
+              })
+            : await store.apply(localId, {
+                type: "patch",
+                fields: { phase: "submitting", l2TxHash: txHash as Hex },
+              })
         if (receipt?.blockNumber !== undefined) void recordBurnDuration(durationMs)
-        await arm(record)
+        const armed = record ?? (await store.get(localId))
+        if (armed) await arm(armed)
       } catch (e) {
         console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
       }
@@ -1513,7 +1523,12 @@ async function claimLinkToL1Flow(
     }),
   })
   // A burn left to the chain reports once the tracker marks its record mined.
-  void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+  void bestEffort(
+    "unknown",
+    session()
+      .withdrawals.all()
+      .then((burns) => reportPaylinkClaims(burns, webStorage)),
+  )
   if (!result) return record
   void recordBurnDuration(Date.now() - startedAt)
   // Mined and irreversible: none of this may fail the record.
@@ -1522,10 +1537,9 @@ async function claimLinkToL1Flow(
   try {
     // The burn spent what the note held, which the seeded net may not match.
     if (mined.rawAmount !== amount.toString()) {
-      mined = await getWithdrawalStore().patch(mined.localId, {
-        phase: mined.phase,
-        amount: withdrawalAmounts(mined).netDisplay,
-      })
+      const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
+      mined =
+        (await session().withdrawals.apply(mined.localId, { type: "patch", fields: net })) ?? mined
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })

@@ -114,9 +114,6 @@ vi.mock("src/core", async () => {
       }),
     },
     TransactionStorage: { get: () => ({ getTransactions: vi.fn(async () => []) }) },
-    WithdrawalStorage: {
-      get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
-    },
     AccountStorage: {
       get: () => ({
         current: memoryStore({ value: { completeAddress: "0xcomplete" }, loaded: true }).readonly,

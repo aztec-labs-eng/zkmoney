@@ -11,6 +11,7 @@ import {
   createActivity,
   createNotifications,
   createRequests,
+  createWithdrawals,
   derived,
   getActiveNetworkId,
   memoryStore,
@@ -23,6 +24,7 @@ import {
   type Notifications,
   type ReadonlyStore,
   type SipaProcessingObserver,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
@@ -61,6 +63,7 @@ export const activeAccount = (): Account => accountOf(getActiveStorageId())
 function views(
   db: Database,
   activity: Activity,
+  withdrawals: Withdrawals,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
 ) {
@@ -76,7 +79,7 @@ function views(
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const base = feedBase(requests, observer)
+  const base = feedBase(requests, withdrawals, observer)
   const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
@@ -87,7 +90,7 @@ function views(
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests),
+    contactActivity: contactActivity(activity, requests, withdrawals),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
     sources,
@@ -98,12 +101,19 @@ function build(account: Account, database: Database) {
   const ended = new AbortController()
   const db = database.scoped(account.prefix, ended.signal)
   const activity = createActivity({ db, networkId: getActiveNetworkId })
+  const withdrawals = createWithdrawals({ db, networkId: getActiveNetworkId })
   const notifications = createNotifications(db)
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(db, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
+    built = views(
+      db,
+      activity,
+      withdrawals,
+      notifications,
+      account.id ? sipaProcessingObserver() : undefined,
+    )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (account.id) {
       const contacts = ContactStorage.get(webStorage, contactsWriteLock)
@@ -124,6 +134,8 @@ function build(account: Account, database: Database) {
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
     activity,
+    /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
+    withdrawals,
     notifications,
     get requests() {
       return open().requests

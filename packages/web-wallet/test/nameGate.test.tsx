@@ -51,6 +51,10 @@ const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
  * than at the fee. Deposit needs only the name: its address derives from the account, and the
  * broadcast behind it waits for the rail in the background. Every action waits for the upgrade.
  */
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+
 describe("gates on the wallet's flows", () => {
   let host: HTMLDivElement
   let root: Root

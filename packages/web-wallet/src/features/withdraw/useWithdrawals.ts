@@ -1,13 +1,14 @@
 import { useCallback, useEffect } from "react"
-import { useAztecContext, useCachedRecords } from "@obsidion/front-core"
+import { useAztecContext, useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { ensureWithdrawalTracker, getWithdrawalStore } from "./withdrawGateway"
+import { ensureWithdrawalTracker } from "./withdrawGateway"
 import { reportWithdrawFunnel } from "./withdrawFunnel"
 import { reportPaylinkClaims } from "../paylink/paylinkClaimReport"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useSession } from "../../platform/session"
 
 export interface WithdrawalsState {
-  records: WithdrawalRecord[]
+  records: readonly WithdrawalRecord[]
   /** True once the last-known records were read back from storage. */
   hydrated: boolean
   /** Post-mine "Check again": kick an immediate re-poll for one record. */
@@ -17,8 +18,7 @@ export interface WithdrawalsState {
 /** Live view over the persisted withdrawal records. `OperationsMount` runs the tracker. */
 export function useWithdrawals(): WithdrawalsState {
   const { obsidionWallet } = useAztecContext()
-  const store = getWithdrawalStore()
-  const { records, hydrated } = useCachedRecords(store)
+  const { records, hydrated } = useStore(useSession().withdrawals.list)
 
   // Gated on `hydrated`: the pre-hydration empty list would prune the persisted reported-phase
   // map and re-report every finalization. An L1 leg that completed while no tab was open is

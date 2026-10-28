@@ -5,7 +5,7 @@ import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  readAccountStorage,
+  readAccountRecords,
 } from "../support/browser"
 import { erc20Balance, L1_RECIPIENT } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -29,9 +29,6 @@ import {
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
 const WALLET_NAME = "E2E wallet"
-
-// WithdrawalStore key, under the account-scoped namespace.
-const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 interface StoredWithdrawal {
   localId: string
@@ -112,6 +109,5 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 })
 
 async function withdrawals(page: Page): Promise<StoredWithdrawal[]> {
-  const records = await readAccountStorage<Record<string, StoredWithdrawal>>(page, WITHDRAWALS_KEY)
-  return records ? Object.values(records) : []
+  return readAccountRecords<StoredWithdrawal>(page, "withdrawals")
 }

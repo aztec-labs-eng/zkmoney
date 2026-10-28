@@ -17,7 +17,6 @@ import {
   useContractServiceContext,
   WalletSyncCoordinator,
   within,
-  WithdrawalStorage,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
@@ -56,7 +55,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, reads, db } = useSession()
+  const { activity, reads, withdrawals, db } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -110,7 +109,7 @@ export function useWalletRuntime(enabled: boolean): void {
           },
           // A pending row settles wherever it sits, even past the newest rows.
           transactions: mergedRows([activity.view, reads.pending]),
-          withdrawals: WithdrawalStorage.get(webStorage),
+          withdrawals: withdrawals.list,
         }),
     })
     const runtime = startRuntime(
@@ -167,6 +166,7 @@ export function useWalletRuntime(enabled: boolean): void {
     contractService,
     activity,
     reads,
+    withdrawals,
     db,
   ])
 }
