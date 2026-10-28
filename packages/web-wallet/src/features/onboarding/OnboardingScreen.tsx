@@ -136,6 +136,7 @@ import { useRegistrationSpeed } from "../paylink/registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { hasOpeningBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   buildRetrySignDeps,
@@ -535,6 +536,7 @@ export function OnboardingScreen({
       !hasRouteGrant &&
       !loadWalletIdentity(),
   )
+  const [returning] = useState(() => freshStart && hasOpeningBreadcrumb(config.rpId))
   // A tag settled on before a reload: a kept draw or a past user's pick is still the drawn offer.
   const [restored] = useState(() => {
     const chosen = draftTag ? loadChosenTag() : undefined
@@ -3289,6 +3291,7 @@ export function OnboardingScreen({
       ) : freshStart ? (
         <CreateWalletStep
           busy={inviteBusy}
+          returning={returning}
           notice={step === "invite" ? inviteNotice : undefined}
           onCreate={() => void createDrawnWallet()}
           onLogIn={logIn}
