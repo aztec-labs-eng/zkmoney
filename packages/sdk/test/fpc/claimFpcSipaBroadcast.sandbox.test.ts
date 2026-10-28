@@ -63,10 +63,10 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
 import {
   TEST_MAX_FEE_PER_GAS,
   TEST_RAIL_REGISTRATION_BROADCAST,
@@ -85,8 +85,8 @@ import {
   testL1Client,
   testNamePortalAccount,
   type TestRegistrant,
-} from "../utils/claimFpcFixture.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n

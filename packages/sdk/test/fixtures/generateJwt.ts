@@ -6,7 +6,7 @@ import {
   KeyPair,
   loadKeyPairs,
   generateKeyPairs,
-} from "../utils/jwt.js"
+} from "../utils/jwt/jwt.js"
 import fs from "fs"
 
 // JWT to sign

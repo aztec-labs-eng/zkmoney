@@ -13,7 +13,7 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { liveSwapSandbox } from "../../../sdk/test/utils/liveSwapSandbox"
+import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must finalize the burn AND execute the advertised swap.

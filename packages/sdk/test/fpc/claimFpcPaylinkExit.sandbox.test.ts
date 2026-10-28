@@ -41,8 +41,8 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import {
   BroadcasterContract,
   SipaSelfResolver,
@@ -54,8 +54,8 @@ import {
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "../../src/services/paylink/paylinkVoucher.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/paylink/claim/paylinkVoucher.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
   GOOGLE_CLIENT_ID,
@@ -63,16 +63,16 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/plainWithdrawal.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/claim/paylinkL1Claim.js"
+import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -85,10 +85,10 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readEscrowL1Claim } from "../utils/paylinkL1Claim.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { readEscrowL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n

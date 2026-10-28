@@ -32,7 +32,7 @@ import {
   computeIntentsOnlyAuthWitHash,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
-} from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { TIMEOUT } from "../utils/index.js"

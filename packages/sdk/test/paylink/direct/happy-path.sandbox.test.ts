@@ -26,11 +26,11 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -43,15 +43,15 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
-import { shouldProfile } from "../../utils/testFlags.js"
-import { inspectTransaction } from "../../utils/txInspector.js"
-import { createTransferEventSource } from "../../../src/services/transferEventSource.js"
+import { shouldProfile } from "../../utils/bench/testFlags.js"
+import { inspectTransaction } from "../../utils/bench/txInspector.js"
+import { createTransferEventSource } from "../../../src/services/token/transferEventSource.js"
 import { expectRejects } from "../../utils/expectRejects.js"
 import {
   writeBenchmarkReport,
   BenchmarkEntry,
   profileStepsFor,
-} from "../../utils/benchmarkReporter.js"
+} from "../../utils/bench/benchmarkReporter.js"
 
 const profile = shouldProfile()
 

@@ -12,15 +12,15 @@ const chain = vi.hoisted(() => ({
     sendOptions: {},
   })),
 }))
-vi.mock("../../sdk/dist/services/metadataMigration.js", async (original) => ({
-  ...(await original<typeof import("../../sdk/dist/services/metadataMigration.js")>()),
+vi.mock("../../sdk/dist/services/migration/metadataMigration.js", async (original) => ({
+  ...(await original<typeof import("../../sdk/dist/services/migration/metadataMigration.js")>()),
   readMetadataDestinationState: async () => chain.state,
 }))
-vi.mock("../../sdk/dist/services/migrationBootstrap.js", () => ({
+vi.mock("../../sdk/dist/services/migration/migrationBootstrap.js", () => ({
   prepareMigrationBootstrap: chain.bootstrap,
   claimFpcIdentitySubscribed: async () => false,
 }))
-vi.mock("../../sdk/dist/services/claimSponsor.js", () => ({
+vi.mock("../../sdk/dist/services/claimFpc/claimSponsor.js", () => ({
   claimFpcSubscriptionUses: async () => chain.uses,
   hasClaimFpcSubscription: async () => false,
 }))
@@ -33,7 +33,7 @@ vi.mock("@oxide/l1-contracts", async (original) => ({
 import {
   MetadataMigrationService,
   type MetadataMigrationSource,
-} from "../../sdk/dist/services/MetadataMigrationService.js"
+} from "../../sdk/dist/services/migration/MetadataMigrationService.js"
 
 const OWNER = "0x00000000000000000000000000000000000000a1"
 const REGISTRY = "0x00000000000000000000000000000000000000a2"
@@ -85,7 +85,7 @@ vi.mock("../../front-core/dist/core/migration/runMetadataMigration", async (orig
       real.runMetadataMigration(controller, { ...options, pollMs: 0 }),
   }
 })
-vi.mock("../../sdk/dist/services/migrationDeposit.js", () => ({
+vi.mock("../../sdk/dist/services/migration/migrationDeposit.js", () => ({
   migrationSipaCoordinates: () => ({ day: 1, nonce: ++nonce }),
   resolveMigrationDeposit: async (_c: unknown, day: number, n: number) => ({
     sipaAddress: `0x${String(day * 1000 + n).padStart(40, "0")}`,
@@ -99,13 +99,13 @@ vi.mock("../../sdk/dist/services/migrationDeposit.js", () => ({
   }),
   migrationDirectAnnouncementCalls: async () => [],
 }))
-vi.mock("../../sdk/dist/feePaymentMethod/claimSponsoredCall.js", () => ({
+vi.mock("../../sdk/dist/feePaymentMethod/claimFpc/claimSponsoredCall.js", () => ({
   buildClaimSponsorPayload: async (o: { innerCalls: unknown[] }) => ({ refund: o.innerCalls[0] }),
 }))
-vi.mock("../../sdk/dist/feePaymentMethod/claimFpcBatchGas.js", () => ({
+vi.mock("../../sdk/dist/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js", () => ({
   claimFpcSponsoredFee: () => ({}),
 }))
-import { FrozenMetadataMigrationSource } from "../../sdk/dist/services/FrozenMetadataMigrationSource.js"
+import { FrozenMetadataMigrationSource } from "../../sdk/dist/services/migration/FrozenMetadataMigrationSource.js"
 import { MetadataMigrationController } from "../../front-core/dist/core/migration/MetadataMigrationController"
 import { runMetadataMigration } from "../../front-core/dist/core/migration/runMetadataMigration"
 import { runMigrationQueue } from "../src/features/migration/runMigrationQueue"

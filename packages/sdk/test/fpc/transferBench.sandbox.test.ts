@@ -40,12 +40,12 @@ import {
 import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationResult,
-} from "../../src/services/sponsoredTeeOperation.js"
+} from "../../src/services/tee/sponsoredTeeOperation.js"
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -56,11 +56,11 @@ import {
   openRailSpec,
   TEST_RAIL_REGISTERED,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
-import { inspectTransaction } from "../utils/txInspector.js"
-import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
+import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/bench/benchmarkReporter.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const TEST_TOKEN_TRANSFER = "sponsor[authorize_intents,test_token.transfer]"

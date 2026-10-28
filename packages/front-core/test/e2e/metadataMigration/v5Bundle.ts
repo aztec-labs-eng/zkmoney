@@ -11,7 +11,7 @@ import {
   type SourceGenerationOpenParams,
   type SourceRefundRuntime,
 } from "@obsidion/core/types"
-import type { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
+import type { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
 
 const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",

@@ -35,7 +35,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -43,13 +43,13 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
+import { ensureZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
-import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
+import { OidcKeyRegistryService } from "../../../src/services/oidc/OidcKeyRegistryService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")

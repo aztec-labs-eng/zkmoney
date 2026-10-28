@@ -27,14 +27,14 @@ import {
 } from "@obsidion/contracts"
 import type { PXE } from "@aztec-labs/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -50,7 +50,7 @@ import {
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpcSpends.js"
+import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpc/claimFpcSpends.js"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
@@ -64,7 +64,7 @@ import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
@@ -88,9 +88,9 @@ import {
   TEST_RAIL_VOUCHER,
   type TestRegistrant,
   voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
+} from "../../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   BOOTSTRAP_PK,

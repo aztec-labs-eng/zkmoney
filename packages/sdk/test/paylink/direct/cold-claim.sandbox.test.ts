@@ -30,14 +30,14 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   getSponsoredFPCInstance,
 } from "../../../src/index.js"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {

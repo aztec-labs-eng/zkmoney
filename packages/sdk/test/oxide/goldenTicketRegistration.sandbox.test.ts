@@ -58,19 +58,19 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
 import {
   buildRegistrationSweepCall,
   readDepositFee,
-} from "../../src/services/sipaClaim.js"
+} from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
   readRegistrationSIPAImplementation,
-} from "../../src/services/sipaIntents.js"
-import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/sipa/sipaIntents.js"
+import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { getChainTimestamp, waitForPaylinkDepositMined, TIMEOUT } from "../utils/index.js"
 import { SANDBOX_URL } from "../utils/constants.js"
@@ -86,14 +86,14 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
 import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
 import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** A tip the review committed to, so the burn and the SIPA target are checked with one. */
