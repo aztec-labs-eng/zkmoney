@@ -4,7 +4,7 @@ import {
   isRetiredRollupSource,
   parseDeployment,
   retiredRollupSources,
-} from "../dist/oxide/index.js"
+} from "../../dist/oxide/index.js"
 
 const REGISTRY = "0xa14905681a6d078c0bd03957df3685d4f009aacb"
 const OTHER_REGISTRY = "0xb14905681a6d078c0bd03957df3685d4f009aacb"

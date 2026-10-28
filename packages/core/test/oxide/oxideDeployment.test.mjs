@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { Network } from "../dist/constants/index.js"
+import { Network } from "../../dist/constants/index.js"
 import {
   OxideManifestValidationError,
   loadOxideManifestTuple,
@@ -18,7 +18,7 @@ import {
   sipaIntentBridge,
   sipaIntentRow,
   tableRowByPortal,
-} from "../dist/oxide/index.js"
+} from "../../dist/oxide/index.js"
 
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"

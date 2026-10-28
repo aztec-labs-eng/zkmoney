@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { goldenTicketQuote, registrationFloor } from "../dist/constants/index.js"
+import { goldenTicketQuote, registrationFloor } from "../../dist/constants/index.js"
 
 const dai = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { test } from "node:test"
-import { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "../dist/constants/index.js"
+import { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "../../dist/constants/index.js"
 
 // The bytes every wallet master key derives from. A change here derives a different wallet for the
 // same passkey, so the literal and its relationship to the label are both pinned.
