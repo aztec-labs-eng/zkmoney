@@ -15,7 +15,7 @@ export function CreateWalletStep({
   onCancel,
 }: {
   busy: boolean
-  /** This browser opened an account before: "Log in" leads and "Open account" moves to the footer. */
+  /** This browser opened an account before: "Log in" leads and "Create Account" moves to the footer. */
   returning?: boolean
   /** The draw failed; renders under the button. */
   notice?: InviteNotice
@@ -42,7 +42,7 @@ export function CreateWalletStep({
           <PrimaryGradientButton title="Log in" onClick={onLogIn} testId="have-wallet" />
         ) : (
           <PrimaryGradientButton
-            title="Open account"
+            title="Create Account"
             isLoading={busy}
             onClick={onCreate}
             testId="create-wallet"
@@ -70,7 +70,7 @@ export function CreateWalletStep({
               onClick={onCreate}
               data-testid="create-wallet"
             >
-              Open account
+              Create Account
             </button>
           </p>
         ) : (

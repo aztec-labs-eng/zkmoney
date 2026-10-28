@@ -585,7 +585,7 @@ export function OnboardingScreen({
         "",
     ) ?? "",
   )
-  // "Open account", tapped while the wallet started: busy from the first frame, run once below.
+  // "Create Account", tapped while the wallet started: busy from the first frame, run once below.
   const [startedBeforeBoot] = useState(() => freshStart && peekPreBootCreate())
   const [inviteBusy, setInviteBusy] = useState(startedBeforeBoot)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
@@ -915,7 +915,7 @@ export function OnboardingScreen({
   const toLinkSignup = (fragment: string) =>
     navigate(`/link#${fragment}`, { replace: true, state: RECEIVE_TO_ACCOUNT })
 
-  /** "Open account": the claim server draws the tag, and the passkey and claim run at once. */
+  /** "Create Account": the claim server draws the tag, and the passkey and claim run at once. */
   const createDrawnWallet = async () => {
     setInviteNotice(undefined)
     setInviteBusy(true)
