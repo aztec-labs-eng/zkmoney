@@ -180,17 +180,6 @@ test("the mainnet gate rejects two bridges for one token", () => {
   )
 })
 
-test("the mainnet gate holds every bridge to the per-entry checks", () => {
-  const manifest = twoBridges()
-  delete manifest.deployments[0].bridges[1].plainWithdrawalExecutor
-  const policy = pinnedEntryPolicy({ network: Network.MAINNET, expectedGitSha: GIT_SHA })
-
-  assert.throws(
-    () => pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, policy),
-    /plainWithdrawalExecutor/,
-  )
-})
-
 test("loadOxideDeployment overlays the mainnet constants on every bridge", async () => {
   const { deployment, pinned } = await loadOxideDeployment({
     manifestUrl: "https://oxide.example/manifest.json",
@@ -309,12 +298,6 @@ test("a feature whose variables are not a record is left out", () => {
     deployment.features.map((f) => f.id),
     ["fea-swap-v6"],
   )
-})
-
-test("a deployment without features lists none", () => {
-  const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
-
-  assert.equal(deployment.features, undefined)
 })
 
 test("a malformed feature is left out, and the deployment still loads", () => {

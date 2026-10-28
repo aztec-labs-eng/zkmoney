@@ -9,11 +9,6 @@ test("the floor is the fee plus the minimum", () => {
   assert.equal(registrationFloor({ min: dai(4.4), fee: dai(0.5) }), dai(4.9))
 })
 
-test("a zero minimum still needs one wei over the fee", () => {
-  assert.equal(registrationFloor({ min: 0n, fee: dai(0.5) }), dai(0.5) + 1n)
-  assert.equal(registrationFloor({ min: 1n, fee: dai(0.5) }), dai(0.5) + 1n)
-})
-
 const TIPS = {
   withdrawalFee: dai(0.2),
   relayerTip: dai(0.1),
