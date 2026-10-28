@@ -1,5 +1,5 @@
 /**
- * Bridging in pays a fresh deposit address exactly the amount asked, the fee on top: the user's
+ * Bridging in pays a fresh deposit address exactly the amount asked in DAI, the fee on top: the user's
  * wallet signs the provider's approvals and then its bridge call on the origin chain, and the sheet
  * follows the bridge until it fills or comes back.
  */
@@ -16,6 +16,7 @@ const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
 const L1_USDC = `0x${"0c".repeat(20)}` as Address
+const L1_DAI = `0x${"da".repeat(20)}` as Address
 const APPROVE = `0x${"01".repeat(32)}` as Hex
 const DEPOSIT = `0x${"02".repeat(32)}` as Hex
 
@@ -35,7 +36,8 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 vi.mock("viem", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem")>()),
   createPublicClient: () => ({
-    readContract: async () => 1_000_000_000n,
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "decimals" ? 6 : 1_000_000_000n,
     waitForTransactionReceipt: async () => ({ status: "success" }),
   }),
 }))
@@ -56,7 +58,8 @@ const bridge: ConfigBridge = {
   ],
 }
 const coins: DepositTokenOption[] = [
-  { address: L1_USDC, symbol: "USDC", decimals: 6, icon: "", settlesIn: L1_USDC, swapped: false },
+  { address: L1_DAI, symbol: "DAI", decimals: 18, icon: "", settlesIn: L1_DAI, swapped: false },
+  { address: L1_USDC, symbol: "USDC", decimals: 6, icon: "", settlesIn: L1_DAI, swapped: true },
 ]
 
 describe("BridgeInModal", () => {
@@ -82,7 +85,7 @@ describe("BridgeInModal", () => {
           l1ChainId={1}
           l1ChainName="Ethereum"
           coins={coins}
-          arriving={(_, amount) => ({ amount: String(Number(amount) / 1e6 - 0.5), symbol: "USDC" })}
+          arriving={(_, amount) => ({ amount: String(Number(amount) / 1e18 - 0.5), symbol: "DAI" })}
           recipient={async () => FRESH}
           onSent={onSent}
           onEthereum={onEthereum}
@@ -108,7 +111,7 @@ describe("BridgeInModal", () => {
     status = { status: "pending" }
     provider = {
       quote: vi.fn(async (request) => ({
-        inputAmount: request.outputAmount + 500_000n,
+        inputAmount: request.outputAmount / 10n ** 12n + 500_000n,
         outputAmount: request.outputAmount,
         fee: 500_000n,
         fillSeconds: 10,
@@ -137,13 +140,21 @@ describe("BridgeInModal", () => {
     expect(byTestId("bridge-in-to")!.textContent).toContain("≈ 499.5")
     expect(byTestId("bridge-in-to")!.textContent).toContain("Fee $0.50")
 
+    expect(byTestId("bridge-in-to")!.textContent).toContain("DAI")
     await press("bridge-in-review")
     expect(document.body.textContent).toContain("500.50 USDC")
+    expect(document.body.textContent).toContain("USDC → DAI")
     await press("bridge-in-send")
     await settle()
 
     expect(provider.quote).toHaveBeenLastCalledWith(
-      expect.objectContaining({ outputAmount: 500_000_000n, recipient: FRESH, depositor: ACCOUNT }),
+      expect.objectContaining({
+        inputToken: BASE_USDC,
+        outputToken: L1_DAI,
+        outputAmount: 500n * 10n ** 18n,
+        recipient: FRESH,
+        depositor: ACCOUNT,
+      }),
     )
     expect(sent.txs.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
     expect(onSent).toHaveBeenCalledOnce()
@@ -152,7 +163,7 @@ describe("BridgeInModal", () => {
 
     status = { status: "filled", fillTxHash: `0x${"03".repeat(32)}` as Hex }
     await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-    expect(document.body.textContent).toContain("500 USDC bridged")
+    expect(document.body.textContent).toContain("500 DAI bridged")
     expect(document.body.textContent).toContain("Arriving in your balance")
   })
 

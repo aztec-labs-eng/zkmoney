@@ -53,6 +53,8 @@ type OriginToken = ConfigBridgeChain["in"][number]
 const tokenAddress = (token: OriginToken): Address | undefined =>
   "address" in token ? (token.address as Address) : undefined
 
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
 let store: BridgeInStorage | undefined
 const bridgeIns = () => (store ??= new BridgeInStorage(webStorage))
 
@@ -116,8 +118,8 @@ export function SwitchAccountModal({
 }
 
 /**
- * Bridge in from a wallet on another chain: the bridge pays a fresh deposit address on L1 exactly
- * the amount asked, the fee on top, and the deposit carries on from there. Picking Ethereum hands
+ * Bridge in from a wallet on another chain: the bridge swaps into DAI and pays a fresh deposit
+ * address on L1 exactly the amount asked, the fee on top, and the deposit carries on from there. Picking Ethereum hands
  * back to the direct deposit.
  */
 export function BridgeInModal({
@@ -152,7 +154,7 @@ export function BridgeInModal({
   fixedAmount?: string
   l1ChainId: number
   l1ChainName: string
-  /** The L1 deposit tokens; an origin token lands as the one with its symbol. */
+  /** The L1 deposit tokens; every bridge-in lands as the one the sweep deposits unswapped. */
   coins: DepositTokenOption[]
   /** What reaches the private balance for `amount` landing as `token`. */
   arriving: (
@@ -167,24 +169,28 @@ export function BridgeInModal({
   onAddressInstead: () => void
   onClose: () => void
 }) {
+  const landing = coins.find((c) => !c.swapped && sameAddress(c.address, c.settlesIn))
   const routes = useMemo(
     () =>
-      bridge.chains
-        .map((chain) => ({
-          chain,
-          tokens: chain.in.filter((t) => coins.some((c) => c.symbol === t.symbol) || t.comingSoon),
-        }))
-        .filter((route) => route.tokens.some((t) => !t.comingSoon)),
-    [bridge, coins],
+      landing
+        ? bridge.chains
+            .map((chain) => ({
+              chain,
+              tokens: chain.in.filter((t) => t.comingSoon || tokenAddress(t) !== undefined),
+            }))
+            .filter((route) => route.tokens.some((t) => !t.comingSoon))
+        : [],
+    [bridge, landing],
   )
   const [step, setStep] = useState<Step>("amount")
   const [chainId, setChainId] = useState(routes[0]?.chain.chainId)
   const route = routes.find((r) => r.chain.chainId === chainId) ?? routes[0]
   const [symbol, setSymbol] = useState(route?.tokens.find((t) => !t.comingSoon)?.symbol)
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
-  const landing = coins.find((c) => c.symbol === symbol)
+  const originCoin = coins.find((c) => c.symbol === symbol)
   const [amount, setAmount] = useState(fixedAmount ?? "")
   const [balance, setBalance] = useState<bigint>()
+  const [originDecimals, setOriginDecimals] = useState<number>()
   const [quote, setQuote] = useState<BridgeInQuote>()
   const [quoting, setQuoting] = useState(false)
   const [quoteError, setQuoteError] = useState<string>()
@@ -193,10 +199,12 @@ export function BridgeInModal({
   const [checking, setChecking] = useState(false)
   const [lastReadAt, setLastReadAt] = useState<number>()
 
-  const decimals = landing?.decimals ?? 6
+  // The quote's input and fee are in the origin token's units; what lands is in the landing's.
+  const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
+  const outDecimals = landing?.decimals ?? 18
   const typed = parseAmount(amount)
   const outputAmount =
-    Number.isFinite(typed) && typed > 0 ? parseUnits(amount, decimals) : undefined
+    Number.isFinite(typed) && typed > 0 ? parseUnits(amount, outDecimals) : undefined
   const originChain = route && bridgeChainFor(route.chain)
   const originAddress = origin && tokenAddress(origin)
   const landed = landing && outputAmount ? arriving(landing, outputAmount) : undefined
@@ -206,19 +214,24 @@ export function BridgeInModal({
     return next ? `${next.amount} ${next.symbol}` : undefined
   }
 
-  // The origin wallet's balance of the picked token.
+  // The origin wallet's balance of the picked token, and its decimals there.
   useEffect(() => {
-    if (!originChain || !originAddress) return setBalance(undefined)
+    if (!originChain || !originAddress) {
+      setBalance(undefined)
+      setOriginDecimals(undefined)
+      return
+    }
     let stale = false
-    createPublicClient({ chain: originChain, transport: http() })
-      .readContract({
-        address: originAddress,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [account],
-      })
+    const reader = createPublicClient({ chain: originChain, transport: http() })
+    const token = { address: originAddress, abi: erc20Abi } as const
+    reader
+      .readContract({ ...token, functionName: "balanceOf", args: [account] })
       .then((value) => !stale && setBalance(value))
       .catch(() => !stale && setBalance(undefined))
+    reader
+      .readContract({ ...token, functionName: "decimals" })
+      .then((value) => !stale && setOriginDecimals(value))
+      .catch(() => {})
     return () => {
       stale = true
     }
@@ -317,7 +330,7 @@ export function BridgeInModal({
         originChainId: route.chain.chainId,
         depositor: account,
         recipient: to,
-        symbol: landing.symbol,
+        symbol: origin?.symbol ?? landing.symbol,
         inputAmount: fresh.inputAmount.toString(),
         outputAmount: fresh.outputAmount.toString(),
         fee: fresh.fee.toString(),
@@ -333,7 +346,9 @@ export function BridgeInModal({
     }
   }
 
-  const figure = (atomic: bigint) => tokenFigure(formatUnits(atomic, decimals), symbol ?? "")
+  const inFigure = (atomic: bigint) => tokenFigure(formatUnits(atomic, inDecimals), symbol ?? "")
+  const outFigure = (atomic: bigint) =>
+    tokenFigure(formatUnits(atomic, outDecimals), landing?.symbol ?? "")
   const chainName = route?.chain.name ?? ""
   const from = `${walletName} · ${shortL1Addr(account)}`
   const minutes = route?.chain.etaMinutes
@@ -366,12 +381,12 @@ export function BridgeInModal({
           ),
           note: (
             <>
-              {balance !== undefined && `Balance: ${usdFigure(formatUnits(balance, decimals))}`}
+              {balance !== undefined && `Balance: ${usdFigure(formatUnits(balance, inDecimals))}`}
               {balance !== undefined && fixedAmount === undefined && (
                 <button
                   type="button"
                   className="zkm-btn-reset ww-pay__max"
-                  onClick={() => setAmount(floorToCents(balance, decimals))}
+                  onClick={() => setAmount(floorToCents(balance, inDecimals))}
                 >
                   MAX
                 </button>
@@ -379,7 +394,7 @@ export function BridgeInModal({
             </>
           ),
           asset: {
-            icon: <CoinIcon token={landing ?? coins[0]} size={32} badge={false} />,
+            icon: <CoinIcon token={originCoin ?? landing ?? coins[0]} size={32} badge={false} />,
             symbol: origin.symbol,
             chain: chainName,
             onPick: () => setStep("chain"),
@@ -391,7 +406,7 @@ export function BridgeInModal({
           testId: "bridge-in-to",
           amount: `≈ ${landed?.amount ?? (amount || "0")}`,
           note: quote
-            ? `Fee ${usdFigure(formatUnits(quote.fee, decimals))}`
+            ? `Fee ${usdFigure(formatUnits(quote.fee, inDecimals))}`
             : quoting
             ? "Getting a quote…"
             : quoteError && "Couldn't get a quote. Check the amount and try again.",
@@ -430,7 +445,7 @@ export function BridgeInModal({
           {record.status === "pending"
             ? `Bridging your ${record.symbol}`
             : record.status === "filled"
-            ? `${figure(BigInt(record.outputAmount))} bridged`
+            ? `${outFigure(BigInt(record.outputAmount))} bridged`
             : "Bridge didn't complete"}
         </GradientText>
         <p>
@@ -440,7 +455,7 @@ export function BridgeInModal({
             ? `Your funds reached ${l1ChainName} and are on their way to your private balance${
                 minutes ? `, about ${minutes} minutes` : ""
               }.`
-            : `Your ${figure(
+            : `Your ${inFigure(
                 BigInt(record.inputAmount),
               )} is back in your wallet on ${chainName}. Nothing left zk.money.`}
         </p>
@@ -448,7 +463,7 @@ export function BridgeInModal({
       {record.status === "pending" ? (
         <WaitingBlock
           title="Bridging · step 1 of 2"
-          line={`${figure(BigInt(record.inputAmount))} left ${chainName}`}
+          line={`${inFigure(BigInt(record.inputAmount))} left ${chainName}`}
           lastReadAt={lastReadAt}
           checking={checking}
           onCheck={() => void check(record)}
@@ -460,7 +475,7 @@ export function BridgeInModal({
             <span className="ww-deposit-sheet__status-text">
               <b>Arriving in your balance</b>
               <span>
-                {figure(BigInt(record.outputAmount))} sent
+                {outFigure(BigInt(record.outputAmount))} sent
                 {landedText(BigInt(record.outputAmount)) &&
                   ` · ≈ ${landedText(BigInt(record.outputAmount))} arriving`}
                 {minutes && ` · ~${minutes} min`}
@@ -602,10 +617,10 @@ export function BridgeInModal({
             to={handle ? `${handle}.zk.money` : "Your private balance"}
             toDetail="Your private balance"
             token={`${origin.symbol} → ${settled?.symbol ?? landing.symbol}`}
-            send={`${figure(quote.outputAmount)} ≈ ${landedText(quote.outputAmount) ?? ""}`}
+            send={`${outFigure(quote.outputAmount)} ≈ ${landedText(quote.outputAmount) ?? ""}`}
             feeLabel="Bridge fee"
-            fee={usdFigure(formatUnits(quote.fee, decimals))}
-            total={figure(quote.inputAmount)}
+            fee={usdFigure(formatUnits(quote.fee, inDecimals))}
+            total={inFigure(quote.inputAmount)}
             network={
               <>
                 {chainName} → {l1ChainName}
