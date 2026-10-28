@@ -147,6 +147,12 @@ describe("bridge entries", () => {
     })
   })
 
+  it("keeps a bridge-out live while the bridge delivers", () => {
+    expect(ids(sources({ withdrawals: loaded([burn({ phase: "bridging" })]) }))).toEqual([
+      "bridge:withdrawal:w1:inflight",
+    ])
+  })
+
   it("has no live row for a burn not yet mined, nor for a rebuilt one the tracker has not seen", () => {
     expect(ids(sources({ withdrawals: loaded([burn({ phase: "submitting" })]) }))).toEqual([])
     const rebuilt = burn({ phase: "awaiting_proven", rebuilt: true } as Partial<WithdrawalRecord>)

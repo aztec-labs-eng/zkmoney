@@ -63,6 +63,9 @@ const paylinkAmount = (tx: PaylinkTransaction | undefined) =>
 const savingsOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.skyMove : undefined
 
+const bridgeOutOf = (item: BridgeActivityItem) =>
+  item.kind === "bridge.withdrawal" ? item.record.bridgeOut : undefined
+
 /**
  * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
  * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
@@ -85,10 +88,13 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const { item, migration, reason } = about
   const savings = savingsOf(item)
   const withdrawal = item.kind === "bridge.withdrawal"
+  const bridgeOut = bridgeOutOf(item)
   const title = migration
     ? copy.bridge.upgrading
     : savings
     ? savingsMoveLabel(savings.direction)
+    : bridgeOut
+    ? fmt(copy.bridge.bridgeOutLive, { chain: bridgeOut.chainName })
     : withdrawal
     ? item.record.source === "paylink"
       ? copy.bridge.paylinkWithdrawalLive
@@ -109,10 +115,12 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
   const done = outcome === "done"
   const recovered = item.record.phase === "recovered"
   const savings = savingsOf(item)
-  const what =
-    item.kind === "bridge.withdrawal" && item.record.source === "paylink"
-      ? copy.bridge.paylinkWithdrawal
-      : copy.bridge.withdrawal
+  const bridgeOut = bridgeOutOf(item)
+  const what = bridgeOut
+    ? copy.bridge.bridgeOut
+    : item.kind === "bridge.withdrawal" && item.record.source === "paylink"
+    ? copy.bridge.paylinkWithdrawal
+    : copy.bridge.withdrawal
   const title =
     migration && !recovered
       ? done
@@ -140,6 +148,8 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
     ? fmt(copy.bridge.returned, { amount })
     : savings
     ? amount
+    : bridgeOut
+    ? fmt(copy.bridge.arrivedOn, { amount, chain: bridgeOut.chainName })
     : item.kind === "bridge.withdrawal"
     ? fmt(copy.bridge.sentToEthereum, { amount })
     : fmt(copy.bridge.arrived, { amount })

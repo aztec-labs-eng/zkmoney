@@ -43,6 +43,7 @@ export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<With
   "awaiting_proven",
   "finalizing_l1",
   "swapping",
+  "bridging",
 ])
 
 /** Deposit phases a live row reports, once funds were sent to the address. */

@@ -22,6 +22,7 @@ export type ReportedPhases = Record<string, "finalizing_l1" | "done">
 const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
   "done",
   "swapping",
+  "bridging",
   "recoverable",
   "recovered",
 ])
