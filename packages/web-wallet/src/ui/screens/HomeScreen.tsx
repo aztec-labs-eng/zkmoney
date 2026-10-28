@@ -68,6 +68,7 @@ import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
+import { useWalletFrozen } from "../../features/withdraw/portalFrozen"
 import { useCopy, useLinkSharing } from "../hooks"
 
 /**
@@ -423,7 +424,8 @@ function Home() {
     phoneIcon: "tray-withdraw",
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
-  const actions: HomeAction[] = onSavings
+  const walletFrozen = useWalletFrozen()
+  const homeActions: HomeAction[] = onSavings
     ? [
         { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => openMove("in") },
         {
@@ -445,6 +447,11 @@ function Home() {
         receive,
         withdraw,
       ]
+
+  // A frozen wallet leaves only Withdraw open.
+  const actions = homeActions.map((a) =>
+    walletFrozen && a !== withdraw ? { ...a, disabled: true } : a,
+  )
 
   const claimPending = useNameClaimPending()
   const card = (

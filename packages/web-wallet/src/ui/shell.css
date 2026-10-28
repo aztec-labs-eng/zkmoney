@@ -182,6 +182,11 @@
 .ww-shell .ww-nav-item:hover {
   background: rgba(255, 255, 255, 0.03);
 }
+.ww-shell .ww-nav-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
 .ww-shell .ww-nav-item--active {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
@@ -2280,6 +2285,10 @@
     line-height: 1.35;
     white-space: nowrap;
     cursor: pointer;
+  }
+  .ww-tabbar__item:disabled {
+    opacity: 0.3;
+    cursor: default;
   }
   .ww-tabbar__item--active {
     opacity: 1;

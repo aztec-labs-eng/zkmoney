@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
 import { useActionGuard, type WalletAction } from "../features/actionGate"
+import { useWalletFrozen } from "../features/withdraw/portalFrozen"
 import { useTagUnpicked } from "../features/onboarding/tagPick"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
@@ -89,6 +90,8 @@ const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/set
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/activity" && path !== "/savings",
 )
+/** Nav items a frozen wallet closes. */
+const FROZEN_CLOSED = new Set(["/savings", "/deposit", "/send", REQUESTS_PATH])
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
@@ -173,6 +176,8 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+  const frozen = useWalletFrozen()
+  const closed = (item: NavItem) => frozen && FROZEN_CLOSED.has(item.path)
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
@@ -284,6 +289,7 @@ export function SidebarLayout({
         .filter(Boolean)
         .join(" ")}
       aria-current={active === item.path ? "page" : undefined}
+      disabled={closed(item)}
       onClick={() => go(item)}
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
@@ -416,6 +422,7 @@ export function SidebarLayout({
             .filter(Boolean)
             .join(" ")}
           aria-current={active === item.path ? "page" : undefined}
+          disabled={closed(item)}
           onClick={() => go(item)}
         >
           <PhoneIcon name={item.icon} />
