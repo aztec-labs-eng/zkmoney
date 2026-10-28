@@ -5,7 +5,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "obsidion_alpha_account-ObsidionAccountAlpha.json": {
-        "sha256": "8af39f4a5f0a2e62160c6fc0ece337cabe103faf8a84c19fd9e1ef77765a6e9f",
+        "sha256": "ece73ab57066591fc06f68f9ed55e183aee3b0788286c394f9cf68c1850faf7a",
         "classId": "0x03461842e6b1ea47d624dd2b09496d72b047f8809f1dc16aa658df76781ecd84"
       }
     }
@@ -16,7 +16,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "broadcaster_contract-Broadcaster.json": {
-        "sha256": "955943fb3b0bc4bbdf673e7f992f303d6ff892acdee45a9dbb6709743bb3cd94",
+        "sha256": "0f9fdfecbeb997764d902c4c9e4b2b91cffc5e3f417fe206f2805cb08344cde1",
         "classId": "0x24f2762acb13987a767a20c311d980936ed4379147c8bf6db04c193aa93778ae"
       }
     }
@@ -27,7 +27,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "claim_fpc-ClaimFPC.json": {
-        "sha256": "83dfbbeb6fb08169ae0614fcff5d9c4edb80399eb3dfba972aa6a65263f9f9d8",
+        "sha256": "ecae64109126b20578bda9f251479663fa8e7201b712915cc500b1df64275ca3",
         "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b"
       }
     }
@@ -38,7 +38,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "link_locator-LinkLocator.json": {
-        "sha256": "ea2f9a88cef06711b4d000b6eb70afaa6450b9c223310c2f7d248a28554c57f0",
+        "sha256": "02db538f7efdbbdc7634cfcbf904bc8b7e1956385e01c632f1ab7a1ebd41b1ff",
         "classId": "0x2f64572c012c76450cdf752ab9aca56219b9331efb1747685ae48ab455af620e"
       }
     }
@@ -49,7 +49,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "oidc_key_registry-OidcKeyRegistry.json": {
-        "sha256": "730c1b8c35040c74c58c21379b0e4e51bd9810f192565f3bb420c099f097778c",
+        "sha256": "092a05119f756654fbe2888ecf4f6dcf1e8e756bf06ec2bdd420338a3f9977a9",
         "classId": "0x28572b4e14e21898a92e905f08402b771e15a458ccc325ebdafb0ed034aa6d8a"
       }
     }
@@ -60,7 +60,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "oxide_token_contract-OxideToken.json": {
-        "sha256": "ef22335f8227671dd43d20451f861203e4100170eafb49ea78111d4ae8c62f83",
+        "sha256": "0483c3110f78898df1b437a6dfcf354b2e8d144d3da3fc27aea671808ab7d752",
         "classId": "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949"
       }
     }
@@ -71,7 +71,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "password_fpc-PasswordFPC.json": {
-        "sha256": "4dc99c97216dd76f2f1e76dbdd784acab5f06ee05c1398bfa361cb031bb0e771",
+        "sha256": "420d3783aebe95a85e3429e3bd63bfdbbe2bdd6b2c2348314cbc0b5e2bd0a7e8",
         "classId": "0x15bfb34047d8023fd35a969d6fbaadde4f35f66b3483a2745a99a70ff0155b7c"
       }
     }
@@ -82,7 +82,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "paylink_direct-PaylinkDirect.json": {
-        "sha256": "14fb78c1573fd79927bcdeae9afda9cfc9f219df58d08344bb14665e635dd8c4",
+        "sha256": "60e2cb31ca27762aaa1877b2365aefe1324c028ca0316f6714a8ed5abd5c9c4d",
         "classId": "0x0a50799bbccaa0d0b8196faf0381804d4d6d11498b95b803faf5b2eb42d4580a"
       }
     }
@@ -93,7 +93,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "paylink_email-PaylinkEmail.json": {
-        "sha256": "af8efd42c638926aef81bfc638635e634b32296a177fd4af99ab9d107139d6c6",
+        "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
       }
     }
@@ -104,7 +104,7 @@
     "aztecVersion": "6.0.0",
     "artifacts": {
       "sponsor_fpc-SponsorFPC.json": {
-        "sha256": "f6b2b44532c26e07f9d4acb9ca0fea251ea8673fb6b254096f7fffc08612f0f4",
+        "sha256": "e3b5fdca71b80a82eebd98824c859af8a0e79ad1638b183e3cf7e7778ee21577",
         "classId": "0x2f5af673b5eb7214d73a54e08bc5d985f9373b21506416301d9fd6da289e7c85"
       }
     }
