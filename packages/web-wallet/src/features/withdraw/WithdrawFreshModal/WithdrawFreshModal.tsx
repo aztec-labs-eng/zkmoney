@@ -101,12 +101,15 @@ const dollars = (atomic?: bigint) =>
 export function WithdrawFreshModal({
   recipient,
   walletName,
+  onNetwork,
   onClose,
   onDone,
 }: {
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
+  /** Opens another chain for this recipient, with the amount typed. */
+  onNetwork?: (amount: string) => void
   onClose: () => void
   onDone: () => void
 }) {
@@ -485,6 +488,7 @@ export function WithdrawFreshModal({
               fee={dollars(feeAtomic)}
               total={dollars(totalAtomic)}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
+              onNetwork={onNetwork && (() => onNetwork(amount))}
             />
             {/* Reachable when the balance lands or a fee moves after review — the CTA is dead
                 without these. */}

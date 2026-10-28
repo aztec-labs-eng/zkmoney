@@ -9,6 +9,10 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
 import { FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } from "./freshAddressCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal/WithdrawFreshModal"
+import { BridgeOutModal } from "./BridgeOutModal"
+import { bridgeOutChains } from "./bridgeOut"
+import { useOxideTuple } from "./useOxideTuple"
+import { getConfig } from "../../config/env"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
 
@@ -40,6 +44,10 @@ export function WithdrawFreshScreen() {
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
   const [amountOpen, setAmountOpen] = useState(false)
+  // The amount typed when the review's network was switched to another chain.
+  const [bridging, setBridging] = useState<string>()
+  const tuple = useOxideTuple()
+  const routes = tuple ? bridgeOutChains(tuple) : []
   const navigate = useNavigate()
   const back = useBack("/withdraw")
 
@@ -133,10 +141,22 @@ export function WithdrawFreshScreen() {
         </div>
       </div>
 
-      {amountOpen && parsed && (
+      {amountOpen && parsed && bridging !== undefined && (
+        <BridgeOutModal
+          routes={routes}
+          l1ChainId={getConfig().l1ChainId}
+          initialRecipient={parsed}
+          initialAmount={bridging}
+          initialStep="chain"
+          onEthereum={() => setBridging(undefined)}
+          onClose={(sent) => (sent ? navigate("/") : setBridging(undefined))}
+        />
+      )}
+      {amountOpen && parsed && bridging === undefined && (
         <WithdrawFreshModal
           recipient={parsed}
           walletName={walletName.trim() || undefined}
+          onNetwork={routes.length > 0 ? setBridging : undefined}
           onClose={() => setAmountOpen(false)}
           onDone={() => navigate("/")}
         />

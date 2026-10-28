@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
@@ -161,7 +161,9 @@ export function ClaimToL1Modal({
   const [choosingChain, setChoosingChain] = useState(false)
   const [bridgeChainId, setBridgeChainId] = useState<number>()
   const [bridgeToken, setBridgeToken] = useState<BridgeOutChoice["token"]>()
-  const [bridgeQuote, setBridgeQuote] = useState<BridgeOutChoice["quote"]>()
+  const [bridgeQuote, setBridgeQuote] = useState<
+    Awaited<ReturnType<typeof quoteBridgeOut>> & { key: string }
+  >()
   const [bridgeFailed, setBridgeFailed] = useState(false)
   const bridgeRoute = routes.find((r) => r.chain.chainId === bridgeChainId)
   const bridging = !!bridgeRoute && !!bridgeToken
@@ -260,21 +262,6 @@ export function ClaimToL1Modal({
       live = false
     }
   }, [isEmail, readSource])
-  useEffect(() => {
-    setBridgeQuote(undefined)
-    setBridgeFailed(false)
-    if (!bridgeRoute || !bridgeToken || amountAtomic === undefined) return
-    let live = true
-    quoteBridgeOut({ chainId: bridgeRoute.chain.chainId, token: bridgeToken, amount: amountAtomic })
-      .then((next) => live && setBridgeQuote(next))
-      .catch((e: unknown) => {
-        console.warn("[claim] bridge quote failed", e)
-        if (live) setBridgeFailed(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [bridgeRoute, bridgeToken, amountAtomic])
   const simulateSourceSwap = useCallback<SimulateSwap>(
     async (args) => simulateSwapForTuple(args, await readSource()),
     [readSource],
@@ -292,6 +279,32 @@ export function ClaimToL1Modal({
     held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
   })
   const { speed } = speedChoice
+  const bridgeTip = speedChoice.pricedTip
+  const bridgeKey =
+    bridgeRoute && bridgeToken && amountAtomic !== undefined
+      ? `${bridgeRoute.chain.chainId}:${bridgeToken}:${amountAtomic}`
+      : undefined
+  useEffect(() => {
+    // A new tip re-prices the same bridge, so its last quote stays up meanwhile.
+    setBridgeQuote((last) => (last && last.key === bridgeKey ? last : undefined))
+    setBridgeFailed(false)
+    if (!bridgeRoute || !bridgeToken || amountAtomic === undefined || !bridgeKey) return
+    let live = true
+    quoteBridgeOut({
+      chainId: bridgeRoute.chain.chainId,
+      token: bridgeToken,
+      amount: amountAtomic,
+      proverTip: bridgeTip,
+    })
+      .then((next) => live && setBridgeQuote({ ...next, key: bridgeKey }))
+      .catch((e: unknown) => {
+        console.warn("[claim] bridge quote failed", e)
+        if (live) setBridgeFailed(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [bridgeRoute, bridgeToken, amountAtomic, bridgeKey, bridgeTip])
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -308,10 +321,15 @@ export function ClaimToL1Modal({
   // Judged only on a priced fee: an unread one blocks Confirm on its own.
   const speedOutcome = useSpeedOutcome(
     speedChoice,
-    speedChoice.offer && displayQuote.fee
+    bridging
+      ? speedChoice.offer && bridgeQuote && amountAtomic !== undefined
+        ? amountAtomic >
+          bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + speedChoice.offer.proverTip
+        : undefined
+      : speedChoice.offer && displayQuote.fee
       ? amountAtomic !== undefined &&
-          amountAtomic >
-            displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + speedChoice.offer.proverTip
+        amountAtomic >
+          displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + speedChoice.offer.proverTip
       : undefined,
   )
   const { proverTip } = speedOutcome
@@ -328,7 +346,7 @@ export function ClaimToL1Modal({
   // A planned leg's escrow is funded net of its tip, so that tip is the one the burn carries.
   const burnTip = swapLeg?.proverTip ?? proverTip
   const confirmable = bridging
-    ? bridgeQuote !== undefined
+    ? bridgeQuote?.proverTip === proverTip
     : (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
       displayQuote.fee?.proverTip === burnTip
 
@@ -446,7 +464,7 @@ export function ClaimToL1Modal({
           quote: swapLeg?.quote ?? swapCommit,
           zkProof,
           swap: bridging ? undefined : swapLeg?.leg,
-          proverTip: bridging ? 0n : burnTip,
+          proverTip: bridging ? proverTip : burnTip,
           bridge:
             bridging && bridgeQuote
               ? { chain: bridgeRoute!.chain, token: bridgeToken!, quote: bridgeQuote }
@@ -642,7 +660,7 @@ export function ClaimToL1Modal({
         )}
       </div>
       <hr className="ww-divider" />
-      {phase === "confirm" && !bridging && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
+      {phase === "confirm" && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>

@@ -120,7 +120,13 @@ const base = vi.hoisted(() => ({
   out: [],
 }))
 const quote = vi.hoisted(() => ({ minReceived: 24_500_000n, quoteTimestamp: 1, fillDeadline: 2 }))
-const quoteBridgeOut = vi.hoisted(() => vi.fn(async () => quote))
+const quoteBridgeOut = vi.hoisted(() =>
+  vi.fn(async ({ proverTip = 0n }: { proverTip?: bigint }) => ({
+    ...quote,
+    withdrawalFee: 0n,
+    proverTip,
+  })),
+)
 vi.mock("../../../../src/features/withdraw/bridgeOut", () => ({
   bridgeOutChains: () => [
     {
@@ -187,6 +193,7 @@ describe("claim a direct link to another chain", () => {
       chainId: base.chainId,
       token: "USDC",
       amount: 25_000_000_000_000_000_000n,
+      proverTip: 0n,
     })
     expect(container.querySelector('[data-testid="claim-bridge-receive"]')!.textContent).toBe(
       "≈ 24.50 USDC",
@@ -206,10 +213,49 @@ describe("claim a direct link to another chain", () => {
         recipient: address,
         swap: undefined,
         proverTip: 0n,
-        bridge: { chain: base, token: "USDC", quote },
+        bridge: { chain: base, token: "USDC", quote: expect.objectContaining(quote) },
       }),
       expect.any(Function),
     )
+  })
+
+  it("offers Faster, prices the bridge with its tip and burns it", async () => {
+    const tip = 10n ** 17n
+    faster.offer = {
+      proverTip: tip,
+      standardEtaSeconds: 1200,
+      tippedEtaSeconds: 300,
+      worstSpeedupSeconds: 900,
+      measured: true,
+    }
+    try {
+      render()
+      await act(async () => {})
+      await click(container.querySelector('[data-testid="claim-network"]'))
+      await click(container.querySelector(`[data-testid="picker-${base.chainId}"]`))
+      const input = container.querySelector('input[placeholder="Paste an address"]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          address,
+        )
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await click(byText("Claim"))
+      await act(async () => {})
+      expect(container.textContent).toContain("Speed")
+      expect(quoteBridgeOut).toHaveBeenLastCalledWith(expect.objectContaining({ proverTip: tip }))
+      await click(byText("Confirm and claim"))
+      expect(m.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          proverTip: tip,
+          bridge: expect.objectContaining({ quote: expect.objectContaining({ proverTip: tip }) }),
+        }),
+        expect.any(Function),
+      )
+    } finally {
+      faster.offer = undefined
+    }
   })
 
   it("keeps Ethereum for email links", async () => {
