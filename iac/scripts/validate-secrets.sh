@@ -41,6 +41,10 @@ params_json=$(aws "${PROFILE_ARGS[@]}" ssm get-parameters-by-path \
   --query 'Parameters[].{Name:Name,Value:Value}' \
   --output json)
 
+# Retired cron credentials can remain in SSM without blocking active services.
+params_json="$(jq --arg retired "${PATH_PREFIX}oidc-jwk-cron/" \
+  'map(select(.Name | startswith($retired) | not))' <<< "$params_json")"
+
 if [ "$TIER" = playground ]; then
   params_json="$(jq 'map(select(.Name | test("/(oidc-jwk-cron|zkmoney-api)/|/web-wallet/ZKMONEY_METRICS_KEY$") | not))' <<< "$params_json")"
 fi

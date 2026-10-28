@@ -9,12 +9,13 @@ locals {
   buildcache_url      = var.foundation == null ? one(module.ecr_buildcache[*].url) : var.foundation.buildcache_url
   bastion_instance_id = var.foundation == null ? module.bastion[0].instance_id : var.foundation.bastion_instance_id
 
+  config_profile_url = var.enable_config_service ? "${module.config_service[0].profiles_base_url}${var.config_profile_generation}/current.json" : ""
+
   # IAM namespaces only — the key-level surface is iac/secrets/manifest.json and
   # iac/scripts/seed-secrets.sh writes those values. Task roles are scoped to /common/ plus their
   # own service path.
   secret_services = concat(
     ["common", "account-service"],
-    var.enable_oidc_jwk_cron ? ["oidc-jwk-cron"] : [],
     var.enable_zkmoney_api ? ["zkmoney-api"] : [],
     var.enable_web_wallet ? ["web-wallet"] : [],
   )
@@ -79,7 +80,7 @@ module "core" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`oidc-jwk-cron-<sha>`, `account-service-<sha>`, …) keep history
+# Per-service tags (`account-service-<sha>`, `zkmoney-api-<sha>`) keep history
 # separate without paying the ceremony of one repo per service.
 
 module "ecr" {

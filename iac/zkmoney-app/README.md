@@ -32,7 +32,7 @@ CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app`
 | Area | Resources |
 | --- | --- |
 | Network | VPC, 2 public and 2 private subnets, NAT, S3 gateway endpoint |
-| Compute | ECS cluster; services `account-service` and `zkmoney-api`; scheduled task `oidc-jwk-cron`; ECR `obsidion-<env>` and `obsidion-<env>-buildcache` |
+| Compute | ECS cluster; services `account-service` and `zkmoney-api`; ECR `obsidion-<env>` and `obsidion-<env>-buildcache` |
 | Data | RDS Postgres 16 `obsidion-<env>-db`; bastion for access; S3 `obsidion-deploy-state-<env>` for contract deploy resume state |
 | Edge | ALB; CloudFront for `account.`, `api.`, `wallet.`, `cdn.`, `addresses.`; WAFs; `*.<zone>` certificates; Route 53 records |
 | Wallet | S3 bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda ([hosting](../docs/web-wallet-hosting.md)) |

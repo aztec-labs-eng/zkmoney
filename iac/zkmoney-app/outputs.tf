@@ -42,11 +42,6 @@ output "bastion_instance_id" {
   value       = module.app_tier.bastion_instance_id
 }
 
-output "oidc_jwk_cron_log_group" {
-  description = "CloudWatch log group for the JWK cron worker."
-  value       = module.app_tier.oidc_jwk_cron_log_group
-}
-
 output "backend_waf_web_acl_arn" {
   description = "Shared backend CloudFront WAF ACL attached to account-service and zkmoney-api."
   value       = module.app_tier.backend_waf_web_acl_arn

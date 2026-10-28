@@ -21,7 +21,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | --- | --- |
 | `common/*` | Every service |
 | `deploy/*` | The contracts deploy only |
-| `account-service/*`, `zkmoney-api/*`, `oidc-jwk-cron/*` | That service's task role only |
+| `account-service/*`, `zkmoney-api/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
 | `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
 
@@ -48,7 +48,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | `default` | Optional per-tier prompt default |
 | `desc` | What it is for |
 
-A mirror gives a service its own copy of a shared value, so its IAM grant can stay on its own path. For example `oidc-jwk-cron/ADMIN_SECRET_KEY` mirrors `deploy/ADMIN_SECRET_KEY`. Seeding and validation fail if a mirror differs from its source.
+A mirror gives a service its own copy of a shared value, so its IAM grant can stay on its own path. For example `account-service/AZTEC_NODE_API_KEY` mirrors `deploy/AZTEC_NODE_API_KEY`. Seeding and validation fail if a mirror differs from its source.
 
 ## Seed a tier
 

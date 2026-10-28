@@ -24,7 +24,6 @@ aws sts get-caller-identity --query Account --output text   # must match the tie
 | Name pattern   | Example (staging)                                                                      |
 | -------------- | -------------------------------------------------------------------------------------- |
 | ECS service    | `obsidion-staging-account-service`, `obsidion-staging-zkmoney-api`                     |
-| Scheduled task | `obsidion-staging-oidc-jwk-cron`                                                       |
 | Log group      | `/ecs/obsidion-staging-<service>`, `/aws/lambda/obsidion-staging-web-wallet-svc-proxy` |
 | RDS instance   | `obsidion-staging-db`                                                                  |
 | SSM secrets    | `/obsidion/staging/<service>/<KEY>`                                                    |
@@ -54,7 +53,7 @@ aws ecs describe-services --region $AWS_REGION --cluster $CLUSTER \
 - `/health` returns 200 only after the service loaded its profile and secrets. zkmoney-api's check
   also queries Postgres.
 - Open the CloudWatch dashboard `obsidion-<env>-operations` for requests, latency, database load,
-  WAF blocks and the JWK schedule.
+  WAF blocks.
 - List firing alarms:
   `aws cloudwatch describe-alarms --region $AWS_REGION --state-value ALARM --alarm-name-prefix obsidion-$ENV --query 'MetricAlarms[].AlarmName'`.
   Edge alarms are in `us-east-1`.
@@ -64,7 +63,6 @@ aws ecs describe-services --region $AWS_REGION --cluster $CLUSTER \
 ```sh
 aws logs tail /ecs/obsidion-$ENV-account-service --region $AWS_REGION --follow
 aws logs tail /ecs/obsidion-$ENV-zkmoney-api --region $AWS_REGION --since 1h --filter-pattern '"error"'
-aws logs tail /ecs/obsidion-$ENV-oidc-jwk-cron --region $AWS_REGION --since 3h
 aws logs tail /aws/lambda/obsidion-$ENV-web-wallet-svc-proxy --region $AWS_REGION --since 30m
 ```
 
@@ -120,8 +118,7 @@ aws ecs update-service --region $AWS_REGION --cluster $CLUSTER \
 aws ecs wait services-stable --region $AWS_REGION --cluster $CLUSTER --services obsidion-$ENV-$SERVICE
 ```
 
-The JWK cron needs no re-roll: every hourly run is a new task. The svc proxy Lambda caches its SSM
-bundle for 5 minutes.
+The svc proxy Lambda caches its SSM bundle for 5 minutes.
 
 ## Roll back a service
 

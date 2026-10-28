@@ -1,7 +1,10 @@
 # Keep the docker build context small.
-# **/dist is excluded so the image compiles from source and a developer's host build cannot
-# overlay the in-image one. packages/contracts/src/artifacts is NOT a dist dir and still arrives.
+# Compile from source without host outputs or wallet contract artifacts.
 **/dist
+**/dest
+**/out
+**/target
+packages/contracts/src/artifacts
 **/node_modules
 **/.tsbuildinfo
 **/.next
@@ -36,7 +39,10 @@ packages/example-app
 !packages/backend/account-service/data/**
 
 # Git + editor
-.git
+**/.git
+**/.terraform
+.context
+.deploy-state
 .github
 .vscode
 .idea
