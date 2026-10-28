@@ -8,7 +8,7 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REPORT_ENV_KEYS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import { ReportEnvSchema } from "../src/routes/errorReports.js"
 
 const FAMILIES = {

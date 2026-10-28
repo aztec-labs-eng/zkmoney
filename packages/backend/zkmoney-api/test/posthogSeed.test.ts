@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
