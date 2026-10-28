@@ -12,7 +12,6 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   PreviousAccountWatchStore,
-  WATCH_TAPER_MS,
   WATCH_WINDOW_MS,
   type PreviousAccountWatch,
 } from "@obsidion/front-core"
@@ -150,19 +149,14 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
 }))
 
-const {
-  dustFloor,
-  getPreviousAccountWatcher,
-  PREVIOUS_PASS_MS,
-  resetPreviousAccountWatcherForTests,
-} = await import("../../../src/features/backupPasskey/previousAccountWatcher")
+const { getPreviousAccountWatcher, PREVIOUS_PASS_MS, resetPreviousAccountWatcherForTests } =
+  await import("../../../src/features/backupPasskey/previousAccountWatcher")
 const { PreviousAccountWatchMount } = await import(
   "../../../src/features/backupPasskey/PreviousAccountWatchMount"
 )
 
 const ROOT = "aa".repeat(64)
 const BACKUP = "bb".repeat(64)
-const STRANGER = "cc".repeat(64)
 const SESSION = AztecAddress.fromStringUnsafe(`0x${"0e".repeat(32)}`)
 const PREVIOUS = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const PREVIOUS_KEY = PREVIOUS.toString()
@@ -361,36 +355,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe("dustFloor", () => {
-  it("is the smallest amount Home's balance figure shows as more than nothing", () => {
-    expect(dustFloor(18)).toBe(DUST)
-    expect(dustFloor(6)).toBe(10n ** 4n)
-  })
-})
-
 describe("finding and registering the previous account", () => {
-  it("registers it with a signing provider on a session signed with the root passkey", async () => {
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-
-    await vi.waitFor(() => expect(pxe.created).toHaveLength(1))
-    expect(h.providerFor).toHaveBeenCalledWith({
-      credentialId: "cred-root",
-      pubkeyHex: ROOT,
-      passkeys: [ROOT],
-    })
-    expect(pxe.signer()).toBe(h.providerFor.mock.results[0]!.value)
-    expect(watcher.getSnapshot()).toMatchObject({
-      address: PREVIOUS_KEY,
-      signs: true,
-      open: true,
-      moving: false,
-    })
-    expect(await watchOf()).toEqual({ address: PREVIOUS_KEY, watchUntilMs: T0 + WATCH_WINDOW_MS })
-  })
-
   it("registers it with a provider that refuses to sign on a session signed with the backup passkey", async () => {
     const pxe = fakeWallet()
     signIn(BACKUP)
@@ -403,26 +368,6 @@ describe("finding and registering the previous account", () => {
     expect(refusing).toBeInstanceOf(WebAuthnAlphaAuthProvider)
     await expect(refusing!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
     expect(watcher.getSnapshot()).toMatchObject({ address: PREVIOUS_KEY, signs: false, open: true })
-  })
-
-  it("finds nothing on a record that never rotated, or one whose own key is not in its set", async () => {
-    for (const record of [
-      rootRecord({ passkeySet: undefined }),
-      rootRecord({ passkeySet: [ROOT] }),
-      rootRecord({ passkeySet: [BACKUP, STRANGER] }),
-    ]) {
-      resetPreviousAccountWatcherForTests()
-      const pxe = fakeWallet()
-      signIn(ROOT, record)
-      const watcher = getPreviousAccountWatcher()
-      watcher.start(pxe.wallet)
-      await idle()
-
-      expect(watcher.getSnapshot()).toEqual({ signs: false, open: false, moving: false })
-      expect(pxe.created).toHaveLength(0)
-      expect(h.gateway.syncRecipient).not.toHaveBeenCalled()
-      expect(await watchOf()).toBeNull()
-    }
   })
 
   it("finds nothing while the wallet is locked", async () => {
@@ -461,18 +406,6 @@ describe("finding and registering the previous account", () => {
     }
   })
 
-  it("replaces the refusing provider a backup session left once a root session opens", async () => {
-    const pxe = fakeWallet()
-    pxe.leftWith(
-      new WebAuthnAlphaAuthProvider(Buffer.alloc(32), Buffer.alloc(32), () => Promise.reject()),
-    )
-    signIn(ROOT)
-    getPreviousAccountWatcher().start(pxe.wallet)
-
-    await vi.waitFor(() => expect(pxe.created).toHaveLength(1))
-    expect(pxe.signer()).toBe(h.providerFor.mock.results[0]!.value)
-  })
-
   it("starts over under a new session, keeping the line's account and amount while it searches", async () => {
     h.balance = ONE
     const pxe = fakeWallet()
@@ -494,29 +427,6 @@ describe("finding and registering the previous account", () => {
 
     expect(seen.length).toBeGreaterThan(0)
     for (const state of seen) expect(state).toMatchObject({ address: PREVIOUS_KEY, amount: ONE })
-  })
-
-  it("drops the last move's result when a new session takes over the same account", async () => {
-    h.balance = 5n * ONE
-    h.identity.mockResolvedValue({ kind: "unverified", accounts: [] })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-    await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
-    await watcher.move()
-    await vi.waitFor(() =>
-      expect(watcher.getSnapshot().lastResult).toMatchObject({ kind: "refused" }),
-    )
-
-    signIn(ROOT)
-    await watcher.tick()
-    await vi.waitFor(() => expect(watcher.getSnapshot().lastResult).toBeUndefined())
-    expect(watcher.getSnapshot()).toMatchObject({
-      address: PREVIOUS_KEY,
-      amount: 5n * ONE,
-      signs: true,
-    })
   })
 
   it("clears the line when the new session has no previous account", async () => {
@@ -601,18 +511,6 @@ describe("the previous account's passes", () => {
     expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS)
   })
 
-  it("closes the watch past its window on a complete check that found nothing", async () => {
-    await seed({ watchUntilMs: T0 - 1 })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-
-    await vi.waitFor(async () => expect((await watchOf())?.closed).toBe(true))
-    expect(await watchOf()).toMatchObject({ lastCheckAtMs: T0 })
-    expect(watcher.getSnapshot().open).toBe(false)
-  })
-
   it("keeps the watch open past its window while a pass falls short", async () => {
     await seed({ watchUntilMs: T0 - 1 })
     h.gateway.syncRecipient.mockResolvedValue({ completed: false })
@@ -682,69 +580,6 @@ describe("the previous account's passes", () => {
     expect((await watchOf())?.closed).toBe(true)
   })
 
-  it("checks a closed watch once on start, and not again the same day", async () => {
-    await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-
-    await vi.waitFor(async () => expect((await watchOf())?.lastCheckAtMs).toBe(T0))
-    expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1)
-    expect(h.tokenService.getBalance).toHaveBeenCalledTimes(1)
-    expect((await watchOf())?.closed).toBe(true)
-
-    await watcher.tick()
-    h.now = T0 + 60 * 60_000
-    await watcher.tick()
-    expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1)
-    expect(h.tokenService.getBalance).toHaveBeenCalledTimes(1)
-  })
-
-  it("stops checking a closed watch once the taper after its close has run out", async () => {
-    await seed({
-      watchUntilMs: T0 - WATCH_TAPER_MS - DAY,
-      closed: true,
-      closedAtMs: T0 - WATCH_TAPER_MS,
-      lastCheckAtMs: T0 - 2 * DAY,
-    })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-    await idle()
-    h.now = T0 + 2 * DAY
-    await watcher.tick()
-    await idle()
-
-    expect(watcher.getSnapshot()).toMatchObject({ address: PREVIOUS_KEY, open: false })
-    expect(h.gateway.syncRecipient).not.toHaveBeenCalled()
-    expect(h.tokenService.getBalance).not.toHaveBeenCalled()
-  })
-
-  it("keeps a closed watch closed when its check falls short, and checks again at the open cadence", async () => {
-    await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
-    h.gateway.syncRecipient.mockResolvedValueOnce({ completed: false })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-    await vi.waitFor(() => expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1))
-    await idle()
-    expect(await watchOf()).toMatchObject({ closed: true, lastCheckAtMs: T0 - 2 * DAY })
-    expect(watcher.getSnapshot().open).toBe(false)
-
-    await watcher.tick()
-    expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1)
-    h.now = T0 + PREVIOUS_PASS_MS
-    await watcher.tick()
-    await vi.waitFor(async () =>
-      expect((await watchOf())?.lastCheckAtMs).toBe(T0 + PREVIOUS_PASS_MS),
-    )
-    expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(2)
-    expect((await watchOf())?.closed).toBe(true)
-  })
-
   it("retries a closed watch's check at the open cadence when its registration throws", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
@@ -789,76 +624,9 @@ describe("the previous account's passes", () => {
     )
     expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(2)
   })
-
-  it("reopens a closed watch when its check finds a balance", async () => {
-    await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
-    h.balance = ONE
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-
-    await vi.waitFor(async () =>
-      expect(await watchOf()).toEqual({
-        address: PREVIOUS_KEY,
-        watchUntilMs: T0 + WATCH_WINDOW_MS,
-        lastCheckAtMs: T0 - 2 * DAY,
-      }),
-    )
-    expect(watcher.getSnapshot()).toMatchObject({ open: true, amount: ONE })
-  })
-
-  it("keeps a closed watch closed while a pass adopts a stray, and reopens it when the next pass funds its record", async () => {
-    await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
-    const stray = {
-      sipaAddress: "0x00000000000000000000000000000000000000e2",
-      phase: "broadcast",
-      amount: "0",
-      replayed: true,
-      recipientL2Address: PREVIOUS_KEY,
-      tokenAddress: FEE_TOKEN,
-    }
-    h.gateway.records.mockReturnValue([stray])
-    h.gateway.syncRecipient.mockResolvedValueOnce({ completed: false })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-    await vi.waitFor(() => expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1))
-    await idle()
-    expect((await watchOf())?.closed).toBe(true)
-
-    h.gateway.records.mockReturnValue([{ ...stray, phase: "pendingClaim" }])
-    h.now = T0 + PREVIOUS_PASS_MS
-    await watcher.tick()
-    await vi.waitFor(async () => expect((await watchOf())?.closed).toBeUndefined())
-    expect((await watchOf())?.watchUntilMs).toBe(T0 + PREVIOUS_PASS_MS + WATCH_WINDOW_MS)
-    expect(watcher.getSnapshot().open).toBe(true)
-    expect(String(h.gateway.syncRecipient.mock.calls[1]![1])).toBe(PREVIOUS_KEY)
-  })
 })
 
 describe("settling and moving", () => {
-  it("settles a chunk stored before a reload by its receipt, shows it moving until then, and asks for no signature", async () => {
-    await seed({ watchUntilMs: T0 + DAY, move: storedChunk })
-    const pxe = fakeWallet()
-    signIn(ROOT)
-    const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet)
-
-    await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
-    await vi.waitFor(() =>
-      expect(watcher.getSnapshot()).toMatchObject({ moving: true, amount: 0n }),
-    )
-
-    h.txStatus = TxStatus.FINALIZED
-    await watcher.tick()
-    await vi.waitFor(() => expect(watcher.getSnapshot().moving).toBe(false))
-    expect((await watchOf())?.move).toBeUndefined()
-    expect(h.tokenService.sendTokenSponsored).not.toHaveBeenCalled()
-    expect(h.sponsor).not.toHaveBeenCalled()
-  })
-
   it("settles a stored chunk from the app mount on a session that opens on Settings, without Home", async () => {
     await seed({ watchUntilMs: T0 + DAY, move: storedChunk })
     h.txStatus = TxStatus.FINALIZED

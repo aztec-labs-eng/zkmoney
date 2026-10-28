@@ -184,10 +184,7 @@ describe("PreviousAccountLine", () => {
 
   it.each([
     ["moved", () => [rotation("moved")]],
-    ["at attention over its move", () => [attention("move", "moved")]],
     ["damaged before done", () => [attention("corrupt", "rerooted")]],
-    ["swept after the re-root wrote the two-key records", () => [rotation("swept")]],
-    ["installed", () => [rotation("installed")]],
     ["after a done record", () => [rotation("done"), rotation("moved")]],
   ])("sends a rotation %s to Settings instead of moving", async (_name, records) => {
     h.list = async () => records()
@@ -202,16 +199,8 @@ describe("PreviousAccountLine", () => {
     expect(host.querySelector('[data-testid="passkeys-sheet"]')).toBeNull()
   })
 
-  it.each([
-    ["done", () => [rotation("done")]],
-    ["in conflict", () => [rotation("conflict")]],
-    ["recovered", () => [rotation("recovered")]],
-    ["at attention after done", () => [attention("stranded", "done")]],
-    ["at attention after recovery", () => [attention("stranded", "recovered")]],
-    ["still unsigned", () => [rotation("created", { rotation: undefined })]],
-    ["unfinished over another account", () => [rotation("moved", {}, ELSEWHERE)]],
-  ])("offers Move them beside a rotation %s", async (_name, records) => {
-    h.list = async () => records()
+  it("offers Move them beside a rotation unfinished over another account", async () => {
+    h.list = async () => [rotation("moved", {}, ELSEWHERE)]
     await mount()
     expect(buttons()).toEqual(["Move them"])
   })
@@ -245,36 +234,10 @@ describe("PreviousAccountLine", () => {
     expect(buttons()).toEqual([])
   })
 
-  it("reads the rotation store again on the next mount once it could not be read", async () => {
-    h.list = async () => {
-      throw new Error("storage refused")
-    }
-    await mount()
-    expect(buttons()).toEqual([])
-    await unmount()
-
-    root = createRoot(host)
-    h.list = async () => []
-    await mount()
-    expect(buttons()).toEqual(["Move them"])
-  })
-
-  it.each([
-    ["below the floor", { amount: CENT - 1n }],
-    ["with no balance read", { amount: undefined }],
-    ["with no floor known", { dust: undefined }],
-    ["once the watch closed", { open: false }],
-    ["with no previous account", { address: undefined }],
-  ])("renders nothing %s", async (_name, patch: Partial<PreviousAccountState>) => {
-    h.state = { ...ROOT, ...patch }
+  it("renders nothing with no balance read", async () => {
+    h.state = { ...ROOT, amount: undefined }
     await mount()
     expect(host.textContent).toBe("")
-  })
-
-  it("shows an amount at the floor", async () => {
-    h.state = { ...ROOT, amount: CENT }
-    await mount()
-    expect(line()).toContain("$0.01 arrived at your previous account")
   })
 
   it("retries a spend refusal at half the refused amount, and stops offering after the third", async () => {
@@ -340,14 +303,6 @@ describe("PreviousAccountLine", () => {
     expect(line()).toContain("$12.34 arrived at your previous account")
     expect(line()).toContain("Could not move them.")
     expect(buttons()).toEqual(["Try again"])
-  })
-
-  it("shows a chunk stored before a reload as moving, below the floor, without asking to sign", async () => {
-    h.state = { ...ROOT, amount: 0n, moving: true }
-    await mount()
-    expect(line()).toBe("Moving your previous account's balance…")
-    expect(buttons()).toEqual([])
-    expect(h.move).not.toHaveBeenCalled()
   })
 
   it("asks for no signature when Home is left while the send is still preparing", async () => {

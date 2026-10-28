@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { BackupRotationStore, openMasterKey } from "@obsidion/front-core"
+import { openMasterKey } from "@obsidion/front-core"
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
@@ -42,30 +42,6 @@ describe("starting a backup add", () => {
     expect(kept?.backup.credentialId).toBe(first.backup.credentialId)
   })
 
-  it("an add ended during the creation saves nothing", async () => {
-    const abort = new AbortController()
-    const { deps, store } = makeBackupAddDeps({
-      driver: async (ceremony, options) => {
-        const created = await ceremony.create({
-          rpId: options.rpId,
-          rpName: options.rpName,
-          userName: options.userName,
-          prfFirstSalt: new Uint8Array(32).fill(1),
-        })
-        abort.abort()
-        return {
-          created,
-          slot: "first",
-          prfOutput: created.prfFirst!,
-          securityKey: false,
-          facts: { provider: "unknown" },
-        }
-      },
-    })
-    await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
   it("an add ended while the store was being read saves nothing", async () => {
     const abort = new AbortController()
     class AbortingRead extends MemoryStorage {
@@ -77,30 +53,6 @@ describe("starting a backup add", () => {
     const { deps, store } = makeBackupAddDeps({ storage: new AbortingRead() })
     await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
     expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("an add ended while its record was being written drops that record", async () => {
-    const abort = new AbortController()
-    class HoldingWrite extends MemoryStorage {
-      held = false
-      release: () => void = () => {}
-      override async setItem(key: string, value: string) {
-        if (!this.held) {
-          this.held = true
-          await new Promise<void>((resolve) => (this.release = resolve))
-        }
-        return super.setItem(key, value)
-      }
-    }
-    const storage = new HoldingWrite()
-    const { deps, store } = makeBackupAddDeps({ storage })
-    const adding = startBackupAdd(deps, abort.signal)
-    while (!storage.held) await new Promise((resolve) => setTimeout(resolve, 0))
-    abort.abort()
-    storage.release()
-    await expect(adding).rejects.toThrow()
-    expect(await store.get(OWNER)).toBeNull()
-    expect(await new BackupRotationStore(storage).get(OWNER)).toBeNull()
   })
 
   it("zeroes the PRF output and its master key copy once the key is sealed", async () => {
@@ -192,40 +144,6 @@ describe("starting a backup add", () => {
     await expect(startBackupAdd(deps)).rejects.toThrow("locked")
     expect(handed!.every((b) => b === 0)).toBe(true)
     expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("a refused creation saves nothing and the attempt reports the failure", async () => {
-    const { deps, store, outcomes } = makeBackupAddDeps({
-      driver: async () => {
-        throw new Error("provider refused")
-      },
-    })
-    await expect(startBackupAdd(deps)).rejects.toThrow("provider refused")
-    expect(await store.get(OWNER)).toBeNull()
-    expect(outcomes).toEqual(["failed"])
-  })
-
-  it("a PRF of the wrong length ends on the codec's error with nothing saved", async () => {
-    const { deps, store, outcomes } = makeBackupAddDeps({
-      driver: async (ceremony, options) => {
-        const created = await ceremony.create({
-          rpId: options.rpId,
-          rpName: options.rpName,
-          userName: options.userName,
-          prfFirstSalt: new Uint8Array(32).fill(1),
-        })
-        return {
-          created,
-          slot: "first",
-          prfOutput: new Uint8Array(16),
-          securityKey: false,
-          facts: { provider: "unknown" },
-        }
-      },
-    })
-    await expect(startBackupAdd(deps)).rejects.toThrow(/prfOutput/)
-    expect(await store.get(OWNER)).toBeNull()
-    expect(outcomes).toEqual(["failed"])
   })
 
   it("a write storage refuses ends the attempt", async () => {

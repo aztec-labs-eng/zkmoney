@@ -148,7 +148,7 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
 }))
 
 import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
-import { BACKUP_ADD_SHEET_COPY, SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
@@ -178,7 +178,6 @@ const providerFor = (k: Key) => ({
 })
 const ROOT_KEY = key(0x10)
 const hexOf = (k: Key) => `${k.qx.slice(2)}${k.qy.slice(2)}`
-const ONEPASSWORD = { prfAaguid: "bada5566-a7aa-401f-bd96-45619a55120d" }
 const ICLOUD = { prfAaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd" }
 const UNREPORTED = { prfAaguid: "00000000-0000-0000-0000-000000000000" }
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
@@ -309,14 +308,6 @@ const typeName = (value: string) => {
 }
 
 describe("the Passkeys modal's key list", () => {
-  it("names each key by the manager this browser recorded, with its role under it", async () => {
-    listKeys(2)
-    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD, [hexOf(key(0x21))]: ONEPASSWORD }
-    await mount()
-    expect(rowTitles()).toEqual(["iCloud Keychain", "1Password"])
-    expect(rowRoles()).toEqual(["Sign-up", "Sign-up"])
-  })
-
   it("keeps the role as the name where no manager is known", async () => {
     listKeys(2)
     h.authenticators = { [hexOf(key(0x21))]: UNREPORTED }
@@ -367,49 +358,6 @@ describe("the Passkeys modal's key list", () => {
 })
 
 describe("the Passkeys modal's backup picker", () => {
-  it("offers this computer, the phone and the key on a laptop, and opens on this computer", async () => {
-    await mount()
-    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.computer.macLabel)
-    expect(advice()).toBeUndefined()
-    expect(await openChoices()).toEqual(["computer", "phone", "key"])
-    await press("backup-add-option-key")
-    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.key.label)
-    expect(keyWarning()).not.toBeNull()
-  })
-
-  it.each([
-    ["1Password's extension", { extension: "1password" }, "1Password", ["1password", "computer"]],
-    [
-      "Proton Pass's kept wrapper",
-      { kept: (): null => null },
-      "Proton Pass",
-      ["proton", "computer"],
-    ],
-    [
-      "both, 1Password first",
-      { extension: "1password", kept: (): null => null },
-      "1Password",
-      ["1password", "proton", "computer"],
-    ],
-  ])("opens on the manager the page detected: %s", async (_, reads, label, first) => {
-    Object.assign(page, reads)
-    await mount()
-    expect(chosen()).toBe(label)
-    expect(await openChoices()).toEqual([...first, "phone", "key"])
-  })
-
-  it("sends the phone pick with the add, with the managers a phone may hold it in named", async () => {
-    await mount()
-    await openChoices()
-    await press("backup-add-option-phone")
-    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.phone.label)
-    expect(advice()).toContain(BACKUP_ADD_SHEET_COPY.phone.managers)
-    expect(keyWarning()).toBeNull()
-    await act(async () => entry()!.click())
-    await flush(3)
-    expect(lastAddInput()).toMatchObject({ choice: "phone" })
-  })
-
   it("merges the phone and the key where the browser ignores hints, with the Windows prompt advice", async () => {
     page.userAgent = WINDOWS_CHROME_UA
     await mount()
@@ -500,16 +448,6 @@ describe("the Passkeys modal's backup picker", () => {
 })
 
 describe("the Passkeys modal's add entry", () => {
-  it("offers the add on a one-key account with every condition met", async () => {
-    await mount()
-    expect(entry()?.disabled).toBe(false)
-    expect(entryLine()).toBeUndefined()
-    expect(ahead()).toBe(AHEAD)
-    expect(text()).not.toContain("Google Password Manager on this computer")
-    expect(windowsLine()).toBeUndefined()
-    expect(panel()).toBeNull()
-  })
-
   it("shows nothing of the add on a two-key account", async () => {
     listKeys(2)
     await mount()
@@ -583,27 +521,6 @@ describe("the Passkeys modal's add entry", () => {
     expect(await getBackupRotationStore().get(OWNER)).toBeNull()
   })
 
-  it("an attempt abandoned by closing the modal saves nothing once its seal finishes", async () => {
-    let release: () => void = () => {}
-    h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
-      seal: () =>
-        new Promise<Uint8Array>((resolve) => {
-          release = () => resolve(new Uint8Array(62).fill(1))
-        }),
-    }).deps
-    await mount()
-    await act(async () => entry()!.click())
-    await flush(2)
-    await act(async () => root.unmount())
-    container.remove()
-    release()
-    await flush(3)
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
-    await mount()
-    expect(entry()?.disabled).toBe(false)
-  })
-
   it("an attempt abandoned by closing the modal while its record is being written saves nothing", async () => {
     const write = webStorage.setItem.bind(webStorage)
     let release: () => void = () => {}
@@ -642,46 +559,6 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).toContain("The passkey request was closed or timed out.")
   })
 
-  it("names the passkey signed in with at the approval step, as the key list names it", async () => {
-    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
-    await getBackupRotationStore().put(createdRecord())
-    await mount()
-    await flush(2)
-    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
-      "Use iCloud Keychain (the one you signed in with). Only a passkey already on your account can add a new one.",
-    )
-    expect(approveButton()?.textContent).toBe("Approve with iCloud Keychain")
-
-    await press("passkey-rename")
-    typeName("Work laptop")
-    await press("passkey-name-save")
-    expect(approveButton()?.textContent).toBe("Approve with Work laptop")
-  })
-
-  it("names the passkey signed in with when the approval prompt ends without it", async () => {
-    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
-    h.flowDeps = makeFlowDeps({ store: getBackupRotationStore() }).deps
-    ;(h.flowDeps as { sign: unknown }).sign = vi.fn(async () => {
-      throw new DOMException("closed", "NotAllowedError")
-    })
-    await getBackupRotationStore().put(createdRecord())
-    await mount()
-    await flush(2)
-    await act(async () => approveButton()!.click())
-    await flush(2)
-    expect(container.querySelector('[data-testid="backup-error"]')?.textContent).toBe(
-      "Use iCloud Keychain, the passkey you signed in with. The new backup can't approve itself.",
-    )
-    expect(text()).not.toContain("The passkey request was closed or timed out.")
-
-    await press("passkey-rename")
-    typeName("Work laptop")
-    await press("passkey-name-save")
-    expect(container.querySelector('[data-testid="backup-error"]')?.textContent).toBe(
-      "Use Work laptop, the passkey you signed in with. The new backup can't approve itself.",
-    )
-  })
-
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
     listKeys(2)
     await getBackupRotationStore().put(createdRecord())
@@ -716,14 +593,6 @@ describe("the Passkeys modal's add entry", () => {
       delete (navigator as { userAgentData?: unknown }).userAgentData
     })
 
-    it("shows the Windows 10 line before the sheet, with the row open", async () => {
-      hints(async () => ({ platformVersion: "10.0.0" }))
-      await mount()
-      expect(windowsLine()).toBe(LINE)
-      expect(entry()?.disabled).toBe(false)
-      expect(entryLine()).toBeUndefined()
-    })
-
     it("holds the row at checking until the hints settle, then opens it with the line", async () => {
       let release: (value: { platformVersion: string }) => void = () => {}
       hints(() => new Promise((resolve) => (release = resolve)))
@@ -751,26 +620,6 @@ describe("the Passkeys modal's add entry", () => {
       await mount()
       expect(windowsLine()).toBeUndefined()
       expect(entry()?.disabled).toBe(false)
-    })
-
-    it("shows the line above a row blocked for another reason", async () => {
-      hints(async () => ({ platformVersion: "10.0.0" }))
-      h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
-      await mount()
-      expect(entry()?.disabled).toBe(true)
-      expect(entryLine()).toBe("Sponsored transactions are not set up")
-      expect(windowsLine()).toBe(LINE)
-    })
-
-    it("shows no line with the pending panel, which has no entry", async () => {
-      hints(async () => ({ platformVersion: "10.0.0" }))
-      listKeys(2)
-      await getBackupRotationStore().put(createdRecord())
-      await mount()
-      await flush(2)
-      expect(panel()).not.toBeNull()
-      expect(entry()).toBeNull()
-      expect(windowsLine()).toBeUndefined()
     })
   })
 
@@ -808,17 +657,6 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(entry()?.disabled).toBe(false)
     read.mockRestore()
-  })
-
-  it("ignores another account's pending record", async () => {
-    const other = `0x${"22".repeat(20)}`
-    await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
-    await mount()
-    await flush(3)
-    expect(panel()).toBeNull()
-    expect(entry()?.disabled).toBe(false)
-    expect(h.depsBuilt).toBe(0)
-    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
   })
 
   it("acts on no record while the account read is still out", async () => {

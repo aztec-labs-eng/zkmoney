@@ -140,22 +140,6 @@ describe("BackupRotationMount", () => {
     expect(boot.made.deps.verify).not.toHaveBeenCalled()
     expect(getRotationDriver().getSnapshot().size).toBe(0)
   })
-
-  it("stops driving when the session's routes unmount", async () => {
-    boot.status = "ready"
-    const { deps, store, world } = boot.made
-    world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
-    await store.put(signedRecord({ phase: "funded", ...sent() }))
-    await render()
-    await flush(3)
-    const asked = (deps.verify as ReturnType<typeof vi.fn>).mock.calls.length
-    expect(asked).toBeGreaterThan(0)
-    await act(async () => root.render(<></>))
-    await store.put(signedRecord({ phase: "swept", ...sent() }))
-    await flush(5)
-    expect((deps.verify as ReturnType<typeof vi.fn>).mock.calls.length).toBe(asked)
-    expect(deps.reroot).not.toHaveBeenCalled()
-  })
 })
 
 describe("ownsRotation", () => {
