@@ -23,6 +23,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   BalanceStorage,
   bestEffort,
+  bootPriority,
   checkSpentViaPaylinkService,
   dataKey,
   useAccountContext,
@@ -108,7 +109,6 @@ import { notifyIfArmed } from "../cutover/notify"
 import { queueProgress, upgradeProgress, upgradeSteps } from "../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { useBackGuard } from "./backGuard"
-import { RECORD_CHECK_WAIT_MS, upgradeFirst } from "./upgradeFirst"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -161,6 +161,8 @@ import {
 } from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
+/** How long boot waits for the record check before it shows Home. */
+export const RECORD_CHECK_WAIT_MS = 3_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
 const LOCK_RETRY_MS = 12_000
 
@@ -304,7 +306,7 @@ export function MigrationDetectionMount() {
   }, [obsidionAccount])
   // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
   // runs: from this browser's last answer, else whether the account's L1 record still waits for the
-  // upgrade, read within the v6 sync's wait for it.
+  // upgrade, read within `RECORD_CHECK_WAIT_MS`.
   const account = obsidionAccount?.getAddress().toString()
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
   useEffect(() => {
@@ -315,20 +317,15 @@ export function MigrationDetectionMount() {
       if (live) setBootChoice((now) => (now?.account === account ? now : { account, choose }))
     }
     const answered = upgradeMovedFunds(account)
-    if (answered !== undefined) {
-      upgradeFirst.recordChecked(answered)
-      decide(answered)
-    }
+    if (answered !== undefined) decide(answered)
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
     webAccountRecordStale(obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
-        upgradeFirst.recordChecked(stale)
         decide(stale)
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
-        upgradeFirst.recordChecked(false)
         decide(false)
       })
     return () => {
@@ -344,6 +341,10 @@ export function MigrationDetectionMount() {
       : upgradeMovedFunds(account)
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
+  // Old versions not read yet hold the boot sync open.
+  useEffect(() => {
+    if (!oldHoldings.pending) bootPriority.oldVersionsRead()
+  }, [oldHoldings.pending])
   const savings = useSavingsPosition()
 
   // A source moves into the pinned deployment, or into the product of its asset.
@@ -420,7 +421,7 @@ export function MigrationDetectionMount() {
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
     void (async () => {
-      await upgradeFirst.probeMayStart()
+      await bootPriority.whenReady("migrationProbe")
       if (cancelled) return
       logStep("probe start")
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
@@ -448,12 +449,7 @@ export function MigrationDetectionMount() {
           retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
         } else setCheckFailed(true)
       })
-      .finally(() => {
-        // Only the live effect releases the v6 sync: a cancelled one may not have probed.
-        if (cancelled) return
-        upgradeFirst.probeAnswered()
-        setRefreshing(false)
-      })
+      .finally(() => !cancelled && setRefreshing(false))
     return () => {
       cancelled = true
       clearTimeout(retry)
@@ -685,7 +681,8 @@ export function MigrationDetectionMount() {
           Number(destinationOf(b) === current) - Number(destinationOf(a) === current) ||
           Number(b.portal === resumeSource?.portal) - Number(a.portal === resumeSource?.portal),
       )
-      for (const tuple of quoteOrder) {
+      for (const [read, tuple] of quoteOrder.entries()) {
+        if (!cancelled) bootPriority.oldVersionProgress(read, quoteOrder.length)
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
