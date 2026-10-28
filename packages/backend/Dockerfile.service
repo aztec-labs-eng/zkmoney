@@ -37,9 +37,7 @@ ARG NODE_IMAGE=node:22.23.4-trixie-slim
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
 #
-# Pairs with the repo-root .dockerignore (the context root's is the one that
-# applies) which keeps node_modules and other noise out of the context tarball
-# that arrives at the daemon.
+# Dockerfile.service.dockerignore filters the repo-root build context.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
@@ -139,18 +137,16 @@ COPY --from=deps /repo/vendor ./vendor
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/oxide-build adapter.
-COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages and Foundry sources.
 # The Oxide build adapter runs build-oxide-tee.mjs, which
-# compiles the l1-contracts sources + emits TS ABIs. The .dockerignore
-# allows the relevant vendor/ subtree while excluding nested .git,
-# node_modules, out, dest noise — the per-package node_modules from deps
+# compiles the l1-contracts sources + emits TS ABIs. Dockerfile.service.dockerignore
+# drops vendor/'s node_modules, so the per-package node_modules from the deps
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
 # Dependency sources precede service sources so service edits reuse the compiled closure.
 COPY packages/core packages/core
+COPY packages/oxide-build packages/oxide-build
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web

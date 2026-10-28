@@ -11,7 +11,7 @@
  * Targets the codegen template shipped with aztec-packages from the deploy-API
  * refactor onwards (DeployMethod.create + DeployInstantiationOptions + args-as-array).
  *
- * Usage: node transform-artifact.js <input-file> [output-file]
+ * Usage: node transform-artifact.cjs <input-file> [output-file]
  * If output-file is not provided, the input file will be overwritten.
  */
 
@@ -155,7 +155,7 @@ function main() {
   const args = process.argv.slice(2);
 
   if (args.length < 1) {
-    console.error('Usage: node transform-artifact.js <input-file> [output-file]');
+    console.error('Usage: node transform-artifact.cjs <input-file> [output-file]');
     process.exit(1);
   }
 
@@ -185,7 +185,7 @@ function main() {
     if (className && transformed.includes(`${className}ContractArtifact`)) {
       console.error(
         `Error transforming ${path.basename(inputFile)}: residual reference to ${className}ContractArtifact remains. ` +
-          `Codegen template likely changed; transform-artifact.js needs updating.`
+          `Codegen template likely changed; transform-artifact.cjs needs updating.`
       );
       process.exit(1);
     }

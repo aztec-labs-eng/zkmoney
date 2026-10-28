@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { after, before, beforeEach, test } from "node:test"
 
-const script = fileURLToPath(new URL("./seed-bb-crs.sh", import.meta.url))
+const script = fileURLToPath(new URL("../../scripts/dev-env/seed-bb-crs.sh", import.meta.url))
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex")
 
 const files = {
@@ -21,7 +21,7 @@ const manifest = [
   ["bn254_g2.dat", "g2.dat", 128],
   ["grumpkin_g1_v2.flat.dat", "grumpkin_g1_v2.dat", 128],
 ]
-const sandboxEnvDir = fileURLToPath(new URL("../../packages/tooling/sandbox-env/", import.meta.url))
+const sandboxEnvDir = fileURLToPath(new URL("../../", import.meta.url))
 const bbCrsDecisions = (crsDir) =>
   new Promise((resolve) => {
     const child = spawn(

@@ -32,7 +32,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+REPO_ROOT="$(cd "$HERE/../../../../.." && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
@@ -201,7 +201,7 @@ elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
   exit 1
 else
   say "starting aztec local network (30-60s)"
-  source "$REPO_ROOT/scripts/dev-env/sandbox-publisher.sh"
+  source "$REPO_ROOT/packages/tooling/sandbox-env/scripts/dev-env/sandbox-publisher.sh"
   # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
   # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
@@ -270,7 +270,7 @@ say "building vendored @oxide/* (idempotent)"
 mkdir -p "$LOG_DIR"
 (cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
   echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
-(cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
+(cd "$REPO_ROOT" && node packages/oxide-build/scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
 # The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
 # resolver runtime builds read too, so every deploy and binding uses one class.

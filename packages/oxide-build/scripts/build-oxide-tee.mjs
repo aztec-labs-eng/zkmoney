@@ -38,7 +38,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const REPO_ROOT = resolve(HERE, "..")
+const REPO_ROOT = resolve(HERE, "../../..")
 const VENDOR_ROOT = resolve(REPO_ROOT, "vendor/oxide")
 const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")

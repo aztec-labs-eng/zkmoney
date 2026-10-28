@@ -92,7 +92,7 @@ jobs:
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
         if: steps.noir.outputs.all-hit != 'true'
-        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
+        run: bash packages/contracts/scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
 
       # Unconditional: a store restored through the prefix key can carry objects
       # this commit no longer wants, and save prunes them.

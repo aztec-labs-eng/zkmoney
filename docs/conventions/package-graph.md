@@ -27,7 +27,9 @@ Shared behavior must also have one dependency-free owner rather than being dupli
 
 ## The Oxide build boundary
 
-The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.
+The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `packages/oxide-build/scripts/build-oxide-tee.mjs` implements it. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.
+
+Contract compilation, codegen and artifact transformation live under `packages/contracts/scripts/`, selected through normal package ownership. Root `pnpm build-contracts` and `pnpm codegen` remain the entry points. The transformer uses `.cjs` to retain CommonJS execution inside the contracts ESM package.
 
 ## Graph guard
 
@@ -38,6 +40,8 @@ pnpm graph:check
 ```
 
 The guard parses TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Because an uninitialized Oxide submodule would otherwise remove those targets from pnpm's inventory and blind the import audit, the guard fails when any declared Oxide target is absent; the repository-invariants job initializes the pinned submodule and runs an undeclared-import regression in that same workspace. Generated standalone Oxide runtime copies are excluded, and so are `generation-v5`'s adapter and checkout: they compile inside the pinned v5 wallet commit against that commit's packages. Its `build:bundle` builds another checkout, so it is not a `build` task: the planner never selects it, `ci-generation-v5.yml` runs it when its inputs change, and the web deploys restore or run it. The importable zero-dependency reorg driver is the sole explicit unowned-relative-import exception because its dedicated workflow owns invalidation for both the CLI and front-core's environment-backed test. The guard also pins repository-wide parity fixtures outside any one consumer package.
+
+The sandbox bring-up scripts, fixtures and resolver-circuit builder live in `packages/tooling/sandbox-env`. Its canonical `test` collects the sandbox-free shell regressions from `test/dev-env/`; Foundry-backed publisher checks live under `test/native/` and run through `test:native` in the existing sandbox workflow.
 
 ## Environment capability owners
 
@@ -66,11 +70,11 @@ The human-readable output is useful locally. The JSON form is the stable hand-of
 - `repositoryFiles`: GitHub automation that runs repository invariants without invalidating product packages;
 - `outsideWorkspaceFiles`: changed files that the package graph cannot own.
 
-Root manifests, the root TypeScript configuration, patches, shared parity fixtures, and the planner, executor and graph guard themselves are workspace-global inputs and deliberately select every package. A small number of sources outside package directories are assigned to the structural seam they implement: the vendored Oxide tree and its builder seed `@obsidion/oxide-build`, the root contract build/codegen scripts seed `@obsidion/contracts`, the sandbox bring-up scripts under `scripts/dev-env/` seed the e2e capability owner, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also still selects the Terraform target. This is package ownership, not a list of downstream product domains; pnpm derives every consumer from declared dependencies.
+Root manifests, the root TypeScript configuration, patches, shared parity fixtures, and the planner, executor and graph guard themselves are workspace-global inputs and deliberately select every package. A small number of sources outside package directories are assigned to the structural seam they implement: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also still selects the Terraform target. This is package ownership, not a list of downstream product domains; pnpm derives every consumer from declared dependencies.
 
 Everything under `.github/` selects the repository invariants only. It never widens package or environment selection, whatever it might affect at run time; CODEOWNERS review protects that tree instead. Root developer-tool configuration (`.editorconfig`, `.gitignore`, `.nvmrc`, `.prettierignore`, `.prettierrc`, and `.prettierrc.json`) is repository-only rather than an unknown input that fails open across every product target. Developer tooling with no product output (`scripts/passkeys/`, the core isolation assertion, the nuke-and-rebuild and version-bump scripts) and harnesses whose workflows trigger on their own paths (the reorg harness) are repository-only for the same reason. Any other file under `scripts/` is unknown and fails open.
 
-`@obsidion/deployctl` owns the deployment router and uses normal package selection. Terraform and the standalone Electron launcher are explicit external targets. Ordinary markdown schedules no work, bundled product markdown resolves to its owning package, and any other unknown non-documentation input fails open to the complete package graph rather than silently skipping CI.
+`@obsidion/deployctl` owns the deployment router and uses normal package selection. The backend image recipe and its Dockerfile-specific ignore file live together in `packages/backend`, so normal package ownership selects them. Terraform and the standalone Electron launcher are explicit external targets. Ordinary markdown schedules no work, bundled product markdown resolves to its owning package, and any other unknown non-documentation input fails open to the complete package graph rather than silently skipping CI.
 
 The required gate asks the planner for the changed-file inventory, executes the returned build tasks topologically, then runs only the affected packages' canonical `test` and `typecheck` tasks. If a package declares byte-identical `build` and `typecheck` commands, the latter is omitted as a duplicate. Environment-backed suites are attached to package owners: for example, the full sandbox e2e suite has a graph-only package that depends on every service it boots, so changing config-service reaches that suite through an ordinary dependency edge rather than a routing-table path. The runner shares the existing pnpm and Noir package caches; unaffected package tasks are omitted entirely.
 
@@ -85,14 +89,14 @@ The plan JSON carries `version: 6`; the executor rejects any other. `node --test
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.
 - A package change selects that package, its transitive dependents, and the dependency closure required to build their declared tasks.
-- Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, contract compiler/codegen inputs seed `@obsidion/contracts`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
+- Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
 - Every package the planner names by string — structural-input owners, capability owners and the build requirements — must exist in the workspace; a stale name fails the plan rather than selecting nothing.
 - Root manifests, the root lockfile, shared patches and the planner, executor and graph guard select the complete workspace without enabling external targets.
 - An unknown non-documentation input fails open instead of silently skipping CI.
 - Ordinary documentation schedules no work; bundled product documentation selects the package and external bundle that consume it.
 - Everything under `.github/` selects repository invariants only and never widens package or environment selection.
 - Known root developer-tool configuration selects repository invariants only instead of failing open across product and external targets.
-- Known developer tooling and self-triggering harnesses under `scripts/` are repository-only; the sandbox bring-up scripts seed the e2e owner; unknown scripts fail open.
+- Known developer tooling and self-triggering harnesses under `scripts/` are repository-only; unknown scripts fail open.
 - A rename affects both the old and new package owners.
 - Pull-request planning uses the complete PR file list; push planning uses the complete pushed range.
 - A draft workflow dispatch resolves the open pull request at the dispatched head; if it cannot establish that diff completely, planning fails open.

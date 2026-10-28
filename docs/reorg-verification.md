@@ -59,7 +59,7 @@ Exercises: demote on receipt regression, grace-window self-heal, no alert on re-
 drop.
 
 1. `aztec start --local-network`, then `.github/scripts/wait-for-sandbox.sh` (waits for the node and removes anvil's block timestamp interval).
-2. Backend services up per `scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
+2. Backend services up per `packages/tooling/sandbox-env/scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
    normally run). Open the web wallet with a funded account.
 3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
    txHash receipt with its block anchor stamped on the row.

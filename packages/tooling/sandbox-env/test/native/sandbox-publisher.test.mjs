@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
-const script = fileURLToPath(new URL("./sandbox-publisher.sh", import.meta.url))
+const script = fileURLToPath(new URL("../../scripts/dev-env/sandbox-publisher.sh", import.meta.url))
 const mnemonic = "test test test test test test test test test test test junk"
 const derive = (index) =>
   execFileSync("cast", ["wallet", "private-key", mnemonic, String(index)], {

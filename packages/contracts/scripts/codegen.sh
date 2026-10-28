@@ -2,14 +2,14 @@
 set -e
 
 # Make it usable
-# chmod +x scripts/codegen.sh
+# chmod +x packages/contracts/scripts/codegen.sh
 
 # -----------------------------------------------
-# Example usage:
-#   ./scripts/codegen.sh                      # Generate artifacts for all contracts
-#   ./scripts/codegen.sh -contract identity   # Generate artifacts only for contracts containing "identity"
-#   ./scripts/codegen.sh -debug               # Enable debug output
-#   ./scripts/codegen.sh -no-transform        # Skip artifact transformation (keep aztec codegen output as-is)
+# Example usage (a name filter matches any contract containing it):
+#   ./packages/contracts/scripts/codegen.sh                    # Generate all artifacts
+#   ./packages/contracts/scripts/codegen.sh -contract identity # Only identity
+#   ./packages/contracts/scripts/codegen.sh -debug             # Enable debug output
+#   ./packages/contracts/scripts/codegen.sh -no-transform      # Keep aztec codegen output as-is
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under sdk/contracts.
@@ -110,7 +110,7 @@ get_relative_path() {
 REPO_ROOT=$(git rev-parse --show-toplevel)
 AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/contracts"
 ARTIFACTS_DIR="$AZTEC_CONTRACTS_DIR/src/artifacts"
-TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
+TRANSFORM_SCRIPT="$REPO_ROOT/packages/contracts/scripts/transform-artifact.cjs"
 
 # Check if aztec command is available
 if ! command -v aztec &> /dev/null; then
