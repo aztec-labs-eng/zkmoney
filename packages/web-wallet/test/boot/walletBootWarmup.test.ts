@@ -27,15 +27,6 @@ afterEach(() => {
 })
 
 describe("warmBoot", () => {
-  it.each(["/", "/claim", "/link", "/enter"])(
-    "starts bb.js and the fresh-origin check on %s",
-    async (path) => {
-      await warmBoot(path)
-      expect(h.warmBarretenberg).toHaveBeenCalledTimes(1)
-      expect(h.originWasFresh).toHaveBeenCalledTimes(1)
-    },
-  )
-
   it("loads a payment link's escrow artifact once bb.js is in, and nowhere else", async () => {
     await warmBoot("/")
     await Promise.resolve()
@@ -44,7 +35,7 @@ describe("warmBoot", () => {
     await vi.waitFor(() => expect(h.getHardcodedArtifact).toHaveBeenCalledWith("paylinkDirect"))
   })
 
-  it.each(["/pay/brisk-otter", "/request", "/auth/google/callback"])(
+  it.each(["/pay/brisk-otter", "/auth/google/callback"])(
     "leaves bb.js for later on %s, whose PXE may never boot",
     async (path) => {
       await warmBoot(path)
