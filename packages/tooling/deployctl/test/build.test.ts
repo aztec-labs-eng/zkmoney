@@ -73,6 +73,7 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     assert.equal(baked.VITE_NODE_URL, baked.NODE_URL)
     assert.equal(baked.VITE_L1_RPC_URL, "https://ethereum-sepolia-rpc.publicnode.com")
     assert.equal(baked.WEB_WALLET_L1_RPC_URL, baked.VITE_L1_RPC_URL)
+    assert.equal(baked.VITE_PASSKEY_ENVIRONMENT, "playground")
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
     assert.equal(baked.VITE_ZKMONEY_API_URL, "")

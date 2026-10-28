@@ -8,6 +8,27 @@ it("freezes the v5 build only", () => {
   expect(freezesBuild({ "@aztec-labs/aztec.js": "v6.0.0" }, false)).toBe(false)
 })
 
+it.each(["dev", "staging", "production", undefined])("keeps the scheduled freeze for %s", (environment) => {
+  expect(freezesBuild({ "@aztec/aztec.js": "v5.2.0" }, false, environment)).toBe(true)
+})
+
+it("keeps playground v5 builds active after the scheduled cutover", () => {
+  expect(freezesBuild({ "@aztec/aztec.js": "v5.2.0" }, false, "playground")).toBe(false)
+})
+
+it.each(["playground", "production"])("uses the %s build environment for the freeze gate", async (environment) => {
+  vi.stubEnv("DEV", false)
+  vi.stubEnv("VITE_PASSKEY_ENVIRONMENT", environment)
+  vi.resetModules()
+  try {
+    const { FREEZES } = await import("../src/upgradeFreeze")
+    expect(FREEZES).toBe(environment !== "playground")
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
+})
+
 it("freezes 30 minutes before the v6 payload", () => {
   expect(new Date(FREEZE_AT).toISOString()).toBe("2026-10-26T07:30:00.000Z")
 })

@@ -59,7 +59,9 @@ Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION=v5`, `
 
 ## Same-origin migration
 
-Deploy and fund a v5 wallet using the v5 workflow on `next`. Then deploy v6 with the same deployment name, its v6 Oxide selection, active node, and v5 archive endpoint. The origin, passkey RP, backend data, generated secrets, and infrastructure state remain the same. Generation-specific config profiles and contract recovery state stay separate. The first v6 profile captures an immutable reference to that deployment's promoted v5 profile when present; a fresh deployment starts without a predecessor. Later publishes retain the captured reference.
+Deploy and fund a v5 wallet using `Deploy Playground` from `randyquaye/v5-playground`, based on the final production v5 release `v0.0.48`. Its named playground builds are exempt from the scheduled October 26 cutover; on-chain frozen-Portal checks still apply. For `grego`, select `deployment=grego`, `manifest_aztec_version=v5`, the v5 manifest, Portal, and writable node, plus `susds_portal` when testing Savings.
+
+Then run `Deploy Playground` from `next` with the same deployment name, its v6 Oxide selection, active node, and v5 archive endpoint. The archive must serve the source rollup used by that deployment. The origin, passkey RP, backend data, generated secrets, and infrastructure state remain the same. Generation-specific config profiles and contract recovery state stay separate. The first v6 profile captures an immutable reference to that deployment's promoted v5 profile when present; a fresh deployment starts without a predecessor. Later publishes retain the captured reference.
 
 Reload without clearing browser storage or passkeys. Exercise DAI and Savings migration and interrupted/reloaded recovery; leave another deployment on v5 as a control. Retain the v5 profiles, artifacts, and recovery files. The v6 build ships the existing pinned v5 source-generation bundle and refund circuits. A successful deployment does not establish that a funded browser migration passed.
 

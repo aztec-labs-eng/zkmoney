@@ -5,12 +5,20 @@ export const FREEZE_AT = Date.UTC(2026, 9, 26, 7, 30)
 // A poll, not one long timer: timers fire late after sleep.
 const CHECK_MS = 15_000
 
-/** `next` merges forward into the v6 wallet, which must not freeze. */
-export function freezesBuild(deps: Record<string, string | undefined>, dev: boolean): boolean {
-  return !dev && !!deps["@aztec/aztec.js"]?.startsWith("v5")
+/** The scheduled cutover applies to canonical v5 builds. */
+export function freezesBuild(
+  deps: Record<string, string | undefined>,
+  dev: boolean,
+  environment?: string,
+): boolean {
+  return !dev && environment !== "playground" && !!deps["@aztec/aztec.js"]?.startsWith("v5")
 }
 
-export const FREEZES = freezesBuild(dependencies, import.meta.env.DEV)
+export const FREEZES = freezesBuild(
+  dependencies,
+  import.meta.env.DEV,
+  import.meta.env.VITE_PASSKEY_ENVIRONMENT,
+)
 
 /** The desktop app keeps its refund exits past the freeze and closes every other action instead. */
 export const KEEPS_EXITS = import.meta.env.VITE_DESKTOP_BUILD === "true"
