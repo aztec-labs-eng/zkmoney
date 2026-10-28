@@ -1,8 +1,13 @@
 {
   "alpha_account": {
     "dir": "packages/contracts/contracts/alpha/alpha_account",
-    "source": "1efc3f70d9db8980f83bf0bacf88306b65e4a8e02e5b705a454c7dc3765516fe",
+    "source": "b6d05c35e88488486c2c1c6cccbd33b065e85efb513d000c0de4133c21feb6a8",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
     "artifacts": {
       "obsidion_alpha_account-ObsidionAccountAlpha.json": {
         "sha256": "ece73ab57066591fc06f68f9ed55e183aee3b0788286c394f9cf68c1850faf7a",
@@ -12,8 +17,13 @@
   },
   "broadcaster_contract": {
     "dir": "vendor/oxide/noir-projects/broadcaster_contract",
-    "source": "7e71a35773a87af1d94a9dff5e5744864058e1678db2a90dabca8bb99932a3ba",
+    "source": "4d580c52d2bd60f5271c2a37c3db09f7dcde8b55508ade9804c64e4ef162e1d3",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
     "artifacts": {
       "broadcaster_contract-Broadcaster.json": {
         "sha256": "0f9fdfecbeb997764d902c4c9e4b2b91cffc5e3f417fe206f2805cb08344cde1",
@@ -23,8 +33,17 @@
   },
   "claim_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/claim_fpc",
-    "source": "f62be1393afb44acdab284fbd94f3c08f79e2ac320db0d248e0fa7c8d8ae13b8",
+    "source": "96cfc6aa3bf788c10b12284a58957f418b83536514a7b62736f2b6e9a8a06d66",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/fee-juice-interface",
+      "https://github.com/madztheo/noir-date.git@v0.5.6:",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/schnorr@v0.4.0:"
+    ],
     "artifacts": {
       "claim_fpc-ClaimFPC.json": {
         "sha256": "ecae64109126b20578bda9f251479663fa8e7201b712915cc500b1df64275ca3",
@@ -34,8 +53,9 @@
   },
   "link_locator": {
     "dir": "packages/contracts/contracts/link_locator",
-    "source": "a06d08543ccd0c8abf787cda067ddf636ce507e57b7aa755d7605ee8edc37717",
+    "source": "f778d7ec5963accdea52f52803d728060081c0e7f77cd4db787845b2469b87b7",
     "aztecVersion": "6.0.0",
+    "deps": ["https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"],
     "artifacts": {
       "link_locator-LinkLocator.json": {
         "sha256": "02db538f7efdbbdc7634cfcbf904bc8b7e1956385e01c632f1ab7a1ebd41b1ff",
@@ -45,8 +65,12 @@
   },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
-    "source": "befd98cdd820c4b67536a7179d6f6528b6aa52e72415f5ef8bad9206ba215eae",
+    "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/noir-lang/poseidon@v0.3.0:"
+    ],
     "artifacts": {
       "oidc_key_registry-OidcKeyRegistry.json": {
         "sha256": "092a05119f756654fbe2888ecf4f6dcf1e8e756bf06ec2bdd420338a3f9977a9",
@@ -56,8 +80,16 @@
   },
   "oxide_token_contract": {
     "dir": "vendor/oxide/noir-projects/oxide_token_contract",
-    "source": "f8954a2033c891e2e81c7070ea5141499885cd3055a9a44423f7e1cba85bd7dd",
+    "source": "2ddd261cb163593b678eb3e25ec588ff82fafee5a13e8e367bcd754e37f24351",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
     "artifacts": {
       "oxide_token_contract-OxideToken.json": {
         "sha256": "0483c3110f78898df1b437a6dfcf354b2e8d144d3da3fc27aea671808ab7d752",
@@ -67,8 +99,17 @@
   },
   "password_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/password_fpc",
-    "source": "d82b59ce2aaaa0190e4ddb1e07e37a72810f8ca9ba1fb896e51f2cbed3ad24d5",
+    "source": "b74058693377701eda3d3164fc22b2c023275d00eacc33047c3fc04f2fc67605",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/address-note",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/fee-juice-interface",
+      "https://github.com/madztheo/noir-date.git@v0.5.6:",
+      "https://github.com/noir-lang/poseidon@v0.3.0:",
+      "https://github.com/noir-lang/schnorr@v0.4.0:"
+    ],
     "artifacts": {
       "password_fpc-PasswordFPC.json": {
         "sha256": "420d3783aebe95a85e3429e3bd63bfdbbe2bdd6b2c2348314cbc0b5e2bd0a7e8",
@@ -78,8 +119,17 @@
   },
   "paylink_direct": {
     "dir": "packages/contracts/contracts/paylink/paylink_direct",
-    "source": "c05f65c47fa3188a57bcac4e484b369eeaf2f728e7e186b3e5a4d896efa07a04",
+    "source": "b78c1f9a2ab247802236e8e584da8ed6169f393b6168b1b18a7579cbd44921d3",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/poseidon@v0.3.0:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
     "artifacts": {
       "paylink_direct-PaylinkDirect.json": {
         "sha256": "60e2cb31ca27762aaa1877b2365aefe1324c028ca0316f6714a8ed5abd5c9c4d",
@@ -89,8 +139,17 @@
   },
   "paylink_email": {
     "dir": "packages/contracts/contracts/paylink/paylink_email",
-    "source": "5ae61b6f9849ec5bbd8c27fee2761c9498f2f7cbb3cc01d561f384e6cf397fc9",
+    "source": "6acc9446cdca65e4410b72f997227a8ecf14303399e7c498c7a62d1da3134b44",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/poseidon@v0.3.0:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
     "artifacts": {
       "paylink_email-PaylinkEmail.json": {
         "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
@@ -100,8 +159,12 @@
   },
   "sponsor_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/sponsor_fpc",
-    "source": "77ff9d34f5c8107fca56d4e90c1dfaec5b9304ec1d309f19ed8a1db735d1fd62",
+    "source": "f2dbe7b1451249fa971f2ee6dfe2b8a3c4f0bd343a8eb74ba5b0661047f9cf88",
     "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/address-note",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
     "artifacts": {
       "sponsor_fpc-SponsorFPC.json": {
         "sha256": "e3b5fdca71b80a82eebd98824c859af8a0e79ad1638b183e3cf7e7778ee21577",

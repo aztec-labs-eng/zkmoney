@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Committed compiled artifacts of the contracts a chain runs. Builds extract them instead of
-// compiling, so a toolchain bump never moves a deployed class id. A change to a pinned package's
-// source fails until someone re-pins it, which is a decision to deploy a new class.
+// compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id. A change to
+// a pinned package's own source fails until someone re-pins it, which is a decision to deploy a new
+// class.
 // See docs/conventions/pinned-contracts.md.
 //
 // Usage:
-//   pinned-contracts.mjs extract         # check sources and bytes, write src/artifacts/target/<pkg>/
+//   pinned-contracts.mjs extract         # check sources and bytes, write src/artifacts/target/<pkg>/,
+//                                        # and note pins built with older dependencies
 //   pinned-contracts.mjs check           # the same checks, no writes
 //   pinned-contracts.mjs verify          # check, plus recompute every class id
 //   pinned-contracts.mjs dirs            # one pinned package dir per line
@@ -30,19 +32,67 @@ import {
 const PIN_DIR = path.join(repoRoot, "packages/contracts/pinned")
 const PINS = path.join(PIN_DIR, "pins.json")
 const TARGET = path.join(repoRoot, "packages/contracts/src/artifacts/target")
-const SOURCE_SCHEMA = "pin-v1"
+const SOURCE_SCHEMA = "pin-v2"
 
 export const readPins = () => JSON.parse(readFileSync(PINS, "utf8"))
 
-// What the compile reads: the closure's sources, the git dependency coordinates and the compile
-// flags. The toolchain version is left out on purpose: a new compiler alone never re-pins.
+const treeAztecVersion = () =>
+  readFileSync(path.join(repoRoot, "package.json"), "utf8").match(
+    /--newVersion v?([0-9a-zA-Z.-]+)/,
+  )[1]
+
+// A git dependency coordinate is `<url>@<tag>:<directory>`; this drops the tag.
+const untagged = (g) => {
+  const at = g.lastIndexOf("@")
+  const rest = g.slice(at + 1)
+  return `${g.slice(0, at)}:${rest.slice(rest.indexOf(":") + 1)}`
+}
+
+// The same, inside a Nargo.toml.
+const untagManifest = (text) =>
+  text
+    .split("\n")
+    .map((line) => (/git\s*=/.test(line) ? line.replace(/tag\s*=\s*['"][^'"]*['"]/, "tag") : line))
+    .join("\n")
+
+const gitDeps = (dir) => closure(path.join(repoRoot, dir)).gits
+
+// Our own Noir sources, local path dependencies included, and the compile flags. Like the compiler,
+// the version of each git dependency (aztec-nr, the noir-lang libraries) is toolchain: a bump keeps
+// the pin, and pins.json records the versions it was built with.
 export function sourceKey(dir) {
   const abs = path.join(repoRoot, dir)
   const { pkgs, gits } = closure(abs)
   const parts = [`${SOURCE_SCHEMA}|flags=${compileFlags(path.basename(abs))}`]
-  for (const d of pkgs) parts.push(`${path.relative(repoRoot, d)}=${sourceDigest(d)}`)
-  for (const g of gits) parts.push(`git:${g}`)
+  for (const d of pkgs)
+    parts.push(`${path.relative(repoRoot, d)}=${sourceDigest(d, untagManifest)}`)
+  // Deduped: mid-bump, the vendored oxide manifests can still name the old tag of the same crate.
+  for (const g of [...new Set(gits.map(untagged))].sort()) parts.push(`git:${g}`)
   return sha(parts.join("|"))
+}
+
+// Pins built with an older toolchain or dependency than the tree names. Not an error: keeping a
+// deployed class across a bump is the point of pinning.
+export function toolchainDrift(pins = readPins()) {
+  const tree = treeAztecVersion()
+  const notes = []
+  for (const [name, pin] of Object.entries(pins)) {
+    const changes = []
+    if (pin.aztecVersion !== tree) changes.push(`Aztec ${pin.aztecVersion} -> ${tree}`)
+    const tag = (g) => g.slice(g.lastIndexOf("@") + 1).split(":")[0]
+    const crate = (g) =>
+      untagged(g)
+        .replace(/\/+$|:$/g, "")
+        .split(/[/:]/)
+        .pop()
+    const pinned = new Map(pin.deps.map((g) => [untagged(g), g]))
+    for (const g of new Set(gitDeps(pin.dir))) {
+      const was = pinned.get(untagged(g))
+      if (was && was !== g) changes.push(`${crate(g)} ${tag(was)} -> ${tag(g)}`)
+    }
+    if (changes.length) notes.push(`${name}: pinned with ${changes.join(", ")}`)
+  }
+  return notes
 }
 
 const repin = (name) =>
@@ -137,9 +187,7 @@ async function pin(names) {
     stdio: "inherit",
     env: { ...process.env, PIN_REBUILD: selected.join(" ") },
   })
-  const version = readFileSync(path.join(repoRoot, "package.json"), "utf8").match(
-    /--newVersion v?([0-9a-zA-Z.-]+)/,
-  )[1]
+  const version = treeAztecVersion()
   for (const name of selected) {
     const files = readdirSync(path.join(TARGET, name))
       .filter((f) => f.endsWith(".json"))
@@ -155,7 +203,13 @@ async function pin(names) {
       console.log(`pinned ${name}/${file} class ${artifacts[file].classId}`)
     }
     const dir = dirs.get(name)
-    pins[name] = { dir, source: sourceKey(dir), aztecVersion: version, artifacts }
+    pins[name] = {
+      dir,
+      source: sourceKey(dir),
+      aztecVersion: version,
+      deps: gitDeps(dir),
+      artifacts,
+    }
   }
   const sorted = Object.fromEntries(Object.entries(pins).sort(([a], [b]) => a.localeCompare(b)))
   writeFileSync(PINS, `${JSON.stringify(sorted, null, 2)}\n`)
@@ -164,8 +218,12 @@ async function pin(names) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const [cmd, ...rest] = process.argv.slice(2)
   try {
-    if (cmd === "extract") console.log(`extracted pinned ${extract().join(", ")}`)
-    else if (cmd === "check") check()
+    if (cmd === "extract") {
+      console.log(`extracted pinned ${extract().join(", ")}`)
+      for (const note of toolchainDrift()) {
+        console.error(`notice: ${note}; the pinned artifact stays, re-pin to adopt`)
+      }
+    } else if (cmd === "check") check()
     else if (cmd === "verify") await verify()
     else if (cmd === "dirs") for (const p of Object.values(readPins())) console.log(p.dir)
     else if (cmd === "pin") await pin(rest)

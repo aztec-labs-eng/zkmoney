@@ -4,7 +4,7 @@ title: Pinned contract artifacts
 
 # Pinned contract artifacts
 
-The compiled artifacts of the contracts a chain runs are committed under `packages/contracts/pinned/`. `pnpm build-contracts`, `pnpm bootstrap`, CI and the deploy workflows extract them into `packages/contracts/src/artifacts/target/` and never compile those packages. A deployed class id therefore changes only when someone re-pins on purpose, not when the Aztec toolchain, aztec-nr or a build script changes.
+The compiled artifacts of the contracts a chain runs are committed under `packages/contracts/pinned/`. `pnpm build-contracts`, `pnpm bootstrap`, CI and the deploy workflows extract them into `packages/contracts/src/artifacts/target/` and never compile those packages. A deployed class id therefore changes only when someone re-pins on purpose. An Aztec bump moves the PXE, the compiler and aztec-nr, and leaves the pinned artifacts as they are.
 
 ## Which packages
 
@@ -12,13 +12,14 @@ The compiled artifacts of the contracts a chain runs are committed under `packag
 
 ## What is checked
 
-`packages/contracts/scripts/pinned-contracts.mjs` records three things per package:
+`packages/contracts/scripts/pinned-contracts.mjs` records these per package:
 
-- `source`: a digest of what the compile reads. That is the package's `Nargo.toml` and `src/**/*.nr`, the same for each local `path` dependency, the tag of each git dependency, and the compile flags. The toolchain version is not part of it.
+- `source`: a digest of our own Noir source. That is the package's `Nargo.toml` and `src/**/*.nr`, the same for each local `path` dependency, the repository and directory of each git dependency, and the compile flags.
+- `aztecVersion` and `deps`: the Aztec version and the tagged git dependencies the artifacts were built with. These are toolchain, like the compiler, and are not part of `source`.
 - `sha256` of each artifact JSON.
 - `classId` of each artifact.
 
-Every extract checks `source` and `sha256`, so a build fails when a pinned package's sources moved without a re-pin. The canonical `@obsidion/contracts` test and the deploy workflows also recompute every class id (`pinned-contracts.mjs verify`).
+Every extract checks `source` and `sha256`, so a build fails when a pinned package's own sources moved without a re-pin. When the tree names a newer Aztec version or dependency tag than a pin was built with, the extract prints a notice and keeps the pinned artifact. The canonical `@obsidion/contracts` test and the deploy workflows also recompute every class id (`pinned-contracts.mjs verify`).
 
 ## Re-pin
 
@@ -30,4 +31,10 @@ A re-pin deploys a new class: account migration, FPC redeploy, a new paylink esc
 
 Re-pinning unchanged output gives identical bytes, so a re-pin with no source change produces no diff.
 
-`scripts/update_versions.sh` rewrites the aztec-nr tag in every `Nargo.toml`, so an Aztec bump changes the `source` of every pinned package. Builds then fail until you re-pin, or until you restore the old tag in the pinned packages that should keep their class.
+## Aztec bumps
+
+`pnpm bump` moves the PXE, the compiler and every aztec-nr tag. The pinned artifacts stay, with a notice for each, and the deployed class ids do not move. `pinned-contracts.mjs verify` must still pass with the new `@aztec-labs/stdlib`. A failure means the new version derives class ids differently, and the bump needs a migration decision.
+
+A newer PXE runs older artifacts only while their oracle interface major version matches (`yarn-project/pxe/src/oracle_version.ts` in aztec-node). Check it on every bump. `6.1.0-nightly.20261028` keeps major 33 and derives the same class id for every pinned artifact.
+
+A dependency bump meant to change a deployed contract's behavior, such as an aztec-nr fix, takes effect only after a re-pin.

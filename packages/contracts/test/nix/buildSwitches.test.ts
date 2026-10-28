@@ -60,10 +60,7 @@ describe("build_contracts.sh", () => {
       )
     }
     write(pins, "{}")
-    write(
-      "packages/contracts/contracts/app/Nargo.toml",
-      '[package]\nname = "app"\ntype = "contract"\n',
-    )
+    write("packages/contracts/contracts/app/Nargo.toml", appManifest(""))
     write(
       "packages/contracts/circuits/circuit/Nargo.toml",
       '[package]\nname = "circuit"\ntype = "bin"\n',
@@ -126,10 +123,14 @@ describe("build_contracts.sh", () => {
     ])
   })
 
+  const appManifest = (tag: string) =>
+    '[package]\nname = "app"\ntype = "contract"\n' +
+    (tag ? `[dependencies]\nlib = { git = "https://example.com/lib", tag = "${tag}" }\n` : "")
+
   describe("with app pinned", () => {
     const appDir = "packages/contracts/contracts/app"
     const json = Buffer.from('{"pinned":true}')
-    const pin = (source: string) =>
+    const pin = (source: string, deps: string[] = []) =>
       write(
         pins,
         JSON.stringify({
@@ -137,6 +138,7 @@ describe("build_contracts.sh", () => {
             dir: appDir,
             source,
             aztecVersion: "1.2.3",
+            deps,
             artifacts: {
               "app-App.json": {
                 sha256: createHash("sha256").update(json).digest("hex"),
@@ -159,7 +161,10 @@ describe("build_contracts.sh", () => {
       mkdirSync(join(fixture, "packages/contracts/pinned/app"), { recursive: true })
       writeFileSync(join(fixture, "packages/contracts/pinned/app/app-App.json.gz"), gzipSync(json))
     })
-    afterAll(() => write(pins, "{}"))
+    afterAll(() => {
+      write(pins, "{}")
+      write(`${appDir}/Nargo.toml`, appManifest(""))
+    })
 
     it("extracts the pinned artifact instead of compiling it", () => {
       pin(sourceKey())
@@ -169,6 +174,16 @@ describe("build_contracts.sh", () => {
       expect(readFileSync(join(artifacts(), "target/app/app-App.json"), "utf8")).toBe(
         '{"pinned":true}',
       )
+    })
+
+    it("keeps the pin, with a notice, when a git dependency's tag moves", () => {
+      write(`${appDir}/Nargo.toml`, appManifest("v1"))
+      pin(sourceKey(), ["https://example.com/lib@v1:"])
+      write(`${appDir}/Nargo.toml`, appManifest("v2"))
+      const result = build({})
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stderr).toContain("notice: app: pinned with lib v1 -> v2")
+      expect(result.calls).not.toContain("aztec compile --silence-warnings")
     })
 
     it("refuses to build when a pinned package's source moved", () => {
