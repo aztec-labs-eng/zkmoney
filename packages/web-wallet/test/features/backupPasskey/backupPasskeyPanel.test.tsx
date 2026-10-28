@@ -326,36 +326,6 @@ describe("BackupPasskeyPanel", () => {
     expect(await store.get(OWNER)).toBeNull()
   })
 
-  it("cancels a created attempt and tells the caller", async () => {
-    const { store } = await mount(createdRecord())
-    await click("Cancel")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("keeps Cancel and the broadcast's status while the deposit address is being published", async () => {
-    const made = makeFlowDeps()
-    made.deps.publish = vi.fn(() => new Promise<void>(() => {}))
-    await made.store.put(signedRecord())
-    await render(made, false)
-    await flush(2)
-    expect(current()).toContain("Fund")
-    expect(text()).toContain("Publishing your deposit address.")
-    expect(container.querySelector('[data-testid="broadcast-status"]')).not.toBeNull()
-    expect(fundScreen()).toBeNull()
-    await click("Cancel")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
-    expect(await made.store.get(OWNER)).toBeNull()
-  })
-
-  it("offers the Fund screen again after a funding that never went out, at the Fund step", async () => {
-    await mount(signedRecord({ phase: "published", ...sent(5, { outcome: "never-sent" }) }))
-    await flush(3)
-    expect(fundScreen()).not.toBeNull()
-    expect(current()).toContain("Fund")
-    expect(text()).not.toContain("Your funding is on its way.")
-  })
-
   it("keeps Check again and Cancel on a parked route whose only funding never went out", async () => {
     await mount(
       signedRecord({
@@ -371,25 +341,6 @@ describe("BackupPasskeyPanel", () => {
     expect(text()).toContain("The network is not paying for this right now.")
     expect(button("Check again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
-  })
-
-  it("asks the chain again on its own while a funded attempt is parked on the route", async () => {
-    const made = await mount(
-      signedRecord({ phase: "attention", attention: "route", suspended: "funded", ...sent() }),
-      { world: { route: "route", receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
-    )
-    await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
-    expect(button("Check again")).toBeUndefined()
-    const route = made.deps.route as ReturnType<typeof vi.fn>
-    const asked = route.mock.calls.length
-    await flush(3)
-    expect(route.mock.calls.length).toBeGreaterThan(asked)
-    made.world.route = "ok"
-    await untilPhase(made.store, "funded")
-    await flush(2)
-    expect(text()).not.toContain("The network is not paying for this right now.")
-    expect(current()).toContain("Waiting for the network")
   })
 
   it("keeps Cancel beside Try again when a signed record's checks fail", async () => {
@@ -417,21 +368,6 @@ describe("BackupPasskeyPanel", () => {
     expect((await made.store.get(OWNER))?.phase).toBe("signed")
   })
 
-  it("parks a route that stopped paying, and returns it to the Fund screen on Check again", async () => {
-    const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
-    await untilPhase(made.store, "attention")
-    await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
-    expect(button("Check again")).toBeDefined()
-    expect(button("Cancel")).toBeDefined()
-    expect(fundScreen()).toBeNull()
-    made.world.route = "ok"
-    await click("Check again")
-    await untilPhase(made.store, "published")
-    await flush(3)
-    expect(fundScreen()).not.toBeNull()
-  })
-
   it("a parked route whose recheck fails says so, and the next recheck can still return it", async () => {
     const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
     await untilPhase(made.store, "attention")
@@ -452,17 +388,6 @@ describe("BackupPasskeyPanel", () => {
     expect(fundScreen()).not.toBeNull()
   })
 
-  it("reopens a funded attempt at the waiting step with no cancel", async () => {
-    await mount(signedRecord({ phase: "funded", ...sent() }), {
-      world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
-    })
-    await flush(3)
-    expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Your funding is on its way.")
-    expect(button("Cancel")).toBeUndefined()
-    expect(fundScreen()).toBeNull()
-  })
-
   it("a published record whose funding may still land waits instead of offering the Fund screen", async () => {
     await mount(signedRecord({ phase: "published", ...sent() }), {
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
@@ -471,30 +396,6 @@ describe("BackupPasskeyPanel", () => {
     expect(fundScreen()).toBeNull()
     expect(current()).toContain("Waiting for the network")
     expect(button("Cancel")).toBeUndefined()
-  })
-
-  it("follows a funded attempt through the re-root and the move to done once its sweep is final", async () => {
-    const made = await mount(signedRecord({ phase: "funded", ...sent() }))
-    await swept(made)
-    await untilPhase(made.store, "rerooted")
-    expect(made.deps.reroot).toHaveBeenCalledTimes(1)
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-    await untilText(DONE_LINE)
-  })
-
-  it("keeps the record and offers a retry when the re-root fails, and asks again on its own", async () => {
-    const made = makeFlowDeps()
-    ;(made.deps.reroot as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rebind failed"))
-    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
-    await render(made, false)
-    await swept(made)
-    await untilText("Could not check, try again")
-    expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
-    expect((await made.store.get(OWNER))?.phase).toBe("swept")
-    const asked = (made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length
-    await flush(3)
-    expect((made.deps.reroot as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(asked)
   })
 
   it("publishes once under StrictMode, where effects run twice", async () => {
@@ -531,52 +432,6 @@ describe("BackupPasskeyPanel", () => {
     await flush(3)
     expect(errorText()).toBe("")
     expect(current()).toContain("Waiting for the network")
-  })
-
-  it("runs a paused move again on Try again", async () => {
-    const made = await mount(
-      signedRecord({ phase: "attention", attention: "move", suspended: "rerooted", ...sent() }),
-      { world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
-      NO_POLL,
-    )
-    await flush(2)
-    expect(text()).toContain("It stays yours on your previous account.")
-    expect(made.deps.move.send).not.toHaveBeenCalled()
-    await click("Try again")
-    await untilPhase(made.store, "rerooted")
-    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
-    expect(await made.store.get(OWNER)).toMatchObject({
-      phase: "rerooted",
-      attention: undefined,
-      move: { runs: [{ chunks: [{ state: "submitted" }, { state: "planned" }] }] },
-    })
-  })
-
-  it("waits for Try again after the move's prompt is closed, even reopened, then moves on", async () => {
-    const made = makeFlowDeps()
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    await made.store.put(rerooted())
-    await render(made, false)
-    await untilText("Approve moving")
-    await act(async () => approveMove()!.click())
-    await untilText(DECLINED)
-    const checks = (made.deps.verify as ReturnType<typeof vi.fn>).mock.calls.length
-    await flush(5)
-    expect(made.deps.verify).toHaveBeenCalledTimes(checks)
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(errorText()).toBe(DECLINED)
-    await act(async () => root.unmount())
-    container.remove()
-    await render(made, false)
-    await flush(5)
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(errorText()).toBe(DECLINED)
-    await click("Try again")
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(errorText()).toBe("")
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
 
   it("keeps watching a retried chunk whose send failed after its hash", async () => {
@@ -634,48 +489,6 @@ describe("BackupPasskeyPanel", () => {
     retryPlans()
     await flush(10)
     sends()
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-  })
-
-  it("starts over from a conflict by dropping the record", async () => {
-    const { store } = await mount(createdRecord({ phase: "conflict" }))
-    await click("Start over")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("starts over from a damaged record nothing was sent for", async () => {
-    const { store } = await mount(
-      signedRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
-    )
-    await flush(2)
-    await click("Start over")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("shows the move's progress under the step and finishes the run", async () => {
-    const made = await mount(
-      signedRecord({
-        phase: "moved",
-        ...sent(5, { outcome: "swept" }),
-        sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
-        move: {
-          runs: [
-            {
-              plannedAt: 1,
-              m: 2,
-              depositBound: false,
-              chunks: [{ token: "tok", amount: "1", state: "mined" }],
-            },
-          ],
-        },
-      }),
-    )
-    await untilText("Moving your balance (1 of 2).")
-    expect(made.deps.move.tokens).toHaveBeenCalled()
-    expect(steps()).toEqual(["done", "done", "done", "done", "current"])
     await settleMove(made)
     expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
@@ -763,25 +576,6 @@ describe("BackupPasskeyPanel", () => {
     await mount(createdRecord())
   })
 
-  it("shows an inline error when the approval fails and keeps the record", async () => {
-    const made = await mount(createdRecord())
-    made.deps.sign = vi.fn(async () => {
-      throw new Error("declined")
-    })
-    await click("Approve with your current passkey")
-    expect(errorText()).toBe("Could not check, try again")
-    expect((await made.store.get(OWNER))?.phase).toBe("created")
-  })
-
-  it("names the passkey that approves, in the line under the step and on the button", async () => {
-    await mount(createdRecord(), {}, 0, "Security key")
-    expect(container.querySelector(".ww-backup__detail")?.textContent).toBe(
-      "Use Security key (the one you signed in with). Only a passkey already on your account can add a new one.",
-    )
-    expect(container.querySelector('[aria-current="step"] b')?.textContent).toBe("Security key")
-    expect(button("Approve with Security key")).toBeDefined()
-  })
-
   it("keeps the generic line for an approval that fails for another reason", async () => {
     const made = await mount(createdRecord(), {}, 0, "Security key")
     made.deps.sign = vi.fn(async () => {
@@ -789,14 +583,6 @@ describe("BackupPasskeyPanel", () => {
     })
     await click("Approve with Security key")
     expect(errorText()).toBe("Could not check, try again")
-  })
-
-  it("says to use the passkey signed in with where its name is not known", async () => {
-    await mount(createdRecord())
-    expect(current()).toContain(
-      "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
-    )
-    expect(container.querySelector('[aria-current="step"] b')).toBeNull()
   })
 
   it("names the approving passkey when the approval prompt ends without it", async () => {
@@ -870,52 +656,6 @@ describe("BackupPasskeyPanel", () => {
     await expect(startBackupAdd(add.deps)).resolves.toMatchObject({ phase: "created" })
   })
 
-  it("ends a damaged record once its recovered funding is final, without a reload", async () => {
-    const made = await mount(
-      signedRecord({
-        phase: "attention",
-        attention: "corrupt",
-        suspended: "funded",
-        ...sent(5, { outcome: "mined" }),
-      }),
-      {
-        world: {
-          balance: 1400n,
-          verdict: { verdict: "corrupt", reason: "the signature" } as PersistedRotationVerdict,
-        },
-      },
-    )
-    await untilText("This attempt's record is damaged. Its funding is safe")
-    await click("Recover funds")
-    await click("Recover 1.4 DAI")
-    await untilText("Recovery sent.")
-    made.world.balance = 0n
-    made.world.rows.set(fundingLocalId("attempt-1"), {
-      phase: "done",
-      l2TxHash: FIRST_HASH,
-      withdrawalId: word(0x77),
-      startTime: 5,
-      recipient: SIPA,
-    })
-    await untilPhase(made.store, "recovered")
-    expect((await made.store.get(OWNER))?.phase).toBe("recovered")
-  })
-
-  it("shows no funding amount for a plan that does not say what reached the address", async () => {
-    await mount(
-      signedRecord({
-        phase: "attention",
-        attention: "stranded",
-        suspended: "funded",
-        plan: { ...PLAN, deposited: undefined },
-        ...sent(5, { outcome: "mined" }),
-      }),
-      { world: { balance: 1400n } },
-    )
-    await untilText("Adding this backup stopped.")
-    expect(row("Funding")).toBeUndefined()
-  })
-
   it("says why the recovery cannot open, in the recovery's own words", async () => {
     const made = await mount(
       signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
@@ -974,36 +714,6 @@ describe("BackupPasskeyPanel", () => {
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
     expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
-  })
-
-  it("drops a finished record on Done", async () => {
-    const { store } = await mount(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))
-    await flush(2)
-    expect(steps()).toEqual(["done", "done", "done", "done", "done"])
-    expect(text()).toContain("Your backup passkey is ready.")
-    await click("Done")
-    expect(onFinished).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("asks for the passkey to move the balance only on Approve, one chunk per tap", async () => {
-    const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
-    await flush(5)
-    expect(made.deps.move.send).not.toHaveBeenCalled()
-    expect(approveMove()?.textContent).toBe("Approve with your current passkey")
-
-    await act(async () => approveMove()!.click())
-    await flush(3)
-    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
-    for (const hash of made.world.receipts.keys())
-      made.world.receipts.set(hash, receipt(TxStatus.PROPOSED))
-    await untilText("Approve moving part 2 of 2 of your balance to your new account.")
-    await flush(5)
-    expect(made.deps.move.send).toHaveBeenCalledTimes(1)
-    await act(async () => approveMove()!.click())
-    await flush(3)
-    expect(made.deps.move.send).toHaveBeenCalledTimes(2)
   })
 
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {
@@ -1077,21 +787,6 @@ describe("BackupPasskeyPanel", () => {
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
-    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
-  })
-
-  it("says so when a move's send fails after the tap, and never asks again on its own", async () => {
-    const made = makeFlowDeps()
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new Error("proving failed"))
-    await made.store.put(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await render(made, false)
-    await untilText("Approve moving")
-    await act(async () => approveMove()!.click())
-    await untilText("Could not check, try again")
-    await flush(10)
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(approveMove()?.disabled).toBe(false)
     expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
   })
 

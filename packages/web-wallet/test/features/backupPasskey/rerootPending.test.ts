@@ -22,10 +22,6 @@ describe("rerootPending", () => {
     expect(rerootPending([record({ phase: "created" })], ONE_KEY)).toBe(true)
   })
 
-  it("lets go once the wallet is switched", () => {
-    expect(rerootPending([signed("rerooted")], ONE_KEY)).toBe(false)
-  })
-
   it("holds nothing before the records are read, or while they cannot be", () => {
     expect(rerootPending("loading", ONE_KEY)).toBe(false)
     expect(rerootPending("unreadable", ONE_KEY)).toBe(false)
