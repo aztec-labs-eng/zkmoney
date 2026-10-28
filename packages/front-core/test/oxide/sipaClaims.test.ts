@@ -5013,6 +5013,27 @@ describe("a direct deposit's announcement", () => {
     expect(store.upsert.mock.calls.some(([, patch]) => "replayed" in patch)).toBe(false)
   })
 
+  it("dates a replayed direct deposit by its deposit's block, not by when this browser found it", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([
+      sipaEvent(SECRET_A, `0x${marker(COMMITMENT).toString("hex")}`),
+    ])
+    mocks.readSweepEvents.mockImplementation(async (_c: unknown, address: string) =>
+      address.toLowerCase() === KEY
+        ? [{ index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH }]
+        : [],
+    )
+    mocks.readBlockTimeMs.mockResolvedValue(1_700_000_000_000)
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(KEY)).toMatchObject({
+      phase: "claimed",
+      startTime: 1_700_000_000_000,
+      endTime: 1_700_000_000_000,
+    })
+  })
+
   it("still reads an ordinary deposit event under the same commitment as a SIPA", async () => {
     const { deps, store } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])

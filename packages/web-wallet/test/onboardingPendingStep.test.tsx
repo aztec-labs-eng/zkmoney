@@ -221,6 +221,7 @@ vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) =
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
   fireOnboardingEvent: h.fireEvent,
+  reportLanding: vi.fn(),
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))
@@ -7044,7 +7045,7 @@ describe("onboarding_started", () => {
     root = createRoot(container)
     await render("/claim/taga", Screen)
     expect(h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")).toEqual([
-      ["onboarding_started", { entry: "link", source: "direct" }],
+      ["onboarding_started", { entry: "link" }],
     ])
   })
 
@@ -7069,6 +7070,6 @@ describe("onboarding_started", () => {
     root = createRoot(container)
     screenProps = {}
     await render("/claim/taga", Screen)
-    expect(starts()).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
+    expect(starts()).toEqual([["onboarding_started", { entry: "link" }]])
   })
 })

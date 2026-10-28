@@ -3,7 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && eslint",
     "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
@@ -40,10 +40,12 @@
   "devDependencies": {
     "@obsidion/oxide-build": "workspace:*",
     "@noble/curves": "^1.9.0",
+    "@obsidion/lint-config": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
+    "eslint": "^9.36.0",
     "vitest": "^3.0.0"
   },
   "peerDependencies": {

@@ -64,9 +64,27 @@
           // The beacon must never delay or break the redirect.
         }
       }
+      // The wallet attributes the visit from its query: utm tags pass through, and without one the
+      // referrer's host rides as `ref`, since the hop makes this page the wallet's referrer.
+      function walletQuery() {
+        var params = new URLSearchParams(location.search)
+        try {
+          if (!params.has("utm_source") && document.referrer)
+            params.set("ref", new URL(document.referrer).hostname)
+        } catch (e) {
+          // An unparseable referrer is no referrer.
+        }
+        var query = params.toString()
+        return query ? "?" + query : ""
+      }
       if (location.hash) {
-        if (location.pathname === "/request") location.replace(WALLET + "/request" + location.hash)
-        else if (location.pathname === "/claim") location.replace(WALLET + "/link" + location.hash)
+        var target =
+          location.pathname === "/request"
+            ? "/request"
+            : location.pathname === "/claim"
+            ? "/link"
+            : ""
+        if (target) location.replace(WALLET + target + walletQuery() + location.hash)
       }
     </script>
   </body>

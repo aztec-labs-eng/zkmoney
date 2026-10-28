@@ -8,6 +8,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { captureLandingSource, landingAttribution } from "../src/lib/trafficSource"
 
 /** Per-test voucher answer: undefined = the chain read is still in flight. */
 const voucher: { uses: number | undefined; deps: unknown; error?: string; retry: () => void } = {
@@ -25,6 +26,7 @@ const bell: {
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
 const fireOnboardingEvent = vi.fn()
+const reportLanding = vi.fn()
 
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
@@ -102,7 +104,7 @@ vi.mock("../src/ui/NotificationsBell", () => ({
     return <div data-testid="bell" />
   },
 }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent, reportLanding }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
@@ -596,7 +598,7 @@ describe("PaylinkVisitorScreen", () => {
       voucher.uses = 1
       offer.value = TICKET_OFFER
       render({ link: link() })
-      expect(starts()).toEqual([["onboarding_started", { entry: "ticket", source: "direct" }]])
+      expect(starts()).toEqual([["onboarding_started", { entry: "ticket" }]])
       render({ link: link() })
       act(() => button("Receive to zk.money")!.click())
       expect(starts()).toHaveLength(1)
@@ -665,12 +667,16 @@ describe("PaylinkVisitorScreen", () => {
       route.state = { receive: "account" }
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
-      expect(starts()).toEqual([["onboarding_started", { entry: "ticket", source: "direct" }]])
+      expect(starts()).toEqual([["onboarding_started", { entry: "ticket" }]])
       render({ link: link() })
       expect(starts()).toHaveLength(1)
     })
 
-    it("a reload that resumes a paid signup reports no second start", () => {
+    it("a reload that resumes a paid signup reports no second start, and stays the ticket's", () => {
+      // The reload lands on /link again, which reads as a plain payment link.
+      localStorage.clear()
+      window.history.replaceState(null, "", "/link#frag")
+      captureLandingSource()
       voucher.uses = 1
       offer.value = null
       resumable.value = true
@@ -678,6 +684,7 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(testId("ticket-signup")).toBeTruthy()
       expect(fireOnboardingEvent).not.toHaveBeenCalled()
+      expect(landingAttribution().channel).toBe("ticket")
     })
   })
 

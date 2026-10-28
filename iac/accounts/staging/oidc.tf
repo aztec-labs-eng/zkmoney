@@ -235,8 +235,7 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
-  # EventBridge Scheduler (aws_scheduler_schedule), so scheduler:*, not events:*. The module sets
-  # no group_name, hence "default".
+  # Keep refresh access until the retired cron has been removed from staging state.
   statement {
     sid       = "SchedulerRead"
     actions   = ["scheduler:GetSchedule", "scheduler:ListTagsForResource"]

@@ -27,7 +27,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 
 ## app-tier
 
-[`app-tier`](app-tier) is the whole backend stack for one tier. Each service has its own file (`account-service.tf`, `zkmoney-api.tf`, `oidc-jwk-cron.tf`, `web-wallet.tf`, …); every tier difference is an input set by [`iac/zkmoney-app/environment.tf`](../zkmoney-app/environment.tf).
+[`app-tier`](app-tier) is the whole backend stack for one tier. Each service has its own file (`account-service.tf`, `zkmoney-api.tf`, `web-wallet.tf`, …); every tier difference is an input set by [`iac/zkmoney-app/environment.tf`](../zkmoney-app/environment.tf).
 
 | Submodule | Creates |
 | --- | --- |
@@ -47,7 +47,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `cloudfront-origin` | CloudFront in front of an HTTPS origin, with cache and header-forwarding policies | `origin_domain_name`, `aliases`, `forward_headers`, `origin_custom_headers`, `web_acl_arn`, `cache_ttl` | app-tier (account-service, zkmoney-api) |
 | `ecr-repo` | ECR repo with a lifecycle policy, immutable by default | `name`, `keep_image_count`, `image_tag_mutability` | app-tier |
 | [`ecs-service`](lib/ecs-service/README.md) | One Fargate HTTP service behind the ALB | `name`, `image`, `container_port`, `listener_rule`, `runtime_secret_arns` | app-tier |
-| `eventbridge-cron-task` | Scheduled one-shot Fargate task (EventBridge Scheduler) | `name`, `image`, `command`, `schedule_expression` | app-tier (oidc-jwk-cron) |
+| `eventbridge-cron-task` | Scheduled one-shot Fargate task (EventBridge Scheduler) | `name`, `image`, `command`, `schedule_expression` | No active consumers |
 | `geo-policy` | Nothing; outputs the blocked countries and regions | none | app-tier WAFs |
 | `github-oidc-role` | IAM role GitHub Actions can assume through OIDC | `role_name`, `repo`, `sub_claim_prefix`, `allowed_refs`, policies, boundary | `accounts/*`, `zkmoney-app` |
 | `kms-signing-key` | secp256k1 signing key, AWS-generated or BYOK; key policy grants the account root only | `name`, `byok` | app-tier (domain owner) |

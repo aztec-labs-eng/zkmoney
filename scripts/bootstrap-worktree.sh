@@ -41,7 +41,7 @@ forge_key() {
     git -C vendor/oxide rev-parse HEAD
     echo "$AZTEC_VERSION"
     forge --version 2>/dev/null || echo "no-forge"
-    git hash-object scripts/build-oxide-tee.mjs packages/oxide-build/package.json pnpm-lock.yaml
+    git hash-object packages/oxide-build/scripts/build-oxide-tee.mjs packages/oxide-build/package.json pnpm-lock.yaml
   } | git hash-object --stdin | cut -c1-16
 }
 
