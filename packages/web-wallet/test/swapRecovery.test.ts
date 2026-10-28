@@ -5,7 +5,7 @@
  * front-core's `runSwapEscrowExecute` / `runSwapEscrowRecovery`; the recovery runs for real only
  * where the wiring must open a real commitment.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
@@ -46,7 +46,6 @@ const h = vi.hoisted(() => ({
   signMessage: vi.fn(),
   connected: { current: "" as string },
   sendTransaction: vi.fn(),
-  store: { patch: vi.fn() },
   bridgeActive: { current: false },
 }))
 
@@ -83,7 +82,9 @@ vi.mock("../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => h.bridgeActive.current,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getAuthProvider: async () => h.provider }),
+  getAuthService: () => ({
+    sessionKeys: async () => ({ secretKey: SECRET, authProvider: h.provider }),
+  }),
 }))
 vi.mock("../src/platform/auth/oxideAccountPasskey", () => ({
   oxideAccountPasskey: h.oxideAccountPasskey,
@@ -101,11 +102,15 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => h.store,
   ownSwapRecoverer: h.ownSwapRecoverer,
 }))
 
-const { executeSwapWithdrawal, recoverSwapWithdrawal, swapExitReasonFor } = await import(
+const { swapExitReasonFor } = await import("@obsidion/front-core")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+afterEach(closeSession)
+const { executeSwapWithdrawal, recoverSwapWithdrawal } = await import(
   "../src/features/withdraw/swapRecovery"
 )
 const { SWAP_ESCROW_RECOVERY_DEADLINE_S, SWAP_STUCK_THRESHOLD_MS, deriveSwapEscrowRecoverySalt } =
@@ -123,9 +128,9 @@ const planFor = (account: Address, secret = SECRET) =>
     l1Recipient: RECIPIENT,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, NONCE) },
     amount: 210n * 10n ** 18n,
+    withdrawalFee: 0n,
     withdrawalRelayerTip: 0n,
     proverTip: 0n,
-    fpcFundingCut: 0n,
     relayerTip: RELAYER_TIP,
     nonce: NONCE,
   })
@@ -139,6 +144,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   recipientProvenance: "saved-recipient",
   amount: "210",
   tokenSymbol: "DAI",
+  tokenDecimals: 18,
   phase: "swapping",
   startTime: NOW - SWAP_STUCK_THRESHOLD_MS,
   phaseEnteredAt: NOW - SWAP_STUCK_THRESHOLD_MS,
@@ -152,7 +158,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   h.runSwapEscrowExecute.mockReset().mockResolvedValue(HASH)
   h.runSwapEscrowRecovery.mockReset().mockResolvedValue(HASH)
   h.injectedWalletChannel.mockReset().mockResolvedValue({
@@ -170,7 +176,7 @@ beforeEach(() => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
-  h.store.patch.mockReset()
+  await openSession(activeAccount()).withdrawals.create(record())
   h.bridgeActive.current = false
 })
 
@@ -214,7 +220,7 @@ describe("executeSwapWithdrawal", () => {
     const deps = h.runSwapEscrowExecute.mock.calls[0]![0] as Record<string, unknown>
     expect(deps.channel).toEqual(expect.objectContaining({ kind: "injected" }))
     expect(deps.reader).toEqual(expect.objectContaining({ config: { dai: TOKEN } }))
-    expect(deps.store).toBe(h.store)
+    expect(deps.store).toBe(session().withdrawals)
     expect(deps.record).toEqual(record())
   })
 
@@ -236,7 +242,7 @@ describe("executeSwapWithdrawal", () => {
 describe("recoverSwapWithdrawal", () => {
   it("pays the withdrawal's own recipient by default, as this wallet's Oxide account", async () => {
     await expect(recoverSwapWithdrawal(record(), { from: WALLET })).resolves.toBe(HASH)
-    expect(h.ownSwapRecoverer).toHaveBeenCalledWith({ token: TOKEN })
+    expect(h.ownSwapRecoverer).toHaveBeenCalledWith({ token: TOKEN }, SECRET)
     expect(h.runSwapEscrowRecovery).toHaveBeenCalledWith(
       expect.objectContaining({
         target: RECIPIENT,
@@ -275,10 +281,10 @@ describe("recoverSwapWithdrawal", () => {
     expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
     const deadline = pad(toHex(CHAIN_NOW + SWAP_ESCROW_RECOVERY_DEADLINE_S)).slice(2)
     expect(h.sendTransaction.mock.calls[0]![1]).toContain(deadline)
-    expect(h.store.patch).toHaveBeenCalledWith(
-      L2_TX,
-      expect.objectContaining({ phase: "recovered", recoveryTarget: RECIPIENT }),
-    )
+    expect(await session().withdrawals.get(L2_TX)).toMatchObject({
+      phase: "recovered",
+      recoveryTarget: RECIPIENT,
+    })
   })
 
   it.each([
@@ -322,10 +328,10 @@ describe("recoverSwapWithdrawal", () => {
       expect(h.ownSwapRecoverer).not.toHaveBeenCalled()
       expect(h.oxideAccountPasskey).not.toHaveBeenCalled()
       expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
-      expect(h.store.patch).toHaveBeenCalledWith(
-        L2_TX,
-        expect.objectContaining({ phase: "recovered", recoveryTarget: RECIPIENT }),
-      )
+      expect(await session().withdrawals.get(L2_TX)).toMatchObject({
+        phase: "recovered",
+        recoveryTarget: RECIPIENT,
+      })
     })
 
     it("refuses to sign from any wallet but the recipient's", async () => {

@@ -14,6 +14,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
+const BALANCES = vi.hoisted(() => {
+  const value = { main: { atomic: 0n, decimals: 2 } }
+  return { get: () => value, subscribe: () => () => {} }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   sanitizePotName: (v: unknown) =>
@@ -23,7 +27,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   PotStatusStore: { get: () => ({ put: async () => {} }) },
   potStatusSnapshot: () => ({}),
   useContactsDirectory: () => ({ contacts: [] }),
-  useBalance: () => ({ walletAsset: undefined, walletBalance: "0.00", assetsLoaded: true }),
+  useAssetContext: () => ({ balances: { view: BALANCES } }),
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   useLiveSavingsApy: () => ({ settled: false }),

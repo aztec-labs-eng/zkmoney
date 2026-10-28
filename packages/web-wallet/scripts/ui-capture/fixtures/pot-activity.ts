@@ -11,7 +11,6 @@ import {
   GroupLedgerStore,
   PotActivityStore,
   SIPADepositStore,
-  TRANSACTIONS_STORAGE_KEY,
   potEthAddId,
   potPayoutId,
   potRunId,
@@ -27,7 +26,7 @@ import {
   DEMO_L2_ADDRESS,
   DEMO_L2_TOKEN,
 } from "../../../src/dev/demoFixtures"
-import { getWithdrawalStore } from "../../../src/features/withdraw/withdrawGateway"
+import { session } from "../../../src/platform/session"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 
 const hex = (byte: string): Hex => `0x${byte.repeat(32)}`
@@ -63,7 +62,7 @@ export async function seedPotActivity(input: {
   const settle = hex("c1")
   const refund = hex("c2")
 
-  const transactions: Transaction[] = [
+  const rows = [
     // Added from balance: the pot's own link row.
     {
       action: PaylinkActionEnum.PAY,
@@ -127,7 +126,14 @@ export async function seedPotActivity(input: {
       txHash: settle,
     },
   ]
-  await webStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(transactions))
+  const feed = session().activity
+  for (const row of rows) {
+    await feed.record({
+      ...row,
+      id: row.txHash,
+      amountAtomic: parseUnits(String(row.token.amount), row.token.decimals),
+    } as Transaction)
+  }
 
   await GroupLedgerStore.get(webStorage).addSettledEdge(input.groupId, {
     groupId: input.groupId,
@@ -212,6 +218,7 @@ export async function seedPotActivity(input: {
   const burn: WithdrawalRecord = {
     localId: "wdraw_pot_add",
     tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenDecimals: 18,
     recipientProvenance: "saved-recipient",
     relayerTip: WITHDRAW_RELAYER_TIP.toString(),
     recipient: l1("e4"),
@@ -233,5 +240,5 @@ export async function seedPotActivity(input: {
       pot: { address: flights.escrow, memberIndex: 0, arrivalSalt: hex("f5") },
     },
   }
-  await getWithdrawalStore().create(burn)
+  await session().withdrawals.create(burn)
 }

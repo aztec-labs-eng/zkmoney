@@ -3,12 +3,11 @@
  * it. The escrow, its recipient, its recovery and the payload are rebuilt here from the profile, the
  * link and the member's own ticket; nothing the proposer wrote is trusted.
  */
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import type { Fr } from "@aztec/aztec.js/fields"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   POT_SHARE_CAP,
-  computePotMetaHash,
   payoutTicketFromWire,
   payoutTicketProblem,
   potOutLeg,
@@ -158,9 +157,6 @@ export async function checkPotOut(out: PotOutLeg, ctx: PotOutCheckContext): Prom
   }
   if (!rebuilt.userPayloadHash.equals(out.userPayloadHash)) {
     return "the payout pays another escrow"
-  }
-  if (!computePotMetaHash(rebuilt.meta).equals(computePotMetaHash(out.meta))) {
-    return "the payout's details differ"
   }
   return null
 }

@@ -1,6 +1,6 @@
 /**
  * The L2→L1 withdrawal rail for the browser, composing the shared machinery
- * (`TokenService.exitToL1PrivateSponsored`, `WithdrawalStorage`,
+ * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store,
  * `WithdrawalTrackingService`, `resolveWithdrawalWiring`) over browser
  * collaborators. The burn is ClaimFPC-sponsored — web has no fee service, so
  * the FPC batch is the only fee rail — and finalization is oxide's headless
@@ -8,26 +8,23 @@
  *
  * The tracker singleton needs the wallet's node plus an sdk
  * `L1WithdrawalFinalizationReader` over the tuple's portal; front-core
- * originates no contract call. Boot is memoized per page load and re-armed by
- * `useWithdrawals` whenever a wallet is available.
+ * originates no contract call. It runs over the open session's store, and a
+ * session that opens later gets a tracker of its own.
  */
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ContractService,
   createWithdrawEventSource,
-  fetchWithdrawalsWithIds,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
-  readPortalWithdrawalState,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapEscrowArgs,
@@ -35,6 +32,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
+  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -49,27 +47,30 @@ import {
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   withdrawalRecipients,
+  bestEffort,
+  withdrawalFailure,
   type WithdrawalDeployment,
-  WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
   type FieldLike,
   type WithdrawalRecord,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -79,77 +80,57 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-export function getWithdrawalStore(): WithdrawalStorage {
-  return WithdrawalStorage.get(webStorage)
-}
-
-let trackerBoot: Promise<WithdrawalTrackingService | null> | undefined
+/** The tracker over one session's store. */
+let trackerBoot: { store: Withdrawals; boot: Promise<WithdrawalTrackingService | null> } | undefined
 
 function l1Client() {
   const config = getConfig()
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
-/** The live deployment's withdrawal coordinates, stamped on every new record. */
+/** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = source ?? (await getOxideTuple(config))
-  const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
-  return wiring ? { portal: wiring.portal, l2Token: tuple.l2Token } : undefined
+  const wiring = resolveWithdrawalWiring(tuple)
+  return wiring
+    ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
+    : undefined
 }
 
 /**
- * The withdrawal a burn tx published, read from its tx effect — the authoritative amount and tip,
- * as opposed to whatever the caller believed it was burning. Undefined off the oxide rails.
- */
-export async function publishedBurn(
-  node: ObsidionWallet["node"],
-  l2TxHash: string,
-  source?: OxideEnvTuple,
-) {
-  const config = getConfig()
-  const wiring = resolveWithdrawalWiring(
-    source ?? (await getOxideTuple(config)),
-    BigInt(config.l1ChainId),
-  )
-  if (!wiring) return undefined
-  const { withdrawals } = await fetchWithdrawalsWithIds(
-    node,
-    TxHash.fromString(l2TxHash),
-    wiring.portalContext,
-  )
-  return withdrawals[0]
-}
-
-/**
- * Boot (once per page load) and resume the chain watcher. Returns null when
- * the manifest lacks the oxide-rails coordinates — withdrawals are simply
- * unavailable there. A failed boot is not sticky; the next call retries.
+ * Boot (once per session) and resume the chain watcher over the session's store. Returns null
+ * when the manifest lacks the oxide-rails coordinates — withdrawals are simply unavailable there.
+ * A failed boot is not sticky; the next call retries.
  */
 export function ensureWithdrawalTracker(
   wallet: ObsidionWallet,
+  store: Withdrawals = session().withdrawals,
 ): Promise<WithdrawalTrackingService | null> {
-  if (!trackerBoot) {
+  if (trackerBoot?.store !== store) {
     const boot = (async () => {
       const config = getConfig()
       const tuple = await getOxideTuple(config)
-      const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
+      const wiring = resolveWithdrawalWiring(tuple)
       if (!wiring) return null
       const publicClient = l1Client() as unknown as ConstructorParameters<
         typeof L1WithdrawalFinalizationReader
       >[0]
       const readerFor = (d: { portal: Hex }) =>
         new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
+      // Another session's boot took over while the manifest loaded.
+      if (trackerBoot?.store !== store) return null
+      WithdrawalTrackingService.reset()
       const tracker = WithdrawalTrackingService.get({
         // Slowed rather than stopped behind a hidden tab: an exit already burned on L2 has to keep
         // advancing through its phases, or it sits unfinalized until someone looks at the wallet.
         scheduler: slowWhenHidden(3),
-        store: getWithdrawalStore(),
+        store,
         node: wallet.node,
         finalizationReader: readerFor(wiring),
-        portalContext: wiring.portalContext,
+        deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
         // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
         readerForDeployment: readerFor,
         // The swap leg watches the escrow itself; the factory comes off each record.
@@ -162,29 +143,36 @@ export function ensureWithdrawalTracker(
       await tracker.resumeAll()
       return tracker
     })()
-    trackerBoot = boot
+    const booted = (trackerBoot = { store, boot })
     boot.catch(() => {
-      if (trackerBoot === boot) trackerBoot = undefined
+      if (trackerBoot === booted) trackerBoot = undefined
     })
   }
-  return trackerBoot
+  return trackerBoot.boot
 }
 
-/** A token whose `Withdraw` events the rescan rebuilds burns from. */
+/** A token whose recovery events the rescan rebuilds burns from. */
 export interface RescanToken {
-  tokenService: Pick<TokenService, "fetchTokenInformation">
+  tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** The kind of each executor the token's burns name; plain when absent. */
+  executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
+  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
+  partial?: boolean
 }
 
-/** Each token's pass, kept for the page load; a failed one is dropped so a later mount tries again. */
+/**
+ * Each token's pass, kept for the page load. A failed one, or one that skipped a burn whose
+ * executor it could not read, is dropped so a later call tries again.
+ */
 const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
  * Once per page load and token: rebuild the records this browser lost from the account's own
- * `Withdraw` events on every token it holds, Savings' included, and arm the watcher for them.
+ * recovery events on every token it holds, Savings' included, and arm the watcher for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. Resolves to the
  * records created.
@@ -198,11 +186,16 @@ export async function rescanWithdrawals(
     const key = token.tuple?.l2Token ?? "main"
     let pass = rescans.get(key)
     if (!pass) {
-      const made = rescanToken(wallet, token)
-      rescans.set(key, made)
-      made.catch(() => {
+      const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
+      }
+      const made = rescanToken(wallet, token, forget).then((records) => {
+        if (token.partial)
+          throw new Error(`rescan ${token.label ?? key} ran without every executor`)
+        return records
       })
+      rescans.set(key, made)
+      made.catch(forget)
       pass = made
     }
     rebuilt.push(...(await pass))
@@ -212,27 +205,38 @@ export async function rescanWithdrawals(
 
 async function rescanToken(
   wallet: ObsidionWallet,
-  { tokenService, tuple, label }: RescanToken,
+  { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
+  forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const identity = loadWalletIdentity()
   if (!identity) return []
   const token = await tokenService.fetchTokenInformation()
+  const deployment = tuple ?? (await getOxideTuple(getConfig()))
+  const wiring = resolveWithdrawalWiring(deployment)
+  if (!wiring) return []
+  // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
+  await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      tokenAddress: token.address,
+      portal: await portalDomainOfToken(deployment.l2Token),
       accountAddress: identity.address,
+      // Every executor the account's burns name, not only the one the bridge lists today.
+      readExecutor: (address) =>
+        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
+          forget()
+          throw err
+        }),
     }),
-    store: getWithdrawalStore(),
+    store: session().withdrawals,
     tokenSymbol: token.symbol,
-    deployment: tuple
-      ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
-      : await currentDeployment(),
+    tokenDecimals: token.decimals,
+    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
         `[withdrawGateway] rescan ${
           label ?? tokenSymbol
-        }: ${events} Withdraw events, ${unknown} unknown, ${
+        }: ${events} withdrawals, ${unknown} unknown, ${
           created.length
         } rebuilt (${savingsMoves} Savings moves)`,
       ),
@@ -299,10 +303,15 @@ export interface BurnInput<R extends BurnResult> {
   wallet: ObsidionWallet
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
+  /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
+  localId?: string
   /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
   onSeeded?: (record: WithdrawalRecord) => Promise<void>
-  /** Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. */
-  burn: (record: WithdrawalRecord) => Promise<R>
+  /**
+   * Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. Hands
+   * `onTxHash` to the sdk, which awaits it before the node takes the burn.
+   */
+  burn: (record: WithdrawalRecord, onTxHash: (txHash: string) => Promise<void>) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
   /** The context the failure copy is worded for; "withdraw:submit" when absent. */
@@ -310,33 +319,34 @@ export interface BurnInput<R extends BurnResult> {
 }
 
 /**
- * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record, stamps its hash at
- * submit, and runs the burn. A burn that may still land is returned unmined, left to the chain and
- * the tracker (`result` absent). One a node refused because a burn it holds spends the same notes
- * drops its seed and puts that earlier withdrawal back to pending. One that never went out drops
- * its seed on a cancel and is marked `failed` otherwise, then rethrows. A mined burn is marked mined and armed on the tracker; nothing
- * after the mine fails the record, so callers keep their own bookkeeping off it too.
+ * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record and runs the burn,
+ * which saves its hash on the record before the node takes it. A burn that may still land is
+ * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
+ * a burn it holds spends the same notes drops its seed and puts that earlier withdrawal back to
+ * pending. One that never went out drops its seed on a cancel and is marked `failed` otherwise,
+ * then rethrows. A mined burn is marked mined and armed on the tracker; nothing after the mine
+ * fails the record, so callers keep their own bookkeeping off it too.
  */
 export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, wallet } = input
-  const store = getWithdrawalStore()
-  await store.load()
-  const localId = newWithdrawalLocalId()
+  const store = session().withdrawals
+  await store.ready
+  const localId = input.localId ?? newWithdrawalLocalId()
   const record = await store.create({ ...input.record, localId, operationId: op.operationId })
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
   let result: R
   try {
     await input.onSeeded?.(record)
-    result = await input.burn(record)
+    result = await input.burn(record, submission.stamp)
   } catch (err) {
     // The node refused this burn because one it holds spends the same notes, so this one never
     // went out. When that one is an earlier withdrawal, it is pending again, whatever it read.
     const conflict = conflictingPendingTx(err)
     if (conflict) {
-      await store.remove(localId).catch(() => {})
-      const earlier = await revivePendingWithdrawal(store, conflict).catch(() => null)
+      await bestEffort("unknown", store.remove(localId))
+      const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
       if (earlier)
         await ensureWithdrawalTracker(wallet)
           .then((tracker) => tracker?.watch(earlier))
@@ -359,32 +369,35 @@ export async function runBurn<R extends BurnResult>(
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
     if (isFlowCancelled(err)) {
-      await store.remove(localId).catch(() => {})
+      await bestEffort("unknown", store.remove(localId))
     } else {
       const message =
         sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
         (err instanceof Error ? err.message : "Withdrawal failed")
-      await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+      const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+      await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err
   } finally {
-    await submission.stop()
+    submission.stop()
   }
   const figures = await input.minedFigures?.(result).catch(() => undefined)
   let mined: WithdrawalRecord
   try {
-    mined = await store.markMined(
-      localId,
-      result.txHash,
-      result.blockNumber,
-      figures?.amount ?? record.rawAmount ?? "0",
-      figures?.relayerTip ?? record.relayerTip,
-    )
+    const marked = await store.apply(localId, {
+      type: "mined",
+      l2TxHash: result.txHash,
+      blockNumber: result.blockNumber,
+      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
+      relayerTip: figures?.relayerTip ?? record.relayerTip,
+    })
+    if (!marked) throw new Error(`no withdrawal record ${localId}`)
+    mined = marked
   } catch (err) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
     console.warn("[withdrawGateway] burn mined; its record could not be updated:", err)
     op.leaveToChain(result.txHash)
-    return { record: store.get(localId) ?? record }
+    return { record: (await store.get(localId)) ?? record }
   }
   // Oxide's relayer finalizes the burn regardless, and `OperationsMount` resumes the tracker on the
   // next load.
@@ -441,17 +454,19 @@ export async function planSwapLeg(
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
-  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const nonce = Fr.random().toString() as Hex
-  const { account, secret } = recoverer ?? (await ownSwapRecoverer(tuple))
+  const [{ account, secret }, withdrawalFee] = await Promise.all([
+    recoverer ?? ownSwapRecoverer(tuple),
+    withdrawalExecutorFee(tuple),
+  ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
     output: receiveAsset,
     l1Recipient: recipient,
     amount,
+    withdrawalFee,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
-    fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
     daiForGas,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
@@ -466,18 +481,10 @@ export async function planSwapLeg(
   }
 }
 
-/**
- * How a burn from `tuple` settles: the deployment, its portal's state for the sdk's relayer-tip
- * check, and the swap leg the burn pays. Read before the record exists, so an unreadable portal
- * aborts with nothing persisted.
- */
-export async function withdrawalOptions(
-  tuple: OxideEnvTuple,
-  swap?: SwapLeg,
-): Promise<WithdrawalOptions> {
+/** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
+export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
   const l1 = l1PublicClient(getConfig())
-  const portal = await readPortalWithdrawalState(l1, requireTupleField(tuple, "portal") as Address)
-  return { tuple, portal, ...(swap ? { swap: { ...swap.plan, l1 } } : {}) }
+  return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -527,8 +534,9 @@ async function submitSponsoredWithdrawalFlow(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
-  const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
-  assertWithinWithdrawalLimit(amount)
+  const { decimals } = await deps.tokenService.fetchTokenInformation()
+  const amount = parseUnits(amountDisplay, decimals)
+  assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(deps, recipient)
   const swap = await planSwapLeg(
     deps.wallet,
@@ -560,7 +568,13 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
-  return { tokenSymbol: token.symbol, sponsor, tuple, deployment: await currentDeployment(tuple) }
+  return {
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    sponsor,
+    tuple,
+    deployment: await currentDeployment(tuple),
+  }
 }
 
 export type BurnContext = Awaited<ReturnType<typeof burnContext>>
@@ -587,7 +601,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...(await withdrawalOptions(tuple, swap)), ...input.options },
+    withdrawal: { ...withdrawalOptions(tuple, swap), ...input.options },
     proverTip: input.proverTip,
   }
 }
@@ -599,13 +613,15 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
 export async function runSponsoredBurn(
   op: OperationHandle,
   deps: WithdrawDeps,
-  { tokenSymbol, sponsor, tuple, deployment }: BurnContext,
+  { tokenSymbol, tokenDecimals, sponsor, tuple, deployment }: BurnContext,
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const fpcFundingCut = await currentFpcFundingCut()
-  const exit = await sponsoredExit(tuple, input)
+  const [exit, withdrawalFee] = await Promise.all([
+    sponsoredExit(tuple, input),
+    withdrawalExecutorFee(tuple),
+  ])
 
   const { record, result } = await runBurn({
     op,
@@ -614,22 +630,24 @@ export async function runSponsoredBurn(
       recipient,
       recipientProvenance: "saved-recipient",
       recipientAlias: recipientAlias?.trim() || undefined,
-      amount: formatUnits(amount, DEFAULT_DECIMALS),
+      amount: formatUnits(amount, tokenDecimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
       ...(exit.proverTip ? { proverTip: exit.proverTip.toString() } : {}),
-      fpcFundingCut: fpcFundingCut.toString(),
       tokenSymbol,
+      tokenDecimals,
       phase: "submitting",
       startTime: Date.now(),
       deployment,
       ...swapRecordFields(swap, swapCommit),
       ...input.record,
     },
-    burn: () => {
+    burn: (_record, onTxHash) => {
       onStage("proving")
       return deps.tokenService.exitToL1PrivateSponsored(exit.l1Recipient, exit.amount, sponsor, {
         operationId: op.operationId,
+        onTxHash,
         userAccount: deps.account,
         useRawAmount: true,
         withdrawal: exit.withdrawal,
@@ -661,9 +679,9 @@ export function noteSponsoredMine(
   }
 }
 
-/** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */
-export async function ownSwapRecoverer(tuple: OxideEnvTuple): Promise<SwapRecoverer> {
-  const msk = await getAuthService().getSecretKey()
+/** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
+export async function ownSwapRecoverer(tuple: OxideEnvTuple, secret?: Fr): Promise<SwapRecoverer> {
+  const msk = secret ?? (await getAuthService().getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
     l1PublicClient(getConfig()),

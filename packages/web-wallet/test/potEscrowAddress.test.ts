@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** A DAI pot reads its token from the deployment. One failed read must not hide the pot for the
  *  rest of the session: its signatures, joins and status all key on this address. */
-import { afterEach, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractService } from "@obsidion/sdk"
 import { paylinkEscrowAddress } from "../src/features/paylink/potRoster"
 
@@ -24,7 +24,7 @@ describe("paylinkEscrowAddress", () => {
     ContractService.resetInstance()
     await expect(paylinkEscrowAddress("frag-dai-pot", params)).rejects.toThrow()
 
-    ContractService.adoptInstance({
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({
       getContractAddress: async () => AztecAddress.fromStringUnsafe("0x" + "7".padStart(64, "0")),
     } as never)
     const address = await paylinkEscrowAddress("frag-dai-pot", params)

@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { dollars, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
+import {
+  DEFAULT_CONTRACTS,
+  decodeLinkFragment,
+  encodePaylinkInline,
+  getHardcodedArtifact,
+  LINK_CLASS_REFUSAL,
+  LinkKind,
+  resolveShortPaylink,
+} from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
+import { BootSplash } from "../../ui/PxeBoot"
 import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
 import { rememberLink } from "./linkRecords"
@@ -22,41 +31,86 @@ import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { useShortLinkLookup } from "../shortLinks"
 
 /**
- * `/link#fragment`. A signed-in browser claims on Home (ClaimLinkModal), the link's creator
- * included — a creator's recoveries live on the row's detail sheet. No account: the signup page
- * with the amount above it. A fragment that does not decode, or an email link while email-locked
- * links are off, stays here on its error card: nothing is stashed and no signup is offered.
+ * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
+ * link, so everything past this point reads the full fragment.
  * A pot is a shared balance plus signing rather than a claim, so it has its own screen.
  */
 export function LinkViewScreen() {
   const location = useLocation()
+  const fragment = location.hash.replace(/^#/, "")
+  const short = useMemo(() => {
+    const decoded = decodeLinkFragment(fragment)
+    return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
+  }, [fragment])
   // Route by the fragment's pinned flavor int — cheap and decode-tolerant: a malformed fragment
   // falls through to the normal decode-error path.
-  const rawFragment = location.hash.replace(/^#/, "")
   const isPot = useMemo(() => {
     try {
-      return decodeLink(rawFragment).flavor === "split"
+      return decodeLink(fragment).flavor === "split"
     } catch {
       return false
     }
-  }, [rawFragment])
-  if (isPot) return <SplitLinkScreen fragment={rawFragment} />
-  return <DirectOrEmailLinkView />
+  }, [fragment])
+  if (isPot) return <SplitLinkScreen fragment={fragment} />
+  return short ? <ShortLinkView seed={short} /> : <FullLinkView fragment={fragment} />
+}
+
+function ShortLinkView({ seed }: { seed: Uint8Array }) {
+  const navigate = useNavigate()
+  const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  const node = obsidionWallet?.node
+  const resolve = useMemo(() => {
+    if (!node || !contractService) return undefined
+    return async () => {
+      const params = await resolveShortPaylink({ node, contractService }, seed)
+      return params && encodePaylinkInline(params)
+    }
+  }, [node, contractService, seed])
+  const refused = useShortLinkLookup(
+    resolve,
+    (fragment) => navigate(`/link#${fragment}`, { replace: true }),
+    (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
+  )
+
+  if (!refused) return <BootSplash />
+  return (
+    <OnboardingLayout>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <Card style={{ marginTop: 24 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 12,
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
+            {refused}
+          </div>
+        </Card>
+      </div>
+    </OnboardingLayout>
+  )
 }
 
 /**
- * A signed-in browser claims on Home (ClaimLinkModal), the link's creator included — a creator's
- * recoveries live on the row's detail sheet. No account: the signup page with the amount above it.
- * Only a fragment that does not decode renders here.
+ * A full link. A signed-in browser claims on Home (ClaimLinkModal), the link's creator included — a
+ * creator's recoveries live on the row's detail sheet. No account: the signup page with the amount
+ * above it. A fragment that does not decode, or an email link while email-locked links are off,
+ * stays here on its error card: nothing is stashed and no signup is offered.
  */
-function DirectOrEmailLinkView() {
+function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
-  const location = useLocation()
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
-  const fragment = location.hash.replace(/^#/, "")
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {

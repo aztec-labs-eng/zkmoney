@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
 import { computePublishDaLogEmittedLengths } from "../../src/oxide/publishDaLogs.js"
 
 // pnpm test src/../test/feePaymentMethod/publishDaLogs.test.ts

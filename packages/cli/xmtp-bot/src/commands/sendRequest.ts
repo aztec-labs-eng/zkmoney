@@ -1,8 +1,8 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
+import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
 import { RequestBroadcaster } from "@obsidion/front-core/dist/xmtp/RequestBroadcaster.js"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
@@ -10,7 +10,7 @@ import { createXmtpClient } from "../xmtp.ts"
 import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { resolveRecipient } from "../contacts.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
-import { makeResolveTag } from "../pipeline/mount.ts"
+import { botRequests, makeResolveTag } from "../pipeline/mount.ts"
 
 export interface SendRequestOptions {
   tag: string
@@ -82,8 +82,9 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
     throw new Error(`request announce ${status.status}: ${JSON.stringify(status)}`)
   }
 
-  // Outgoing row so listen's request-status hook flips it on fulfilled/declined.
-  await new RequestStorage(storage).addIfAbsent({
+  // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
+  const activity = createActivity({ db: storage.db, networkId: () => undefined })
+  await botRequests(storage.db, activity).requests.addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,
     amount: Number(opts.amount),

@@ -170,23 +170,28 @@ const h = vi.hoisted(() => ({
   balance: { current: 0n },
 }))
 
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    activity: { all: async () => [] },
+    withdrawals: { ready: Promise.resolve(), all: async () => [] },
+    notifications: {},
+  }),
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   PendingPaylinkMigrationService: class {
     reconcile = async () => []
     recordPending = async () => undefined
+    retire = async () => undefined
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  AppNotificationStore: { get: () => ({}) },
-  TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
-  WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
   deriveRefundableSipaSources: h.sources,
   setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
+  detectHistoricDeployments: h.detect,
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: async () => [],
   readSipaDepositsConsumed: async (_node: unknown, _scope: unknown, keys: unknown[]) =>
@@ -202,15 +207,22 @@ vi.mock("../src/config/env", () => ({
     },
     network: "sandbox",
     l1ChainId: 11155111,
+    assets: [],
   }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
+  l1MulticallClient: () => (h.active.current as CountingClient).client,
+  getOtherManifestSources: async () => [],
+}))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  getSavingsTuple: async () => undefined,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
 vi.mock("../src/features/paylink/chainTime", () => ({
   latestChainSeconds: async () => 1_700_000_000,
 }))
@@ -231,6 +243,7 @@ const tuple = (n: number): OxideEnvTuple =>
     enclaveUrl: "http://tee.example.test/rpc",
     pcr0: "",
     rollupVersion: "7",
+    depositSIPAImplementation: "0x" + "dd".repeat(20),
   } as OxideEnvTuple)
 
 const current = tuple(9)
@@ -277,7 +290,7 @@ async function boot(
   h.balance.current = balance
   const l1 = countingClient({ sweeps: [], ...chain })
   h.active.current = l1
-  h.detect.mockResolvedValue({ current, historic })
+  h.detect.mockResolvedValue({ current, historic, destinations: new Map() })
   h.sources.mockImplementation(async () => {
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)

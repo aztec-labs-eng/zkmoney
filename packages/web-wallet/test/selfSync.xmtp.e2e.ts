@@ -14,9 +14,9 @@ import { join } from "node:path"
 import { Buffer as PolyfillBuffer } from "buffer"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   buildGroupExpense,
   buildPaymentRequest,
@@ -32,13 +32,17 @@ import {
   type PaylinkParams,
 } from "@obsidion/sdk"
 import {
+  createRequests,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type Requests,
   ContactStorage,
   GroupLedgerStore,
   ParkingRequestReceiver,
   PotSignatureStore,
   RequestBroadcaster,
   RequestReceiver,
-  RequestStorage,
   XmtpInboxReceiverDriver,
   setActiveNetworkId,
   signExpense,
@@ -47,6 +51,13 @@ import {
   type RequestReceiveStatus,
   type RequestReceiverLike,
 } from "@obsidion/front-core"
+
+function memoryRequests(): Requests {
+  return createRequests({
+    db: openDatabase(memoryBackend()),
+    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+  })
+}
 import {
   createInstallation,
   dmWith,
@@ -177,13 +188,13 @@ function device(
     own: boolean
     ledger?: GroupLedgerStore
     signatures?: PotSignatureStore
-    requests?: RequestStorage
+    requests?: Requests
     index?: DraftStorage
   },
 ) {
   const storage = memStorage()
   const index = opts.index ?? localIndex()
-  const requests = opts.requests ?? new RequestStorage(memStorage())
+  const requests = opts.requests ?? memoryRequests()
   const ledger = opts.ledger ?? new GroupLedgerStore(memStorage())
   const signatures = opts.signatures ?? new PotSignatureStore(memStorage())
   let parking: ParkingRequestReceiver | null = null
@@ -288,7 +299,7 @@ describe("self-sync through the wallet over the XMTP dev network", () => {
 
   it("lands what installation 1 sends on installation 2 as its own, and as a duplicate on 1", async () => {
     // ── Installation 1, through the app's own actions ─────────────────────────────────────────
-    const first = { index: localIndex(), requests: new RequestStorage(memStorage()) }
+    const first = { index: localIndex(), requests: memoryRequests() }
     const xmtp: GroupXmtpDeps = {
       broadcaster: new RequestBroadcaster(nodeSender(a1, sentByA1)),
       resolveXmtpAddress,
@@ -388,7 +399,7 @@ describe("self-sync through the wallet over the XMTP dev network", () => {
         members: [{ tag: TAG_A, address: A_L2, signerPubkey: pubkeyA }, { tag: TAG_B }],
       },
     ])
-    expect(await second.requests.findById(potInviteRequestId(groupId, TAG_B))).toMatchObject({
+    expect(await second.requests.get(potInviteRequestId(groupId, TAG_B))).toMatchObject({
       direction: "outgoing",
       status: "pending",
       contactTag: TAG_B,

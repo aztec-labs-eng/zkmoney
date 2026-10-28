@@ -7,7 +7,7 @@
  * a description or a message before signing it — never after.
  */
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   canonicalGroupExpenseHash,
   canonicalGroupExpenseVoidHash,

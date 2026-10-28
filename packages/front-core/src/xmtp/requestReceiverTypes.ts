@@ -16,12 +16,12 @@ import type { PotKind } from "../core/potKind.js"
 export interface RequestStoreWrites {
   /** Insert incoming row; `inserted: false` = duplicate `requestId`. */
   addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
-  /** Terminal status flip; `applied: false` = missing row or monotonic reject. `patch` rides
-   * the flip (on an accept: the joiner's pot-signing pubkey and account address). */
-  applyStatus(
+  /** The payer turned the request down; `applied: false` = missing row or not pending. */
+  decline(requestId: string): Promise<{ applied: boolean }>
+  /** The invitee joined; `patch` carries the joiner's pot-signing pubkey and account address.
+   * `applied: false` = missing row or not pending. */
+  accept(
     requestId: string,
-    status: RequestTerminalStatus,
-    txHash?: string,
     patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
@@ -87,8 +87,6 @@ export interface RequestTagBindingResolver {
 export interface RequestSenderPolicy {
   admitsRequester(tag: string): Promise<boolean>
 }
-
-export type RequestTerminalStatus = "fulfilled" | "declined" | "accepted"
 
 /** Fields for an incoming request row. */
 export interface IncomingRequestInput {

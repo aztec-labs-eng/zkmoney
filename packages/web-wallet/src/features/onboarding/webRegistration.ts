@@ -16,17 +16,20 @@ import {
   createRegistrationDepositReader,
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
-  registrationSipaImplementation,
+  deploymentSipaRoute,
+  legacyStore,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationScheduleAnswer,
   type ResumeOptions,
+  type Sourced,
 } from "@obsidion/front-core"
-import { readNameClaimLog } from "@obsidion/sdk"
+import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
 import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import type { Address, Hex, PublicClient } from "viem"
@@ -121,13 +124,30 @@ export function forgetReplacedRegistration(sipaAddress: string): void {
   walletStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
 }
 
-function replacedRegistrations(): PendingRegistrationRecord[] {
+function decodeReplaced(raw: string | null): PendingRegistrationRecord[] {
   try {
-    const raw = walletStorage.getItem(REPLACED_KEY)
     return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
   } catch {
     return []
   }
+}
+
+export function replacedRegistrations(): PendingRegistrationRecord[] {
+  return decodeReplaced(walletStorage.getItem(REPLACED_KEY))
+}
+
+/** The replaced registrations, read again on every write. */
+export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
+  return legacyStore(
+    {
+      read: replacedRegistrations,
+      subscribe: (onChange) =>
+        walletStorage.onCommit((ops) => {
+          if (ops.some(([key]) => key === REPLACED_KEY)) onChange()
+        }),
+    },
+    [],
+  )
 }
 
 /**
@@ -199,13 +219,8 @@ export async function buildWebDetectionDeps(
     publicClient,
     deposits: createRegistrationDepositReader({
       publicClient,
-      registrationImplementation: await registrationSipaImplementation(
-        publicClient,
-        requireTupleField(tuple, "sipaFactory") as `0x${string}`,
-        requireTupleField(tuple, "portal") as `0x${string}`,
-      ),
+      registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      portal: requireTupleField(tuple, "portal") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),

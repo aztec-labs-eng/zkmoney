@@ -5,9 +5,9 @@
  * restore), and how the pot's arrivals and earnings are kept.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { payoutTicketToWire, potEscrowNonce, type PotOutLeg } from "@obsidion/sdk"
 import { buildPotPayoutTicket } from "@obsidion/front-core"
 
@@ -24,6 +24,7 @@ const SAVINGS = {
 }
 
 const h = vi.hoisted(() => ({
+  record: vi.fn(async (_event: { id: string; kind: string }) => {}),
   frozen: false,
   savings: undefined as unknown,
   store: new Map<string, string>(),
@@ -43,6 +44,9 @@ const h = vi.hoisted(() => ({
   potPaid: vi.fn(async () => undefined),
 }))
 
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ notifications: { record: h.record } }),
+}))
 vi.mock("../src/platform/storage/walletStorage", () => ({
   walletStorage: {
     getItem: (k: string) => h.store.get(k) ?? null,
@@ -72,6 +76,17 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => h.savings,
+  getSkySavings: async () =>
+    h.savings
+      ? {
+          deployments: {
+            main: { portal: "0x" + "71".repeat(20), l2Broadcaster: "0x" + "b1".repeat(32) },
+            savings: h.savings,
+            skyExecutor: "0x" + "5e".repeat(20),
+          },
+          factory: { address: "0x" + "fa".repeat(20), dai: "0x" + "da".repeat(20) },
+        }
+      : undefined,
   connectSavingsSigner: vi.fn(),
   activeSavingsSource: () =>
     h.source
@@ -139,8 +154,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   quoteSavingsMove: async (_deps: unknown, _direction: string, amount: bigint) => ({
     escrowTip: SHARE / 10n,
     releaseTip: SHARE / 10n,
-    sourceCut: 0n,
-    arrivalCut: 0n,
+    withdrawalFee: 0n,
     fee: SHARE / 5n,
     net: amount,
   }),
@@ -152,8 +166,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const sync = await import("../src/features/paylink/potSavingsSync")
-const { AppNotificationStore } = await import("@obsidion/front-core")
-const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { runUserFlow } = await import("../src/features/provingGate")
 
 const deps = {
@@ -161,6 +173,7 @@ const deps = {
 } as unknown as Parameters<typeof sync.addToSavingPot>[0]
 
 beforeEach(() => {
+  h.record.mockClear()
   h.frozen = false
   h.savings = SAVINGS
   h.store.clear()
@@ -511,11 +524,8 @@ describe("payments from pots this wallet is not in", () => {
       },
     ])
     // And the bell says so, once.
-    const bell = AppNotificationStore.get(webStorage)
-      .list()
-      .filter((n) => n.sourceId === `payout:${content.portal}:7`)
-    expect(bell.map((n) => [n.title, n.description])).toEqual([
-      ["Payment received", "Pot paid you $5"],
+    expect(h.record.mock.calls.map(([event]) => [event.id, event.kind])).toEqual([
+      [`pot:paid-you:payout:${content.portal}:7`, "potActivity"],
     ])
 
     await sync.claimPotPaid(deps)

@@ -5,7 +5,7 @@
 
 import { GradientToggle, Icon, SettingsRow } from "@obsidion/web-ds"
 import { useSyncExternalStore } from "react"
-import type { AppNotificationEntry } from "@obsidion/front-core"
+import type { NotificationEntry } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { currentDevicePosture } from "../../platform/auth/devicePosture"
@@ -78,20 +78,21 @@ export async function notificationWorker(): Promise<ServiceWorkerRegistration | 
  * {@link OPEN_MESSAGE} instead.
  */
 export async function showBrowserNotification(
-  entry: AppNotificationEntry,
+  entry: Pick<NotificationEntry, "id">,
+  text: { title: string; description: string },
   url: string,
   onOpen: () => void,
 ): Promise<void> {
-  const options = { body: entry.description, tag: entry.id }
+  const options = { body: text.description, tag: entry.id }
   const reg = await notificationWorker()
   try {
     if (reg)
-      return await reg.showNotification(entry.title, { ...options, data: { entry: entry.id, url } })
+      return await reg.showNotification(text.title, { ...options, data: { entry: entry.id, url } })
   } catch (e) {
     console.warn("[browserNotifications] worker could not show:", e)
   }
   try {
-    const n = new Notification(entry.title, options)
+    const n = new Notification(text.title, options)
     n.onclick = () => {
       window.focus()
       n.close()

@@ -154,7 +154,6 @@ describe("buildPotSignature", () => {
         l1Executor: "0x" + "ab".repeat(20),
         userPayloadHash: "0x" + "55".repeat(32),
         amountAtomic: "1000",
-        meta: ["0x" + "00".repeat(32)],
         build: {
           kind: "member" as const,
           factory: ticket.factory,

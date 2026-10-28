@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
+import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
 import { Card, GradientInitialAvatar, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
@@ -18,6 +18,7 @@ import { ProgressBar } from "./groupPot"
 import { sendOrQueue } from "./messageOutbox"
 import { countWord, memberJoinStates, needsSetup } from "./groupSetup"
 import { openGroup } from "./groupStore"
+import { session } from "../../platform/session"
 import { useGroup } from "./useGroup"
 
 /** `5m ago`, `just now`, `yesterday`, or a date. */
@@ -75,7 +76,7 @@ export function GroupSetupScreen() {
       broadcaster: getRequestBroadcaster(),
       sendOrQueue,
       resolveXmtpAddress,
-      store: RequestStorage.get(),
+      store: session().requests,
       origin: location.origin,
     })
     if (!xmtp) {

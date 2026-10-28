@@ -33,6 +33,7 @@ export const WAITING_FOR_UNLOCK = "Waiting for unlock"
 export const WAITING_FOR_REGISTRATION = "Waiting for the tag to register"
 /** A rebuild needs the passkey, which only the user's tap may raise. */
 export const WAITING_FOR_TAP = "Waiting for your tap"
+export const WAITING_FOR_BALANCE_MOVE = "Waiting for the balance move"
 
 let ledger: BroadcastLedger | undefined
 
@@ -171,6 +172,34 @@ export async function oweRegistrationBroadcast(
 }
 
 /**
+ * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
+ * `republishSince`, for an address paid again: only a landing at or past that block settles the job.
+ */
+export async function oweRotationBroadcast(
+  owner: string,
+  sipaAddress: string,
+  republishSince?: number,
+): Promise<void> {
+  await getBroadcastLedger().enqueue({
+    address: sipaAddress.toLowerCase(),
+    kind: "deposit",
+    scope: getActiveStorageId(),
+    source: { type: "rotation", owner },
+    ...(republishSince === undefined ? {} : { republishSince }),
+  })
+}
+
+/**
+ * Resolves once the address's broadcast landed, through however many failed attempts; rejects once
+ * the job is gone without landing.
+ */
+export async function broadcastLanded(address: string): Promise<void> {
+  while (!(await broadcastSettled(address))) {
+    if (!getBroadcastLedger().get(address)) throw new Error("the address's broadcast was dropped")
+  }
+}
+
+/**
  * Resolves true once the address's broadcast landed, false once an attempt at it fails or the job
  * ends without one.
  */
@@ -240,7 +269,12 @@ export function startBroadcasts(
         ? undefined
         : {
             flow: "deposit",
-            summary: job.source.type === "pot" ? "Pot deposit address" : "Deposit address",
+            summary:
+              job.source.type === "pot"
+                ? "Pot deposit address"
+                : job.source.type === "rotation"
+                ? "Backup passkey"
+                : "Deposit address",
             background: true,
           },
   })

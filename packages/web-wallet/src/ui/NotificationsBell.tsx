@@ -1,7 +1,7 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AppNotificationStore, type AppNotificationEntry } from "@obsidion/front-core"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { useStore, type NotificationEntry } from "@obsidion/front-core"
+import { fmt } from "../lib/fmt"
 import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
 import type { TabPlace } from "../features/operations/TabLine"
 import {
@@ -14,8 +14,11 @@ import {
   type EntryOpener,
   type NotificationScope,
 } from "./NotificationsPanel"
+import copy from "./notifications.copy"
+import { notificationText } from "./notificationText"
 import { PhoneIcon } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
+import { openedSession, type Session } from "../platform/session"
 
 /**
  * The bell while the wallet starts: nothing is listed yet. A tap opens the panel, which shows once
@@ -26,7 +29,7 @@ export function IdleBell() {
   return (
     <div className="ww-notifications__anchor">
       <BellButton
-        label="Notifications"
+        label={copy.bell.label}
         expanded={open}
         unread={false}
         onClick={() => setOpen(!open)}
@@ -64,36 +67,49 @@ function BellButton({
   )
 }
 
-const store = () => AppNotificationStore.get(webStorage)
+/** What a toast surface remembers: the keys it listed, and when it first listed any. */
+interface ToastMemory {
+  keys: Set<string> | null
+  since: number
+}
 
 /**
- * Toast keys the wallet's bell has listed, per store. Shared by every unscoped toast surface, so one
+ * The wallet bell's memory, one per session and shared by every unscoped toast surface, so one
  * mounted after another toasts what arrived while none was on screen, and nothing twice.
  */
-const listedByStore = new WeakMap<object, { keys: Set<string> | null }>()
+const walletToasts = new WeakMap<Session, ToastMemory>()
+
+/** The open session's memory; none before a session opens, where each surface keeps its own. */
+function useWalletToasts(): ToastMemory | undefined {
+  const session = useStore(openedSession)
+  if (!session) return undefined
+  let memory = walletToasts.get(session)
+  if (!memory) {
+    memory = { keys: null, since: Date.now() }
+    walletToasts.set(session, memory)
+  }
+  return memory
+}
 
 /**
- * Entries minted after hydration, queued to pop one at a time; the stored backlog stays behind the
- * bell. An id leaves the queue once its toast has shown. Only listed keys are remembered, so an
- * entry removed and minted again under its id toasts again.
+ * Entries first seen after the surface's memory began pop a toast, one at a time; the backlog, all
+ * the list holds once it is first complete (`hydrated`), stays behind the bell. An id leaves the
+ * queue once its toast has shown. Only listed keys are remembered, so an entry forgotten and listed
+ * again under its id toasts again.
  */
 function useToastQueue(
-  entries: AppNotificationEntry[],
+  entries: NotificationEntry[],
   hydrated: boolean,
   open: boolean,
-  shared: object | undefined,
+  shared: ToastMemory | undefined,
 ) {
-  const own = useRef<{ keys: Set<string> | null }>({ keys: null })
-  let memory = own.current
-  if (shared) {
-    memory = listedByStore.get(shared) ?? { keys: null }
-    listedByStore.set(shared, memory)
-  }
-  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
+  const own = useRef<ToastMemory>({ keys: null, since: Date.now() })
+  const memory = shared ?? own.current
+  const [queue, setQueue] = useState<NotificationEntry[]>([])
   const toast = queue[0] ?? null
   useEffect(() => {
     if (!hydrated) return
-    const fresh = memory.keys ? freshToasts(entries, memory.keys) : []
+    const fresh = memory.keys ? freshToasts(entries, memory.keys, memory.since) : []
     memory.keys = new Set(entries.map(toastKey))
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated, memory])
@@ -120,7 +136,7 @@ function EntryToast({
   onDismiss,
   floating,
 }: {
-  entry: AppNotificationEntry
+  entry: NotificationEntry
   canOpen: boolean
   onOpen: () => void
   onDismiss: () => void
@@ -130,8 +146,8 @@ function EntryToast({
     <Toast
       className={`ww-notifications__toast${floating ? " ww-notifications__toast--floating" : ""}`}
       kind={entry.severity === "error" ? "error" : "success"}
-      message={`${entry.title}: ${entry.description}`}
-      actionLabel={canOpen ? "Open" : undefined}
+      message={fmt(copy.panel.toast, notificationText(entry))}
+      actionLabel={canOpen ? copy.panel.open : undefined}
       onAction={onOpen}
       onDismiss={onDismiss}
     />
@@ -142,7 +158,7 @@ function EntryToast({
 export function NotificationToasts() {
   const opener = useRouteOpener()
   const { entries, hydrated, opened } = useNotificationList()
-  const { toast, dropToast } = useToastQueue(entries, hydrated, false, store())
+  const { toast, dropToast } = useToastQueue(entries, hydrated, false, useWalletToasts())
   if (!toast) return null
   return (
     <EntryToast
@@ -185,12 +201,13 @@ export function NotificationsBell({
   const spinning = running || hasPending
   const wasOpen = useRef(open)
   useEffect(() => {
-    if (wasOpen.current && !open) void markAllRead()
+    if (wasOpen.current && !open) markAllRead()
     wasOpen.current = open
   }, [open, markAllRead])
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  const { toast, dropToast } = useToastQueue(entries, hydrated, open, scope ? undefined : store())
+  const shared = useWalletToasts()
+  const { toast, dropToast } = useToastQueue(entries, hydrated, open, scope ? undefined : shared)
   const openToast = () => {
     if (!toast) return
     opened(toast)
@@ -218,11 +235,11 @@ export function NotificationsBell({
         label={
           spinning
             ? running
-              ? `Notifications, ${
-                  tabBound ? `keep this ${place} open` : "a transaction is finishing"
-                }`
-              : "Notifications, something is in progress"
-            : "Notifications"
+              ? tabBound
+                ? fmt(copy.bell.keepOpen, { place })
+                : copy.bell.finishing
+              : copy.bell.inProgress
+            : copy.bell.label
         }
         expanded={open}
         ring={spinning ? (tabBound ? "is-tab-bound" : "is-safe") : undefined}

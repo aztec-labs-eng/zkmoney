@@ -13,7 +13,11 @@
  * injected so vitest covers this without a client.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
+import type {
+  RequestBroadcaster,
+  Requests,
+  StoredRequest,
+} from "@obsidion/front-core"
 import { announceToMember, type InviteFailure, type InviteRail } from "../paylink/inviteResend"
 import { potInviteRequestId, potLinkRequestId } from "../paylink/potDraft"
 import { encodeGroupManifest, groupManifestUrl, manifestUrlFits } from "./groupManifest"
@@ -34,7 +38,7 @@ export interface GroupXmtpDeps {
   requesterTag: string
   networkId: string
   token: { address: string; symbol?: string; decimals: number }
-  store: Pick<RequestStorage, "addIfAbsent">
+  store: Pick<Requests, "addIfAbsent">
   origin: string
 }
 
@@ -47,7 +51,7 @@ export function groupInviteRow(
   networkId: string,
   decimals: number,
   name?: string,
-): PaymentRequest {
+): StoredRequest {
   return {
     id: potInviteRequestId(groupId, member.tag),
     contactTag: member.tag,
@@ -201,7 +205,7 @@ export function groupXmtpDeps(input: {
   broadcaster: Pick<RequestBroadcaster, "announce"> | null
   sendOrQueue: GroupXmtpDeps["sendOrQueue"]
   resolveXmtpAddress(tag: string): Promise<string | null>
-  store: Pick<RequestStorage, "addIfAbsent">
+  store: Pick<Requests, "addIfAbsent">
   origin: string
 }): GroupXmtpDeps | null {
   const { tokenAddress, requesterTag, networkId } = input

@@ -47,13 +47,11 @@ import {
 } from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
-import {
-  canManualRegistrationSweep,
-  manualRegistrationSweep,
-  registrationRecordForSipa,
-} from "../onboarding/registrationSweep"
+import { reloadIfSessionSwitched } from "../onboarding/sessionReload"
+import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
+import { manualRegistrationSweep, registrationRecordForSipa } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
-import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
+import { recoverDeposit, type L1ExitStage } from "./sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import {
@@ -67,7 +65,13 @@ import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
 import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
-import { depositTokensFor } from "./loadDepositFacts"
+import {
+  settlementDecimals,
+  settlementSymbol,
+  settlementToken,
+  useDepositTokens,
+} from "./loadDepositFacts"
+import { useRowTxAmountCap } from "../token/useTxAmountCap"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -124,6 +128,7 @@ export function DepositExitModal({
   canSweep: offered,
   sweepable = false,
   stranded,
+  onRecovered,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -135,9 +140,14 @@ export function DepositExitModal({
   sweepable?: boolean
   /** A token named in Settings, with its balance at the address; the sheet recovers it. */
   stranded?: { token: SipaFundingToken; balance: string }
+  /** Called with the recovery's hash once its receipt confirms it; never after a sweep. */
+  onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
   const config = getConfig()
+  const depositTokens = useDepositTokens()
+  const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
+  const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { obsidionWallet } = useAztecContext()
@@ -197,12 +207,13 @@ export function DepositExitModal({
   // The paid address — the connected account or the typed destination — is screened like the
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
-  const { grossAtomic, grossDisplay } = depositAmounts(record)
+  const decimals = settlementDecimals(depositTokens, record.tokenAddress)
+  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
   const amount = stranded
     ? `${stranded.balance} ${stranded.token.symbol}`
     : isNativeEth(record.tokenAddress)
     ? `${grossDisplay} ${record.tokenSymbol}`
-    : money(grossAtomic, DEFAULT_DECIMALS, { unit: record.tokenSymbol })
+    : money(grossAtomic, decimals ?? DEFAULT_DECIMALS, { unit: record.tokenSymbol })
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
@@ -270,6 +281,8 @@ export function DepositExitModal({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate, signal, own),
       )
+      // The page is reloading: nothing settles before it goes.
+      if (reloadIfSessionSwitched(null, reg.l2Address)) return new Promise<never>(() => {})
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
@@ -282,6 +295,7 @@ export function DepositExitModal({
           : await selfSweep(record, opts)
       setTxHash(hash)
       setPhase("done")
+      if (next === "recover") onRecovered?.(hash)
       // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "sweep")
         fireEvent("deposit_self_swept", {
@@ -373,14 +387,12 @@ export function DepositExitModal({
             <DepositProcessingNotice
               sipaAddress={record.sipaAddress}
               state={processing}
-              symbol={depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol}
+              symbol={settled}
               help={(detail) => (
                 <PendingLimitsLink
                   sipaAddress={record.sipaAddress}
                   capacityKey={capacityKey}
-                  settlementSymbol={
-                    depositTokensFor(config.network)[0]?.symbol ?? record.tokenSymbol
-                  }
+                  settlementSymbol={settled}
                   detail={detail}
                 />
               )}
@@ -394,7 +406,11 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record)
+              ? unsweepableCopy(
+                  record,
+                  txAmountCap,
+                  settlementDecimals(depositTokens, record.tokenAddress),
+                )
               : stranded
               ? STRANDED_COPY
               : permanent

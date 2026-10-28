@@ -1,6 +1,6 @@
 /**
  * Keeps this browser's groups in step with the invite rail. Two directions, both driven off
- * `RequestStorage` so nothing new has to be received or stored:
+ * the requests store so nothing new has to be received or stored:
  *
  *  - Inbound: any row carrying a roster announcement materialises or updates the group, which is
  *    how a member's device comes to hold the same roster the creator does.
@@ -18,7 +18,7 @@
  * member go out from the outbox.
  */
 import { useEffect } from "react"
-import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
+import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import {
   getRequestBroadcaster,
@@ -33,6 +33,7 @@ import { attachDeliveredPots, attachGroupPots } from "./groupPot"
 import { ledgerStore } from "./groupActions"
 import { sendOrQueue, startOutboxFlusher } from "./messageOutbox"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
+import { session } from "../../platform/session"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** Members each roster reached this session; see `announceOwedRosters`. */
@@ -53,13 +54,12 @@ export function GroupSyncMount(): null {
         broadcaster: getRequestBroadcaster(),
         sendOrQueue,
         resolveXmtpAddress,
-        store: RequestStorage.get(),
+        store: session().requests,
         origin: location.origin,
       })
 
     const sync = async () => {
-      const rows = await RequestStorage.get()
-        .list()
+      const rows = await session().requests.all().then((rows) => [...rows])
         .catch(() => [])
       attachDeliveredPots(rows)
       syncGroupsFromRequests(accountLocalStorage, rows)
@@ -76,7 +76,7 @@ export function GroupSyncMount(): null {
     void sync()
     void attach()
     const stops = [
-      RequestStorage.get().subscribe(() => void sync()),
+      session().requests.view.subscribe(() => void sync()),
       ledgerStore().subscribe(() => void attach()),
       // A roster that could not go out before messaging started goes out once it has.
       subscribeXmtpUiState(() => void sync()),

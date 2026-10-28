@@ -4,10 +4,10 @@
  * `SkyEscrow` whose run deposits DAI for the person paid. Mirrors split_link_note's arrival helpers;
  * the escrow and deposit pieces are oxide's own.
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   SkyRoute,
   encodeSkyEscrowDeploy,
@@ -20,13 +20,12 @@ import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import type { PortalContext } from "@oxide/oxide-lib/types.js"
+import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { getAddress, type Address, type Hex } from "viem"
 import type { PayoutTicketWire, SkyEscrowArgsWire } from "../../xmtp/types.js"
-import { buildWithdrawMeta } from "../withdrawMeta.js"
 import { MAX_SPLIT_MEMBERS } from "./processors/SplitPaylinkProcessor.js"
 import { POT_SHARE_CAP, canonicalHash, verifyPayoutTicket, type PotOutLeg } from "./potSigning.js"
 
@@ -64,10 +63,11 @@ export interface PotArrival {
 
 /** The arrival's L1 -> L2 message, as `credit` recomputes it. */
 export function potArrivalMessageHash(
-  portal: PortalContext,
+  portal: Omit<PortalDomain, "teeRegistry">,
   args: { nhkApp: Fr; pot: AztecAddress; arrival: PotArrival },
 ): Promise<Fr> {
-  return computeDepositMessageHash(portal, {
+  // The message hash never reads the registry.
+  return computeDepositMessageHash({ ...portal, teeRegistry: EthAddress.ZERO }, {
     sharedSecretSalt: potArrivalSalt(args.nhkApp, args.arrival.memberIndex),
     recipient: args.pot,
     amount: args.arrival.amount,
@@ -237,15 +237,11 @@ export function potOutLeg(
   destination: PotOutDestination,
   args: { l1Executor: EthAddress; amount: bigint; dai: EthAddress },
 ): PotOutLeg {
-  const { escrow, userPayloadHash } = potOutEscrow(destination, args.dai)
+  const { userPayloadHash } = potOutEscrow(destination, args.dai)
   return {
     l1Executor: args.l1Executor,
     userPayloadHash,
     amount: args.amount,
-    meta: buildWithdrawMeta({
-      recipient: getAddress(escrow.toString()),
-      sky: { ...destination.escrowArgs, factory: destination.factory },
-    }),
   }
 }
 

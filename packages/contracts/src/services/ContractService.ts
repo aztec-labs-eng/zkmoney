@@ -1,20 +1,20 @@
 import { resolveInstanceArtifact } from "./classArtifactCatalog.js"
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { ContractBase, Contract } from "@aztec/aztec.js/contracts"
-import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { ContractBase, Contract } from "@aztec-labs/aztec.js/contracts"
+import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
 import {
   CompleteAddress,
   computePartialAddress,
   getContractClassFromArtifact,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
-} from "@aztec/stdlib/contract"
-import { deriveKeys } from "@aztec/stdlib/keys"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+} from "@aztec-labs/stdlib/contract"
+import { deriveKeys } from "@aztec-labs/stdlib/keys"
+import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 import type {
   ContractServiceConfig,
@@ -29,7 +29,7 @@ import type {
 import { pinnedEntryPolicy, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient } from "./OxideEnvRegistryClient.js"
-import type { PXE } from "@aztec/pxe/client/lazy"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") Object.values(value).forEach(deepFreeze)
@@ -156,20 +156,6 @@ export class ContractService {
   public static resetInstance(): void {
     ContractService.instance?.oxideClient?.dispose()
     ContractService.instance = null
-  }
-
-  /**
-   * Adopt an externally-built instance as the singleton. The generation seam:
-   * on a v4-canonical device the platform builds the v4 ContractService (from
-   * the frozen v4 sdk, with v4 artifacts + node/PXE) and installs it here, so
-   * every `getInstance()` caller in the current stack — TokenService /
-   * ServiceBase registration, useAsset, etc. — operates on v4 data instead of
-   * loading v5 artifacts against a v4 node (which fails the bb VK size check).
-   * Idempotent-ish: a later `getInstance(...)` with args won't recreate while
-   * this is set.
-   */
-  public static adoptInstance(instance: ContractService): void {
-    ContractService.instance = instance
   }
 
   private constructor(
@@ -634,7 +620,7 @@ export class ContractService {
         // A pot escrow is counterfactual, so no deploy publishes an instance of it, and a profile
         // that predates pots pins no class for it: this build's bundle serves until one does.
         if (resolvedName === DEFAULT_CONTRACTS.paylinkSplit)
-          return getHardcodedArtifact(resolvedName, this.options)
+          return getHardcodedArtifact(resolvedName)
         throw new Error("Historical artifact lookup requires a pinned contract class")
       }
       if (address) {
@@ -646,7 +632,7 @@ export class ContractService {
 
     // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
     if (resolvedName) {
-      return getHardcodedArtifact(resolvedName, this.options)
+      return getHardcodedArtifact(resolvedName)
     }
 
     throw new Error(
@@ -668,7 +654,7 @@ export class ContractService {
     if (contractName) {
       const override = this.artifactOverrides.get(contractName)
       if (override && (await classIdOf(override)) === classId) return override
-      const bundled = await getHardcodedArtifact(contractName, this.options)
+      const bundled = await getHardcodedArtifact(contractName)
       if ((await classIdOf(bundled)) === classId) return bundled
     }
     if (!this.options.resolveClassArtifact) {
@@ -705,7 +691,7 @@ export class ContractService {
 
   private async listKnownClassIds(contractName: ContractName): Promise<string[]> {
     const override = this.artifactOverrides.get(contractName)
-    const bundled = await getHardcodedArtifact(contractName, this.options)
+    const bundled = await getHardcodedArtifact(contractName)
     const ids = [
       ...(override ? [await classIdOf(override)] : []),
       await classIdOf(bundled),

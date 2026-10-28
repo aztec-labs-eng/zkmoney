@@ -26,13 +26,19 @@ layers=()
 [ "${DEPLOY_CONTRACTS}" != true ] || layers+=(contracts)
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
-TIER="${TARGET}" iac/scripts/validate-secrets.sh
+export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
+export PLYG_ARCHIVE_NODE_OVERRIDE="${V5_ARCHIVE_NODE_URL:-}"
+source "${HERE}/target-env.sh" "${TARGET}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  iac/scripts/seed-secrets.sh "${TARGET}"
+fi
+TIER="${TARGET_ENVIRONMENT}" TARGET_SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")" iac/scripts/validate-secrets.sh
 
 # The deploy binds oxide's manifest accountFactory immutably into ClaimFPC; refuse before the
 # terraform apply that follows this gate when the selected manifest carries none (mainnet ships a
 # zero placeholder until oxide's ERC-4337 stack lands there). Same gate as deployctl's preflight.
 # Keyed on the target's network, not env presence: an unseeded OXIDE_MANIFEST_URL must fail the
 # gate loudly (the script's own :? expansion does), never skip it.
-if [ "${DEPLOY_CONTRACTS}" = true ] && [ "$(jq -r .network "targets/${TARGET}.json")" != sandbox ]; then
+if [ "${DEPLOY_CONTRACTS}" = true ] && [ "$(jq -r .network "${TARGET_FILE}")" != sandbox ]; then
   "${HERE}/check-manifest-factory.sh"
 fi

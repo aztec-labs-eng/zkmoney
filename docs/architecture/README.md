@@ -10,14 +10,14 @@ How zk.money fits together: what runs where, who calls whom, and how code reache
 | --- | --- |
 | This page | The components, the environments, and the big picture |
 | [Edge and network](edge-and-network.md) | Every public hostname, the path a request takes through CloudFront, WAF and the ALB, and the VPC |
-| [Runtime flows](runtime-flows.md) | Step-by-step diagrams of wallet boot, name claim, metrics, deposits, withdrawals and the JWK job |
+| [Runtime flows](runtime-flows.md) | Step-by-step diagrams of wallet boot, name claim, metrics, deposits and withdrawals |
 | [Delivery](delivery.md) | CI checks, deploys, releases, PR previews, and which identity each job uses |
 
 Operator runbooks live under [`iac/`](../../iac/README.md).
 
 ## The big picture
 
-The wallet is a static web app. Almost all of its work happens in the user's browser: it holds the keys, runs the Aztec PXE, and proves transactions locally. Our servers are small and supporting: they sign name claims, collect metrics, publish configuration, and keep one on-chain registry fresh. Funds move through Aztec and Ethereum contracts, with Oxide running the bridge services.
+The wallet is a static web app. Almost all of its work happens in the user's browser: it holds the keys, runs the Aztec PXE, and proves transactions locally. Our servers are small and supporting: they sign name claims, collect metrics, and publish configuration. Funds move through Aztec and Ethereum contracts, with Oxide running the bridge services.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,6 @@ flowchart LR
     cdn["Config store<br/>cdn.zone"]
     acct["account-service<br/>ECS, account.zone"]
     api["zkmoney-api<br/>ECS, api.zone"]
-    cron["oidc-jwk-cron<br/>ECS task, hourly"]
     db[("RDS Postgres")]
   end
 
@@ -40,7 +39,6 @@ flowchart LR
     predicate["Predicate"]
     posthog["PostHog"]
     xmtp["XMTP"]
-    jwks["Google and Apple JWKS"]
   end
 
   user --> wallet
@@ -57,10 +55,7 @@ flowchart LR
   api --> db
   api --> posthog
   acct --> l1
-  cron --> jwks
-  cron -->|"update key registry"| node
   acct -.->|"boot config"| cdn
-  cron -.->|"boot config"| cdn
 ```
 
 `zone` is the tier's DNS zone: `zk.money` on prod, `staging.zk.money` and `dev.zk.money` on the others.
@@ -75,7 +70,6 @@ flowchart LR
 | svc proxy | Same-origin proxy for metrics and address screening; adds server-side keys | `iac/modules/app-tier/modules/web-wallet/lambda` | Lambda in the VPC | `wallet.zk.money/svc/*` |
 | account-service | Signs name claims (`NameClaim`) and registration terms; holds the domain-owner key | `packages/backend/account-service` | ECS Fargate, port 5060 | `account.zk.money` |
 | zkmoney-api | Stores analytics events and error reports; forwards to PostHog; sends feedback email | `packages/backend/zkmoney-api` | ECS Fargate, port 5070 | `api.zk.money` |
-| oidc-jwk-cron | Copies Google and Apple signing keys into the on-chain `OidcKeyRegistry` | `packages/backend/oidc-jwk-cron` | ECS scheduled task, hourly | none |
 | Config store | Serves the config profile: contract addresses, node URL, service URLs, Oxide pointer | `packages/backend/config-service` (publisher) | S3 + CloudFront | `cdn.zk.money` |
 | Address registry | Frozen address files for old released builds | none (read-only) | S3 + CloudFront | `addresses.zk.money` |
 | Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
@@ -87,14 +81,14 @@ flowchart LR
 
 | Service | Used by | For |
 | --- | --- | --- |
-| Aztec node | wallet, oidc-jwk-cron, contract deploys | L2 state, sending L2 transactions |
+| Aztec node | wallet, account-service, contract deploys | L2 state, sending L2 transactions |
 | Ethereum L1 RPC | wallet, account-service | L1 reads; services use a paid endpoint from SSM, the profile carries a public one |
 | Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
 | PostHog | zkmoney-api | Product analytics |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |
 | XMTP | wallet | Payment requests and transfer notifications |
-| Google, Apple | oidc-jwk-cron, wallet | OIDC signing keys, Google sign-in |
+| Google, Apple | wallet | OIDC signing keys, Google sign-in |
 
 ## Environments
 
@@ -109,7 +103,7 @@ Three tiers, each in its own AWS account. They share one Terraform shape; only t
 | L1 chain | Sepolia | Sepolia | Ethereum mainnet |
 | Wallet | `wallet.dev.zk.money` | `wallet.staging.zk.money` | `wallet.zk.money` |
 | Config profile id | `dev-v5` | `staging-v5` | `prod-v5` |
-| Deploys | Dispatch from a branch | Merge to `next`, or dispatch | Release tag `v<semver>` |
+| Deploys | Dispatch from a branch | Dispatch from an allowed ref | Release tag `v<semver>` (optional `-bootstrap` suffix), or code-only dispatch from `next` |
 | Sizing | 1 task per service, 1 NAT, small DB | Same as dev | 2+ tasks, 2 NATs, Multi-AZ DB |
 | Alarms notify | No | No | Slack |
 
@@ -121,7 +115,7 @@ Nothing hard-codes another service's address. Two mechanisms carry it.
 
 | Mechanism | What it is | Written by | Read by |
 | --- | --- | --- | --- |
-| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`.github/scripts/publish-manifest.sh`) | Wallet at boot (a copy is baked into each build as a fallback), account-service and oidc-jwk-cron at boot |
+| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`.github/scripts/publish-manifest.sh`) | Wallet at boot (a copy is baked into each build as a fallback), account-service at boot |
 | SSM facts | Plain strings under `/obsidion/<env>/facts/*`: bucket names, distribution ids, ECR URL, cluster, service URLs | Terraform (`iac/zkmoney-app/ssm-facts.tf`) | Deploy scripts (`.github/scripts/read-ssm-facts.sh`) |
 | SSM secrets | SecureStrings under `/obsidion/<env>/<service>/*` | Operators (`iac/scripts/seed-secrets.sh`) | Each service at boot, scoped by IAM to its own path |
 
@@ -133,10 +127,8 @@ flowchart LR
   oxidem[("Oxide manifest")] -.->|"pointer in profile"| profile
   profile --> wallet["Wallet"]
   profile --> acct["account-service"]
-  profile --> cron["oidc-jwk-cron"]
   seed["seed-secrets.sh"] --> secrets[("SSM secrets")]
   secrets --> acct
-  secrets --> cron
   secrets --> api["zkmoney-api"]
   secrets --> proxy["svc proxy"]
 ```

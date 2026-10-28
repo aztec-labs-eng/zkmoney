@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { balancesOf } from "./support/balances"
 
 const ONE = 10n ** 18n
 const state = vi.hoisted(() => ({
@@ -23,7 +24,8 @@ const state = vi.hoisted(() => ({
   timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await vi.importActual("@obsidion/front-core/dist/hooks/useStore.js")),
   SavingsFeeError: class SavingsFeeError extends Error {
     constructor(readonly fee: bigint) {
       super("fee")
@@ -38,7 +40,7 @@ vi.mock("@obsidion/front-core", () => ({
       ? Infinity
       : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
   savingsMoveEta: state.savingsMoveEta,
-  useBalance: () => ({ walletAsset: { balanceAtomic: state.balance }, assetsLoaded: true }),
+  useAssetContext: () => ({ balances: balancesOf({ main: state.balance, live: true }) }),
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
@@ -51,10 +53,17 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
+vi.mock("../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  getSavingsTuple: async () => undefined,
+}))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
-  sharesBurnLimitProblem: (shares: bigint) => (shares > limits.cap ? "protocol" : undefined),
-  sharesBurnMax: (shares: bigint) => (shares > limits.cap ? limits.cap : shares),
+  sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
+    cap !== undefined && shares > cap ? "protocol" : undefined,
+  sharesBurnMax: (shares: bigint, cap?: bigint) =>
+    cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
 vi.mock("../src/features/limits/publicLimit", () => ({
@@ -423,19 +432,18 @@ describe("sharesFor", () => {
   })
 })
 
-describe("MoveFundsSheet, fees there and back", () => {
+describe("MoveFundsSheet, the fee to move in", () => {
   const PAYBACK =
-    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$4\.00 in fees to move to savings and back\./
-  it("warns when a move in takes over a year to earn back its fees there and back", async () => {
-    // Fees of $2 each way on top: $10 in lands $10, which earns $4 back in about six years at 5.5%.
+    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$2\.00 fee to move to savings\./
+  it("warns when a move in takes over a year to earn back its fee", async () => {
+    // A $2 fee on top: $10 in lands $10, which earns $2 back in about three years at 5.5%.
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    const back = (10n * ONE * ONE) / (105n * 10n ** 16n)
-    expect(state.quote).toHaveBeenCalledWith("out", back)
+    expect(state.quote).not.toHaveBeenCalledWith("out", expect.anything())
     const warning = host.querySelector(".ww-withdraw__warning")
     expect(warning?.textContent).toContain(
-      "At 5.5% APY it takes about 6 years to earn back the $4.00 in fees to move to savings and back.",
+      "At 5.5% APY it takes about 3 years to earn back the $2.00 fee to move to savings.",
     )
     expect(host.textContent).toContain("Current APY 5.5%.")
     expect(host.textContent).not.toContain("variable")

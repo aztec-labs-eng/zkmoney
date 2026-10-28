@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
+import {
+  useAztecContext,
+  useContractServiceContext,
+  TxInFlightError,
+  useStore,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError, NeedsUserTap, type SigningOrigin } from "@obsidion/sdk"
 import {
@@ -13,10 +18,10 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
+import { useDepositSkim } from "../onboarding/registrationTerms"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
-import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
+import { type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
   ClaimLinkModal,
@@ -52,6 +57,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
+import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "./registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import {
@@ -82,6 +88,8 @@ import {
 import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
+import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
+import { session } from "../../platform/session"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -200,7 +208,8 @@ export function useClaimLinkFlow(
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const guard = useActionGuard()
-  const upgradeFirst = useActionVerdict("claim") !== "open"
+  const claimVerdict = useActionVerdict("claim")
+  const claimHeld = claimVerdict !== "open"
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -222,13 +231,13 @@ export function useClaimLinkFlow(
   const [tapped, setTapped] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
+  // Until the burns load, a signup's own burn is missing and it reads as unfunded or funded elsewhere.
+  const burnList = useStore(session().withdrawals.list)
+  const burnsLoaded = burnList.hydrated
+  const burns = burnList.records
   const readContinuation = () =>
-    fragment && claimDeps
-      ? ticketSignupContinuation(
-          fragment,
-          claimDeps.account.getAddress().toString(),
-          getWithdrawalStore().list(),
-        )
+    fragment && claimDeps && burnsLoaded
+      ? ticketSignupContinuation(fragment, claimDeps.account.getAddress().toString(), burns)
       : null
   const continuation = readContinuation()
   // This account's registration still waiting for its deposit, when no registration is this
@@ -236,8 +245,12 @@ export function useClaimLinkFlow(
   // Read off the entered identity too, so the wallet's own boot does not decide the modal.
   const accountAddress = claimDeps?.account.getAddress().toString() ?? loadWalletIdentity()?.address
   const unfunded =
-    fragment && accountAddress && continuation === null && !ticketSignupCommitted(fragment)
-      ? unfundedRegistration(accountAddress, getWithdrawalStore().list())
+    fragment &&
+    accountAddress &&
+    burnsLoaded &&
+    continuation === null &&
+    !ticketSignupCommitted(fragment)
+      ? unfundedRegistration(accountAddress, burns)
       : null
   const [registrationsLoaded, setRegistrationsLoaded] = useState(false)
   useEffect(() => {
@@ -253,7 +266,7 @@ export function useClaimLinkFlow(
   useEffect(() => {
     if (!fragment) return
     const offRegistrations = onTicketRegistrationsChanged(rerender)
-    const offBurns = getWithdrawalStore().onListChanged(rerender)
+    const offBurns = session().withdrawals.list.subscribe(rerender)
     return () => {
       offRegistrations()
       offBurns()
@@ -265,26 +278,14 @@ export function useClaimLinkFlow(
   // The link's registration moved past the claim, its funds seen and the name confirmed: the link
   // is done with, and so is its review.
   useEffect(() => {
-    if (!fragment || !claimDeps || continuation !== null) return
+    if (!fragment || !claimDeps || !burnsLoaded || continuation !== null) return
     if (!ticketSignupCommitted(fragment)) return
-    let live = true
-    // Decided once the burns are loaded: until then, after a reload, the link's own burn is missing
-    // and its registration reads as funded by other means.
-    void getWithdrawalStore()
-      .load()
-      .then(() => {
-        if (!live || readContinuation() !== null || !ticketSignupCommitted(fragment)) return
-        clearClaimStash(fragment)
-        onDone()
-      })
-    return () => {
-      live = false
-    }
+    clearClaimStash(fragment)
+    onDone()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fragment, claimDeps, continuation === null])
+  }, [fragment, claimDeps, burnsLoaded, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
-  const deductions = useSweepDeductions(config, undefined, continuation !== null || !!unfunded)
   const sweepFee = useDepositSkim(config, continuation !== null || !!unfunded)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
@@ -420,7 +421,9 @@ export function useClaimLinkFlow(
       !link ||
       link.status !== "unclaimed" ||
       isClaimRunning(fragment) ||
-      (auto ? claimWait : offeredWait) !== 0
+      (auto ? claimWait : offeredWait) !== 0 ||
+      // An entered account's link may fund its registration: nothing is claimed before the burns load.
+      (!!accountAddress && !burnsLoaded)
     )
       return false
     if (continuation) {
@@ -529,8 +532,8 @@ export function useClaimLinkFlow(
   const autoHeld =
     fragment === null
       ? "no link"
-      : upgradeFirst
-      ? "upgrade first"
+      : claimHeld
+      ? `claim ${claimVerdict}`
       : continuation?.activation.state !== "ready"
       ? `ticket ${continuation?.activation.state ?? (claimDeps ? "not this account's" : "unread")}`
       : !link
@@ -697,15 +700,13 @@ export function useClaimLinkFlow(
     !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewWithdrawalFee = useActiveWithdrawalFee(reviewShown)
   const reviewSpeed = useRegistrationSpeed({
     active: reviewShown,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
-    cuts:
-      deductions === undefined
-        ? undefined
-        : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
+    withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
     onCommit: (tip, speed) => {
       if (reviewRecord)
@@ -717,17 +718,14 @@ export function useClaimLinkFlow(
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
   const voucher = useLinkVoucher(unfunded ? link : null)
   const fundSchedule = unfunded?.schedule
-  const fundCuts = deductions && {
-    withdrawalCut: deductions.fpcCut,
-    depositCut: deductions.fpcCut,
-  }
+  const fundWithdrawalFee = useActiveWithdrawalFee(!!unfunded)
   const fundTip = useRef<{ tip: bigint; speed: "standard" | "faster" }>(undefined)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,
-    cuts: fundCuts,
+    withdrawalFee: fundWithdrawalFee,
     onCommit: (tip, speed) => {
       fundTip.current = { tip, speed }
     },
@@ -735,11 +733,14 @@ export function useClaimLinkFlow(
   // The review is chosen, and priced, only once the voucher and the sweep fee answered.
   const fundAnswered = voucher.uses !== undefined && sweepFee !== undefined
   const fundQuote =
-    fundAnswered && fundSchedule && fundCuts && fundSpeed.proverTip !== undefined
+    fundAnswered &&
+    fundSchedule &&
+    fundWithdrawalFee !== undefined &&
+    fundSpeed.proverTip !== undefined
       ? paylinkSignupQuote({
           ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
           schedule: fundSchedule,
-          cuts: fundCuts,
+          withdrawalFee: fundWithdrawalFee,
           sweepFee,
           proverTip: fundSpeed.proverTip,
         })
@@ -759,7 +760,7 @@ export function useClaimLinkFlow(
     continuation === null &&
     !!accountAddress &&
     !detectExpired &&
-    (!registrationsLoaded || (!fundRefused && fundQuote === undefined))
+    (!registrationsLoaded || !burnsLoaded || (!fundRefused && fundQuote === undefined))
   useEffect(() => {
     if (!detecting || !fragment) return
     const timer = setTimeout(() => setDetectExpiredFor(fragment), DETECT_BUDGET_MS)
@@ -834,14 +835,14 @@ export function useClaimLinkFlow(
       // background, its status the review's word.
       <ClaimReviewStep
         quote={
-          deductions === undefined || !reviewSchedule || proverTip === undefined
+          !reviewSchedule || proverTip === undefined || reviewWithdrawalFee === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
                 schedule: reviewSchedule,
-                cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
                 proverTip,
+                withdrawalFee: reviewWithdrawalFee,
                 ticket: !reviewTerms?.paylinkDeposit,
               })
         }
@@ -935,6 +936,8 @@ export function useClaimLinkFlow(
         claimWait={offeredWait}
         countdown={countdown}
         loading={loading}
+        mustUpgrade={claimVerdict === "upgrade"}
+        waiting={claimVerdict === "moving" ? balanceMovingCopy.message : undefined}
         onRetryRead={offerRetry ? retryRead : undefined}
         onClose={dismiss}
         onClaim={() => guard("claim", () => void claim())}

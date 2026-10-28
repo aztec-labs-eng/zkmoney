@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
   RequestReceiver,
-  buildChatMessages,
+  selectContactChat,
   incomingRequestToRow,
-  potBubbleLabel,
   potKindOf,
+  type Feed,
   type IncomingRequestInput,
   type LinkJoinInput,
   type RequestStoreWrites,
@@ -111,14 +111,13 @@ describe("group invites on the request wire", () => {
     const row = incomingRequestToRow(h.added[0])
     expect(row.potName).toBe("Flat bills")
 
-    const [message] = buildChatMessages(
-      { id: "maria", name: "Maria", tag: "maria", addressKind: "aztec-l2" },
-      { requests: [{ ...row, contactTag: "maria", direction: "incoming" }] },
+    const [item] = selectContactChat(
+      { items: [] } as unknown as Feed,
+      [{ ...row, status: "pending", contactTag: "maria", direction: "incoming" }],
+      { tag: "maria", addressKind: "aztec-l2" },
+      Date.now(),
     )
-    expect(message.potName).toBe("Flat bills")
-    expect(potBubbleLabel(message, { outgoing: false, contactName: "Maria" })).toBe(
-      "Group invite: Flat bills",
-    )
+    expect(item.source).toMatchObject({ kind: "chatRequest", request: { potName: "Flat bills" } })
   })
 
   it("drops an unusable name but still lands the invite", async () => {

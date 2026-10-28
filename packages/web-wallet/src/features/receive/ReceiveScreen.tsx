@@ -10,9 +10,11 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "../requests/shareView"
+import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
-import { requestFromContact } from "../contacts/contactPay"
+import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
@@ -34,8 +36,10 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     !awaitingActivation,
   )
+  const shortLink = useShortRequestLink(code)
+  const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
-    code?.url,
+    shortLink.url,
     "Pay me",
     requestShareText(code?.amount ?? 0),
   )
@@ -90,6 +94,7 @@ export function ReceiveScreen() {
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
+  const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
@@ -104,6 +109,7 @@ export function ReceiveScreen() {
     if (!tokenService || !requesterTag) return
     setSending(contact)
     setSendError("")
+    setSendHint("")
     try {
       await requestFromContact(
         { tokenService },
@@ -122,7 +128,11 @@ export function ReceiveScreen() {
       await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
       navigate(REQUESTS_PATH)
     } catch (e) {
-      setSendError(e instanceof Error ? e.message : "Couldn't send the request")
+      if (e instanceof RecipientNotUpgradedError) {
+        setSendHint(recipientNotUpgradedCopy.requestHint(contact))
+      } else {
+        setSendError(e instanceof Error ? e.message : "Couldn't send the request")
+      }
       setSending(undefined)
     }
   }
@@ -212,7 +222,13 @@ export function ReceiveScreen() {
               onClick={enterFull}
             >
               {code && (
-                <StyledQr value={code.url} icon={CODE_LOGO} label="Your pay code" size={128} />
+                <StyledQr
+                  value={shortLink.qrUrl ?? code.url}
+                  icon={CODE_LOGO}
+                  busy={publishing}
+                  label="Your pay code"
+                  size={128}
+                />
               )}
             </button>
             <span className="ww-request-anyone__text">
@@ -238,6 +254,7 @@ export function ReceiveScreen() {
             onRequest={(tag) => void requestContact(tag)}
           />
           {sendError && <span className="ww-receive__error">{sendError}</span>}
+          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
         </div>
       )}
       {who === "anyone" && (
@@ -248,9 +265,15 @@ export function ReceiveScreen() {
             isDisabled={!code}
             onClick={() => {
               handOut()
+              shortLink.publish()
               void (phone ? share() : copy())
             }}
           />
+          {shortLink.status === "failed" && (
+            <span className="ww-receive__error">
+              Your link didn't publish. Share again for a new one.
+            </span>
+          )}
         </section>
       )}
     </>
@@ -281,7 +304,7 @@ export function ReceiveScreen() {
               <BrandLockup />
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
-            <ReceiveCodeCard tag={tag} code={code} />
+            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton

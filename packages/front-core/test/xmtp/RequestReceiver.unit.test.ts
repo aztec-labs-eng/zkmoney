@@ -3,23 +3,23 @@ import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
 import type { TokenTransaction } from "../../src/types/transactions"
-import { RequestStorage } from "../../src/core/storages/RequestStorage"
+import { createRequests, type Requests } from "../../src/engine/requests"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { memoryStore } from "../../src/engine/store"
 import { incomingRequestToRow } from "../../src/xmtp/incomingRequestRow"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import type {
   IncomingRequestInput,
   OwnInboxResolver,
   RequestSenderPolicy,
   RequestStoreWrites,
   RequestTagBindingResolver,
-  RequestTerminalStatus,
   StoredRequestView,
 } from "../../src/xmtp/requestReceiverTypes"
 
 interface ApplyCall {
   requestId: string
-  status: RequestTerminalStatus
-  txHash?: string
+  status: "accepted"
   patch?: { signingPubkey?: string; joinerL2Address?: string }
 }
 
@@ -27,6 +27,7 @@ class FakeStore implements RequestStoreWrites {
   addLinkJoin?: RequestStoreWrites["addLinkJoin"]
   recordOwnRequest?: RequestStoreWrites["recordOwnRequest"]
   added: IncomingRequestInput[] = []
+  declined: string[] = []
   applies: ApplyCall[] = []
   insertResult = true
   applyResult = true
@@ -43,13 +44,16 @@ class FakeStore implements RequestStoreWrites {
     return { inserted: this.insertResult }
   }
 
-  async applyStatus(
+  async decline(requestId: string): Promise<{ applied: boolean }> {
+    this.declined.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async accept(
     requestId: string,
-    status: RequestTerminalStatus,
-    txHash?: string,
     patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }> {
-    this.applies.push({ requestId, status, txHash, ...(patch ? { patch } : {}) })
+    this.applies.push({ requestId, status: "accepted", ...(patch ? { patch } : {}) })
     return { applied: this.applyResult }
   }
 }
@@ -109,7 +113,7 @@ describe("RequestReceiver", () => {
       content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
     })
     expect(result).toEqual({ status: "accepted", kind: "request-declined" })
-    expect(store.applies[0].status).toBe("declined")
+    expect(store.declined).toHaveLength(1)
   })
 
   it("applies an accepted signal (pot-invite join)", async () => {
@@ -358,7 +362,7 @@ describe("RequestReceiver", () => {
         senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
-      expect(store.applies).toHaveLength(0)
+      expect(store.declined).toHaveLength(0)
     })
 
     it("ignores a flip with no matching row without resolving the binding", async () => {
@@ -377,7 +381,7 @@ describe("RequestReceiver", () => {
       })
       expect(result).toEqual({ status: "ignored", reason: "no-matching-request" })
       expect(resolved).toBe(0)
-      expect(store.applies).toHaveLength(0)
+      expect(store.declined).toHaveLength(0)
     })
   })
 
@@ -591,18 +595,26 @@ describe("RequestReceiver — a group roster re-announcement", () => {
     link,
   })
 
-  async function receiverOver(store: RequestStorage) {
+  async function memoryRequests(): Promise<Requests> {
+    const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
+    const store = createRequests({ db: openDatabase(memoryBackend()), payments: payments.readonly })
+    await store.ready
+    return store
+  }
+
+  async function receiverOver(store: Requests) {
     const writes: RequestStoreWrites = {
-      findById: (id) => store.findById(id),
+      findById: async (id) => (await store.get(id)) ?? null,
       addIncomingRequest: (input) => store.addIfAbsent(incomingRequestToRow(input)),
-      applyStatus: (id, status, txHash, patch) => store.applyStatus(id, status, txHash, patch),
+      decline: (id) => store.decline(id),
+      accept: (id, patch) => store.accept(id, patch),
       replaceGroupLink: (id, tag, link) => store.replaceGroupLink(id, tag, link),
     }
     return new RequestReceiver(writes)
   }
 
   it("replaces the stored roster link with the newer one", async () => {
-    const store = new RequestStorage(new InMemoryStorageAdapter())
+    const store = await memoryRequests()
     const receiver = await receiverOver(store)
     expect(await receiver.process({ content: announce("alice", "https://w/g#v1") })).toEqual({
       status: "accepted",
@@ -612,20 +624,20 @@ describe("RequestReceiver — a group roster re-announcement", () => {
       status: "accepted",
       kind: "request",
     })
-    expect((await store.findById("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v2")
+    expect((await store.get("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v2")
     expect(await receiver.process({ content: announce("alice", "https://w/g#v2") })).toEqual({
       status: "duplicate",
     })
   })
 
   it("never lets another requester rewrite the roster", async () => {
-    const store = new RequestStorage(new InMemoryStorageAdapter())
+    const store = await memoryRequests()
     const receiver = await receiverOver(store)
     await receiver.process({ content: announce("alice", "https://w/g#v1") })
     expect(await receiver.process({ content: announce("mallory", "https://w/g#evil") })).toEqual({
       status: "duplicate",
     })
-    expect((await store.findById("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v1")
+    expect((await store.get("pot-link-1700000000-ab12cd"))?.link).toBe("https://w/g#v1")
   })
 })
 

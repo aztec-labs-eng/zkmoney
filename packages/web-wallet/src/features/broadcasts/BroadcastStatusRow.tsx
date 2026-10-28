@@ -25,7 +25,10 @@ export function BroadcastStatusRow({
     )
   if (status.kind === "published") return null
   const working =
-    status.kind !== "unlock" && status.kind !== "registration" && status.kind !== "tap"
+    status.kind !== "unlock" &&
+    status.kind !== "registration" &&
+    status.kind !== "tap" &&
+    status.kind !== "moving"
   return (
     <div className="ww-send-to__note" data-testid="broadcast-status" data-status={status.kind}>
       {working && <Spinner size={12} />}

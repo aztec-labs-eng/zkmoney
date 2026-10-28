@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   buildPotSignatures,
@@ -59,7 +59,6 @@ const VEC = {
   validUntil: 1790000000n,
   memoHash: new Fr(0x6d656d6fn),
   supersedes: new Fr(0xabcdn),
-  meta: [1n, 2n, 3n, 4n, 5n, 6n, 7n].map((v) => new Fr(v)),
   pks: [
     [
       "0x0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d020671",
@@ -75,72 +74,72 @@ const VEC = {
     ],
   ].map(([x, y]) => new Point(Fr.fromString(x!), Fr.fromString(y!))),
   hashes: {
-    PAY: "0x009041ca12432e0c68b308050a2c809af902266e15b1c5d2ec942b6daff6e03d",
-    PAY_OUT: "0x0d9d4b0c711eb87a7edfc007e41521f05a2b58ca77a7aa720d8d60e76b4c4adc",
-    CLOSE: "0x0f2f0772915bdf19db80640d8019d83f8595e253b3cf39b71d74260ac3b8fa96",
-    REFUND: "0x018eda3ba1772d436050b645128ee1370430ffda4934b5589ca34176dbed4a84",
-    SWEEP: "0x0bdf067f194235ccf28aab97c005e94feb79475149e220fa5da303c356273672",
-    CANCEL: "0x22585976d67841c3f0583208f4cad78d5a4acf409bf92b3e16a3b2e05aaac31d",
+    PAY: "0x240a7453c49a65c0381ac42e2503f5dfa302d31074b737bfbc437721aa872779",
+    PAY_OUT: "0x0f1911c5499c8d4e6d8658fb36c7484b51dad0f8a1c6069c603f4bbd9b8e7d1a",
+    CLOSE: "0x2049450a8de49d21c48634c5ee18fb4827f98e6fbc0a48f34daf8a852145c3be",
+    REFUND: "0x0d9b9b7e6681da2614b37714d6f9ef81e8b9e65110cf2687b188c938b51feb1f",
+    SWEEP: "0x2814487a84ec0d1a516ae7382bbefa6a9511ea1f04ab72517a634694e8ad1879",
+    CANCEL: "0x29dfe234397f52181d30d20903ca37a244b2f7bcdd842dc332cf931f7f6050ce",
   },
   sigs: {
     PAY: [
       [
-        "0x1902fcaf900fe4468b1b03cdf7727d42",
-        "0x20aff645024f4c8d7b1f912a3383685e",
-        "0xe44e4eb6d424deb7c846778acec36ea1",
-        "0x09caa1a6e95e8f9b5caf490c9fc2cb47",
+        "0xc973c1c882f8ef6dc468036c74afdcad",
+        "0x0643b23bdc808898e4a1d591858f03dc",
+        "0xd9c190db63795776c79dd115d14c89ce",
+        "0x0077e353156b321fc70c507a478b530a",
       ],
       [
-        "0x055b0683d35092a1194109ea418d12a6",
-        "0x0684f3153c1fd374a177f87e12cf7a5f",
-        "0xb930f55bfdf1ff9d3aa97667c6ef611c",
-        "0x161aaaa228758c32ff95aec72ab945ca",
+        "0xeed9dd8dcf4283e8d1d2bcf43e7d4f70",
+        "0x2581ea5cebcb40fb151d305a257c6e12",
+        "0xc6172c90d5692600862069b4f94ae186",
+        "0x153c60b9ce1ba631961eac0bafe4bbfa",
       ],
       [
-        "0x3c625ae5ff0cb5f9da03d32342f2a0db",
-        "0x299ab88f526ad38d0a16bf99257588bb",
-        "0xb67f6099aaadd7f24117dac5e82dffb2",
-        "0x234b9c9f0b41fbdca2be376cb10cba8a",
+        "0xd06368ffb68e0007f43d1277e91b1fb6",
+        "0x01fd5decb602861b2b88d43a87b6f865",
+        "0x0919c16d01ed27ddf439a0bd81214fb4",
+        "0x236ab9323b2661dc37014cf2a94c76cb",
       ],
     ],
     PAY_OUT: [
-      "0x610b40ac6ea96fccc5302b3e08b8f987",
-      "0x04145b3d25a045dd25adb5ca656ab4e2",
-      "0x4f1abd0d9e4fcaac8ff2f6b4a2d393c1",
-      "0x10472250735707182f9b39ecc9076121",
+      "0xb12c3d3e76bf17826d5574074a5a9ec0",
+      "0x0fff42de33a5412b92791c9cc72fa534",
+      "0x74a1ae54a750b2bac7791a06680bde0c",
+      "0x004b442febcfee1a24751b4707aba024",
     ],
     CLOSE: [
-      "0xeea2269acb139d5a174f4f145be8c47f",
-      "0x034886130ddd3d859b1b6da46d367304",
-      "0xddb7e63ec47457ca8f2322eb2ec6765f",
-      "0x07c2ef9a6d0a1c3d0f408e750c8e0f84",
+      "0x398937b9c204c733fcf9b20185c0f1ee",
+      "0x27a6fd29683ef9a80ed5e6c370895d85",
+      "0x3c8ac196448516e290691d0abccbed7f",
+      "0x2e51ebe16a80bbe9f130a4dca798d0bb",
     ],
     REFUND: [
-      "0x189481a3e523e5b61b93d707416927cb",
-      "0x0d6f281bfdcee7e623aeca46b1da4824",
-      "0x239054ab6e9a6f1a76497b09b7b98219",
-      "0x27c5cba95189eaa07519aa4899caf068",
+      "0xdc43179ff2b2032de4f0e9e3f3718621",
+      "0x2b61f1ec3f7f4787c5e3ce9784b0fabe",
+      "0x5d46129007f5140f2a0b5ac4ddbe4c72",
+      "0x0f3bf1d2583c3add113320da50847ba2",
     ],
     SWEEP: [
-      "0xd78ae3d5ec5f24c9755bb75fc496564f",
-      "0x22a7dac5837bb67c3a30245fc1b8bc7c",
-      "0x9382c8e96e4b9b8bf7d7894c3fb3d609",
-      "0x0aa168c1ff3cd386e1d8baf3d781318a",
+      "0xe27b5e1f1ea7f86ec8cc402f9268971f",
+      "0x25e4e9d58b55eeba4f4d1bf7957afc32",
+      "0x14484accf6cb23a265885ecaf41a914c",
+      "0x2d87cf0693927447e81c1f96b7447874",
     ],
     CANCEL: [
-      "0x2288211def7d0e8ef4fa6ea85286c4b6",
-      "0x18c429f5c47020c9e0d697863dfa5e49",
-      "0xc318d121e26090a9bc1ba179760f78db",
-      "0x1cfd5d2b2f302ec7e5bd6b18661892df",
+      "0x1008d0dedec914a2ec002c6e6482f67e",
+      "0x2c71b2474385d96a33625e13527643a1",
+      "0xcfafff4446d9fae8e9b9f256866e23ef",
+      "0x249af0b387de7af8896991614fbd5f84",
     ],
   },
   ticket: {
     message: "0x0236413a8ea116ebb954c63da2b0aad9ab00e45e858fa18184ba07e02a2b8438",
     sig: [
-      "0x6ed90128294f9936e0c677e2dfa9ec3a",
-      "0x1f000e364c94d11e153330d1e2fe5e4d",
-      "0xce9350d906c51d963a73c9d6ca0f841f",
-      "0x260e063c642573cecd989713dc5abd53",
+      "0xfa05f669beed1e69593896396023f686",
+      "0x132d2d8a2d80868732fe6225105983dc",
+      "0x9dd31cff7a5214da129a55e18b0e8e72",
+      "0x18f4861fb8d22feb9c5ba69bde902a33",
     ],
   },
 }
@@ -172,7 +171,7 @@ const VECTOR_PROPOSALS: Record<Exclude<keyof typeof VEC.hashes, "PAY">, PotPropo
   PAY_OUT: vectorProposal({
     action: "pay",
     debits: [600n, 400n, 0n],
-    out: { l1Executor: eth(0xabn), userPayloadHash: new Fr(0x77n), amount: 1000n, meta: VEC.meta },
+    out: { l1Executor: eth(0xabn), userPayloadHash: new Fr(0x77n), amount: 1000n },
   }),
   CLOSE: vectorProposal({
     action: "close",
@@ -220,7 +219,7 @@ describe("potSigning", () => {
         legAmounts: [300n, 200n],
         shares: pad([], 10),
         debits: pad([100n, 100n, 50n], 10),
-        out: [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+        out: [Fr.ZERO, Fr.ZERO, Fr.ZERO],
         slotsTotal: 0n,
         approvedActions: 0,
       })
@@ -280,7 +279,6 @@ describe("potSigning", () => {
         { ...out, out: { ...out.out!, amount: 999n } },
         { ...out, out: { ...out.out!, l1Executor: eth(0xacn) } },
         { ...out, out: { ...out.out!, userPayloadHash: new Fr(0x78n) } },
-        { ...out, out: { ...out.out!, meta: [...VEC.meta].reverse() } },
       ]) {
         expect(computePotProposalHash(changed)).not.toBe(VEC.hashes.PAY_OUT)
       }
@@ -289,9 +287,7 @@ describe("potSigning", () => {
       )
       // A zero-amount out leg hashes as none, as `out_fields` does.
       expect(computePotOutFields({ ...out.out!, amount: 0n }).every((f) => f.isZero())).toBe(true)
-      expect(computePotOutFields(out.out)[3]!.toString()).toBe(
-        "0x16f929bc0d216df4b05bdc44222463edf2b9791bd949ab926eebda06a502d238",
-      )
+      expect(computePotOutFields(out.out)).toHaveLength(3)
     })
 
     it("reproduces the payout ticket vector and its slot 1 signature", async () => {
@@ -386,7 +382,7 @@ describe("potSigning", () => {
       /debits/,
     )
     expect(problem(newPotProposal("cancel", 2))).toMatch(/nothing to cancel/)
-    const out = { l1Executor: eth(0xabn), userPayloadHash: new Fr(1n), amount: 10n, meta: VEC.meta }
+    const out = { l1Executor: eth(0xabn), userPayloadHash: new Fr(1n), amount: 10n }
     expect(problem(newPotProposal("pay", 2, { out, debits: [6n, 4n] }))).toBeNull()
     expect(problem(newPotProposal("pay", 2, { out, debits: [6n, 3n] }))).toMatch(/debits/)
     expect(problem(newPotProposal("pay", 2, { out, legs: [leg], debits: [6n, 4n] }))).toMatch(

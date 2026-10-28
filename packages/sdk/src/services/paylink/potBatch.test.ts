@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   estimatePotBatch,
   estimatePotCredit,
@@ -104,7 +104,6 @@ describe("potBatch", () => {
     l1Executor: EthAddress.fromString(`0x${"ab".padStart(40, "0")}`),
     userPayloadHash: Fr.random(),
     amount,
-    meta: [Fr.ZERO],
   })
 
   it("carries one burn and its two broadcasts in a pay of a pot that saves", () => {

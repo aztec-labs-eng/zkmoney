@@ -9,13 +9,13 @@
  * nullifiers and the `[s.lo, s.hi, e.lo, e.hi]` limb layout. @zkpassport/poseidon2 matches noir
  * stdlib's `Poseidon2::hash`.
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
-import { GrumpkinScalar, Point } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Schnorr, SchnorrSignature } from "@aztec-labs/foundation/crypto/schnorr"
+import { sha256Trunc } from "@aztec-labs/foundation/crypto/sha256"
+import { sha512ToGrumpkinScalar } from "@aztec-labs/foundation/crypto/sha512"
+import { GrumpkinScalar, Point } from "@aztec-labs/foundation/curves/grumpkin"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Buffer } from "buffer"
 import {
@@ -32,7 +32,6 @@ import {
   type PotOutBuildWire,
   type PotProposalWire,
 } from "../../xmtp/types.js"
-import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { PotArrival } from "./potArrivals.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
@@ -111,7 +110,7 @@ export function potMemberStealthSecret(secret: Fr, member: AztecAddress): Fr {
 // ── Pot proposals ────────────────────────────────────────────────────────────
 // Every approved pot action is one proposal: its action, a salt, a deadline, an optional proposal it
 // supersedes, up to two legs, per-slot shares or debits, an out leg, and the slot sum its signers saw.
-// Fields an action does not use are zero, so one 35-field layout hashes every action.
+// Fields an action does not use are zero, so one 34-field layout hashes every action.
 
 export const POT_LEGS = 2
 export const POT_MEMO_MAX_BYTES = 48
@@ -119,8 +118,10 @@ export const POT_MEMO_MAX_BYTES = 48
 export const POT_MAX_CREDITS = 40
 /** How long a new proposal stays runnable. */
 export const POT_PROPOSAL_TTL_SECONDS = 7n * 86_400n
+/** Mirrors split_link_note's TX_AMOUNT_CAP: the DAI portal's per-tx cap. */
+export const POT_TX_AMOUNT_CAP = 2_583n * 10n ** 18n
 /** Mirrors split_link_note's SHARE_CAP: the largest burn of a pot that saves. */
-export const POT_SHARE_CAP = (TX_AMOUNT_CAP * 4n) / 5n
+export const POT_SHARE_CAP = (POT_TX_AMOUNT_CAP * 4n) / 5n
 
 // Mirror split_link_note's separators.
 const POT_PROPOSAL_SEP = 4819n
@@ -152,7 +153,6 @@ export interface PotOutLeg {
   l1Executor: EthAddress
   userPayloadHash: Fr
   amount: bigint
-  meta: Fr[]
   build?: PotOutBuildWire
 }
 
@@ -273,7 +273,7 @@ export function potProposalProblem(p: PotProposal, memberCount: number): string 
 export function computePotMemoHash(p: Pick<PotProposal, "action" | "memo" | "settles">): Fr {
   if (p.action === "cancel") return Fr.ZERO
   if (p.settles) return canonicalHash(POT_SETTLES_DOMAIN, [p.settles.groupId, p.settles.round])
-  if (p.memo) return sha256ToField([asCalleeBuffer(new TextEncoder().encode(p.memo))])
+  if (p.memo) return Fr.fromBuffer(sha256Trunc(Buffer.from(new TextEncoder().encode(p.memo))))
   return Fr.ZERO
 }
 
@@ -312,20 +312,10 @@ export function padPotProposal(p: PotProposal): {
   }
 }
 
-/** Poseidon2 over the withdraw meta, as `out_fields` hashes it. */
-export function computePotMetaHash(meta: Fr[]): Fr {
-  return new Fr(poseidon2Hash(meta.map((f) => f.toBigInt())))
-}
-
 /** Mirrors `out_fields`: all zero without an out leg. */
 export function computePotOutFields(out: PotOutLeg | undefined): Fr[] {
-  if (!out || out.amount === 0n) return [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO]
-  return [
-    out.l1Executor.toField(),
-    out.userPayloadHash,
-    new Fr(out.amount),
-    computePotMetaHash(out.meta),
-  ]
+  if (!out || out.amount === 0n) return [Fr.ZERO, Fr.ZERO, Fr.ZERO]
+  return [out.l1Executor.toField(), out.userPayloadHash, new Fr(out.amount)]
 }
 
 /** Mirrors `compute_pot_proposal_hash` field for field, over the padded calldata. `0x` + 64 hex. */
@@ -348,7 +338,7 @@ export function computePotProposalHashFields(f: {
     f.legAmounts.length !== POT_LEGS ||
     f.shares.length !== MAX_SPLIT_MEMBERS ||
     f.debits.length !== MAX_SPLIT_MEMBERS ||
-    f.out.length !== 4
+    f.out.length !== 3
   ) {
     throw new Error("proposal fields are not padded")
   }
@@ -444,7 +434,6 @@ export function potProposalToWire(p: PotProposal): PotProposalWire {
       l1Executor: p.out.l1Executor.toString().toLowerCase(),
       userPayloadHash: p.out.userPayloadHash.toString(),
       amountAtomic: p.out.amount.toString(),
-      meta: p.out.meta.map((f) => f.toString()),
       ...(p.out.build && { build: p.out.build }),
     }
   }
@@ -482,7 +471,6 @@ export function potProposalFromWire(w: PotProposalWire): PotProposal {
       l1Executor: EthAddress.fromString(w.out.l1Executor),
       userPayloadHash: Fr.fromString(w.out.userPayloadHash),
       amount: BigInt(w.out.amountAtomic),
-      meta: w.out.meta.map((f) => Fr.fromString(f)),
       ...(w.out.build && { build: w.out.build }),
     }
   }
@@ -858,7 +846,7 @@ export function canonicalHash(domain: string, parts: string[]): Fr {
     message.set(chunk, at + 4)
     at += 4 + chunk.length
   }
-  return sha256ToField([asCalleeBuffer(message)])
+  return Fr.fromBuffer(sha256Trunc(Buffer.from(message)))
 }
 
 /**
@@ -867,10 +855,6 @@ export function canonicalHash(domain: string, parts: string[]): Fr {
  * `Uint8Array` — fails that check and throws. Assembling the bytes plainly and converting at this
  * one boundary is what keeps the two identities from diverging.
  */
-function asCalleeBuffer(bytes: Uint8Array): Buffer {
-  const Callee = (globalThis as { Buffer?: typeof Buffer }).Buffer ?? Buffer
-  return Callee.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-}
 
 /** Canonical base-10, so `"0600"`, `600`, and `600n` all encode identically. Throws on a
  * non-integer. */

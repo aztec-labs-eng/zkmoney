@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest"
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import {
   assertLinkChain,
   assertLinkClass,
@@ -12,6 +12,8 @@ import {
   decodePaylinkInline,
   MAX_ROSTER_FRAGMENT_BYTES,
   MAX_PAYLINK_NAME_BYTES,
+  decodePaylinkLocatorPayload,
+  encodePaylinkLocatorPayload,
 } from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { derivePotSigningPubkey } from "./potSigning.js"
@@ -100,7 +102,7 @@ describe("paylinkInlineCodec", () => {
     const m = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(roster))), "base64"),
     ) as Map<number, unknown>
-    for (const key of [13, 14, 15]) {
+    for (const key of [15, 16, 17]) {
       const missing = new Map(m)
       missing.delete(key)
       expect(() => decodePaylinkInline(encMap(missing)), `key ${key}`).toThrow(
@@ -152,14 +154,14 @@ describe("paylinkInlineCodec", () => {
     )
   })
 
-  it("fails closed on a malformed pot display, token or portal key (16-22)", async () => {
+  it("fails closed on a malformed pot display, token or portal key (18-22)", async () => {
     const m = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(await splitRoster(2)))), "base64"),
     ) as Map<number, unknown>
     for (const [key, value] of [
-      [16, "0"],
-      [16, 5],
-      [17, -1],
+      [18, "0"],
+      [18, 5],
+      [19, -1],
       [20, ""],
       [21, new Uint8Array(32)],
       [22, new Uint8Array(20)],
@@ -246,7 +248,7 @@ describe("paylinkInlineCodec", () => {
     const smuggled = cborDecode(
       Buffer.from(fromBase64Url(encodePaylinkInline(makeParams())), "base64"),
     ) as Map<number, unknown>
-    smuggled.set(12, "Ski trip")
+    smuggled.set(14, "Ski trip")
     expect(() => decodePaylinkInline(encMap(smuggled))).toThrow("Invalid paylink link")
   })
 
@@ -255,7 +257,7 @@ describe("paylinkInlineCodec", () => {
     const rebuild = (name: unknown) => {
       const raw = Buffer.from(fromBase64Url(encodePaylinkInline(base)), "base64")
       const m = cborDecode(raw) as Map<number, unknown>
-      m.set(12, name)
+      m.set(14, name)
       return encMap(m)
     }
     expect(() => decodePaylinkInline(rebuild(123))).toThrow("Invalid paylink link")
@@ -297,14 +299,14 @@ describe("paylinkInlineCodec", () => {
       return encMap(m)
     }
     const cases: Array<[string, string]> = [
-      ["members not a multiple of 32", packet((m) => m.set(9, new Uint8Array(33)))],
-      ["one member", packet((m) => m.set(9, new Uint8Array(32)))],
-      ["pubkeys missing", packet((m) => m.delete(10))],
-      ["pubkeys short", packet((m) => m.set(10, new Uint8Array(64)))],
-      ["tags misaligned", packet((m) => m.set(11, ["alice"]))],
-      ["tag empty", packet((m) => m.set(11, ["alice", ""]))],
-      ["members on a direct link", packet((m) => m.set(9, new Uint8Array(64)), makeParams())],
-      ["pubkeys on a direct link", packet((m) => m.set(10, new Uint8Array(128)), makeParams())],
+      ["members not a multiple of 32", packet((m) => m.set(11, new Uint8Array(33)))],
+      ["one member", packet((m) => m.set(11, new Uint8Array(32)))],
+      ["pubkeys missing", packet((m) => m.delete(12))],
+      ["pubkeys short", packet((m) => m.set(12, new Uint8Array(64)))],
+      ["tags misaligned", packet((m) => m.set(13, ["alice"]))],
+      ["tag empty", packet((m) => m.set(13, ["alice", ""]))],
+      ["members on a direct link", packet((m) => m.set(11, new Uint8Array(64)), makeParams())],
+      ["pubkeys on a direct link", packet((m) => m.set(12, new Uint8Array(128)), makeParams())],
     ]
     for (const [label, fragment] of cases) {
       expect(() => decodePaylinkInline(fragment), label).toThrow("Invalid paylink link")
@@ -323,6 +325,47 @@ describe("paylinkInlineCodec", () => {
     expect(
       expectRoundTrip(makeParams({ escrowTagSecret: undefined })).escrowTagSecret,
     ).toBeUndefined()
+  })
+
+  it("carries a short link's seed when it has one", () => {
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    expect(expectRoundTrip(makeParams({ seed })).seed).toEqual(seed)
+    expect(expectRoundTrip(makeParams()).seed).toBeUndefined()
+  })
+
+  it("carries the note's terms, and fits every field under the fragment cap", () => {
+    const terms = Fr.random()
+    expect(expectRoundTrip(makeParams({ terms })).terms).toEqual(terms)
+    expect(expectRoundTrip(makeParams()).terms).toBeUndefined()
+    const full = encodePaylinkInline(
+      makeParams({ terms, seed: Uint8Array.from({ length: 16 }, (_, i) => i) }),
+    )
+    expect(Buffer.from(fromBase64Url(full), "base64").length).toBeLessThanOrEqual(256)
+  })
+
+  it("round-trips a locator payload, which never holds the secret", () => {
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    const params = makeParams({ seed, terms: Fr.random() })
+    const bytes = encodePaylinkLocatorPayload(params)
+    expect(Buffer.from(bytes).includes(params.secret.toBuffer())).toBe(false)
+    const decoded = decodePaylinkLocatorPayload(bytes, params.secret, seed)
+    expect(encodePaylinkInline(decoded)).toBe(encodePaylinkInline(params))
+  })
+
+  it("refuses a locator payload without terms", () => {
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    const params = makeParams({ seed })
+    expect(() =>
+      decodePaylinkLocatorPayload(encodePaylinkLocatorPayload(params), params.secret, seed),
+    ).toThrow(/Invalid paylink link/)
+  })
+
+  it("refuses a locator payload that holds a secret", () => {
+    const params = makeParams()
+    const raw = Buffer.from(fromBase64Url(encodePaylinkInline(params)), "base64")
+    expect(() =>
+      decodePaylinkLocatorPayload(new Uint8Array(raw), params.secret, new Uint8Array(16)),
+    ).toThrow(/Invalid paylink link/)
   })
 
   it("rejects a chain id or rollup version that is not a positive integer", () => {

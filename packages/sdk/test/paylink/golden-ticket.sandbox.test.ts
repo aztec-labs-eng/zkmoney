@@ -1,16 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Barretenberg, UltraHonkBackend, UltraHonkVerifierBackend } from "@aztec/bb.js"
-import { DomainSeparator } from "@aztec/constants"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
-import type { PXE } from "@aztec/pxe/client/lazy"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
-import { computeUniqueNoteHash, siloNoteHash } from "@aztec/stdlib/hash"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Barretenberg, UltraHonkBackend, UltraHonkVerifierBackend } from "@aztec-foundation/bb.js"
+import { DomainSeparator } from "@aztec-labs/constants"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
+import type { PXE } from "@aztec-labs/pxe/client/lazy"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
+import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
 import { GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
 import {
   type ContractName,
@@ -18,18 +18,18 @@ import {
   derivePaylinkKeys,
   type PaylinkParams,
   PaylinkService,
-} from "../../src"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
+} from "../../src/index.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   buildGoldenTicketWitness,
   GoldenTicketWitnessError,
   goldenTicketNullifier,
   goldenTicketPublicInputVector,
   PAYLINK_NOTE_STORAGE_SLOT,
-} from "../../src/services/paylink/goldenTicket"
-import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox"
-import { TIMEOUT } from "../utils/constants"
+} from "../../src/services/paylink/goldenTicket.js"
+import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { TIMEOUT } from "../utils/constants.js"
 
 const CIRCUIT_PATH = resolve(
   __dirname,

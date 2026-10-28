@@ -41,7 +41,15 @@ jobs:
                   '.github/workflows/ci-reorg-e2e.yml',
                   'packages/front-core/test/e2e/',
                   'packages/front-core/vitest.e2e.config.ts',
-                  'scripts/reorg-l1.mjs',
+                ],
+              },
+              {
+                file: 'ci-generation-v5.yml',
+                prefixes: [
+                  '.github/workflows/ci-generation-v5.yml',
+                  '.github/actions/setup-generation-v5/',
+                  'packages/generation-v5/',
+                  'packages/core/src/types/sourceGeneration.ts',
                 ],
               },
             ];

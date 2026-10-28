@@ -1,6 +1,7 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   potTitle,
+  isStrandedSavingsMove,
   savingsMoveBasis,
   savingsMoveLabel,
   savingsValue,
@@ -9,7 +10,6 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../ui/format"
-import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
 import type { SavingsAccount } from "./AccountSwitcher"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
@@ -18,9 +18,9 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main Account", out: "To Main Account" },
 }
 
-/** Whether the move has its outcome: claimed, recovered from its escrow, or a burn that failed. */
-export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.deposit?.claimed || !!move.recovered || burn?.phase === "failed"
+/** The account a move's deposit lands in. */
+export const savingsMoveDestination = (move: SavingsMoveRecord): SavingsAccount =>
+  move.direction === "in" ? "savings" : "main"
 
 /**
  * One state from submit until the destination claims the deposit, like a deposit's row; nothing
@@ -33,11 +33,15 @@ export function savingsMoveStatus(
   if (burn?.phase === "failed") return "Failed"
   if (move.recovered) return "Recovered"
   if (move.deposit?.claimed) return undefined
+  if (isStrandedSavingsMove(move, burn)) return "Needs recovery"
   return savingsMoveLabel(move.direction, !!move.pot)
 }
 
 /** Where a move lands, in words: a pot by the name its burn keeps. */
-export const savingsMoveDestination = (move: SavingsMoveRecord, burn?: WithdrawalRecord): string =>
+export const savingsMoveDestinationLabel = (
+  move: SavingsMoveRecord,
+  burn?: WithdrawalRecord,
+): string =>
   move.pot ? potTitle(burn?.recipientAlias) : move.direction === "in" ? "Savings" : "Main Account"
 
 /** Where a recovered move's funds went, for its row and its sheet. */
@@ -112,7 +116,7 @@ export function SavingsMoveRow({
   return (
     <ActivityListRow
       counterparty={
-        move.pot ? savingsMoveDestination(move, burn) : LABEL[perspective][move.direction]
+        move.pot ? savingsMoveDestinationLabel(move, burn) : LABEL[perspective][move.direction]
       }
       timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
@@ -123,35 +127,4 @@ export function SavingsMoveRow({
       ariaLabel="Open move details"
     />
   )
-}
-
-/** The Savings feed: one row per move, as Savings sees it. An add to a pot never touches Savings. */
-export function savingsMoveEntries(
-  moves: SavingsMoveRecord[],
-  burns: Map<string, WithdrawalRecord>,
-  onOpen: (withdrawalLocalId: string) => void,
-  sharePrice?: bigint,
-  etaFor?: (move: SavingsMoveRecord, burn?: WithdrawalRecord) => SavingsMoveEta | undefined,
-): ActivityEntry[] {
-  return moves.flatMap((move) => {
-    if (move.pot) return []
-    const burn = burns.get(move.withdrawalLocalId)
-    return {
-      id: move.withdrawalLocalId,
-      ts: move.startTime,
-      direction: move.direction,
-      pending: !isSavingsMoveSettled(move, burn),
-      node: (
-        <SavingsMoveRow
-          key={move.withdrawalLocalId}
-          move={move}
-          burn={burn}
-          perspective="savings"
-          sharePrice={sharePrice}
-          eta={etaFor?.(move, burn)}
-          onOpen={() => onOpen(move.withdrawalLocalId)}
-        />
-      ),
-    }
-  })
 }

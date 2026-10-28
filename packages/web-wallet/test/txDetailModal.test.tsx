@@ -17,6 +17,8 @@ import type { ActivityRowView } from "../src/ui/screens/activityView"
 const h = vi.hoisted(() => ({
   pathname: "/",
   navigate: vi.fn(),
+  deps: undefined as unknown,
+  chainNow: undefined as number | undefined,
 }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -26,10 +28,16 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/lib/explorer", () => ({
   l1TxUrl: () => null,
   l1AddressUrl: () => null,
-  l2TxUrl: (_n: string, _u: string, hash: string) => `https://l2.example/tx/${hash}`,
+}))
+vi.mock("../src/ui/useL2TxUrl", () => ({
+  useL2TxUrl: () => (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
-vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => h.deps }))
+vi.mock("../src/features/paylink/chainTime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/chainTime")>()),
+  usePolledChainSeconds: () => h.chainNow,
+}))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => h.navigate,
   useLocation: () => ({ pathname: h.pathname }),
@@ -101,12 +109,16 @@ describe("TxDetailModal", () => {
       .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
       ?.querySelector("[data-testid='value']")?.textContent
   const links = () => Array.from(container.querySelectorAll("a")).map((a) => a.href)
+  const badge = () => container.querySelector("[data-testid='status-badge']")?.textContent
+  const reason = () => container.querySelector(".ww-status-reason > small")?.textContent
   const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.pathname = "/"
     h.navigate.mockReset()
+    h.deps = undefined
+    h.chainNow = undefined
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -198,16 +210,19 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
-  it("reverted receive: titled by the action, in the feed row's words", async () => {
+  it("reverted receive: titled by the action, Failed with the reorg beneath", async () => {
+    const error = "Reverted by the network. It isn't in your balance."
     await show(
       <TxDetailModal
-        row={{ ...plain, status: "failed", statusLabel: "Not received" }}
+        row={{ ...plain, status: "failed", statusLabel: "Failed", error }}
         onClose={vi.fn()}
       />,
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Receive")
-    expect(value("Status")).toBe("Not received")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe(error)
+    expect(labels()).not.toContain("Reason")
   })
 
   it("pending send: -- date and hash, Pending badge, no See all", async () => {
@@ -297,8 +312,9 @@ describe("TxDetailModal", () => {
     )
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
-    expect(value("Status")).toBe("Failed")
-    expect(value("Reason")).toBe("The send was interrupted")
+    expect(badge()).toBe("Failed")
+    expect(reason()).toBe("The send was interrupted")
+    expect(labels()).not.toContain("Reason")
     expect(labels()).not.toContain("Link expiry")
     expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
   })
@@ -346,6 +362,34 @@ describe("TxDetailModal", () => {
     expect(onClose).not.toHaveBeenCalled()
     Reflect.deleteProperty(navigator, "clipboard")
     await getOperationStore().remove("op-copy")
+  })
+
+  it("creator paylink another account made: Copy paylink, and no Cancel link", async () => {
+    // A backup passkey add moves the wallet onto a new account; the escrow refunds only its maker.
+    const nowSec = Math.floor(Date.now() / 1000)
+    const oneKey = `0x${"11".repeat(32)}`
+    const actAs = (account: string) => {
+      h.deps = { account: { getAddress: () => ({ toString: () => account }) }, wallet: {} }
+    }
+    h.chainNow = nowSec
+    const row = linkRow("success", {
+      obsidionAccountAddress: oneKey,
+      payToEmailSecret: `0x${"44".repeat(32)}`,
+      fallbackSecret: `0x${"55".repeat(32)}`,
+      fromClaimable: 0,
+      refundableUntil: nowSec + 3_600,
+    })
+
+    actAs(`0x${"22".repeat(32)}`)
+    await show(<TxDetailModal row={row} onClose={vi.fn()} />)
+    expect(value("Status")).toBe("Unclaimed")
+    expect(container.textContent).toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Cancel link")
+
+    actAs(oneKey)
+    await show(<></>)
+    await show(<TxDetailModal row={row} onClose={vi.fn()} />)
+    expect(container.textContent).toContain("Cancel link")
   })
 
   it("creator paylink with a refund in flight: Cancelling, and nothing to tap", async () => {

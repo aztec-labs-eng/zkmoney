@@ -14,7 +14,7 @@
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
 # in-place inside vendor/oxide does not work: the wallet's pnpm install
 # plants node_modules inside the vendored packages, so an in-tree yarn build
-# mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
+# mixes two copies of @aztec-labs/foundation (pnpm's and yarn's) and `instanceof
 # EthAddress` checks fail at runtime ("address.replace is not a function" in
 # OxidePortalContract). One module realm per process — hence the copy. This
 # directory is deliberately NOT a pnpm workspace member for the same reason.
@@ -106,7 +106,7 @@ if [[ "$BUILD_ONLY" == "0" && "$DRY" != "1" ]]; then
 fi
 
 [[ -f "$RESOLVER_PINNED_JSON" && -f "$RESOLVER_PINNED_VK" ]] || {
-  echo "ERROR: resolver_circuit pinned artifacts not found. Run scripts/build-oxide-resolver-circuit.sh first." >&2
+  echo "ERROR: resolver_circuit pinned artifacts not found. Run packages/tooling/sandbox-env/scripts/build-oxide-resolver-circuit.sh first." >&2
   exit 1
 }
 
@@ -121,7 +121,8 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (scripts/dev-env/sandbox-up.sh runs that bootstrap).
+  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
+  # that bootstrap).
   for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
     dir="${pkg%%:*}"
     target="$VENDOR/noir-projects/$dir/target"
@@ -132,7 +133,7 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
     mkdir -p "$WORKDIR/noir-projects/$dir"
     rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
   done
-  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
   cp "$RESOLVER_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
@@ -164,7 +165,9 @@ PORTAL="${OXIDE_PORTAL:?set OXIDE_PORTAL, written to .env.sandbox by deploySandb
 L2_TOKEN="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const pin = process.argv[2].toLowerCase()
-  const c = (m.deployments ?? []).find(d => String(d.portal).toLowerCase() === pin)
+  const c = (m.deployments ?? [])
+    .flatMap(d => (d.bridges ?? [d]).map(b => ({ ...d, ...b })))
+    .find(d => String(d.portal).toLowerCase() === pin)
   if (!c) throw new Error("no deployment " + process.argv[2] + " in the manifest")
   if (!c.l2Token) throw new Error("deployment " + process.argv[2] + " has no l2Token")
   console.log(c.l2Token)

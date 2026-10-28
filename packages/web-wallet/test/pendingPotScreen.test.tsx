@@ -30,9 +30,11 @@ vi.mock("../src/features/group/groupPot", () => ({
   potTitle: (n: string) => n,
   ProgressBar: () => null,
 }))
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ requests: { all: async () => requests.rows, view: { subscribe: () => () => {} } } }),
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
   GroupLedgerStore: {
     get: () => ({ list: async () => ({ expenses: [{ id: "e1" }] }), subscribe: () => () => {} }),
   },

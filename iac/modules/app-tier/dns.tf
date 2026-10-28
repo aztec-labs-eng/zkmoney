@@ -3,7 +3,7 @@
 # us-east-1 — and the shared validation CNAME is idempotent via allow_overwrite.
 
 data "aws_route53_zone" "service" {
-  name = var.service_domain_zone
+  name = coalesce(var.dns_zone_name, var.service_domain_zone)
 }
 
 resource "aws_acm_certificate" "alb" {
@@ -39,8 +39,9 @@ resource "aws_acm_certificate_validation" "alb" {
 resource "aws_acm_certificate" "edge" {
   provider    = aws.us_east_1
   domain_name = "*.${var.service_domain_zone}"
-  # The wildcard does not cover the apex, which the wallet distribution answers as the passkey RP host.
-  subject_alternative_names = length(var.web_wallet_android_apps) > 0 ? [var.service_domain_zone] : []
+  # The wildcard does not cover the apex, which the wallet distribution answers as the passkey RP
+  # host and the short-link host.
+  subject_alternative_names = local.web_wallet_apex ? [var.service_domain_zone] : []
   validation_method         = "DNS"
 
   lifecycle { create_before_destroy = true }

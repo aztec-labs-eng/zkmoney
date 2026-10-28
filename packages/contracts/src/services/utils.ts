@@ -1,9 +1,9 @@
-import { ContractArtifact } from "@aztec/stdlib/abi"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
+import type { ContractName } from "@obsidion/core/types"
 
 // Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
 // ../artifacts/lazy/ so each becomes its own lazily-fetched chunk under Vite and only
@@ -26,6 +26,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.paylinkSplit]: () => import("../artifacts/lazy/paylink_split.js"),
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
+  [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
@@ -152,17 +153,7 @@ async function registerUnlessKnown(
 /** Each bundled artifact, parsed once per page: a large one takes hundreds of ms on a phone. */
 const bundledArtifacts = new Map<ContractName, Promise<ContractArtifact>>()
 
-export const getHardcodedArtifact = async (
-  contract: ContractName,
-  options?: ContractServiceOptions,
-) => {
-  // Generation seam: the lazy table below is this branch's compilation; a
-  // dual-stack app injects the canonical generation's artifact instead.
-  const override = options?.resolveGenerationArtifact?.(contract)
-  if (override) {
-    return loadContractArtifact(override as NoirCompiledContract)
-  }
-
+export const getHardcodedArtifact = async (contract: ContractName) => {
   const loaded = bundledArtifacts.get(contract)
   if (loaded) return loaded
   const importArtifact = HARDCODED_ARTIFACT_IMPORTS[contract]

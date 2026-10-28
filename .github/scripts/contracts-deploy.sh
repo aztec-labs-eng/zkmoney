@@ -35,15 +35,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
 [ -d packages/contracts/src/artifacts/target ] ||
-  { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
+  { echo "no compiled contract artifacts — run packages/contracts/scripts/build_contracts.sh first" >&2; exit 1; }
 
 # deploy.ts imports the dist-only service-runtime package before it reads any deploy configuration.
 # Build it here so both CI and direct deployctl calls work from a clean checkout.
@@ -57,7 +56,7 @@ pnpm --filter @obsidion/service-runtime build
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
 # live signing key (GetPublicKey) instead of a seeded pin. Raw-key tiers publish NONE and hand
-# deploy.ts the raw key, which yields both the pubkey and the funder-beneficiary signer.
+# deploy.ts the raw key, which yields the pubkey.
 DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
 DOMAIN_OWNER_RAW_PARAM=""
 if [ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ]; then
@@ -78,6 +77,7 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
+  ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_TESTNET
   ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
   ${SSM_PREFIX}/deploy/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
@@ -110,6 +110,10 @@ rm -f "${env_file}"
 STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="${NETWORK}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  STATE_PREFIX="${TARGET_PROFILE_PREFIX}/${MANIFEST_AZTEC_VERSION}/${OXIDE_PORTAL}/${NETWORK}"
+  STATE_DIR="packages/tooling/l2-contracts-deployer/.deploy-state/${STATE_PREFIX}"
+fi
 if [ "${dry_run}" != true ]; then
   mkdir -p "${STATE_DIR}"
   # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
@@ -132,6 +136,7 @@ if [ "${dry_run}" != true ]; then
 fi
 
 args=(--network "${NETWORK}" --version "${SLOT}")
+[ -z "${NODE_URL:-}" ] || args+=(--nodeUrl "${NODE_URL}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
 status=0

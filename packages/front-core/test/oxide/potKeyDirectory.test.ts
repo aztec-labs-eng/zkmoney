@@ -4,7 +4,7 @@
  * chain, and the key signed that bootstrap back. The host serving records is untrusted.
  */
 import { describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { potKeyPreimage } from "@obsidion/core/constants"
 import { derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
 

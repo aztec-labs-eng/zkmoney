@@ -91,7 +91,7 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // app's browser is told before any request only where there is none.
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
-  hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,
+  hasOpeningBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
@@ -294,6 +294,10 @@ async function toCreateRequest() {
   expect(held.request).toBeDefined()
   return held.request!
 }
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -1405,7 +1409,9 @@ describe("signup create on this computer — passkey telemetry", () => {
       closedCreate()
       await continueAtSteps()
       expect(line()).toBeNull()
-      expect(byTestId("phone-steps-unfinished")!.textContent).toBe(PHONE_STEPS_COPY.local.unfinished)
+      expect(byTestId("phone-steps-unfinished")!.textContent).toBe(
+        PHONE_STEPS_COPY.local.unfinished,
+      )
       blockedCreate()
       await continueAtSteps()
       expect(line()!.textContent).toBe(PHONE_STEPS_COPY.local.blocked)

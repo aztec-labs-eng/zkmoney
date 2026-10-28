@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
   entries: [] as { tag?: string; address: string; autoAdded?: boolean }[],
@@ -22,7 +23,10 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
 vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: m.addContact }))
 
 const { TagValidationError } = await import("@obsidion/front-core")
-const { lookUpUnsavedContact, saveUnsavedContact, unsavedContact } = await import(
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "../src/features/contacts/unsavedContact"
 )
 
@@ -34,7 +38,9 @@ beforeEach(() => {
   m.entries = []
   m.ownHandle = "me"
   m.addContact.mockResolvedValue({ success: true })
+  openSession(activeAccount())
 })
+afterEach(closeSession)
 
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {
@@ -55,9 +61,40 @@ describe("lookUpUnsavedContact", () => {
     expect(m.typeAhead).not.toHaveBeenCalled()
   })
 
+  it("opens a tag still on an older zk.money at the address its past transfers used", async () => {
+    m.typeAhead.mockResolvedValue({ status: "staleRollup" })
+    const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
+    await session().activity.insertPending({ ...sent, id: "row", timestamp: 1 } as Transaction)
+    expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ADDRESS))
+
+    await session().activity.remove("row")
+    expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ""))
+  })
+
   it("lets a network failure through so the page can say so", async () => {
     m.typeAhead.mockRejectedValue(new Error("rpc down"))
     await expect(lookUpUnsavedContact("grace")).rejects.toThrow("rpc down")
+  })
+})
+
+describe("pastAddressOf", () => {
+  const OTHER = `0x${"4e".repeat(32)}`
+  const token = { amount: 5 }
+
+  it("reads a send's recipient and a receive's sender for the tag", () => {
+    const send = { action: "send", token, toTag: "grace", to: ADDRESS }
+    const receive = { action: "receive", token, from: "grace", senderL2Address: ADDRESS }
+    expect(pastAddressOf("grace", [send] as never)).toBe(ADDRESS)
+    expect(pastAddressOf("grace", [receive] as never)).toBe(ADDRESS)
+  })
+
+  it("ignores other people and rows that are not token transfers", () => {
+    const transactions = [
+      { action: "send", token, toTag: "bob", to: OTHER },
+      { action: "receive", token, from: "bob", senderL2Address: OTHER },
+      { action: "send", toTag: "grace", to: OTHER },
+    ]
+    expect(pastAddressOf("grace", transactions as never)).toBeUndefined()
   })
 })
 

@@ -4,21 +4,18 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
-  TransactionStorage,
-  RequestStorage,
   getActiveNetworkId,
-  globalEventEmitter,
   contactRowFromEntry,
   isPaymentContactEntry,
   potKindOf,
   resolveAssetConstants,
+  sameChat,
+  selectContactChat,
   updateSavedL1WalletContact,
   useAssetContext,
-  useContactsDirectory,
-  type ChatMessage,
+  useStore,
   type Contact,
   type SIPADepositRecord,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -38,10 +35,12 @@ import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useBack } from "../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../ui/keyboardInset"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useSession } from "../../platform/session"
+import { wallClock } from "../../lib/clock"
+import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
+import { peerRows } from "../../ui/activity/feedSources"
+import { useFeed } from "../../ui/activity/useFeed"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -52,14 +51,8 @@ import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
-import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
-import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
-import {
-  buildContactChat,
-  chatMessageSource,
-  selectedContactOf,
-  type ContactChatSources,
-} from "./contactChat"
+import { txNoteFor, txRowView, type ActivityRowView } from "../../ui/screens/activityView"
+import { chatContactOf, chatMessageOf, type ChatMessage } from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -73,6 +66,8 @@ import { acceptRequestById, declineRequestById, resolveXmtpAddress } from "./req
 import { REMIND_TITLE, useRemind } from "./useRemind"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { useRecipientUpgraded } from "./useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -80,13 +75,21 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
  *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
+  return (
+    <ActivityDetailHost>
+      <ContactDetail />
+    </ActivityDetailHost>
+  )
+}
+
+function ContactDetail() {
+  const session = useSession()
   const navigate = useNavigate()
   const guard = useActionGuard()
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
-  const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [saved, setSaved] = useState(true)
   const [lookingUp, setLookingUp] = useState(false)
@@ -102,15 +105,32 @@ export function ContactDetailScreen() {
   const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [sources, setSources] = useState<ContactChatSources>({})
+  const host = useActivityHost()
+  const requests = host.feed.csv.requests
+  // The chat lists the rows exchanged with the contact's L2 addresses.
+  const party = entry ? chatContactOf(entry) : undefined
+  const peers =
+    party?.addressKind === "aztec-l2" && party.address
+      ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
+      : ""
+  const chatRows = useMemo(
+    () => peerRows(session.activity, peers ? peers.split(",") : []),
+    [session.activity, peers],
+  )
+  const { feed } = useFeed({ rows: chatRows })
+  // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const thread = useStore(
+    wallClock,
+    (now) => ({
+      day: new Date(now).toDateString(),
+      items: entry ? selectContactChat(feed, requests, chatContactOf(entry), now) : [],
+    }),
+    (a, b) => a.day === b.day && sameChat(a.items, b.items),
+  )
+  const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SIPADepositRecord
-    amount: string
-  }>()
-  const [withdrawalDetail, setWithdrawalDetail] = useState<{
-    record: WithdrawalRecord
     amount: string
   }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
@@ -119,6 +139,8 @@ export function ContactDetailScreen() {
   // Route visit count. Add contact reads it when it starts and checks it before each state write,
   // so a late result cannot change a later route, including a return to the same person.
   const routeVisit = useRef(0)
+  // Only a new message scrolls the chat to its end.
+  const latestMessage = messages.at(-1)?.id
   useEffect(() => {
     const el = chatBody.current
     if (phone) {
@@ -126,7 +148,7 @@ export function ContactDetailScreen() {
       const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
       latest?.scrollIntoView({ block: "end" })
     } else if (el) el.scrollTop = el.scrollHeight
-  }, [messages, phone])
+  }, [messages.length, latestMessage, phone])
 
   // Phones scroll the page, so the request form and its error can open below the fold.
   const requestAmountError = amountError(requestDraft?.amount ?? "")
@@ -199,44 +221,6 @@ export function ContactDetailScreen() {
       unsubscribe()
     }
   }, [idOrTag])
-
-  // Assemble the chat from the live web sources; rebuild on any source change. No paylink store
-  // exists on web — paylink rows persisted in TransactionStorage flow through `transactions`.
-  useEffect(() => {
-    if (!entry) return
-    let cancelled = false
-    const storage = webStorage
-    const rebuild = async () => {
-      const [transactions, requests] = await Promise.all([
-        TransactionStorage.get(storage)
-          .getTransactions()
-          .catch(() => []),
-        RequestStorage.get()
-          .list()
-          .catch(() => []),
-      ])
-      const sipaDeposits = getSipaDepositGateway().records()
-      const withdrawalStore = getWithdrawalStore()
-      await withdrawalStore.load().catch(() => {})
-      if (cancelled) return
-      const next = { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() }
-      setSources(next)
-      setMessages(buildContactChat(entry, next))
-    }
-    void rebuild()
-    const onUpdate = () => void rebuild()
-    globalEventEmitter.onTransactionsUpdated(onUpdate)
-    const unsubRequests = RequestStorage.get().subscribe(onUpdate)
-    const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
-    const unsubWithdrawals = getWithdrawalStore().onListChanged(onUpdate)
-    return () => {
-      cancelled = true
-      globalEventEmitter.offTransactionsUpdated(onUpdate)
-      unsubRequests()
-      unsubSipa()
-      unsubWithdrawals()
-    }
-  }, [entry])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
@@ -318,8 +302,18 @@ export function ContactDetailScreen() {
 
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort.
+  // A person still on an older zk.money keeps their history here but can't be paid or asked. A
+  // request waits for the answer, and a form opened before it closes.
+  const upgraded = useRecipientUpgraded(
+    entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
+  )
+  const notUpgraded = upgraded === false
+  useEffect(() => {
+    if (notUpgraded) setRequestDraft(undefined)
+  }, [notUpgraded])
+
   const submitRequest = async () => {
-    if (!entry?.tag || !requestDraft || submitting) return
+    if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
       const config = getConfig()
@@ -334,7 +328,7 @@ export function ContactDetailScreen() {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
-      await RequestStorage.get().add(row)
+      await session.requests.add(row)
       fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
@@ -364,8 +358,9 @@ export function ContactDetailScreen() {
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    const row = await RequestStorage.get().findById(m.id)
-    if (!row) return
+    // Read once loaded: a request paid since may still show as pending.
+    const row = (await session.requests.all()).find((r) => r.id === m.id)
+    if (row?.status !== "pending") return
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
         state: {
@@ -382,19 +377,20 @@ export function ContactDetailScreen() {
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
-    const source = chatMessageSource(m, sources)
-    if (!source) return
-    if (source.kind === "request") return setRequestDetail({ id: source.id, step: "detail" })
+    const { source } = m.item
+    if (source.kind === "chatRequest")
+      return setRequestDetail({ id: source.request.id, step: "detail" })
     if (source.kind === "deposit")
       return setDepositDetail({ record: source.record, amount: m.amount })
     if (source.kind === "withdrawal")
-      return setWithdrawalDetail({ record: source.record, amount: m.amount })
-    if (!entry || !isPaymentContactEntry(entry)) return
-    const row = buildActivityRows([source.transaction], directory)[0]
-    if (!row) return
+      return host.open({ kind: "withdrawal", id: source.record.localId })
+    if (source.kind === "withdrawalGroup")
+      return host.open({ kind: "withdrawal", id: source.group.groupId })
+    if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
+    const row = txRowView(source)
     setTxDetail({
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
-      note: txNoteFor(row, sources.requests ?? []),
+      note: txNoteFor(row, [...requests]),
     })
   }
 
@@ -416,17 +412,25 @@ export function ContactDetailScreen() {
     if (m.invite) {
       if (m.role !== "request-in") return undefined
       return [
-        { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
+        {
+          label: "Decline",
+          onClick: () => void declineRequestById(m.id).catch(console.warn),
+          secondary: true,
+        },
         { label: "Join", onClick: () => void acceptRequestById(m.id).catch(console.warn) },
       ]
     }
-    if (m.role === "request-in")
-      return [
-        { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
-        { label: "Send", onClick: () => void payRequest(m).catch(console.warn) },
-      ]
+    if (m.role === "request-in") {
+      const decline = {
+        label: "Decline",
+        onClick: () => void declineRequestById(m.id).catch(console.warn),
+        secondary: true,
+      }
+      if (notUpgraded) return [decline]
+      return [decline, { label: "Send", onClick: () => void payRequest(m).catch(console.warn) }]
+    }
     if (m.role === "request-out") {
-      const state = remindStateOf(m.id, sources.requests?.find((r) => r.id === m.id)?.remindedAt)
+      const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
         {
@@ -473,10 +477,11 @@ export function ContactDetailScreen() {
   const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
   const renamable = saved && (isL1 || Boolean(entry.tag))
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
-  // Payment rails need a completed handshake (payable L2 address) and a registered tag to
-  // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
-  const selected = selectedContactOf(entry)
-  const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
+  // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
+  // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
+  const chat = chatContactOf(entry)
+  const payable =
+    !notUpgraded && chat.addressKind === "aztec-l2" && Boolean(chat.address && entry.tag)
   const parsedAmount = parseAmount(requestDraft?.amount ?? "")
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || !!requestDraft
@@ -530,14 +535,16 @@ export function ContactDetailScreen() {
       {!saved && (
         <div className="ww-chat__unsaved">
           <span>Not in your contacts</span>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
-            disabled={adding}
-            onClick={() => void addToContacts()}
-          >
-            {adding ? "Adding…" : "Add contact"}
-          </button>
+          {!notUpgraded && (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
+              disabled={adding}
+              onClick={() => void addToContacts()}
+            >
+              {adding ? "Adding…" : "Add contact"}
+            </button>
+          )}
         </div>
       )}
       {addError && (
@@ -585,6 +592,13 @@ export function ContactDetailScreen() {
       )}
 
       <div className="ww-chat__foot" ref={chatFooter}>
+        {notUpgraded && !inlineCard && (
+          <div role="status" className="ww-chat__not-upgraded">
+            <strong>{recipientNotUpgradedCopy.title(handle)}</strong>
+            <span>{recipientNotUpgradedCopy.chatHint}</span>
+          </div>
+        )}
+
         {isL1 && !inlineCard && (
           <>
             <button
@@ -716,7 +730,7 @@ export function ContactDetailScreen() {
               <PrimaryGradientButton
                 title={submitting ? "Requesting…" : "Request"}
                 style={{ flex: 1 }}
-                isDisabled={!validRequestAmount || submitting}
+                isDisabled={!validRequestAmount || submitting || upgraded !== true}
                 onClick={() => void submitRequest()}
               />
             </div>
@@ -807,13 +821,6 @@ export function ContactDetailScreen() {
         <DepositDetailModal
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}
-        />
-      )}
-      {withdrawalDetail && (
-        <WithdrawalDetailModal
-          record={withdrawalDetail.record}
-          amount={withdrawalDetail.amount}
-          onClose={() => setWithdrawalDetail(undefined)}
         />
       )}
     </div>

@@ -15,6 +15,13 @@ variable "rp_hostname" {
   default     = null
 }
 
+variable "apex_links" {
+  description = "Short links on rp_hostname: /p, /r, /connect and /pay/<tag> redirect to the wallet alias's link pages."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "android_apps" {
   description = "Android apps Credential Manager may use the RP's passkeys from: the Digital Asset Links targets served at rp_hostname."
   type = list(object({

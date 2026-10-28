@@ -3,7 +3,7 @@
  * (`request` / `request-declined` / `request-accepted`) directly, and `pot-signature` plus the
  * group-ledger kinds through their verified ingests. The optional sender policy skips refused
  * requesters; the optional tag-binding gate skips peer mismatches and defers transport failures.
- * Fulfillment never arrives here — `requestFulfillmentReconciler` joins it from the on-chain
+ * Fulfillment never arrives here — `resolveRequests` reads it from the on-chain
  * `Transfer.meta`. `process` never throws — store errors become `deferred` for retry. Idempotency
  * lives in the store.
  */
@@ -133,7 +133,7 @@ export class RequestReceiver {
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddresses)
         if (gate) return gate
-        const { applied } = await this.store.applyStatus(content.requestId, "declined")
+        const { applied } = await this.store.decline(content.requestId)
         return applied
           ? { status: "accepted", kind: "request-declined" }
           : { status: "ignored", reason: "no-matching-request" }
@@ -177,12 +177,7 @@ export class RequestReceiver {
           content.signingPubkey || joinerL2Address
             ? { signingPubkey: content.signingPubkey, joinerL2Address }
             : undefined
-        const { applied } = await this.store.applyStatus(
-          content.requestId,
-          "accepted",
-          undefined,
-          patch,
-        )
+        const { applied } = await this.store.accept(content.requestId, patch)
         return applied
           ? { status: "accepted", kind: "request-accepted" }
           : { status: "ignored", reason: "no-matching-request" }

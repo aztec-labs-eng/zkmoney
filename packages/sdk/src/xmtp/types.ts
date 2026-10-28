@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TRANSFER_MEMO_MAX_BYTES } from "../services/transferMeta.js"
 
 /**
@@ -261,7 +261,6 @@ const potProposalSchema = z.object({
       l1Executor: z.string().regex(ETH_ADDRESS_HEX),
       userPayloadHash: z.string().regex(FIELD_HEX),
       amountAtomic: decimalSchema,
-      meta: z.array(z.string().regex(FIELD_HEX)).min(1).max(16),
       build: potOutBuildSchema.optional(),
     })
     .optional(),

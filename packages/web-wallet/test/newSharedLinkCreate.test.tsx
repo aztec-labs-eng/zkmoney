@@ -44,11 +44,22 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("@aztec/stdlib/aztec-address", () => ({
+vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (v: string) => ({ address: v }) },
 }))
 // Stated rather than re-exported: the real module reaches @obsidion/sdk, which this suite mocks
 // down to a single export.
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    requests: {
+      all: async () => requestRows.rows,
+      view: { subscribe: () => () => {} },
+      cancel: async () => ({ applied: true }),
+      remove: async () => {},
+      addIfAbsent: async () => ({ inserted: true }),
+    },
+  }),
+}))
 vi.mock("@obsidion/front-core", () => ({
   getActiveNetworkId: () => "net",
   money: (v: bigint) => String(v),
@@ -57,16 +68,6 @@ vi.mock("@obsidion/front-core", () => ({
     typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
 
   resolveAssetConstants: () => ({ DAI: { symbol: "zkUSD", decimals: 6 } }),
-  RequestStorage: {
-    get: () => ({
-      list: async () => requestRows.rows,
-      subscribe: () => () => {},
-      applyStatus: async () => ({ applied: true }),
-      remove: async () => {},
-      addIfAbsent: async () => ({ inserted: true }),
-    }),
-  },
-  useBalance: () => ({ walletAsset: { balance: 100 }, walletBalance: "100", assetsLoaded: true }),
   useContactsDirectory: () => ({ contacts: [], refresh: async () => {} }),
   potInviteRequestId: (draftId: string, tag: string) => `pot-invite-${draftId}-${tag}`,
   potLinkRequestId: (draftId: string) => `pot-link-${draftId}`,

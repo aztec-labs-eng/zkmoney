@@ -1,9 +1,11 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — web wallet, backend, and smart contracts. Aztec SDK
-version: `v5.2.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
+version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
+
+Remind the user that CloudFront Functions are lightweight edge functions with a strict size limit and are not meant to hold large bundles of business logic.
 
 ## Workflow rule: don't copy oxide/aztec logic to work around a boundary
 
@@ -24,7 +26,7 @@ If you want to see CI feedback before the PR is ready for review, ask the user w
 
 ## Workflow rule: package graph and CI ownership
 
-The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `scripts/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
+The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `packages/tooling/ci-planner/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
 
 When adding or changing a package:
 
@@ -45,11 +47,30 @@ When adding or moving tests:
 - tests live with the package owning the behaviour; a cross-package integration test belongs to the higher-level consumer and declares the lower package as a development dependency;
 - a test that needs Docker, a sandbox, credentials, or network access must run in the matching environment suite and fail clearly when that selected environment is unavailable.
 
-Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
+Repository invariants run on every CI run that passes the draft guard, independently of the planner. Changes under `.github/**` never widen package or suite selection; CODEOWNERS review protects that tree. Edit `packages/tooling/ci-planner/ci-plan.mjs` only for a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Files without a package or explicit external owner add no package tasks or suite selection. An incomplete changed-file inventory must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
+
+## Workflow rule: the web wallet refactor
+
+The wallet is being refactored in place, one vertical slice at a time ([plan](./docs/proposals/web-wallet-rewrite.md#10-in-place-refactor-path-recommended-2026-10-22)). Every prompt or change that builds a slice starts from [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md): its architecture rules, the invariants that must survive, the test policy and the stop-and-report cases.
+
+Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules.
 
 ## Workflow rule: public wallet export
 
 The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
+
+## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
+
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. Do not copy artifacts from a sibling worktree; they may come from other sources.
+
+## Workflow rule: run the narrow tests first and the full suite once
+
+Several agents share one host, and a package's full suite uses every core: the web-wallet suite takes about 2 minutes alone and 5 to 7 minutes under load.
+
+- While you iterate, run only the test files your change touches, through the package's own runner. For a Vitest package: `pnpm exec vitest run test/a.test.ts test/b.test.tsx`. `packages/core` uses `node --test`, and SDK sandbox tests run through `pnpm test:sandbox <path>`.
+- Run the package's full `pnpm test` once, after the narrow tests pass.
+- Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
+- If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
 
 ## Style
 
@@ -89,12 +110,13 @@ pnpm build                 # Build backend (alias for build:backend)
 pnpm graph:check           # Verify declared edges, cycles, local task boundaries, and Oxide adapter reachability
 pnpm build:sdk             # Build the SDK dependency closure in topological order
 pnpm build:front-core      # Build the front-core dependency closure in topological order
-pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle
+pnpm build:web-deps        # Build the shared browser dependencies without building the web-wallet bundle (includes the front-core closure; do not also run build:front-core)
 pnpm build:backend         # Build every backend workspace package and its dependency closure
 pnpm build:tooling         # Build the L2 deployer and sandbox tooling with their dependencies
 pnpm build:packages        # Build every workspace package
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
+ENABLE_NIX=1 pnpm build-contracts  # The same, compiling the contracts with Nix in Docker; setting NIMBUS_CACHE adds that Nimbus cache; development machines only (docs/conventions/noir-nix-build.md)
 pnpm codegen               # Re-run codegen alone
 ```
 
@@ -112,6 +134,8 @@ cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
+cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
+cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
@@ -163,6 +187,7 @@ packages/
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
@@ -170,12 +195,14 @@ packages/
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
+    ci-planner/      — @obsidion/ci-planner: package graph validation, CI planning and task execution
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
+  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor. Dev dependency of each package with migrated code.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
@@ -183,10 +210,7 @@ packages/
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
 
 scripts/
-  build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
-  codegen.sh            — Generate TS from compiled contracts
   update_versions.sh    — Update Aztec SDK versions across repo
-  transform-artifact.js — Convert codegen output to injectable artifact format
 
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
@@ -220,16 +244,30 @@ interaction, or deploys contracts. **Calling an Aztec NODE (`createAztecNodeClie
 The distinction is: do you call a contract method, or do you query the node RPC? Only the former
 earns you sdk. Depends on contracts (and therefore core).
 
-**4. `@obsidion/front-core`** — Persistence (storage classes, `IStorageAdapter`), non-contract
-business logic, HTTP services (relayer, gateway), in-memory aggregators, pure data transforms,
-domain services that don't call contracts, and React contexts/hooks built on those. Anything you'd
-want to share between wallet fronts belongs here. Depends on sdk for on-chain types and a few
-utility entry points; never originates a contract method call of its own.
+**4. `@obsidion/front-core`** — The wallet engine: persistence, non-contract business logic, HTTP
+services (relayer, gateway), pure data transforms and domain services that don't call contracts.
+Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
+call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
+`derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
+`DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
+runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
+read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
+only through `requestTransition`), and the pure
+selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
+`selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
+inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
+a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+hooks and mounts still here predate that; new view code reads engine state through
+`useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
 **5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
 browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
 React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here.
+imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
+`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
+them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
+and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
@@ -302,7 +340,7 @@ never the reverse.
 - The `.nr` source under `contracts/` and the codegen pipeline that produces TS artifacts from it.
 - `ContractService` / `ServiceContractBase` and the artifact-loading runtime that wires compiled
   artifacts into PXE.
-- The transformed-injectable artifact format (the `transform-artifact.js` output shape and the
+- The transformed-injectable artifact format (the `transform-artifact.cjs` output shape and the
   loader on the consumer side).
 - Re-exports of `@obsidion/core` types/constants for backward compat with consumers that pull them
   from `@obsidion/contracts`.
@@ -314,10 +352,11 @@ never the reverse.
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
 - `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
-  (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
-  not contract interaction — it stays in front-core.
-- `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
-  unified subscribe-able list. Pure orchestration over storage.
+  (node RPC plus an injected sdk finalization reader), writing transition events to the session's
+  withdrawal store. Node RPC, not contract interaction — it stays in front-core.
+- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
+  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
+  over records, node-tested.
 
 **Belongs in `sdk`:**
 
@@ -348,8 +387,9 @@ never the reverse.
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date
    this rule and haven't migrated yet.)
 
-4. **A React hook is colocated with its source of truth.** A hook over `front-core` storage lives in
-   front-core. A hook over a browser-only adapter lives in `web-wallet/src/`.
+4. **State has one owner.** Each domain value lives in one store, written only by its owner; views
+   read it with `useStore` and derive the rest with selectors. A hook over a browser-only adapter
+   lives in `web-wallet/src/`.
 
 5. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
    layers, its tests move with it.
@@ -410,5 +450,4 @@ REMEMBER: BE TERSE!
 
 Style
 
-Line width: 120 characters (printWidth: 120 in .prettierrc.json). Wrap comments and code at 120,
-not 80.
+Line width: 100 characters (`printWidth` in `.prettierrc`). Wrap comments and code at 100.

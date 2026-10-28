@@ -4,12 +4,13 @@ import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
+  exceedsBalance,
   upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  useBalance,
   useContractServiceContext,
+  useStore,
   withdrawalMaxNet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -26,6 +27,7 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import {
   amountError,
   decimalInput,
+  fixedCents,
   parseAmount,
   tokenAmount,
   usdFigure,
@@ -38,11 +40,11 @@ import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
+  ExecutorFeeNote,
   SwapFeeNote,
   settledFloor,
   useSwapSimulation,
@@ -73,6 +75,7 @@ import {
 import { LimitLine, LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
 export const GAS_CHIPS = [0, 1, 5, 10, 15]
@@ -110,11 +113,12 @@ export function WithdrawFreshModal({
   onClose: () => void
   onDone: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService } = useAssetContext()
+  const { tokenService, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
+  const wallet = useStore(balances.view)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -149,10 +153,17 @@ export function WithdrawFreshModal({
   const direct = withdrawalReceiveAsset(fundsAsset).direct && daiForGas === 0n
 
   // Kept through the working phase, so a failed or cancelled flow comes back to the same choice.
-  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
+  const speed = useSpeedChoice({
+    active: phase !== "amount",
+    node: obsidionWallet?.node,
+    amount: fundsAtomic,
+  })
   const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: charged !== undefined ? freshBurnAmount(charged, String(gas), floor) : undefined,
+    amountAtomic:
+      charged !== undefined
+        ? freshBurnAmount(charged, String(gas), floor, DEFAULT_DECIMALS)
+        : undefined,
     recipient,
     network,
     proverTip: speed.pricedTip,
@@ -183,12 +194,12 @@ export function WithdrawFreshModal({
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem =
     fundsAtomic !== undefined
-      ? withdrawalLimitProblem(fundsAtomic + gasAtomic + learned)
+      ? withdrawalLimitProblem(fundsAtomic + gasAtomic + learned, txAmountCap)
       : undefined
   const valid = complete && !problem
-  const balance = walletAsset?.balanceAtomic ?? 0n
+  const balance = wallet.main?.atomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
+  const overspent = complete && exceedsBalance(wallet, totalAtomic)
   // The gas share and the fee ride on top, so MAX leaves room for them within the balance and the
   // limit; a fee not yet priced takes nothing until it lands. The tip is not in MAX: a maxed amount
   // never moves for it, and Faster is refused below when it would not fit. Under the $1 minimum
@@ -198,17 +209,18 @@ export function WithdrawFreshModal({
   const room = balance - gasAtomic - (untippedFee ?? 0n)
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
-    assetsLoaded && untippedFee !== undefined && walletAsset !== null && room < minimum
+    wallet.live && untippedFee !== undefined && wallet.main !== null && room < minimum
       ? `Your balance can't cover ${gas > 0 ? "the gas share and fees" : "the fees"} (${dollars(
           gasAtomic + untippedFee,
         )}) plus the $1 minimum.`
       : undefined
-  const max = walletAsset
+  const max = wallet.main
     ? withdrawalMaxNet({
         spendableAtomic: balance,
         feeAtomic: gasAtomic + learned - tipInFee,
         decimals: DEFAULT_DECIMALS,
         valuation: NOMINAL_USD_VALUATION,
+        txAmountCap,
       })
     : undefined
   const maxAmount =
@@ -223,7 +235,7 @@ export function WithdrawFreshModal({
     const extra = speed.offer.proverTip - tipInFee
     if (balance - gasAtomic - (feeAtomic + extra) < fundsAtomic)
       tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(fundsAtomic + gasAtomic + learned + extra))
+    else if (withdrawalLimitProblem(fundsAtomic + gasAtomic + learned + extra, txAmountCap))
       tipBlocked = LIMIT_TIP_BLOCKED_COPY
   }
   const speedOutcome = useSpeedOutcome(
@@ -285,7 +297,7 @@ export function WithdrawFreshModal({
       if (mined) void recordBurnDuration(durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed + gas)), 0),
+        amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
@@ -332,7 +344,6 @@ export function WithdrawFreshModal({
             </GradientText>
             <div className="ww-fund__addr">{destination}</div>
           </div>
-          <TeeSignerNotice />
         </>
       )}
 
@@ -341,7 +352,7 @@ export function WithdrawFreshModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
-                Available: <b>${walletBalance}</b>
+                Available: <b>${fixedCents(wallet.main)}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -431,6 +442,7 @@ export function WithdrawFreshModal({
               <DepositFact label="Withdrawal fee">
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
+              <ExecutorFeeNote state={quote} />
               {/* An escrow's swap tip is the bulk of the fee: say what it was priced on, once the
                   whole fee above it is. */}
               {!direct && feeAtomic !== undefined && <SwapFeeNote state={quote} />}

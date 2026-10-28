@@ -8,7 +8,6 @@ import { useLocation } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   groupNets,
-  RequestStorage,
   useContactsDirectory,
   type GroupChatView,
   type GroupLedgerView,
@@ -22,6 +21,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ledgerStore } from "./groupActions"
 import { parseGroupManifest } from "./groupManifest"
 import { loadGroup, memberLabel, normalizeTag, rememberGroup, type GroupRecord } from "./groupStore"
+import { session } from "../../platform/session"
 import { syncGroupsFromRequests } from "./groupSync"
 
 export const emptyLedger = (): GroupLedgerView => ({
@@ -88,8 +88,7 @@ export function useGroup() {
   // A member's signing key and their join both arrive on the invite rail, after this screen opens.
   useEffect(() => {
     const sync = () =>
-      void RequestStorage.get()
-        .list()
+      void session().requests.all().then((rows) => [...rows])
         .then((rows) => {
           syncGroupsFromRequests(accountLocalStorage, rows)
           setGroup(loadGroup(accountLocalStorage, groupId))
@@ -97,7 +96,7 @@ export function useGroup() {
         })
         .catch(() => setRequests([]))
     sync()
-    return RequestStorage.get().subscribe(sync)
+    return session().requests.view.subscribe(sync)
   }, [groupId])
 
   const label = useCallback(

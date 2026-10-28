@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { Buffer } from "buffer"
 // The npm polyfill, imported by path so it resolves to the package rather than the Node builtin.
 // It is a genuinely different class from the global Buffer, which is the whole point below.

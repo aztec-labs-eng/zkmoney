@@ -3,21 +3,20 @@
  * stores, plus the chain reads a pot screen makes, answered from the same data. Names and amounts
  * are synthetic.
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { Point } from "@aztec/foundation/curves/grumpkin"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { Point } from "@aztec-labs/foundation/curves/grumpkin"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
   ContactStorage,
   GroupLedgerStore,
   PotSignatureStore,
   PotStatusStore,
-  RequestStorage,
   potInviteRequestId,
   potStatusSnapshot,
   type GroupExpense,
-  type PaymentRequest,
+  type StoredRequest,
 } from "@obsidion/front-core"
 import {
   computePotProposalHash,
@@ -42,7 +41,8 @@ import {
 import { rememberLink } from "../../../src/features/paylink/linkRecords"
 import { accountLocalStorage } from "../../../src/platform/storage/accountLocalStorage"
 import { getActiveStorageId } from "../../../src/platform/storage/activeStorage"
-import { contactsWriteLock, requestsWriteLock } from "../../../src/platform/storage/contactsLock"
+import { contactsWriteLock } from "../../../src/platform/storage/contactsLock"
+import { session } from "../../../src/platform/session"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { field } from "./data"
@@ -466,9 +466,9 @@ async function seedPotStores(fixture: PotFixture, now: number): Promise<void> {
 }
 
 function requestRow(
-  row: Partial<PaymentRequest> &
-    Pick<PaymentRequest, "id" | "contactTag" | "direction" | "status" | "createdAt">,
-): PaymentRequest {
+  row: Partial<StoredRequest> &
+    Pick<StoredRequest, "id" | "contactTag" | "direction" | "status" | "createdAt">,
+): StoredRequest {
   return {
     amount: 0,
     asset: "DAI",
@@ -483,8 +483,8 @@ function requestRow(
   }
 }
 
-async function seedRequests(rows: PaymentRequest[]): Promise<void> {
-  const store = RequestStorage.get(webStorage, requestsWriteLock)
+async function seedRequests(rows: StoredRequest[]): Promise<void> {
+  const store = session().requests
   for (const row of rows) await store.add(row)
 }
 

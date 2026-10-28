@@ -1,5 +1,5 @@
 import * as actual from "@obsidion/front-core"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"

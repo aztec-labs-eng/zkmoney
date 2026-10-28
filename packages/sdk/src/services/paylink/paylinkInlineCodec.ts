@@ -9,12 +9,13 @@
 // hard size cap.
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
-import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Point } from "@aztec-labs/foundation/curves/grumpkin"
+import { base64UrlToBytes, bytesToBase64Url, LINK_SEED_BYTES } from "../linkLocator/linkLocator.js"
 import { POT_PAYOUT_MODES } from "../../xmtp/types.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
@@ -39,25 +40,28 @@ const KEY_FALLBACK_KEY_HASH = 7
 // Two rollup deployments on one L1 chain (a generation roll, a testnet reset) share a chain id;
 // the version tells them apart, so a link never resolves to an escrow on the wrong one.
 const KEY_ROLLUP_VERSION = 8
+// The 16 bytes a short link carries, kept so the creator's row can rebuild that link.
+const KEY_SEED = 9
+// `paylink_terms` of the deposited note, so every read and claim refuses any other note.
+const KEY_TERMS = 10
 // Roster flavors (split): concatenated 32-byte member addresses. On-chain the config note
 // commits only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
-const KEY_MEMBERS = 9
+const KEY_MEMBERS = 11
 // Roster flavors: signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
-const KEY_SIGNER_PUBKEYS = 10
+const KEY_SIGNER_PUBKEYS = 12
 // Roster flavors: member tags (CBOR text array, roster order). Routing/display hint only.
-const KEY_MEMBER_TAGS = 11
+const KEY_MEMBER_TAGS = 13
 // Roster flavors: the pot's display name ("Ski trip"). Never on chain, never authenticated —
 // anyone who can rewrite the fragment can rewrite it; the roster is what binds.
-const KEY_NAME = 12
+const KEY_NAME = 14
 // Roster flavors: the pot's config. With the roster it is the escrow's immutables, so it must
 // ride the link for a holder to derive the address at all.
-const KEY_POT_MODE = 13
-const KEY_POT_THRESHOLD = 14
-const KEY_POT_EXPIRES_AT = 15
+const KEY_POT_MODE = 15
+const KEY_POT_THRESHOLD = 16
+const KEY_POT_EXPIRES_AT = 17
 // Roster flavors, display only: the goal in base units and the date it is for.
-const KEY_POT_GOAL = 16
-const KEY_POT_DATE = 17
-// Keys 18 and 19 are retired; never reuse them.
+const KEY_POT_GOAL = 18
+const KEY_POT_DATE = 19
 // Roster flavors: the group a pot was started from. Display only.
 const KEY_POT_GROUP = 20
 // Roster flavors, a pot that saves: the token it holds and the portal its arrivals come from. Part of
@@ -83,7 +87,7 @@ const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit"]
 /** Flavors whose link carries a member roster and its signing pubkeys. */
 const ROSTER_TYPES = new Set(["paylinkSplit"])
 
-const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185 bytes.
+const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~220 bytes.
 // A roster link is the base packet plus a 10-member roster (320 bytes), its signer pubkeys (640
 // bytes), tags and a name. The flavor is only known after decode, so this is the pre-decode guard
 // and the tighter cap above applies to the other flavors once the type is read.
@@ -91,18 +95,6 @@ export const MAX_ROSTER_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
 const ETH_ADDRESS_BYTES = 20
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
-
-/** Standard base64 -> base64url (some Buffer polyfills lack "base64url"). */
-function toBase64Url(b64: string): string {
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-}
-
-/** base64url -> standard base64 (also tolerates standard base64 input). */
-function fromBase64Url(b64url: string): string {
-  let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
-  while (s.length % 4) s += "="
-  return s
-}
 
 function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
@@ -112,8 +104,8 @@ function isNonNegativeInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0
 }
 
-/** Encode paylink params into the URL-fragment payload (base64url CBOR). */
-export function encodePaylinkInline(params: PaylinkParams): string {
+/** Everything a link carries but its secret and seed. */
+function paylinkMap(params: Omit<PaylinkParams, "secret" | "seed">): Map<number, unknown> {
   const typeInt = TYPE_TO_INT[params.paylinkType]
   if (typeInt === undefined) throw new Error(`Unknown paylink type: ${params.paylinkType}`)
   // Checked on the way in too, so a bad chain fails at creation, not in a recipient's hands.
@@ -123,16 +115,29 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   const m = new Map<number, unknown>()
   m.set(KEY_FORMAT, FORMAT)
   m.set(KEY_TYPE, typeInt)
-  m.set(KEY_SECRET, params.secret.toBuffer())
   m.set(KEY_CLASS_ID, params.classId.toBuffer())
   m.set(KEY_CHAIN_ID, params.chainId)
   m.set(KEY_FALLBACK_KEY_HASH, params.fallbackKeyHash.toBuffer())
   m.set(KEY_ROLLUP_VERSION, params.rollupVersion)
   if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  if (params.terms) m.set(KEY_TERMS, params.terms.toBuffer())
   if (ROSTER_TYPES.has(params.paylinkType)) encodeRoster(m, params)
+  return m
+}
 
-  const cbor = cborEncode(m)
-  return toBase64Url(Buffer.from(cbor).toString("base64"))
+/** Encode paylink params into the URL-fragment payload (base64url CBOR). */
+export function encodePaylinkInline(params: PaylinkParams): string {
+  const m = paylinkMap(params)
+  m.set(KEY_SECRET, params.secret.toBuffer())
+  if (params.seed) m.set(KEY_SEED, params.seed)
+  return bytesToBase64Url(cborEncode(m))
+}
+
+/** What a short link's locator log holds: the link without its secret, which the seed gives. */
+export function encodePaylinkLocatorPayload(
+  params: Omit<PaylinkParams, "secret" | "seed">,
+): Uint8Array {
+  return new Uint8Array(cborEncode(paylinkMap(params)))
 }
 
 /**
@@ -142,41 +147,77 @@ export function encodePaylinkInline(params: PaylinkParams): string {
  */
 export function decodePaylinkInline(fragment: string): PaylinkParams {
   try {
-    const raw = Buffer.from(fromBase64Url(fragment), "base64")
+    const raw = Buffer.from(base64UrlToBytes(fragment))
     if (raw.length === 0 || raw.length > MAX_ROSTER_FRAGMENT_BYTES) throw new Error("size")
-
-    const m = cborDecode(raw)
-    if (!(m instanceof Map)) throw new Error("shape")
-    if (m.get(KEY_FORMAT) !== FORMAT) throw new Error("format")
-
-    const typeInt = m.get(KEY_TYPE)
-    const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
-    if (!paylinkType) throw new Error("type")
-    const roster = ROSTER_TYPES.has(paylinkType)
-    if (!roster && raw.length > MAX_FRAGMENT_BYTES) throw new Error("size")
-
-    const chainId = m.get(KEY_CHAIN_ID)
-    if (!isPositiveInt(chainId)) throw new Error("chainId")
-    const rollupVersion = m.get(KEY_ROLLUP_VERSION)
-    if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
-
-    const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
-      ? readPoint(m, KEY_ESCROW_TAG_SECRET)
-      : undefined
-
-    return {
-      secret: readField(m, KEY_SECRET),
-      paylinkType,
-      classId: readField(m, KEY_CLASS_ID),
-      chainId,
-      fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
-      rollupVersion,
-      escrowTagSecret,
-      ...(roster ? decodeRoster(m) : rejectRoster(m)),
+    const m = decodeMap(raw)
+    const params = readPaylinkMap(m)
+    if (!ROSTER_TYPES.has(params.paylinkType) && raw.length > MAX_FRAGMENT_BYTES) {
+      throw new Error("size")
     }
+    const seed = m.has(KEY_SEED) ? readSeed(m) : undefined
+    return { ...params, secret: readField(m, KEY_SECRET), ...(seed ? { seed } : {}) }
   } catch {
     throw new Error("Invalid paylink link")
   }
+}
+
+/**
+ * A locator payload back into the link it stands for, given the secret and seed it was found by. A
+ * short link is always made with terms, so a payload without them is refused.
+ */
+export function decodePaylinkLocatorPayload(
+  bytes: Uint8Array,
+  secret: Fr,
+  seed: Uint8Array,
+): PaylinkParams {
+  try {
+    if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES) throw new Error("size")
+    const m = decodeMap(bytes)
+    if (m.has(KEY_SECRET) || m.has(KEY_SEED)) throw new Error("secret")
+    if (!m.has(KEY_TERMS)) throw new Error("terms")
+    return { ...readPaylinkMap(m), secret, seed }
+  } catch {
+    throw new Error("Invalid paylink link")
+  }
+}
+
+function decodeMap(raw: Uint8Array): Map<number, unknown> {
+  const m = cborDecode(raw)
+  if (!(m instanceof Map)) throw new Error("shape")
+  if (m.get(KEY_FORMAT) !== FORMAT) throw new Error("format")
+  return m
+}
+
+function readPaylinkMap(m: Map<number, unknown>): Omit<PaylinkParams, "secret" | "seed"> {
+  const typeInt = m.get(KEY_TYPE)
+  const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
+  if (!paylinkType) throw new Error("type")
+
+  const chainId = m.get(KEY_CHAIN_ID)
+  if (!isPositiveInt(chainId)) throw new Error("chainId")
+  const rollupVersion = m.get(KEY_ROLLUP_VERSION)
+  if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
+
+  const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
+    ? readPoint(m, KEY_ESCROW_TAG_SECRET)
+    : undefined
+
+  return {
+    paylinkType,
+    classId: readField(m, KEY_CLASS_ID),
+    chainId,
+    fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
+    rollupVersion,
+    escrowTagSecret,
+    ...(m.has(KEY_TERMS) ? { terms: readField(m, KEY_TERMS) } : {}),
+    ...(ROSTER_TYPES.has(paylinkType) ? decodeRoster(m) : rejectRoster(m)),
+  }
+}
+
+function readSeed(m: Map<number, unknown>): Uint8Array {
+  const v = m.get(KEY_SEED)
+  if (!(v instanceof Uint8Array) || v.length !== LINK_SEED_BYTES) throw new Error("seed")
+  return new Uint8Array(v)
 }
 
 function readField(m: Map<number, unknown>, key: number): Fr {
@@ -207,7 +248,7 @@ type RosterFields = Pick<
   | "potGroupId"
 >
 
-function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
+function encodeRoster(m: Map<number, unknown>, params: Omit<PaylinkParams, "secret" | "seed">): void {
   const members = params.members ?? []
   if (members.length < MIN_ROSTER_MEMBERS || members.length > MAX_ROSTER_MEMBERS) {
     throw new Error("roster members out of range")

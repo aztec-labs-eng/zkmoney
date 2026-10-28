@@ -5,7 +5,6 @@ use aztec::{
         traits::{Deserialize, Packable, Serialize, ToField},
     },
 };
-use oxide_lib::constants::TX_AMOUNT_CAP;
 use oxide_token_lib::deposit_message_hashing::compute_deposit_message_hash;
 use poseidon::poseidon2::Poseidon2;
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
@@ -18,12 +17,16 @@ pub global MAX_MEMBERS: u32 = 10;
 
 /// Direct legs a proposal carries: each is a nested token call, and the tx must fit the DA cap.
 pub global POT_LEGS: u32 = 2;
-/// The out leg of a pot that saves: L1 executor, payload hash, amount, meta hash. One burn per tx.
-pub global OUT_FIELDS: u32 = 4;
+/// The out leg of a pot that saves: L1 executor, payload hash, amount. One burn per tx.
+pub global OUT_FIELDS: u32 = 3;
 pub global PROPOSAL_HASH_LEN: u32 = 7 + 2 * POT_LEGS + 2 * MAX_MEMBERS + OUT_FIELDS;
 
 /// Arrivals one `credit` call takes.
 pub global CREDIT_BATCH: u32 = 4;
+
+/// The DAI portal's per-tx cap (its `txAmountCap`, the same on every deployment), which is also the
+/// token's `max_note_amount`.
+pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000;
 
 /// Largest burn of a pot that saves. The burn redeems to more DAI than its shares while the share price
 /// is above 1, and the DAI portal caps each deposit at TX_AMOUNT_CAP; this covers a price up to 1.25.
@@ -196,16 +199,11 @@ pub fn compute_pot_immutables_hash(
 }
 
 /// A proposal's out leg; all zero when it has none.
-pub fn out_fields<let N: u32>(
-    l1_executor: EthAddress,
-    user_payload_hash: Field,
-    amount: u128,
-    meta: [Field; N],
-) -> [Field; OUT_FIELDS] {
+pub fn out_fields(l1_executor: EthAddress, user_payload_hash: Field, amount: u128) -> [Field; OUT_FIELDS] {
     if amount == 0 {
         [0; OUT_FIELDS]
     } else {
-        [l1_executor.to_field(), user_payload_hash, amount as Field, Poseidon2::hash(meta, N)]
+        [l1_executor.to_field(), user_payload_hash, amount as Field]
     }
 }
 

@@ -29,12 +29,24 @@ const ready: State = {
   depositOwed: false,
   railPending: false,
   upgrade: "none",
+  rerootPending: false,
   current: false,
   locked: false,
   lockChecked: true,
   demo: false,
+  oldWithdrawable: false,
+  moving: false,
 }
-const ACTIONS: Action[] = ["send", "receive", "deposit", "withdraw", "link", "savings", "claim"]
+const ACTIONS: Action[] = [
+  "send",
+  "receive",
+  "deposit",
+  "withdraw",
+  "link",
+  "requests",
+  "savings",
+  "claim",
+]
 
 describe("whether an action may start", () => {
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {
@@ -83,9 +95,24 @@ describe("whether an action may start", () => {
     expect(actionVerdict("receive", nameless)).toBe("upgrade")
   })
 
+  it("refunds an old version's funds on withdraw, ahead of the name, claim, upgrade and rail", () => {
+    const blocked = {
+      ...ready,
+      oldWithdrawable: true,
+      named: false,
+      claimPending: true,
+      upgrade: "offered" as const,
+      railPending: true,
+    }
+    expect(actionVerdict("withdraw", blocked)).toBe("refund")
+    expect(actionVerdict("send", { ...ready, oldWithdrawable: true, upgrade: "offered" })).toBe(
+      "upgrade",
+    )
+  })
+
   it("sends a pending tag claim home, except a deposit the registration owes", () => {
     const claiming = { ...ready, claimPending: true }
-    for (const action of ["send", "withdraw", "link", "deposit", "receive"] as const)
+    for (const action of ["send", "withdraw", "link", "deposit", "receive", "requests"] as const)
       expect(actionVerdict(action, claiming)).toBe("home")
     expect(actionVerdict("deposit", { ...claiming, depositOwed: true })).toBe("open")
     expect(actionVerdict("savings", claiming)).toBe("open")
@@ -103,8 +130,36 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, { ...ready, railPending: undefined })).toBe("checking")
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("registering")
     }
-    for (const action of ["deposit", "receive", "savings", "claim"] as const)
+    for (const action of ["deposit", "receive", "requests", "savings", "claim"] as const)
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
+  })
+
+  it("holds a new link, and nothing else, while a backup passkey add has yet to switch the account", () => {
+    const adding = { ...ready, rerootPending: true }
+    expect(actionVerdict("link", adding)).toBe("backup")
+    for (const action of ACTIONS.filter((a) => a !== "link"))
+      expect(actionVerdict(action, adding)).toBe("open")
+    expect(actionVerdict("link", { ...adding, upgrade: "offered" })).toBe("upgrade")
+    expect(actionVerdict("link", { ...adding, demo: true })).toBe("open")
+  })
+
+  it("pauses only the actions that spend through the sponsor while a balance moves", () => {
+    const moving = { ...ready, moving: true }
+    for (const action of ["send", "withdraw", "link", "savings", "claim"] as const) {
+      expect(actionVerdict(action, moving)).toBe("moving")
+      expect(actionVerdict(action, { ...moving, demo: true })).toBe("open")
+    }
+    for (const action of ["deposit", "receive", "requests"] as const)
+      expect(actionVerdict(action, moving)).toBe("open")
+  })
+
+  it("names what the account lacks ahead of a balance move", () => {
+    const moving = { ...ready, moving: true }
+    expect(actionVerdict("send", { ...moving, named: false })).toBe("name")
+    expect(actionVerdict("send", { ...moving, claimPending: true })).toBe("home")
+    expect(actionVerdict("send", { ...moving, upgrade: "offered" })).toBe("upgrade")
+    expect(actionVerdict("withdraw", { ...moving, oldWithdrawable: true })).toBe("refund")
+    expect(actionVerdict("send", { ...moving, railPending: true })).toBe("moving")
   })
 
   it("asks for the upgrade ahead of the rail an upgrade registers", () => {

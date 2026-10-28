@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import type {
   BroadcastStatus,
   IncomingRequestInput,
-  PaymentRequest,
+  StoredRequest,
   RequestBroadcaster,
 } from "@obsidion/front-core"
 import {
@@ -57,7 +57,7 @@ async function sent(send: typeof sendGroupInvites | typeof announceGroupRoster, 
       messageId: "m",
     }),
   )
-  const rows: PaymentRequest[] = []
+  const rows: StoredRequest[] = []
   await send(g, {
     broadcaster: { announce },
     resolveXmtpAddress: async (tag) => `0x${tag}`,
@@ -86,10 +86,10 @@ async function sent(send: typeof sendGroupInvites | typeof announceGroupRoster, 
 }
 
 function rowStore() {
-  const rows = new Map<string, PaymentRequest>()
+  const rows = new Map<string, StoredRequest>()
   return {
     rows,
-    addIfAbsent: async (row: PaymentRequest) => {
+    addIfAbsent: async (row: StoredRequest) => {
       if (rows.has(row.id)) return { inserted: false }
       rows.set(row.id, row)
       return { inserted: true }
@@ -97,7 +97,7 @@ function rowStore() {
   }
 }
 
-const withoutTime = ({ createdAt: _c, ...row }: PaymentRequest) => row
+const withoutTime = ({ createdAt: _c, ...row }: StoredRequest) => row
 
 describe("rememberOwnGroupMessage", () => {
   it("rebuilds the group as created, with the exact invite row the sending device wrote", async () => {

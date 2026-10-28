@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   newPotProposal,
   POT_MAX_CREDITS,
@@ -24,10 +24,12 @@ import {
   useContactsDirectory,
   type PotSignatureRow,
   type SavingsPrice,
-  useBalance,
+  useAssetContext,
+  useStore,
   PotStatusStore,
   potStatusSnapshot,
 } from "@obsidion/front-core"
+import { fixedCents } from "../../ui/format"
 import {
   GlassCircleButton,
   Icon,
@@ -258,7 +260,8 @@ export function SplitLinkScreen({
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
   const [declined, setDeclined] = useState<string[]>([])
-  const { walletBalance } = useBalance()
+  const { balances } = useAssetContext()
+  const walletBalance = fixedCents(useStore(balances.view).main)
   const [depositAddress, setDepositAddress] = useState<{
     address: string
     ready: boolean

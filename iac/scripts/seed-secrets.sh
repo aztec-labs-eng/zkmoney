@@ -14,6 +14,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
+if [[ "${1:-}" == playground/* ]]; then
+  [ $# = 1 ] || { echo "Set playground overrides under the deployment's /overrides/ path" >&2; exit 1; }
+  exec node "${REPO_ROOT}/packages/tooling/deployctl/src/playground.ts" secrets "$1"
+fi
+
 ENV_NAME="${1:?env required (dev|staging|prod)}"
 ROTATE_PATH=""
 if [ "${2:-}" = "--rotate" ]; then
@@ -23,8 +28,8 @@ elif [ -n "${2:-}" ]; then
 fi
 
 MANIFEST="${REPO_ROOT}/iac/secrets/manifest.json"
-TARGET_FILE="${REPO_ROOT}/targets/${ENV_NAME}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown env '${ENV_NAME}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "${REPO_ROOT}/.github/scripts/target-env.sh" "${ENV_NAME}"
+ENV_NAME="${TARGET_ENVIRONMENT}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION

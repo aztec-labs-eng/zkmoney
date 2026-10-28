@@ -28,7 +28,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("@aztec/stdlib/aztec-address", () => ({
+vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (v: string) => ({ address: v }) },
 }))
 vi.mock("@obsidion/front-core", () => ({

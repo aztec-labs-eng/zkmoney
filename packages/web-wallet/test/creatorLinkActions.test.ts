@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
 import {
   creatorLinkAction,
+  isOpenCreatorLink,
+  isOtherRollupLink,
   paylinkStatusIsUnspent,
-} from "../src/features/paylink/creatorLinkActions"
+} from "@obsidion/front-core"
 
 const CREATOR = `0x${"22".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`
@@ -94,6 +96,12 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "expired", OTHER)).toBeNull()
   })
 
+  it("reads the creator stamp whatever its case", () => {
+    expect(
+      gate(payRow({ refundableUntil: NOW + 60 }), "awaitingClaim", CREATOR.toUpperCase()),
+    ).toBe("cancel")
+  })
+
   it("keeps the offer when the session account is not known yet", () => {
     expect(
       creatorLinkAction(payRow({ refundableUntil: NOW + 60 }), {
@@ -136,5 +144,53 @@ describe("creatorLinkAction", () => {
     expect(creatorLinkAction(row, { nowSec: NOW + 31, liveStatus: "awaitingClaim" })).toBeNull()
     expect(creatorLinkAction(row, { nowSec: NOW + 60, liveStatus: "awaitingClaim" })).toBeNull()
     expect(creatorLinkAction(row, { nowSec: NOW + 61, liveStatus: "expired" })).toBe("reclaim")
+  })
+})
+
+describe("isOtherRollupLink", () => {
+  it("names a link stamped with another rollup, and nothing before the network is known", () => {
+    expect(isOtherRollupLink({ networkId: "0xOLD" }, undefined)).toBe(false)
+    expect(isOtherRollupLink({ networkId: "0xOLD" }, "0xNEW")).toBe(true)
+    expect(isOtherRollupLink({ networkId: "0xnew" }, "0xNEW")).toBe(false)
+    expect(isOtherRollupLink({}, "0xNEW")).toBe(false)
+  })
+})
+
+describe("isOpenCreatorLink", () => {
+  const open = (over: Partial<PaylinkTransaction> = {}, account = CREATOR, network?: string) =>
+    isOpenCreatorLink(payRow(over), account, network)
+
+  it("is a link the account can take back now or once it expires", () => {
+    expect(open({ refundableUntil: NOW + 60 })).toBe(true)
+    expect(open()).toBe(true)
+    expect(open({ untilClaimable: NOW - 1 })).toBe(true)
+    expect(open({ flavor: "email" })).toBe(true)
+    expect(open({}, CREATOR.toUpperCase())).toBe(true)
+  })
+
+  it("is a create still in flight, whose escrow may land", () => {
+    expect(open({ status: "pending", paylink: undefined, untilClaimable: undefined })).toBe(true)
+  })
+
+  it("is a refund on its way that has not landed", () => {
+    expect(open({ refundTxHash: `0x${"77".repeat(32)}` })).toBe(true)
+  })
+
+  it("is not a link another account made, as a rotated account's are to the next one", () => {
+    expect(open({}, OTHER)).toBe(false)
+  })
+
+  it("is not a spent, failed or unrecoverable link", () => {
+    expect(open({ isClaimed: true })).toBe(false)
+    expect(open({ isRefunded: true })).toBe(false)
+    expect(open({ isMigrated: true })).toBe(false)
+    expect(open({ status: "failed" })).toBe(false)
+    expect(open({ fallbackSecret: undefined })).toBe(false)
+  })
+
+  it("is not a claim leg, a zk link, or a link on another rollup", () => {
+    expect(open({ emailPaymentAction: "Claim With Email" })).toBe(false)
+    expect(open({ flavor: "zk" })).toBe(false)
+    expect(open({ networkId: "0xOLD" }, CREATOR, "0xNEW")).toBe(false)
   })
 })

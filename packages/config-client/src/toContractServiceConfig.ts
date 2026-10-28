@@ -32,6 +32,7 @@ const KNOWN: ReadonlySet<string> = new Set<string>([
   "paylinkDirect",
   "paylinkSplit",
   "passwordFPC",
+  "linkLocator",
 ])
 
 function toContractName(profileKey: string): ContractName | undefined {

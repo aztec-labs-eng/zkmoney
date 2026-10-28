@@ -5,7 +5,7 @@ inputs:
   aztec-version:
     description: Aztec version pinning the Noir package cache and, on a miss, the compile.
     required: false
-    default: "5.2.0"
+    default: "6.0.0"
 
 runs:
   using: composite
@@ -21,6 +21,7 @@ runs:
           packages/proving-progress/dist
           packages/sdk/dist
           packages/front-core/dist
+          vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
@@ -28,8 +29,9 @@ runs:
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
           vendor/oxide/yarn-project/experiments/dest
+          vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
         # packages/contracts/dist holds copies of the compiled artifacts, so the key names every input
         # that can change one: the Noir sources and the build script, beside the TS sources.
@@ -48,7 +50,7 @@ runs:
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
           'packages/front-core/tsconfig.json', 'packages/oxide-build/package.json',
-          'scripts/build-oxide-tee.mjs', 'tsconfig.json', 'vendor/oxide/**' ) }}
+          'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json', 'vendor/oxide/**' ) }}
 
     # The per-package Noir cache the CI build writes. A package that misses is
     # compiled here rather than failing the run: this action is the preview's only

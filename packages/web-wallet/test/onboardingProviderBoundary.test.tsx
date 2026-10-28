@@ -61,7 +61,6 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   useDepositSkim: () => 0n,
-  useSweepDeductions: () => ({ skim: 0n, fpcCut: 0n }),
 }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -171,6 +170,10 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 
 let container: HTMLDivElement
 let root: Root
+
+const { activeAccount, closeSession, openSession } = await import("../src/platform/session")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 
 beforeEach(async () => {
   vi.clearAllMocks()

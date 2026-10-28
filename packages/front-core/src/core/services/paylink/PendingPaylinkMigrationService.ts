@@ -1,24 +1,22 @@
 /**
- * PendingPaylinkMigrationService — the intra-rollup migration's deferred lane for paylinks it
- * cannot move. A creator paylink inside its claim window has no refund path (the contract asserts
+ * PendingPaylinkMigrationService — the upgrade's deferred lane for paylinks it cannot move. A
+ * creator paylink inside its claim window has no refund path (the contract asserts
  * chain time is past `until_claimable`), so the residual probe hands every still-escrowed historic
  * paylink to `recordPending` and `reconcile` re-derives each record from its row and chain time on
- * every boot. A `claimable`
- * record mints one "reclaim" notification (idempotent by id, so a failed mint retries next boot);
+ * every boot. A `claimable` record gets one "reclaim" notice (fire-once by id, so a missed one is
+ * recorded next boot);
  * the reclaim itself is the ordinary post-expiry refund, after which the returned balance is a
  * plain residual for the migration.
  */
 
-import type { PaylinkTransaction, Transaction } from "src/types/transactions"
-import { logger } from "src/utils/logger"
-import {
-  AppNotificationStore,
-  type CreateAppNotificationInput,
-} from "../notifications/AppNotificationStore"
 import {
   isPaylinkTransaction,
-  paylinkAmountLabel,
-} from "../notifications/PaylinkClaimedNotificationProducer"
+  type PaylinkTransaction,
+  type Transaction,
+} from "src/types/transactions"
+import { logger } from "src/utils/logger"
+import { bestEffort } from "../../../engine/errors"
+import type { Notifications } from "../../../engine/notifications"
 import {
   PendingPaylinkMigrationStore,
   type PendingPaylinkMigrationRecord,
@@ -27,46 +25,44 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 import type { CheckSpent } from "./PaylinkClaimReconciler"
 import { paylinkRefundEligibility } from "./refundParamsFromRow"
 
-export const PAYLINK_MIGRATION_PRODUCER_ID = "paylinkMigration"
-
 export function paylinkReclaimableNotificationId(txHash: string): string {
   return `paylink:reclaimable:${txHash.toLowerCase()}`
 }
 
 export interface PendingPaylinkMigrationServiceDeps {
   store: PendingPaylinkMigrationStore
-  notificationStore: AppNotificationStore
+  notifications: Pick<Notifications, "has" | "record" | "retract">
   /** Active account's `transactions[]` — the rows the records re-derive from. */
-  accountTransactions: () => Promise<Transaction[] | null>
+  accountTransactions: () => Promise<readonly Transaction[] | null>
   /**
    * On-chain nullifier read, consulted once before a reclaim notice: a claim that landed in the
    * window but has not reached the row yet must not be announced as reclaimable. Until it is
-   * available no notice is minted; records still advance.
+   * available no notice is recorded; records still advance.
    */
   checkSpent?: CheckSpent
+  /**
+   * False once the stores write under another account than the one this service is for. Its queued
+   * and running work then stops before its next write; that account's next session redoes it.
+   */
+  ownsStorage?: () => boolean
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
 
-function reclaimableNotification(
-  row: PaylinkTransaction,
-  timestampMs: number,
-): CreateAppNotificationInput {
-  return {
-    id: paylinkReclaimableNotificationId(row.txHash),
-    producer: PAYLINK_MIGRATION_PRODUCER_ID,
-    domain: "paylink",
-    sourceId: row.txHash.toLowerCase(),
-    title: "Paylink ready to reclaim",
-    description: `Your ${paylinkAmountLabel(
-      row,
-    )}paylink on the retired deployment expired unclaimed. Reclaim it to migrate the funds`,
-    timestampMs,
-    systemIcon: "clock.arrow.circlepath",
-    severity: "info",
-    target: { type: "paylink.reclaimable", txHash: row.txHash },
-  }
+/** Work in flight on each store. Every service over one store runs its changes one at a time. */
+const storeWork = new WeakMap<PendingPaylinkMigrationStore, Promise<unknown>>()
+
+function exclusive<T>(store: PendingPaylinkMigrationStore, work: () => Promise<T>): Promise<T> {
+  const run = (storeWork.get(store) ?? Promise.resolve()).then(work, work)
+  storeWork.set(
+    store,
+    run.catch(() => {}),
+  )
+  return run
 }
+
+/** Ends a job whose account no longer owns the stores. */
+class AccountChanged extends Error {}
 
 export class PendingPaylinkMigrationService {
   private readonly now: () => number
@@ -76,7 +72,11 @@ export class PendingPaylinkMigrationService {
   }
 
   /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */
-  async recordPending(rows: PaylinkTransaction[]): Promise<void> {
+  recordPending(rows: PaylinkTransaction[]): Promise<void> {
+    return this.exclusive(() => this.record(rows), undefined)
+  }
+
+  private async record(rows: PaylinkTransaction[]): Promise<void> {
     const { store } = this.deps
     await store.load()
     const nowMs = this.now()
@@ -86,6 +86,7 @@ export class PendingPaylinkMigrationService {
       // demotion can put the escrow back in play.
       const existing = store.get(row.txHash)
       if (existing && existing.status !== "resolved") continue
+      this.assertOwner()
       await store.set({
         txHash: row.txHash,
         untilClaimable: row.untilClaimable,
@@ -100,13 +101,52 @@ export class PendingPaylinkMigrationService {
   }
 
   /**
+   * Drops the records and reclaim notices of the links funded by `txHashes`, whose portals froze. A
+   * frozen migration refunds those escrows to L1, and an L2 reclaim after the freeze makes notes
+   * outside the frozen snapshot.
+   */
+  retire(txHashes: readonly string[]): Promise<void> {
+    return this.exclusive(async () => {
+      const { store, notifications } = this.deps
+      await store.load()
+      for (const txHash of txHashes) {
+        this.assertOwner()
+        await store.remove(txHash)
+        this.assertOwner()
+        await notifications.retract(paylinkReclaimableNotificationId(txHash))
+      }
+    }, undefined)
+  }
+
+  /**
    * Re-derive every unresolved record from its row and `nowSec` (chain-tip seconds, never the wall
    * clock — the contract gates on block time). Returns the full list for the caller's UI.
    */
-  async reconcile(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
-    const { store, notificationStore } = this.deps
+  reconcile(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
+    return this.exclusive(() => this.rederive(nowSec), [])
+  }
+
+  /** Runs `work` in the store's turn; work whose account changed ends with `dropped`. */
+  private exclusive<T>(work: () => Promise<T>, dropped: T): Promise<T> {
+    return exclusive(this.deps.store, async () => {
+      try {
+        this.assertOwner()
+        return await work()
+      } catch (err) {
+        if (err instanceof AccountChanged) return dropped
+        throw err
+      }
+    })
+  }
+
+  private assertOwner(): void {
+    if (this.deps.ownsStorage?.() === false) throw new AccountChanged()
+  }
+
+  private async rederive(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
+    const { store } = this.deps
     await store.load()
-    let transactions: Transaction[] | null
+    let transactions: readonly Transaction[] | null
     try {
       transactions = await this.deps.accountTransactions()
     } catch (err) {
@@ -131,8 +171,11 @@ export class PendingPaylinkMigrationService {
       }
       const row = rowsByHash.get(record.txHash.toLowerCase())
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
-      if (next.status !== record.status) await store.set(next)
-      // Minted from state, not from the transition, so a mint that failed or was cut off retries.
+      if (next.status !== record.status) {
+        this.assertOwner()
+        await store.set(next)
+      }
+      // Recorded from state, not from the transition, so a notice that was cut off is recorded later.
       if (next.status === "claimable" && row) await this.notify(next, row)
     }
     return store.list()
@@ -142,9 +185,9 @@ export class PendingPaylinkMigrationService {
     record: PendingPaylinkMigrationRecord,
     row: PaylinkTransaction,
   ): Promise<void> {
-    const { store, notificationStore, checkSpent } = this.deps
-    await notificationStore.load()
-    if (notificationStore.get(paylinkReclaimableNotificationId(row.txHash))) return
+    const { store, notifications, checkSpent } = this.deps
+    const id = paylinkReclaimableNotificationId(row.txHash)
+    if (await notifications.has(id)) return
     // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
     if (!checkSpent) return
     let spent: boolean | undefined
@@ -156,15 +199,21 @@ export class PendingPaylinkMigrationService {
     // Unknown: no notice this run; the next reconcile asks again.
     if (spent === undefined) return
     // Every spend path consumes the same nullifier; with no local refund signal it was a claim.
+    this.assertOwner()
     if (spent) {
       await store.set(this.resolved(record, "claimed"))
       return
     }
-    try {
-      await notificationStore.createIfAbsent(reclaimableNotification(row, this.now()))
-    } catch (err) {
-      logger.warn("[PendingPaylinkMigrationService] notification mint failed:", err)
-    }
+    // A notice that fails to save is recorded on the next reconcile; the other links still run.
+    await bestEffort(
+      "unknown",
+      notifications.record({
+        id,
+        at: this.now(),
+        kind: "reclaimable",
+        data: { txHash: row.txHash },
+      }),
+    )
   }
 
   private derive(

@@ -12,6 +12,8 @@ export TF_CLI_ARGS_init=-lockfile=readonly
 
 ROOT="${1:?root required}"
 ENV="${2:?environment required}"
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${ENV}"
+ENV="${TARGET_ENVIRONMENT}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 
 # State keys predate the roots being applied together, so each keeps its own (same mapping as
@@ -23,9 +25,38 @@ esac
 case "${ENV}" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  playground) BUCKET="$(jq -r .stateBucket "${TARGET_FILE}")" ;;
   *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
+ROOT="$(jq -r .terraformRoot "${TARGET_FILE}")"
+KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+export TF_DATA_DIR="${PWD}/.deploy-state/terraform/${TARGET_PROFILE_PREFIX}"
+export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
+  export TF_VAR_aws_region="${AWS_REGION}"
+  export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+  task_error="$(mktemp)"
+  if aws ecs describe-task-definition --region "${AWS_REGION}" \
+    --task-definition "${TARGET_RESOURCE_PREFIX}-account-service" >/dev/null 2>"${task_error}"; then
+    :
+  elif grep -q 'Unable to describe task definition' "${task_error}"; then
+    export TF_VAR_account_service_track_deployed_image=false
+  else
+    rm -f "${task_error}"
+    echo "Cannot inspect the playground account-service task definition" >&2
+    exit 1
+  fi
+  rm -f "${task_error}"
+else
+  unset TF_VAR_deployment
+fi
+
+ENVIRONMENT_ARGS=()
+[ "${ENV}" = playground ] || ENVIRONMENT_ARGS=(-var "environment=${ENV}")
+mkdir -p "${TF_DATA_DIR}"
 cd "iac/${ROOT}"
 
 # Every root's backend is partial; the bucket is per-account and the key per root.
@@ -33,12 +64,12 @@ terraform init \
   -input=false \
   -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}"
-terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
+terraform plan -input=false -lock-timeout=120s "${ENVIRONMENT_ARGS[@]}" -out="${TF_DATA_DIR}/tfplan"
 
-terraform show -json tfplan > plan.json
-terraform show -no-color tfplan > plan.txt
-sel() { jq "[(.resource_changes // [])[]|select(.change.actions==$1)]|length" plan.json; }
-replace=$(jq '[(.resource_changes // [])[]|select(.change.actions|(.==["delete","create"] or .==["create","delete"]))]|length' plan.json)
+terraform show -json "${TF_DATA_DIR}/tfplan" > "${TF_DATA_DIR}/plan.json"
+terraform show -no-color "${TF_DATA_DIR}/tfplan" > "${TF_DATA_DIR}/plan.txt"
+sel() { jq "[(.resource_changes // [])[]|select(.change.actions==$1)]|length" "${TF_DATA_DIR}/plan.json"; }
+replace=$(jq '[(.resource_changes // [])[]|select(.change.actions|(.==["delete","create"] or .==["create","delete"]))]|length' "${TF_DATA_DIR}/plan.json")
 {
   echo "### Terraform plan — \`iac/${ROOT}\` (${ENV})"
   echo ""
@@ -46,12 +77,12 @@ replace=$(jq '[(.resource_changes // [])[]|select(.change.actions|(.==["delete",
   echo ""
   echo "| Action | Resource |"
   echo "|--------|----------|"
-  jq -r '(.resource_changes // [])[]|select(.change.actions!=["no-op"] and .change.actions!=["read"])|"| \(.change.actions|join("+")) | `\(.address)` |"' plan.json
+  jq -r '(.resource_changes // [])[]|select(.change.actions!=["no-op"] and .change.actions!=["read"])|"| \(.change.actions|join("+")) | `\(.address)` |"' "${TF_DATA_DIR}/plan.json"
   echo ""
   echo "<details><summary>Full plan output</summary>"
   echo ""
   echo '```'
-  head -c 50000 plan.txt
+  head -c 50000 "${TF_DATA_DIR}/plan.txt"
   echo '```'
   echo "</details>"
 } >> "${SUMMARY}"
@@ -61,5 +92,5 @@ if [ "${PLAN_ONLY:-}" = true ]; then
   exit 0
 fi
 
-terraform apply -input=false -lock-timeout=120s tfplan
+terraform apply -input=false -lock-timeout=120s "${TF_DATA_DIR}/tfplan"
 echo "### ✅ \`iac/${ROOT}\` (${ENV}) applied" >> "${SUMMARY}"

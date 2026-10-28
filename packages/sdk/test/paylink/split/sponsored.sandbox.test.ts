@@ -16,20 +16,20 @@
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
 import { beforeAll, describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { TxHash } from "@aztec/stdlib/tx"
-import { MerkleTreeId } from "@aztec/stdlib/trees"
-import { DomainSeparator } from "@aztec/constants"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { deriveStorageSlotInMap, siloNullifier } from "@aztec/stdlib/hash"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
+import { DomainSeparator } from "@aztec-labs/constants"
+import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { deriveStorageSlotInMap, siloNullifier } from "@aztec-labs/stdlib/hash"
 import {
   computeAppNullifierHidingKey,
   deriveMasterNullifierHidingSecretKey,
-} from "@aztec/stdlib/keys"
+} from "@aztec-labs/stdlib/keys"
 import {
   buildClaimSponsorPayload,
   computeIntentsOnlyAuthWitHash,
@@ -37,13 +37,13 @@ import {
 } from "../../../src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpcBatchGas.js"
 import { classWitnessFor } from "../../utils/claimFpcFixture.js"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
@@ -65,7 +65,7 @@ import {
 } from "../../../src/services/paylink/potBatch.js"
 import { withClaimFpcGasCapture } from "../../utils/claimFpcGasRecorder.js"
 import { CLAIM_FPC_MAX_BATCH_DA_GAS } from "@obsidion/core/constants"
-import type { ExecutionPayload } from "@aztec/stdlib/tx"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import {
   derivePotSigningPubkey,
   newPotProposal,

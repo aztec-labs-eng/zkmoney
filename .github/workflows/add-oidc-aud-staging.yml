@@ -7,7 +7,7 @@
 name: Add OIDC aud (staging)
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22 }
+        with: { node-version: "24.22.1" }
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false
@@ -92,7 +92,7 @@ jobs:
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
         if: steps.noir.outputs.all-hit != 'true'
-        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
+        run: bash packages/contracts/scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
 
       # Unconditional: a store restored through the prefix key can carry objects
       # this commit no longer wants, and save prunes them.
@@ -123,11 +123,11 @@ jobs:
       - name: Fetch parameters
         env:
           PARAMS: |
-            /obsidion/staging/oidc-jwk-cron/ ADMIN_SECRET_KEY
+            /obsidion/staging/deploy/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
-            /obsidion/staging/oidc-jwk-cron/ FPC_PASSWORD
+            /obsidion/staging/deploy/ FPC_PASSWORD
           OPTIONAL_PARAMS: |
-            /obsidion/staging/oidc-jwk-cron/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
+            /obsidion/staging/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

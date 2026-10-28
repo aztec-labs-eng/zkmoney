@@ -384,9 +384,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
  * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
  * stays SSM-free. Same boot pattern as oidc-jwk-cron.
  */
-export async function loadTierSecrets(): Promise<void> {
+export async function loadTierSecrets(load = loadSecretsIntoEnv): Promise<void> {
   if (process.env.OBSIDION_TIER) {
-    await loadSecretsIntoEnv({
+    await load({
       environment: process.env.OBSIDION_TIER as SecretsEnvironment,
       service: "account-service",
     })
@@ -413,7 +413,7 @@ export function configResolvedEvent(
 
 export async function resolveBootConfig(
   env: NodeJS.ProcessEnv = process.env,
-  deps: { fetchImpl?: typeof fetch } = {},
+  deps: Parameters<typeof resolveProfileConfig>[1] = {},
 ): Promise<{ config: AccountServiceConfig; provenance: ResolvedProfileConfig["provenance"] }> {
   if (!env.CONFIG_PROFILE_URL) {
     throw new Error(

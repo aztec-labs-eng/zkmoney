@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { SIPADepositRecord } from "@obsidion/front-core"
-import { sipaDepositIntentRow } from "../src/ui/screens/activityView"
+import { potDepositRowAmount, potTxLine, rowPotLink } from "../src/ui/screens/activityView"
+
+const E18 = 10n ** 18n
 
 const base: SIPADepositRecord = {
   sipaAddress: "0x000000000000000000000000000000000000beef",
@@ -11,28 +13,27 @@ const base: SIPADepositRecord = {
   l1ChainId: 31337,
   amount: "25",
   tokenSymbol: "USD",
-  phase: "resolved",
+  phase: "claimed",
   startTime: 1,
+  intent: "pot",
+  potFragment: "frag",
+  potMember: 1,
 }
 
-describe("sipaDepositIntentRow — a pot's deposit address", () => {
-  it("files a deposit handed out for a pot under the pot, carrying its link and name", () => {
-    const pot = { ...base, intent: "pot" as const, potFragment: "frag" }
-    expect(sipaDepositIntentRow(pot, undefined, false, "Ski trip")).toEqual({
-      intent: "pot",
-      fragment: "frag",
-      name: "Ski trip",
-      record: expect.anything(),
-    })
-    expect(sipaDepositIntentRow(pot, undefined)).toMatchObject({ name: "Pot" })
+describe("pot rows", () => {
+  it("shows an add to a pot as the gross sent, unsigned", () => {
+    expect(potDepositRowAmount({ ...base, amount: (40n * E18).toString() })).not.toMatch(/^[+-]/)
   })
 
-  it("keeps a registration ahead of the pot intent, and a plain deposit plain", () => {
-    expect(
-      sipaDepositIntentRow({ ...base, intent: "pot", potFragment: "frag" }, "alice").intent,
-    ).toBe("registration")
-    expect(sipaDepositIntentRow(base, undefined).intent).toBe("deposit")
-    // A pot record with no link to open falls back to a plain deposit row.
-    expect(sipaDepositIntentRow({ ...base, intent: "pot" }, undefined).intent).toBe("deposit")
+  it("names what a transfer did for its pot", () => {
+    expect(potTxLine({ role: "add" })).toBe("Added to pot")
+    expect(potTxLine({ role: "refund" })).toBe("Pot refund")
+    expect(potTxLine({ role: "unknown" })).toBe("From pot")
+  })
+
+  it("opens the pot from a settled row only; a pending one opens its detail", () => {
+    const pot = { name: "Ski trip", fragment: "frag" }
+    expect(rowPotLink({ status: "success", pot })).toBe("frag")
+    expect(rowPotLink({ status: "pending", pot })).toBeUndefined()
   })
 })

@@ -1,42 +1,49 @@
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/database"
 /** The monitor's PXE sync waits for the first balance, whose read would see its anchor move. */
-import { GENERATIONS } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { NetworkStorage } from "../../src/core/storages/NetworkStorage"
-import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
-import { WithdrawalStorage } from "../../src/core/services/bridge/WithdrawalStorage"
 import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
-import { TransactionTracker } from "../../src/core/services/transactions/TransactionTracker"
+import { seededActivity } from "../utils/activityFixture"
+import { createWithdrawals } from "../../src/engine/withdrawals"
 import { bootPriority } from "../../src/core/services/transactions/bootPriority"
 import { createReorgMonitor, type CreateReorgMonitorOptions } from "../../src/core/reorgBoot"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
-vi.mock("@aztec/aztec.js/node", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
+vi.mock("@aztec-labs/aztec.js/node", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@aztec-labs/aztec.js/node")>()
   return { ...actual, createAztecNodeClient: vi.fn() }
 })
 
-const CANONICAL_VERSION = GENERATIONS.find((g) => g.status === "canonical")!.version
+const emptyActivity = () => seededActivity()
 
 function setup() {
   resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
-  resetSingleton(TransactionStorage as unknown as { instance: TransactionStorage | null })
   resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
-  resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
-  ;(TransactionTracker as unknown as { instance: unknown }).instance = null
-  vi.spyOn(TransactionTracker.getInstance(), "getQueue").mockReturnValue([])
   const storage = new InMemoryStorageAdapter()
   AccountStorage.get(storage)
   const sync = vi.fn(async () => {})
   const wallet = {
     node: { getNodeInfo: vi.fn(), getTxReceipt: vi.fn() },
     pxe: { sync },
-    getNodeIdentity: vi.fn(async () => ({ l1ChainId: 11155111, rollupVersion: CANONICAL_VERSION })),
   } as unknown as CreateReorgMonitorOptions["wallet"]
-  return { monitor: createReorgMonitor({ wallet, storage }), sync }
+  return {
+    monitor: createReorgMonitor({
+      wallet,
+      storage,
+      activity: emptyActivity(),
+      withdrawals: createWithdrawals({
+        db: openDatabase(memoryBackend()),
+        networkId: () => undefined,
+      }),
+      onOutcome: () => {},
+    }),
+    sync,
+  }
 }
 
 describe("createReorgMonitor PXE sync", () => {

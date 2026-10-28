@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react"
-import { parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   Icon,
   LiquidGlassPill,
@@ -13,8 +11,11 @@ import {
   type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
-  useBalance,
+  selectHome,
+  selectHomeMain,
+  useAssetContext,
   useSavings,
+  useStore,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -50,11 +51,16 @@ import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
 import { HomeActions, type HomeAction } from "./HomeActions"
 import { HomeTransactions } from "./HomeTransactions"
-import { useActivityEntries } from "./useActivityEntries"
+import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
+import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
+import { PreviousAccountLine } from "../../features/backupPasskey/PreviousAccountLine"
+import { RotationApprovalLine } from "../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
+import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
+import { oldVersionLeftovers } from "../../features/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../features/migration/upgradeLock"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import iosApp from "../../assets/home/ios-app.webp"
@@ -236,13 +242,19 @@ function TickingUsd({
 }
 
 export function HomeScreen() {
+  return (
+    <ActivityDetailHost>
+      <Home />
+    </ActivityDetailHost>
+  )
+}
+
+function Home() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
-    const timer = setTimeout(
-      () => void healRegistrationDeposits(getConfig()).catch(() => {}),
-      4_000,
-    )
-    void discoverRegistrationDeposits(getConfig()).catch(() => {})
+    const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
+    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(warn), 4_000)
+    void discoverRegistrationDeposits(getConfig()).catch(warn)
     return () => clearTimeout(timer)
   }, [])
 
@@ -256,13 +268,14 @@ export function HomeScreen() {
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
-  const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
+  const balance = useStore(useAssetContext().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
+  const savingsFrozen = frozen && lock.savings !== undefined
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
   const { pathname } = useLocation()
@@ -280,25 +293,30 @@ export function HomeScreen() {
   const onSavings = account === "savings"
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
-  const {
-    entries,
-    savingsEntries,
-    savingsHydrated,
-    savingsLedger,
-    arriving,
-    upgradesLoaded,
-    hydrated,
-    requestsUnavailable,
-    detailModals,
-  } = useActivityEntries()
-  const mainKnown =
-    lock.checked && (frozen || (balanceKnown && !oldHoldings.pending && upgradesLoaded))
+  const { feed } = useActivityHost()
+  const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
+  const { items: savingsItems, hydrated: savingsHydrated, ledger: savingsLedger } = feed.savings
+  // What old versions still hold that no balance here shows.
+  const oldVersionLeft = oldVersionLeftovers({
+    moves: savingsItems,
+    items: feed.items,
+    sharePrice: savings.position?.sharePrice,
+  })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const mainShown = frozen ? lock.main : parseUnits(walletBalance, DEFAULT_DECIMALS) + arriving.main
+  const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
+    arriving: arriving.main,
+    lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
+    oldVersionsPending: oldHoldings.pending,
+    upgradesLoaded,
+  })
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
-  const savingsShown = estimate.value === undefined ? undefined : estimate.value + arriving.savings
+  const savingsShown = savingsFrozen
+    ? lock.savings
+    : oldHoldings.pending || estimate.value === undefined
+    ? undefined
+    : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -358,9 +376,11 @@ export function HomeScreen() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings ? savings.hydrated : mainKnown
+  const balanceShown = onSavings
+    ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
+    : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
-  const syncing = balanceShown && balanceSyncing
+  const syncing = balanceShown && balance.syncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
@@ -383,8 +403,7 @@ export function HomeScreen() {
     () => setClaimAsked(false),
   )
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
-  const requestEntries = entries.filter((entry) => entry.incomingRequest)
-  const feedEntries = entries.filter((entry) => !entry.incomingRequest)
+  const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {
     title: "Receive",
@@ -461,19 +480,15 @@ export function HomeScreen() {
             {syncing && (
               <LiquidGlassPill
                 label={
-                  balanceSyncProgress === null
+                  balance.progress === null
                     ? "Syncing deposits"
-                    : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                    : `Syncing deposits - ${Math.round(balance.progress * 100)}%`
                 }
                 customIcon={
-                  balanceSyncProgress === null ? (
+                  balance.progress === null ? (
                     <Spinner size={12} color="currentColor" />
                   ) : (
-                    <ProgressSpinner
-                      progress={balanceSyncProgress}
-                      size={12}
-                      color="currentColor"
-                    />
+                    <ProgressSpinner progress={balance.progress} size={12} color="currentColor" />
                   )
                 }
                 iconLeading
@@ -498,7 +513,7 @@ export function HomeScreen() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing}
           >
-            {onSavings && !hideBal && savingsValueText !== undefined ? (
+            {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
               <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
             ) : (
               balanceText
@@ -539,33 +554,40 @@ export function HomeScreen() {
           </div>
         )}
       </div>
-      {!onSavings && <UpgradeBanner />}
+      <UpgradeBanner />
+      <RotationApprovalLine />
+      <PreviousAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
-        savingsHydrated && savingsEntries.length === 0 ? (
+        savingsHydrated && savingsItems.length === 0 ? (
           <div className="ww-home__cta">
             <SavingsArt />
             <PrimaryGradientButton title="Add to Savings" onClick={() => openMove("in")} />
           </div>
         ) : (
           <HomeTransactions
-            entries={savingsEntries}
+            items={savingsItems}
             hydrated={savingsHydrated}
+            row={(item) => <SavingsActivityRow item={item} />}
             onViewAll={() => navigate("/activity?account=savings")}
           />
         )
       ) : (
         <>
           {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
+          {/* Until the account is upgraded, the upgrade still moves these funds. */}
+          {hydrated && lock.state === "released" && (
+            <OldVersionLeftoversNotice left={oldVersionLeft} />
+          )}
           {hydrated &&
-            requestEntries.map((e) => (
-              <div key={e.id} className="ww-home__request">
-                {e.node}
+            requestItems.map((item) => (
+              <div key={item.id} className="ww-home__request">
+                <ActivityRow item={item} />
               </div>
             ))}
           {/* Funds an upgrade still moves are the account's: no invitation to deposit over them. */}
           {hydrated &&
-          feedEntries.length === 0 &&
+          feedItems.length === 0 &&
           !frozen &&
           !oldHoldings.pending &&
           oldHoldings.total === 0n ? (
@@ -575,8 +597,9 @@ export function HomeScreen() {
             </div>
           ) : (
             <HomeTransactions
-              entries={feedEntries}
+              items={feedItems}
               hydrated={hydrated}
+              row={(item) => <ActivityRow item={item} />}
               onViewAll={() => navigate("/activity")}
             />
           )}
@@ -680,7 +703,6 @@ export function HomeScreen() {
       </div>
 
       {claim.modal}
-      {detailModals}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}
@@ -696,7 +718,7 @@ export function HomeScreen() {
           apy={apy}
           balances={{
             savings: savings.position?.value,
-            main: balanceKnown ? parseUnits(walletBalance, DEFAULT_DECIMALS) : undefined,
+            main: balance.known ? balance.main?.atomic ?? 0n : undefined,
           }}
           onMove={(amount) => openMove("in", String(amount))}
           onClose={() => setSheet(null)}

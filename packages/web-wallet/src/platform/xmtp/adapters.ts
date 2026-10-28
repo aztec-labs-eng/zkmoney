@@ -1,8 +1,8 @@
 /**
  * Web implementations of the front-core receiver ports (stage-3 inbox): sender-tag resolution over
  * the Registry (always a fresh manifest — the contact cache never vouches for a sender) and
- * store writes over the web singletons (RequestStorage, ContactStorage). Transfer receive is
- * chain-native (`TransferScannerMount`), not an XMTP port.
+ * store writes over the web stores (requests, ContactStorage). Transfer receive is
+ * chain-native (the `transferScan` task), not an XMTP port.
  */
 
 import type { ObsidionWallet } from "@obsidion/sdk"
@@ -28,10 +28,9 @@ import {
   type PotTicketStore,
   type PotTicketVerifier,
   type RequestSenderPolicy,
-  type RequestStorage,
+  type Requests,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
-  type RequestTerminalStatus,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
 import { attachOwnPot, createGroupPotPayoutResolver } from "../../features/group/groupPot"
@@ -146,12 +145,12 @@ export function createOwnInboxResolver(
 }
 
 /**
- * Receiver writes over the front-core `RequestStorage`, via the shared row mapping. This wallet's
+ * Receiver writes over the requests store, via the shared row mapping. This wallet's
  * own group invites, roster announcements and pot shares from another device rebuild the group or
  * the pot here; what they unblock is re-run from the parked messages.
  */
 export function createRequestStoreWrites(
-  store: RequestStorage,
+  store: Requests,
   groupIndex: DraftStorage = accountLocalStorage,
   replay: () => Promise<number> = replayParkedRequests,
 ): RequestStoreWrites {
@@ -167,15 +166,11 @@ export function createRequestStoreWrites(
       if (result?.inserted) void replay()
       return result
     },
-    findById: (requestId: string) => store.findById(requestId),
+    findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
-    applyStatus: (
-      requestId,
-      status: RequestTerminalStatus,
-      txHash?: string,
-      patch?: { signingPubkey?: string; joinerL2Address?: string },
-    ) => store.applyStatus(requestId, status, txHash, patch),
+    decline: (requestId) => store.decline(requestId),
+    accept: (requestId, patch) => store.accept(requestId, patch),
     replaceGroupLink: (requestId, requesterTag, link) =>
       store.replaceGroupLink(requestId, requesterTag, link),
     // An invite-link joiner: the creator's draft lists this row like a contact invite that has

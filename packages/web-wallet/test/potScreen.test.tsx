@@ -6,9 +6,9 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
@@ -155,13 +155,17 @@ vi.mock("../src/features/savings/savingsMoveStore", () => ({
     onListChanged: () => () => {},
   }),
 }))
+const BALANCES = vi.hoisted(() => {
+  const value = { main: { atomic: 5000n, decimals: 2 } }
+  return { get: () => value, subscribe: () => () => {} }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   PotSignatureStore: { get: () => ({ subscribe: () => () => {} }) },
   PotStatusStore: { get: () => ({ put: async () => {} }) },
   potStatusSnapshot: () => ({}),
   useContactsDirectory: () => ({ contacts: [] }),
-  useBalance: () => ({ walletBalance: "50.00" }),
+  useAssetContext: () => ({ balances: { view: BALANCES } }),
 }))
 vi.mock("../src/features/paylink/liveRefresh", () => ({
   createLiveRefresher: (deps: { refresh: () => Promise<void> }) => ({
@@ -639,7 +643,6 @@ describe("pot that saves", () => {
     l1Executor: EthAddress.fromString("0x" + "5e".repeat(20)),
     userPayloadHash: Fr.random(),
     amount,
-    meta: [Fr.ZERO],
     build: {
       kind: "member",
       factory: "0x" + "fa".repeat(20),

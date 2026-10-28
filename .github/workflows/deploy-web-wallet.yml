@@ -3,8 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# A merge to next publishes staging; a dispatch republishes it. Production publishes through Deploy
-# zkMoney from a protected release tag.
+# Dispatch publishes staging. Production uses Deploy zkMoney from a release tag or code-only next dispatch.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -19,27 +18,9 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
-  push:
-    branches: [next]
-    # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
-    # the tier mutex for a bundle that would be byte-identical.
-    paths:
-      - packages/web-wallet/**
-      - "packages/metrics-policy/**"
-      - packages/front-core/**
-      - packages/design-system/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/config-client/**
-      - packages/passkey-web/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy-web-wallet.yml
-      - .github/scripts/web-wallet-publish.sh
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
   AWS_REGION: eu-west-2
 
 permissions:
@@ -47,7 +28,7 @@ permissions:
   contents: read
 
 # Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
-# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
+# an `all deploy --web`. Backend rolls hold their own group.
 concurrency:
   group: deploy-web-staging
   cancel-in-progress: false
@@ -57,10 +38,14 @@ jobs:
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
     name: Compile contracts
-    runs-on: gantry-aztec-8cpu
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
 
       - name: Init oxide submodule
         env:
@@ -69,9 +54,6 @@ jobs:
 
       # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
       # keeps that writable on any runner.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
 
       - uses: ./.github/actions/setup-pnpm
 
@@ -114,7 +96,9 @@ jobs:
 
       # A poisoned artifact cache would otherwise surface downstream as a wrong-class-id bundle.
       - name: Assert codegen matches the commit
-        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+        run:
+          .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
+          packages/contracts/src/artifacts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -154,14 +138,14 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
 
       - uses: ./.github/actions/setup-pnpm
 
@@ -186,10 +170,17 @@ jobs:
           OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
       - name: Build web wallet
         env:
+          REQUIRE_SOURCE_GENERATIONS: "true"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           # The address source. Everything below it is an optional per-field override of what the
           # served document already carries, so an unset endpoint var is normal, not a gap.
@@ -197,6 +188,9 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
+          VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
+          VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
@@ -216,7 +210,8 @@ jobs:
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
-          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
+          VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
+            ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}

@@ -4,8 +4,8 @@
  * the background.
  */
 
-import { useCallback, useEffect, useRef } from "react"
-import type { AppNotificationEntry } from "@obsidion/front-core"
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { NotificationEntry } from "@obsidion/front-core"
 import {
   freshToasts,
   notificationRoute,
@@ -13,6 +13,7 @@ import {
   useNotificationList,
   useRouteOpener,
 } from "../../ui/NotificationsPanel"
+import { notificationText } from "../../ui/notificationText"
 import {
   OPEN_MESSAGE,
   browserNotificationsOn,
@@ -21,30 +22,36 @@ import {
   showBrowserNotification,
 } from "./browserNotifications"
 
-/** Shows each entry the bell would toast while the page is out of focus. The stored backlog stays quiet. */
+/** Shows each entry the bell would toast while the page is out of focus. The backlog stays quiet. */
 export function BrowserNotificationsMount(): null {
   const { entries, hydrated, opened } = useNotificationList()
   const opener = useRouteOpener()
   const latest = useRef({ entries, opened, opener })
   latest.current = { entries, opened, opener }
   const seen = useRef<Set<string> | null>(null)
+  const [since] = useState(Date.now)
 
-  const open = useCallback((entry: AppNotificationEntry) => {
+  const open = useCallback((entry: NotificationEntry) => {
     latest.current.opened(entry)
     latest.current.opener(entry)?.()
   }, [])
 
   useEffect(() => {
     if (!hydrated) return
-    const fresh = seen.current ? freshToasts(entries, seen.current) : []
+    const fresh = seen.current ? freshToasts(entries, seen.current, since) : []
     seen.current = new Set(entries.map(toastKey))
     if (!fresh.length || !browserNotificationsOn()) return
     // The focused page shows its own toast.
     if (document.visibilityState === "visible" && document.hasFocus()) return
     for (const entry of fresh) {
-      void showBrowserNotification(entry, notificationRoute(entry)?.to ?? "/", () => open(entry))
+      void showBrowserNotification(
+        entry,
+        notificationText(entry),
+        notificationRoute(entry)?.to ?? "/",
+        () => open(entry),
+      )
     }
-  }, [entries, hydrated, open])
+  }, [entries, hydrated, open, since])
 
   useEffect(() => {
     // Site settings can change the permission while the tab is away.

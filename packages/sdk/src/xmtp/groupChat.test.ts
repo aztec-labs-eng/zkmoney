@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { Buffer } from "buffer"
 import { derivePotSigningPubkey, signGroupExpenseVoid } from "../services/paylink/potSigning.js"
 import { AztecPaymentRequestCodec } from "./AztecPaymentRequestCodec.js"

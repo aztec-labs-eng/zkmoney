@@ -1,5 +1,5 @@
 /**
- * What a move's time note is built from: the slot grid and Inbox lag the deposit screen reads, and
+ * What a move's time note is built from: the slot grid the deposit screen reads, and
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
 import { useEffect, useState } from "react"
@@ -27,7 +27,7 @@ async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTim
   const config = getConfig()
   const estimator = speedupEstimator(config.network, node, l1PublicClient(config))
   const [grid, constants, calibration] = await Promise.all([
-    loadArrivalGrid(node, config),
+    loadArrivalGrid(node),
     node.getL1Constants(),
     estimator.calibrate(),
   ])
@@ -59,16 +59,6 @@ export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
     }
   }, [node])
   return timing
-}
-
-/** The clock a countdown reads, ticking every `tickMs`. */
-export function useNowMs(tickMs = 30_000): number {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), tickMs)
-    return () => clearInterval(timer)
-  }, [tickMs])
-  return now
 }
 
 /** "About 12 min left" while a leg counts down, "Usually about 25 min" for a typical duration. */

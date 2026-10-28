@@ -14,7 +14,6 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
 | [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
 | [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
-| [JWK refresh](#jwk-refresh) | Every hour, on the hour | oidc-jwk-cron, Aztec node |
 | [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, wallet pay page |
 
 `zone` below means the tier's DNS zone (`zk.money` on prod).
@@ -134,7 +133,7 @@ sequenceDiagram
   S->>N: Publish the SIPA event and sweep operation
   X->>N: Read the sweep operation
   X->>L1: Deploy and sweep the SIPA into the Portal
-  L1-->>N: L1 to L2 message settles
+  L1-->>N: An L2 block takes in the L1 to L2 message
   U->>N: Detect the SIPA event and simulate store_deposit
   Note over U: Balance shows. The deposit is consumed by a later spend
 ```
@@ -143,18 +142,26 @@ Detail: [SIPA deposits](../bridge/sipa-deposits.md).
 
 ## Withdrawal
 
-A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; anyone can if it does not.
+A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; the owner can, from the burn's recovery events, if it does not.
+
+The wallet starts from the token's L2 address. The manifest only says which tokens exist: the bridge that lists the token names the Portal its immutables are read from. Those immutables give the Portal, the `TeeRegistry`, the portal domain, the name, the symbol and the decimals, and every token call checks the address commits to them. One enclave fleet serves every token of a deployment; the wallet keeps one signer per portal domain and seals each request to that domain.
 
 ```mermaid
 sequenceDiagram
   participant U as Wallet
+  participant O as Oxide manifest
+  participant L1 as Ethereum L1 Portal
+  participant E as Oxide enclave
   participant N as Aztec L2
   participant X as Oxide relayer
-  participant E as Oxide enclave
-  participant L1 as Ethereum L1 Portal
 
-  U->>N: One private tx with the burn and the release broadcast
-  X->>N: Read the release operation
+  U->>O: Which bridge lists this token?
+  O-->>U: Its Portal and the deployment's fleet URL
+  U->>L1: Read the token's immutables off the Portal
+  U->>E: Pin an enclave registered on the immutables' TeeRegistry
+  U->>E: Sign the burn, sealed to the token's portal domain
+  U->>N: One private tx with the burn and its finalization request
+  X->>N: Read the finalization request
   Note over X: Wait until the checkpoint is proven and the message is in the Outbox
   X->>E: Get the enclave co-signature over the proven release
   X->>L1: OxidePortal.withdraw
@@ -167,28 +174,7 @@ Detail: [Withdrawals](../bridge/withdrawals.md).
 
 ## JWK refresh
 
-Email paylinks prove a Google or Apple sign-in on-chain, which needs the providers' current signing keys in the `OidcKeyRegistry` contract. A scheduled task keeps them fresh.
-
-```mermaid
-sequenceDiagram
-  participant S as EventBridge Scheduler
-  participant T as oidc-jwk-cron task
-  participant C as cdn.zone config store
-  participant J as Google and Apple JWKS
-  participant P as SSM state parameter
-  participant N as Aztec node
-
-  S->>T: RunTask hourly at minute 0
-  T->>C: Fetch profile for registry address and node URL
-  T->>J: Fetch current key sets
-  T->>P: Read last written fingerprints
-  Note over T: Stop here if nothing changed
-  T->>N: Update OidcKeyRegistry as the admin account
-  T->>P: Write new fingerprints
-```
-
-- Admin key and fee password come from `/obsidion/<env>/oidc-jwk-cron/*` in SSM.
-- The alarm `obsidion-<env>-oidc-jwk-sync-stale` fires after three hours without a successful run.
+The `oidc-jwk-cron` backend task is retired. Backend deployments do not build its image or provision its hourly schedule. Its source and the manual OIDC administration workflow remain available for operator use.
 
 ## Tag link
 

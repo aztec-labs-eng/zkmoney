@@ -8,9 +8,9 @@
  *   group-nudge     domain, groupId, id, fromTag, toTag, amount ("" when absent), nudgedAt
  *   group-pot       domain, groupId, potFragment, name ("" when absent), by, startedAt
  */
-import type { Fr } from "@aztec/aztec.js/fields"
-import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   canonicalHash,
   derivePotSigningKey,

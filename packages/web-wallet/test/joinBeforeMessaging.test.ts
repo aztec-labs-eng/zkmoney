@@ -7,7 +7,7 @@ const ME = `0x${"0b".repeat(32)}`
 const h = vi.hoisted(() => ({
   broadcaster: null as null | { signalAccepted: ReturnType<typeof vi.fn> },
   sendOrQueue: vi.fn(async () => [{ tag: "alice", delivered: false }]),
-  applyStatus: vi.fn(async () => ({ applied: true })),
+  accept: vi.fn(async () => ({ applied: true })),
 }))
 
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
@@ -25,12 +25,14 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), requestAmountBucket
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   getActiveNetworkId: () => "net",
-  RequestStorage: {
-    get: () => ({
-      findById: async () => ({ id: "pot-invite-g1-bob", contactTag: "alice", potKind: "group" }),
-      applyStatus: h.applyStatus,
-    }),
-  },
+}))
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    requests: {
+      get: async () => ({ id: "pot-invite-g1-bob", contactTag: "alice", potKind: "group" }),
+      accept: h.accept,
+    },
+  }),
 }))
 
 const { acceptRequestById } = await import("../src/features/contacts/requestActions")
@@ -38,7 +40,7 @@ const { acceptRequestById } = await import("../src/features/contacts/requestActi
 beforeEach(() => {
   h.broadcaster = null
   h.sendOrQueue.mockClear()
-  h.applyStatus.mockClear()
+  h.accept.mockClear()
 })
 
 describe("joining an invite", () => {
@@ -49,7 +51,7 @@ describe("joining an invite", () => {
       ["alice"],
       expect.objectContaining({ requestId: "pot-invite-g1-bob", signingPubkey: PUBKEY }),
     )
-    expect(h.applyStatus).toHaveBeenCalledWith("pot-invite-g1-bob", "accepted")
+    expect(h.accept).toHaveBeenCalledWith("pot-invite-g1-bob")
   })
 
   it("sends the join directly once messaging is up", async () => {

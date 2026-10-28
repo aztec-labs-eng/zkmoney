@@ -5,8 +5,7 @@
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { GENERATIONS } from "@obsidion/core/constants"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, signPotKeyRecord } from "@obsidion/front-core"
 import { namehash } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -136,14 +135,11 @@ vi.stubGlobal("fetch", async (url: string) => {
  * only what `resolveBootConfig` seeded.
  */
 function bootProfile() {
-  // The rollup gate compares against the compiled canonical generation; deriving it keeps this
-  // fixture valid across GENERATIONS bumps.
-  const canonical = GENERATIONS.find((g) => g.status === "canonical")!
   return {
     profileId: "sandbox",
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00.000Z",
-    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: String(canonical.version) },
+    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1821665230" },
     current: "0.0.1",
     versions: {
       "0.0.1": {

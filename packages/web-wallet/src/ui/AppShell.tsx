@@ -10,12 +10,14 @@ import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/
 import { logout } from "../features/identity/logout"
 import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
+import { openedSession } from "../platform/session"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import { BrandLockup } from "./BrandLockup"
+import { BootSplash } from "./PxeBoot"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
@@ -28,11 +30,13 @@ import {
   nameL1ContactsByEns,
   useAccountContext,
   useAztecContext,
+  useStore,
 } from "@obsidion/front-core"
 import { ensClient } from "../lib/ens"
 import { isDemoMode } from "../dev/demoFlag"
 import { REQUESTS_PATH } from "../features/requests/nonContactView"
 import { useSavingsAvailable } from "../features/savings/savingsGateway"
+import { UpgradeKeepOpenBanner } from "../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -42,10 +46,12 @@ import "./shell.css"
  * styled like the rest of the wallet).
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
+  // Every route reads the session, which boot opens before the first render.
+  const open = useStore(openedSession) !== null
   return (
     <ShellRoot>
       {notice}
-      <Outlet />
+      {open ? <Outlet /> : <BootSplash />}
     </ShellRoot>
   )
 }
@@ -94,6 +100,7 @@ const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
+  [REQUESTS_PATH]: "requests",
   "/withdraw": "withdraw",
 }
 
@@ -484,6 +491,7 @@ export function SidebarLayout({
                 </div>
               </div>
             )}
+            <UpgradeKeepOpenBanner />
             <Outlet />
           </div>
         </main>

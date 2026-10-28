@@ -11,11 +11,13 @@ import {
   useBootReady,
   useCachedRecords,
   useContractServiceContext,
+  useStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { createSavingsSource, getSavingsTuple, savingsRescanToken } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
-import { getWithdrawalStore, rescanWithdrawals } from "../withdraw/withdrawGateway"
+import { rescanWithdrawals } from "../withdraw/withdrawGateway"
+import { useSession } from "../../platform/session"
 
 /** How often a pending move's deposit is looked for. */
 const SAVINGS_SETTLE_INTERVAL_MS = 30_000
@@ -35,7 +37,7 @@ export const SAVINGS_REPLAY_RETRY_MS = 30_000
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService } = useAssetContext()
+  const { tokenService, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
   // Undefined until read; null where the profile has no sUSDS deployment.
   const [savings, setSavings] = useState<OxideEnvTuple | null>()
@@ -89,7 +91,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     ],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
-  const { records: burns } = useCachedRecords(useMemo(getWithdrawalStore, []))
+  const { records: burns, hydrated: burnsLoaded } = useStore(useSession().withdrawals.list)
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
   const unadopted = burns.filter(
     (burn) =>
@@ -101,7 +103,9 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const failed = new Set(
     burns.filter((burn) => burn.phase === "failed").map((burn) => burn.localId),
   )
+  // Until the burns load, an unadopted one may be among them: the poll stays alive.
   const pending =
+    !burnsLoaded ||
     unadopted > 0 ||
     records.some(
       (move) =>
@@ -148,5 +152,9 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [source, pending, unadopted])
-  return <SavingsProvider source={source}>{children}</SavingsProvider>
+  return (
+    <SavingsProvider source={source} balances={balances.records}>
+      {children}
+    </SavingsProvider>
+  )
 }

@@ -5,8 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"
 
@@ -20,6 +19,11 @@ export const CLOSED_LINK_COPY: Record<
     caption: "It has already been claimed or cancelled by the sender.",
   },
   expired: { title: "This link has expired", caption: "Ask the sender to send a new link." },
+  retired: {
+    title: "This link has been retired",
+    caption:
+      "It was made before the latest zk.money upgrade and can't be claimed. The funds go back to the sender when they upgrade.",
+  },
 }
 
 /** One-line form of `CLOSED_LINK_COPY` for sheets over an open claim. */
@@ -33,6 +37,7 @@ export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
   unclaimed: "Unclaimed",
   claimed: "Claimed",
   expired: "Expired",
+  retired: "Retired",
 }
 
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
@@ -76,14 +81,6 @@ export function claimWaitSeconds(
 ): number | undefined {
   if (claimableFrom == null || chainNow == null) return undefined
   return Math.max(0, claimableFrom + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow)
-}
-
-/**
- * True while a creator's cancel can still land before `refundable_until`. The refund tx expires
- * there, and proof + inclusion must finish first, so the offer closes a margin early.
- */
-export function canCancelAt(refundableUntil: number, chainNow: number): boolean {
-  return chainNow + Number(PAYLINK_CANCEL_MARGIN_SECONDS) < refundableUntil
 }
 
 /** Remaining seconds as `m:ss`, or `h:mm:ss` once an hour has elapsed. */

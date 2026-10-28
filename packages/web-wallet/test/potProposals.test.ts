@@ -2,9 +2,9 @@
 /** The pot's signer-side rules: how amounts split, when the pot cannot cover a proposal, and how
  *  signatures read as proposals. */
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { newPotProposal, potProposalToWire, type PotOutLeg, type PotProposal } from "@obsidion/sdk"
 import type { PotSignatureRow } from "@obsidion/front-core"
 import {
@@ -43,7 +43,6 @@ const burn = (amount: bigint, memberIndex = 1): PotOutLeg => ({
   l1Executor: EthAddress.fromString("0x" + "5e".repeat(20)),
   userPayloadHash: Fr.random(),
   amount,
-  meta: [Fr.ZERO],
   build: {
     kind: "member",
     factory: "0x" + "fa".repeat(20),

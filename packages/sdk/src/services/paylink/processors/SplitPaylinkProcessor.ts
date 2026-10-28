@@ -1,9 +1,10 @@
-import { FieldLike } from "@aztec/aztec.js/abi"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FieldLike } from "@aztec-labs/aztec.js/abi"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { CommitmentInput, ClaimInput } from "../types.js"
 import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import type { SplitPayoutMode } from "@obsidion/core/types"
+import type { RawPaylinkNote } from "../paylinkNoteData.js"
 
 export const MAX_SPLIT_MEMBERS = 10
 export const MIN_SPLIT_MEMBERS = 2
@@ -45,6 +46,10 @@ export class SplitPaylinkProcessor extends BasePaylinkProcessor {
 
   /** A pot has no deposit call: its config is the address, and `fund` is its first call. */
   getConstructorArgs(_args: PaylinkConstructorArgs): DepositArg[] {
+    throw new Error("split links are funded, not deposited")
+  }
+
+  async depositNote(_args: PaylinkConstructorArgs): Promise<RawPaylinkNote> {
     throw new Error("split links are funded, not deposited")
   }
 

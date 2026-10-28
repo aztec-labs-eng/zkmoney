@@ -86,6 +86,12 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
         super("that isn't the passkey this claim was started with")
       }
     },
+    PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
+      name = "PasskeySetUnreadError"
+      constructor() {
+        super("this passkey's account holds more keys than the sign-in could read")
+      }
+    },
   }
 })
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
@@ -190,14 +196,36 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
         }}
       >
         {start.candidates.map((candidate) => (
-          <button
-            key={candidate.credentialId}
-            type="button"
-            data-testid="sign-in-account"
-            data-tag={candidate.usertag}
-            disabled={!live}
-            onClick={() => start.onCandidate(candidate)}
-          />
+          <React.Fragment key={candidate.credentialId}>
+            <button
+              type="button"
+              data-testid="sign-in-account"
+              data-tag={candidate.usertag}
+              data-keyed={String(start.keyed.has(candidate.credentialId))}
+              disabled={!live}
+              onClick={() => start.onCandidate(candidate)}
+            />
+            {start.rowKeys?.credentialId === candidate.credentialId && (
+              <div
+                data-testid="row-keys"
+                data-reading={String(!!start.rowKeys.reading)}
+                data-failed={String(!!start.rowKeys.failed)}
+              >
+                {start.rowKeys.choices.map((c) => (
+                  <button
+                    key={c.credentialId}
+                    type="button"
+                    data-testid="row-key"
+                    data-label={c.label}
+                    data-last-used={String(!!c.lastUsed)}
+                    disabled={!live}
+                    onClick={() => start.onRowKey(c.credentialId)}
+                  />
+                ))}
+                <button type="button" data-testid="row-keys-again" onClick={start.onRowKeysAgain} />
+              </div>
+            )}
+          </React.Fragment>
         ))}
         <input
           aria-label="Your tag"
@@ -206,6 +234,14 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
           onBlur={start.onTagBlur}
         />
         {start.notice && <p data-testid={`by-tag-${start.notice.kind}`}>{start.notice.tag}</p>}
+        {start.notice?.kind === "listed" && (
+          <button
+            type="button"
+            data-testid="by-tag-different-passkey"
+            disabled={start.busy}
+            onClick={start.onDifferentPasskey}
+          />
+        )}
         {start.prepared === "failed" && (
           <button
             type="button"
@@ -213,6 +249,18 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
             onClick={start.onPrepareAgain}
           />
         )}
+        {start.submitReady &&
+          start.tagKeys?.map((c) => (
+            <button
+              key={c.credentialId}
+              type="button"
+              data-testid="tag-key"
+              data-label={c.label}
+              data-last-used={String(!!c.lastUsed)}
+              disabled={!live}
+              onClick={() => start.onTagKey(c.credentialId)}
+            />
+          ))}
         <button
           type="button"
           data-testid="sign-in-login"
@@ -234,6 +282,10 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
   },
 }))
 vi.mock("../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
+// The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
+vi.mock("../src/features/onboarding/steps/CreateWalletStep", () => ({
+  CreateWalletStep: () => null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -278,7 +330,7 @@ async function render(path = "/enter", strictMode = false) {
 
 type EnterOptions = {
   gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>
-  hints?: { credentialId: string; pubkeyHex: string }
+  hints?: { account: string; l2Address?: string; keys: unknown[] } | { credentialId: string }
   strictTag?: boolean
   signal?: AbortSignal
   chooser?: boolean
@@ -332,23 +384,44 @@ const resolvedEvents = () =>
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`
+const ACCOUNT = `0x${"11".repeat(20)}`
 const CANDIDATE = { credentialId: "cred-alice", pubkeyHex: "ab".repeat(64) }
+/** @alice's one installed key, as the L1 read lists it. */
+const KEYS = [
+  {
+    pubkeyHex: CANDIDATE.pubkeyHex,
+    metadata: `0x${"07".repeat(16)}`,
+    parsed: { kind: "credential-id" as const, credentialId: CANDIDATE.credentialId },
+  },
+]
+/** What Login pins: the tag's account and its keys. */
+const FOUND = { account: ACCOUNT, l2Address: L2, keys: KEYS }
+/** What a remembered row pins: its credential. */
+const ROW = { credentialId: CANDIDATE.credentialId }
 const closed = () => new DOMException("closed", "NotAllowedError")
-const named = (handle = "alice") => ({ entered: true, handle, address: L2, account: {} })
+const named = (handle = "alice") => ({
+  entered: true,
+  handle,
+  address: L2,
+  account: {},
+  held: () => true,
+})
 const needsCeremony = () =>
   h.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "ceremony-required" })
 const resolvedLookup = (tag = "alice", moreKeys = false) =>
   h.lookup.mockResolvedValueOnce({
     kind: "resolved",
     tag,
-    candidate: CANDIDATE,
+    account: ACCOUNT,
     l2Address: L2,
+    keys: KEYS,
     moreKeys,
   })
 const nameless = () => ({
   entered: false,
   reason: "unclaimed",
   account: { getAddress: () => ({ toString: () => L2 }) },
+  held: () => true,
   bootstrap: {
     address: "0xE0A0000000000000000000000000000000000001",
     signMessage: async () => "0xsig",
@@ -358,13 +431,13 @@ const nameless = () => ({
 
 const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 /** This browser's root record for an account, with the tag it claimed. */
-function remember(credentialId: string, usertag: string, createdAt = 1) {
+function remember(credentialId: string, usertag: string, createdAt = 1, l2Address = L2) {
   const raw = walletStorage.getItem(MAP_KEY)
   const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
   map.entries[credentialId] = {
     credentialId,
     rpId: "localhost",
-    l2Address: L2,
+    l2Address,
     pubkey: `0x${"AB".repeat(64)}`,
     isMskRoot: true,
     createdAt,
@@ -478,7 +551,7 @@ describe("the arrival", () => {
       expect.anything(),
       "alice",
       expect.objectContaining({
-        hints: CANDIDATE,
+        hints: FOUND,
         restoreCache: false,
         signal: expect.any(AbortSignal),
       }),
@@ -672,6 +745,34 @@ describe("the field", () => {
     expect(login().disabled).toBe(true)
   })
 
+  it("an account with more keys than the read covers is inconclusive: Login stays off, with its own code", async () => {
+    await arrive()
+    h.lookup.mockResolvedValueOnce({ kind: "inconclusive", tag: "alice", account: ACCOUNT })
+    await type("alice")
+    await blur()
+    expect(byTestId("by-tag-inconclusive")?.textContent).toBe("alice")
+    expect(login().disabled).toBe(true)
+    expect(refused()).toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_inconclusive"])
+  })
+
+  it("a listed tag's way in with a different passkey reads the tag; Login then pins the account's keys", async () => {
+    remember("cred-alice", "alice")
+    await arrive()
+    await type("alice")
+    await blur()
+    expect(h.lookup).not.toHaveBeenCalled()
+    resolvedLookup("alice")
+    await click("by-tag-different-passkey")
+    expect(h.lookup).toHaveBeenCalledWith("alice", expect.anything())
+    expect(byTestId("by-tag-listed")).toBeNull()
+    expect(login().disabled).toBe(false)
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await click("sign-in-login")
+    expect(lastOptions().hints).toEqual(FOUND)
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it.each([
     ["notFound", "bytag_tag_not_found"],
     ["staleRollup", "bytag_stale_rollup"],
@@ -753,7 +854,7 @@ describe("the field", () => {
     await blur()
     expect(byTestId("by-tag-notFound")?.textContent).toBe("alicex")
     await act(async () =>
-      releaseA({ kind: "resolved", tag: "alice", candidate: CANDIDATE, l2Address: L2 }),
+      releaseA({ kind: "resolved", tag: "alice", account: ACCOUNT, l2Address: L2, keys: KEYS }),
     )
     await flush()
     expect(login().disabled).toBe(true)
@@ -808,18 +909,15 @@ describe("the remembered accounts", () => {
       expect.anything(),
       expect.anything(),
       "alice",
-      expect.objectContaining({
-        hints: { credentialId: "cred-alice", pubkeyHex: "ab".repeat(64) },
-        restoreCache: false,
-      }),
+      expect.objectContaining({ hints: ROW, restoreCache: false }),
     )
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("every remembered account is listed, newest first; ?avoid hides one", async () => {
-    remember("cred-a", "alice", 1)
-    remember("cred-b", "bob", 2)
-    remember("cred-c", "carol", 3)
+    remember("cred-a", "alice", 1, `0x${"a1".repeat(32)}`)
+    remember("cred-b", "bob", 2, `0x${"b2".repeat(32)}`)
+    remember("cred-c", "carol", 3, `0x${"c3".repeat(32)}`)
     await render("/enter?choose=1&avoid=cred-b")
     expect(
       Array.from(
@@ -841,7 +939,7 @@ describe("the remembered accounts", () => {
     await click("sign-in-account")
     const signal = lastOptions().signal!
     await act(async () =>
-      release({ kind: "resolved", tag: "zed", candidate: CANDIDATE, l2Address: L2 }),
+      release({ kind: "resolved", tag: "zed", account: ACCOUNT, l2Address: L2, keys: KEYS }),
     )
     await flush()
     expect(signal.aborted).toBe(false)
@@ -858,9 +956,322 @@ describe("the remembered accounts", () => {
       reason: "confirm",
       claim: {},
       account: { getAddress: () => ({ toString: () => L2 }) },
+      held: () => true,
     })
     await click("sign-in-account")
     expect(byTestId("confirm-tag")?.dataset.handle).toBe("alice")
+  })
+})
+
+describe("the key choice", () => {
+  const SPARE = { credentialId: "cred-spare", pubkeyHex: "cd".repeat(64) }
+  /** @alice's sign-up key and the backup oxide's prefix names. */
+  const TWO_KEYS = [
+    ...KEYS,
+    {
+      pubkeyHex: SPARE.pubkeyHex,
+      metadata: `0x01${"09".repeat(100)}`,
+      parsed: {
+        kind: "envelope-prefixed" as const,
+        credentialIdHash: `0x${"09".repeat(32)}`,
+        envelope: new Uint8Array(62),
+        credentialId: SPARE.credentialId,
+      },
+    },
+  ]
+  const TWO_FOUND = { account: ACCOUNT, l2Address: L2, keys: TWO_KEYS }
+  const twoKeyLookup = () =>
+    h.lookup.mockResolvedValueOnce({
+      kind: "resolved",
+      tag: "alice",
+      account: ACCOUNT,
+      l2Address: L2,
+      keys: TWO_KEYS,
+      moreKeys: true,
+    })
+  const labels = (id: string) =>
+    Array.from(
+      container.querySelectorAll(`[data-testid="${id}"]`),
+      (b) => (b as HTMLElement).dataset.label,
+    )
+  const keyButton = (id: string, label: string) =>
+    container.querySelector<HTMLElement>(`[data-testid="${id}"][data-label="${label}"]`)!
+  const choose = async (id: string, label: string) => {
+    await act(async () => keyButton(id, label).click())
+    await flush()
+  }
+  /** @alice's root record with both keys in its set, and, when `spare`, the backup's record too. */
+  function rememberWallet(spare: boolean) {
+    remember("cred-alice", "alice")
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries["cred-alice"].passkeySet = [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex]
+    if (spare) {
+      map.entries[SPARE.credentialId] = {
+        credentialId: SPARE.credentialId,
+        rpId: "localhost",
+        l2Address: L2,
+        pubkey: SPARE.pubkeyHex,
+        isMskRoot: false,
+        backup: { account: ACCOUNT, envelope: `0x${"00".repeat(62)}` },
+        passkeySet: [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex],
+        createdAt: 2,
+      }
+    }
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+  }
+
+  it("a tag whose account lists a backup asks which key before any prompt; the backup's names it alone", async () => {
+    await arrive()
+    twoKeyLookup()
+    await type("alice")
+    await blur()
+    expect(labels("tag-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+    // Only the arrival probe has run: no prompt opened on the read.
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    // Enter in the field signs in with neither.
+    await submitField()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("tag-key", "Backup passkey")
+    expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "alice",
+      expect.objectContaining({ hints: { ...TWO_FOUND, chosen: SPARE.credentialId } }),
+    )
+    expect(resolvedEvents().at(-1)?.[1]).toEqual({ more_keys: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("the sign-up key's option names it alone", async () => {
+    await arrive()
+    twoKeyLookup()
+    await type("alice")
+    await blur()
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("tag-key", "Sign-up passkey")
+    expect(lastOptions().hints).toEqual({ ...TWO_FOUND, chosen: CANDIDATE.credentialId })
+  })
+
+  it("a tag with two backups numbers them, and the second's option names it alone", async () => {
+    const THIRD = "cred-third"
+    const THREE_KEYS = [
+      ...TWO_KEYS,
+      {
+        pubkeyHex: "ef".repeat(64),
+        metadata: `0x01${"0a".repeat(100)}`,
+        parsed: {
+          kind: "envelope-prefixed" as const,
+          credentialIdHash: `0x${"0a".repeat(32)}`,
+          envelope: new Uint8Array(62),
+          credentialId: THIRD,
+        },
+      },
+    ]
+    await arrive()
+    h.lookup.mockResolvedValueOnce({
+      kind: "resolved",
+      tag: "alice",
+      account: ACCOUNT,
+      l2Address: L2,
+      keys: THREE_KEYS,
+      moreKeys: true,
+    })
+    await type("alice")
+    await blur()
+    expect(labels("tag-key")).toEqual(["Sign-up passkey", "Backup passkey 1", "Backup passkey 2"])
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("tag-key", "Backup passkey 2")
+    expect(lastOptions().hints).toEqual({
+      account: ACCOUNT,
+      l2Address: L2,
+      keys: THREE_KEYS,
+      chosen: THIRD,
+    })
+  })
+
+  it("a one-key tag offers no choice: Login pins the account's keys as before", async () => {
+    await reachFound()
+    expect(byTestId("tag-key")).toBeNull()
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await click("sign-in-login")
+    expect(lastOptions().hints).toEqual(FOUND)
+  })
+
+  it("a remembered row whose backup this browser recorded opens its keys with no read; each pins its record", async () => {
+    rememberWallet(true)
+    await arrive()
+    expect(byTestId("sign-in-account")?.dataset.keyed).toBe("true")
+    await click("sign-in-account")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+    expect(h.lookup).not.toHaveBeenCalled()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    // A second tap closes the list.
+    await click("sign-in-account")
+    expect(byTestId("row-keys")).toBeNull()
+    await click("sign-in-account")
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("row-key", "Backup passkey")
+    expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "alice",
+      expect.objectContaining({
+        hints: { credentialId: SPARE.credentialId, chosen: true },
+        restoreCache: false,
+      }),
+    )
+  })
+
+  it("a row whose backup this browser has no record of reads the tag, then names the chain's key", async () => {
+    rememberWallet(false)
+    await arrive()
+    h.lookup.mockResolvedValueOnce({ kind: "notFound" })
+    await click("sign-in-account")
+    expect(h.lookup).toHaveBeenCalledWith("alice", expect.anything())
+    expect(byTestId("row-keys")?.dataset.failed).toBe("true")
+    twoKeyLookup()
+    await click("row-keys-again")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await choose("row-key", "Backup passkey")
+    expect(lastOptions().hints).toEqual({ ...TWO_FOUND, chosen: SPARE.credentialId })
+  })
+
+  it("a wallet this browser remembers under both keys is one row, offering both", async () => {
+    rememberWallet(true)
+    // A sign-in with the backup saved the tag on its record too.
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries[SPARE.credentialId].usertag = "alice"
+    map.entries[SPARE.credentialId].createdAt = 5
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await arrive()
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.keyed).toBe("true")
+    await click("sign-in-account")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+  })
+
+  it("?avoid hides the failed key's record, and the wallet's other record still lists it", async () => {
+    rememberWallet(true)
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries[SPARE.credentialId].usertag = "alice"
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await render("/enter?choose=1&avoid=cred-alice")
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.tag).toBe("alice")
+  })
+
+  it("a remembered wallet's row is the record naming the most keys", async () => {
+    rememberWallet(true)
+    // The sign-up key's record predates the backup: its set is the key alone.
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    delete map.entries["cred-alice"].passkeySet
+    map.entries[SPARE.credentialId].usertag = "alice"
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    await arrive()
+    const rows = container.querySelectorAll<HTMLElement>('[data-testid="sign-in-account"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.dataset.keyed).toBe("true")
+  })
+
+  it("points at the key this browser last opened the wallet with, under the row and for a typed tag", async () => {
+    rememberWallet(true)
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    map.entries["cred-alice"].usedAt = 100
+    map.entries[SPARE.credentialId].usedAt = 200
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    const lastUsed = (id: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`), (b) => [
+        b.dataset.label,
+        b.dataset.lastUsed,
+      ])
+    await arrive()
+    await click("sign-in-account")
+    expect(lastUsed("row-key")).toEqual([
+      ["Sign-up passkey", "false"],
+      ["Backup passkey", "true"],
+    ])
+    // The same account typed by tag, as its L1 read lists it.
+    twoKeyLookup()
+    await type("alice")
+    await blur()
+    await click("by-tag-different-passkey")
+    expect(lastUsed("tag-key")).toEqual([
+      ["Sign-up passkey", "false"],
+      ["Backup passkey", "true"],
+    ])
+  })
+
+  it("shows one account's keys at a time: selecting a row clears the tag, typing a tag leaves the row", async () => {
+    rememberWallet(true)
+    await arrive()
+    await type("bob")
+    await click("sign-in-account")
+    expect(input().value).toBe("")
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+    await type("carol")
+    expect(byTestId("row-keys")).toBeNull()
+    expect(input().value).toBe("carol")
+  })
+
+  it("a row with one key still signs in on one click", async () => {
+    remember("cred-alice", "alice")
+    await arrive()
+    expect(byTestId("sign-in-account")?.dataset.keyed).toBe("false")
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await click("sign-in-account")
+    expect(byTestId("row-keys")).toBeNull()
+    expect(lastOptions().hints).toEqual(ROW)
+  })
+
+  it("?pick opens the named row's keys with no arrival probe", async () => {
+    rememberWallet(true)
+    await render("/enter?pick=cred-alice")
+    expect(h.enterWithPasskey).not.toHaveBeenCalled()
+    expect(labels("row-key")).toEqual(["Sign-up passkey", "Backup passkey"])
+  })
+
+  it("?pick opens the wallet's shown row when the picked record is not the one the list keeps", async () => {
+    // A third key: the sign-up key's record names two, a later backup's names all three.
+    remember("cred-alice", "alice")
+    const map = JSON.parse(walletStorage.getItem(MAP_KEY)!)
+    const third = "ef".repeat(64)
+    map.entries["cred-alice"].passkeySet = [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex]
+    map.entries["cred-third"] = {
+      credentialId: "cred-third",
+      rpId: "localhost",
+      l2Address: L2,
+      pubkey: third,
+      isMskRoot: false,
+      backup: { account: ACCOUNT, envelope: `0x${"00".repeat(62)}` },
+      passkeySet: [KEYS[0]!.pubkeyHex, SPARE.pubkeyHex, third],
+      usertag: "alice",
+      createdAt: 3,
+    }
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+    h.lookup.mockReturnValueOnce(new Promise(() => {}))
+    await render("/enter?pick=cred-alice")
+    expect(container.querySelectorAll('[data-testid="sign-in-account"]')).toHaveLength(1)
+    // The kept row is open; its unrecorded key is being read from the chain.
+    expect(byTestId("row-keys")?.dataset.reading).toBe("true")
+    expect(h.lookup).toHaveBeenCalledWith("alice", expect.anything())
+  })
+
+  it("a ?pick entry that switched accounts reloads without pick, so the next document enters from the cache", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    rememberWallet(true)
+    await render("/enter?pick=cred-alice")
+    h.enterWithPasskey.mockImplementationOnce(async () => {
+      await walletStorage.commitItem("webwallet.storageId", "storage-b")
+      return named()
+    })
+    await choose("row-key", "Backup passkey")
+    expect(assign).toHaveBeenCalledWith("/enter?handle=alice&strict=1")
   })
 })
 
@@ -911,7 +1322,7 @@ describe("the accounts from earlier rollups", () => {
       expect.anything(),
       expect.anything(),
       "bob",
-      expect.objectContaining({ hints: { credentialId: "cred-bob", pubkeyHex: "cd".repeat(64) } }),
+      expect.objectContaining({ hints: { credentialId: "cred-bob" } }),
     )
     expect(walletStorage.getItem(MAP_KEY)).toBeNull()
   })
@@ -954,6 +1365,33 @@ describe("Show passkeys and the cancels", () => {
     expect(lastOptions()).toMatchObject({ chooser: true, restoreCache: false })
     expect(lastOptions().hints).toBeUndefined()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a passkey whose account holds more keys than the sign-in could read is sent to the tag field, no retry", async () => {
+    const { PasskeySetUnreadError } = await import("../src/features/onboarding/oxideOnboarding")
+    await arrive()
+    h.enterWithPasskey.mockRejectedValueOnce(new PasskeySetUnreadError())
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("PasskeySetUnreadError")
+    expect(container.textContent).toContain("more passkeys than this sign-in could read")
+    expect(byTestId("enter-retry")).toBeNull()
+    expect(byTestId("enter-type-tag")).not.toBeNull()
+    await click("enter-type-tag")
+    expect(refused()).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
+  })
+
+  it("a backup passkey whose envelope did not open gets the wallet's card with a retry, under its own code", async () => {
+    const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
+    await arrive()
+    h.enterWithPasskey.mockRejectedValueOnce(new PasskeyEnvelopeError("decrypt"))
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("PasskeyEnvelopeError")
+    expect(container.textContent).toContain("can't open the wallet on this device")
+    expect(failures().at(-1)).toEqual(["enter", "backup_envelope_failed"])
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
   })
 
   it("the screen's close hands back to /claim", async () => {
@@ -1059,7 +1497,7 @@ describe("the pinned sign-in", () => {
       expect.anything(),
       expect.anything(),
       "alice",
-      expect.objectContaining({ hints: CANDIDATE, signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ hints: FOUND, signal: expect.any(AbortSignal) }),
     )
     expect(lastOptions().signal?.aborted).toBe(false)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
@@ -1112,6 +1550,48 @@ describe("the pinned sign-in", () => {
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a reservation found for a session since replaced is neither replayed nor kept", async () => {
+    const { namehash } = await import("viem/ens")
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      ...nameless(),
+      userHandle: "carol",
+      held: () => false,
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(h.saveTerms).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()).toBeNull()
+    expect(refused()).toBeNull()
+    expect(navigatedTo("/")).toBe(false)
+  })
+
+  it("a claim replayed for a session replaced meanwhile is kept nowhere and enters nothing", async () => {
+    const { namehash } = await import("viem/ens")
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    await arrive()
+    let held = true
+    h.enterWithPasskey.mockResolvedValueOnce({
+      ...nameless(),
+      userHandle: "carol",
+      held: () => held,
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    const outcome = await h.claimTag.getMockImplementation()!()
+    h.claimTag.mockImplementationOnce(async () => {
+      held = false
+      return outcome
+    })
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
+    expect(h.saveTerms).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()).toBeNull()
+    expect(refused()).toBeNull()
+    expect(navigatedTo("/")).toBe(false)
   })
 
   it("a passkey name no reservation hashes to still asks for the tag", async () => {
@@ -1403,7 +1883,7 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("enter-retry")
     expect(h.lookup).toHaveBeenCalledTimes(1)
-    expect(lastOptions().hints).toEqual(CANDIDATE)
+    expect(lastOptions().hints).toEqual(FOUND)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1486,7 +1966,7 @@ describe("the pinned sign-in", () => {
       expect(byTestId("enter-show-passkeys")).not.toBeNull()
       h.enterWithPasskey.mockResolvedValueOnce(named())
       await click("enter-phone")
-      expect(lastOptions()).toMatchObject({ hints: CANDIDATE, phone: true })
+      expect(lastOptions()).toMatchObject({ hints: FOUND, phone: true })
     })
 
     it("a dismissed phone attempt offers a retry that stays on the phone, twice over", async () => {
@@ -1499,7 +1979,7 @@ describe("the pinned sign-in", () => {
       expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
       h.enterWithPasskey.mockRejectedValueOnce(closed())
       await click("enter-retry")
-      expect(lastOptions()).toMatchObject({ hints: CANDIDATE, phone: true })
+      expect(lastOptions()).toMatchObject({ hints: FOUND, phone: true })
       expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
       expect(byTestId("enter-retry")).not.toBeNull()
     })
@@ -1549,7 +2029,22 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("enter-retry")
     expect(h.lookup).toHaveBeenCalledTimes(1)
-    expect(lastOptions().hints).toEqual(CANDIDATE)
+    expect(lastOptions().hints).toEqual(FOUND)
+  })
+
+  it("a backup passkey whose envelope did not open on the pinned path keeps its retry and Back", async () => {
+    const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
+    await reachFound()
+    h.enterWithPasskey.mockRejectedValueOnce(new PasskeyEnvelopeError("unverified"))
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("PasskeyEnvelopeError")
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "backup_envelope_failed"])
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await click("enter-retry")
+    expect(h.lookup).toHaveBeenCalledTimes(1)
+    expect(lastOptions().hints).toEqual(FOUND)
   })
 
   it("a passkey that answered but is not the tag's keeps its row, Back, and is counted as the wrong credential", async () => {
@@ -1571,6 +2066,7 @@ describe("the pinned sign-in", () => {
       reason: "confirm",
       claim: {},
       account: { getAddress: () => ({ toString: () => L2 }) },
+      held: () => true,
     })
     await click("sign-in-login")
     expect(screen()).toBeNull()
@@ -1588,6 +2084,7 @@ describe("the pinned sign-in", () => {
       reason: "confirm",
       claim: {},
       account: { getAddress: () => ({ toString: () => L2 }) },
+      held: () => true,
     })
     await click("sign-in-login")
     const signal = lastOptions().signal!
@@ -1620,6 +2117,7 @@ describe("the pinned sign-in", () => {
       reason: "confirm",
       claim: {},
       account: { getAddress: () => ({ toString: () => L2 }) },
+      held: () => true,
     })
     await click("sign-in-account")
     expect(byTestId("confirm-tag")).not.toBeNull()
@@ -1631,7 +2129,7 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named())
     await click("sign-in-account")
     expect(lastOptions().chooser).toBeUndefined()
-    expect(lastOptions().hints).toEqual({ credentialId: "cred-alice", pubkeyHex: "ab".repeat(64) })
+    expect(lastOptions().hints).toEqual(ROW)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 })
@@ -1680,6 +2178,19 @@ describe("the completion writes", () => {
     expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
     expect(navigatedTo("/")).toBe(false)
   })
+
+  it("an entry whose session was replaced while its account was saved installs nothing and navigates nowhere", async () => {
+    await seedSession()
+    const { usertagFor } = await import("../src/platform/auth/WebPasskeyIdentityMap")
+    await reachFound()
+    // The sign-in reports an account whose session a sign-out or a newer commit has since replaced.
+    h.enterWithPasskey.mockResolvedValueOnce({ ...named(), held: () => false })
+    await click("sign-in-login")
+    await flush()
+    expect(walletStorage.getItem("webwallet.identity")).toBeNull()
+    expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
+    expect(navigatedTo("/")).toBe(false)
+  })
 })
 
 describe("the reload guard", () => {
@@ -1714,6 +2225,7 @@ describe("the reload guard", () => {
       reason: "confirm",
       claim: {},
       account: { getAddress: () => ({ toString: () => L2 }) },
+      held: () => true,
     })
     await render("/enter?handle=bob&strict=1")
     expect(lastOptions().strictTag).toBe(true)

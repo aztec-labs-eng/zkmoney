@@ -1,6 +1,6 @@
 /**
  * Prints the PaylinkSplit vectors pinned in `libs/split_link_note/src/test.nr`: one Poseidon2 proposal
- * hash per action over the 35-field layout, the approval message for pot 0x1234 on chain 31337
+ * hash per action over the 34-field layout, the approval message for pot 0x1234 on chain 31337
  * version 1, a payout ticket for slot 1, the immutables, arrival salt and arrival nullifier, and
  * Schnorr signatures by sk 0x0a, 0x0b, 0x0c. Rerun after a layout change and paste the output over
  * the vector block.
@@ -8,10 +8,10 @@
  * Run from packages/contracts:
  *   pnpm exec tsx scripts/pot-vectors.ts
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
+import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr"
+import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 
 const POT_PROPOSAL_SEP = 4819n
 const POT_APPROVAL_MSG_SEP = 4814n
@@ -21,7 +21,7 @@ const PAYOUT_TICKET_SEP = 4825n
 const POT_IMMUTABLES_SEP = 4826n
 const POT_LEGS = 2
 const MAX_MEMBERS = 10
-const OUT_FIELDS = 4
+const OUT_FIELDS = 3
 
 const h = async (xs: bigint[]) => (await poseidon2Hash(xs.map((x) => new Fr(x)))).toBigInt()
 const hex = (x: bigint) => "0x" + x.toString(16).padStart(64, "0")
@@ -42,7 +42,6 @@ interface Vector {
 }
 
 async function main() {
-  const metaHash = await h([1n, 2n, 3n, 4n, 5n, 6n, 7n])
   const salt = 0x5a17n
   const validUntil = 1790000000n
   const base = {
@@ -70,7 +69,7 @@ async function main() {
       name: "PAY_OUT",
       action: 1n,
       debits: pad([600n, 400n], MAX_MEMBERS),
-      out: [0xabn, 0x77n, 1000n, metaHash],
+      out: [0xabn, 0x77n, 1000n],
     },
     {
       ...base,
@@ -110,7 +109,7 @@ async function main() {
     const limbs = sig.toLimbFields().map((f: Fr) => f.toString())
     return `global ${name}_SIG${i}: [Field; 4] = [\n    ${limbs.join(",\n    ")},\n];`
   }
-  const out: string[] = [`global META_HASH: Field = ${hex(metaHash)};`]
+  const out: string[] = []
   for (const [i, sk] of sks.entries()) {
     const pk = await schnorr.computePublicKey(sk)
     out.push(`global PK${i}_X: Field = ${pk.x.toString()};`)

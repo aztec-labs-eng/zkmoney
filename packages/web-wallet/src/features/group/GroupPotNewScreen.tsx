@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { sanitizePotName } from "@obsidion/front-core"
 import { decodePotPubkey } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"

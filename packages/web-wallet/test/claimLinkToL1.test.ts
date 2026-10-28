@@ -3,11 +3,13 @@
  * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { LIMIT, LIMIT_USD } from "./support/publicLimit"
+import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "./support/submitBoundary"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -15,8 +17,9 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The claimer's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = `0x${"ac".repeat(20)}` as Address
-// What the stubbed portal reads back as FPC_FUNDING_CUT — half the fee on every route.
-const CUT = 250_000_000_000_000_000n
+const TX_AMOUNT_CAP = 5166n * 10n ** 18n
+/** The source executor's withdrawal fee. */
+const FEE = parseUnits("0.1", 18)
 const SWAP_TUPLE = {
   l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
@@ -26,8 +29,6 @@ const SWAP_TUPLE = {
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
-// What the stubbed portal answers the sdk's pre-burn relayer-tip check with.
-const PORTAL_STATE = { fpcFundingCut: CUT, frozen: false }
 
 const link = () => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -45,9 +46,9 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ l1ChainId: 11155111, network: "sandbox" }),
   l1Transport: () => ({}),
 }))
-// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
-// every route's FPC-cut read needs; swap tests override the tuple. A swap also asks the account
-// factory for the claimer's account, which recovers the escrow.
+// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
+// override the tuple. A swap asks the account factory for the claimer's account, which recovers
+// the escrow.
 const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
@@ -55,8 +56,13 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? false : functionName === "predictAccountAddress" ? ACCOUNT : CUT,
+      functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
+}))
+vi.mock("../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => FEE,
+  withdrawalExecutor: async () => ({ fee: FEE }),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
@@ -88,10 +94,19 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
+// The link's other sends, as the boundary tests below drive them.
+const sends = {
+  createSponsoredPaylink: vi.fn(),
+  claimSponsoredPaylink: vi.fn(),
+  refundSponsoredPaylink: vi.fn(),
+}
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
     claimSponsoredPaylinkToL1 = claimToL1
+    createSponsoredPaylink = sends.createSponsoredPaylink
+    claimSponsoredPaylink = sends.claimSponsoredPaylink
+    refundSponsoredPaylink = sends.refundSponsoredPaylink
   },
   decodePaylinkInline: () => linkParams,
   readPaylinkEscrowNote: async () => ({
@@ -100,32 +115,37 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-// The burn's own published figures, which the post-mine reconciliation prefers over the caller's.
-type Published = { amount: bigint; relayerTip: bigint; proverTip: bigint }
-const publishedBurn = vi.fn<() => Promise<Published | undefined>>(async () => undefined)
-vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
-  publishedBurn: () => publishedBurn(),
-}))
-
 const recordBurnDuration = vi.hoisted(() => vi.fn(async (_ms: number) => {}))
 vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/burnTiming")>()),
   recordBurnDuration,
 }))
 
-const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
-const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
+  await import("../src/features/paylink/sponsoredPaylink")
+const { TxInFlightError } = await import("@obsidion/front-core")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
 const { getOperationStore } = await import("../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const withdrawals = () => session().withdrawals
+const clearWithdrawals = () =>
+  Promise.all(
+    withdrawals()
+      .list.get()
+      .records.map((r) => withdrawals().remove(r.localId)),
+  )
 
 const deps = () =>
   ({
     wallet: { node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI" }) },
+    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
     teeSigner: {},
     rollupAddress: {},
   } as unknown as Parameters<typeof claimLinkToL1>[0])
@@ -135,7 +155,7 @@ const burnArgs = () => {
   const [, recipient, opts] = claimToL1.mock.calls[0]! as unknown as [
     unknown,
     { toString(): string },
-    { proverTip: bigint; withdrawal: { tuple: unknown; portal: unknown; swap?: unknown } },
+    { proverTip: bigint; withdrawal: { tuple: unknown; l1: unknown; swap?: unknown } },
   ]
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
@@ -143,13 +163,11 @@ const burnArgs = () => {
 describe("claimLinkToL1", () => {
   beforeEach(async () => {
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
     recordBurnDuration.mockClear()
     firePaylinkEvent.mockClear()
-    publishedBurn.mockResolvedValue(undefined)
   })
 
   it("reports the claimed link once its burn mines, whether directly or after a receipt timeout", async () => {
@@ -164,10 +182,9 @@ describe("claimLinkToL1", () => {
 
     firePaylinkEvent.mockClear()
     localStorage.clear()
-    await getWithdrawalStore().clearAll()
+    await clearWithdrawals()
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error("Receipt timed out")
     })
     const d = deps()
@@ -175,10 +192,21 @@ describe("claimLinkToL1", () => {
       getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
     }
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(firePaylinkEvent).not.toHaveBeenCalled()
-    await getWithdrawalStore().markMined(record.localId, L2_TX, 42, escrowAmount.toString())
-    await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+    await withdrawals().apply(record.localId, {
+      type: "mined",
+      l2TxHash: L2_TX,
+      blockNumber: 42,
+      rawAmount: escrowAmount.toString(),
+    })
+    await reportPaylinkClaims(
+      [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
+      webStorage,
+    )
     expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -189,17 +217,17 @@ describe("claimLinkToL1", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.swapOutput).toBeUndefined()
     expect(record.swapEscrow).toBeUndefined()
-    // Both halves of the fee are on the record, and the display amount is net of them.
+    // The fees are on the record, and the display amount is net of them.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
-    expect(record.fpcFundingCut).toBe(CUT.toString())
+    expect(record.withdrawalFee).toBe(FEE.toString())
     expect(record.proverTip).toBeUndefined()
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
     // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
     expect(opts).toEqual({
       proverTip: 0n,
-      withdrawal: { tuple: PORTAL_ONLY, portal: PORTAL_STATE },
+      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything() },
     })
   })
 
@@ -220,7 +248,7 @@ describe("claimLinkToL1", () => {
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
     expect(record.proverTip).toBe(tip.toString())
-    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT - tip, 18))
+    expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP - tip, 18))
     expect(recordBurnDuration).toHaveBeenCalledTimes(1)
     expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
   })
@@ -235,14 +263,15 @@ describe("claimLinkToL1", () => {
       vi.fn(),
       "Savings",
     )
-    // 25.123456 less the 0.1 tip and the 0.25 cut.
-    expect(record.amount).toBe("24.773456")
-    expect(getOperationStore().get(record.operationId!)?.summary).toBe("$24.77 to Savings")
+    // 25.123456 less the executor's fee and the relayer tip.
+    expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP, 18))
+    expect(record.amount).toBe("24.923456")
+    expect(getOperationStore().get(record.operationId!)?.summary).toBe("$24.92 to Savings")
   })
 
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {
     const tip = parseUnits("0.5", 18)
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + tip
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),
@@ -258,26 +287,30 @@ describe("claimLinkToL1", () => {
         tip,
       ),
     ).rejects.toThrow(/too little/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
   // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
-  it("claims a link of exactly $2,500 and refuses one atomic unit more before screening or recording", async () => {
-    escrowAmount = parseUnits("2500", 18)
+  it(`claims a link of exactly ${LIMIT_USD} and refuses one atomic unit more before screening or recording`, async () => {
+    escrowAmount = parseUnits(String(LIMIT), 18)
     await claimLinkToL1(deps(), "frag-at-limit", RECIPIENT, screener, vi.fn())
     expect(claimToL1).toHaveBeenCalledTimes(1)
-    await getWithdrawalStore().clearAll()
+    await clearWithdrawals()
 
-    escrowAmount = parseUnits("2500", 18) + 1n
+    escrowAmount = parseUnits(String(LIMIT), 18) + 1n
     const screen = vi.fn(async () => ({ compliant: true }))
     const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
     await expect(run).rejects.toThrow(
-      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
     )
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(
       getOperationStore()
         .list()
@@ -287,8 +320,7 @@ describe("claimLinkToL1", () => {
 
   it("leaves a burn that reached the node to the chain, record and operation both", async () => {
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error("Receipt timed out")
     })
     const d = deps()
@@ -297,7 +329,7 @@ describe("claimLinkToL1", () => {
     }
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
-    expect(record.error).toBeUndefined()
+    expect(record.failure).toBeUndefined()
     expect(getOperationStore().get(record.operationId!)).toMatchObject({
       state: "sent",
       txHash: L2_TX,
@@ -316,8 +348,11 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("proving died")
-    const [record] = getWithdrawalStore().list()
-    expect(record).toMatchObject({ phase: "failed", error: "proving died" })
+    const [record] = [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)
+    expect(record).toMatchObject({
+      phase: "failed",
+      failure: { code: "withdrawal.failed", detail: "proving died" },
+    })
     expect(getOperationStore().get(record!.operationId!)).toMatchObject({
       state: "failed",
       error: "proving died",
@@ -326,21 +361,21 @@ describe("claimLinkToL1", () => {
 
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
     const EARLIER = `0x${"0e".repeat(32)}` as Hex
-    await getWithdrawalStore().create({
+    await withdrawals().create({
       localId: "earlier",
       l2TxHash: EARLIER,
       recipient: RECIPIENT,
       recipientProvenance: "saved-recipient",
       amount: "1",
       tokenSymbol: "DAI",
+      tokenDecimals: 18,
       phase: "failed",
-      error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      failure: { code: "withdrawal.dropped" },
       startTime: 1,
       endTime: 2,
     })
     claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
-      const { operationId } = args[4] as { operationId: string }
-      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error(
         `Nullifier conflict with existing tx ${EARLIER}. Minimum required fee: 1, got: 0`,
       )
@@ -348,10 +383,12 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("An earlier withdrawal of these funds is still pending.")
-    expect(getWithdrawalStore().list()).toHaveLength(1)
-    const earlier = getWithdrawalStore().get("earlier")
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      1,
+    )
+    const earlier = await withdrawals().get("earlier")
     expect(earlier).toMatchObject({ phase: "submitting", l2TxHash: EARLIER })
-    expect(earlier?.error).toBeUndefined()
+    expect(earlier?.failure).toBeUndefined()
   })
 
   it("says the funds are held when the node's pending transaction is no withdrawal", async () => {
@@ -361,26 +398,9 @@ describe("claimLinkToL1", () => {
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
     ).rejects.toThrow("These funds are held by a transaction that is still pending.")
-    expect(getWithdrawalStore().list()).toHaveLength(0)
-  })
-
-  it("stores nothing owed when the burn published less than the fee", async () => {
-    const published = parseUnits("0.2", 18)
-    publishedBurn.mockResolvedValue({
-      amount: published,
-      relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: 0n,
-    })
-
-    const record = await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
-
-    const stored = getWithdrawalStore()
-      .list()
-      .find((r) => r.localId === record.localId)!
-    // The portal's cut takes the whole 0.2, leaving nothing for the tip or the recipient — and a
-    // record can never carry a negative amount.
-    expect(stored.rawAmount).toBe(published.toString())
-    expect(stored.amount).toBe("0")
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
   })
 
   it("burns to the planned escrow with the broadcast riding the same tx on a swap", async () => {
@@ -405,19 +425,18 @@ describe("claimLinkToL1", () => {
     // The claimer's own account recovers the escrow, not the link's destination.
     expect(opts.withdrawal).toEqual({
       tuple: SWAP_TUPLE,
-      portal: PORTAL_STATE,
+      l1: expect.anything(),
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
         recovery: expect.objectContaining({ account: ACCOUNT }),
       }),
     })
 
-    const stored = getWithdrawalStore().get(record.localId)
+    const stored = await withdrawals().get(record.localId)
     expect(stored?.swapOutput).toBe("USDC")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
-    expect(stored?.fpcFundingCut).toBe(CUT.toString()) // the stubbed portal read
     expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
     expect(stored?.swapOutputDecimals).toBe(6)
     expect(stored?.phase).toBe("l2_mined")
@@ -456,7 +475,7 @@ describe("claimLinkToL1", () => {
     expect(recipient).toBe(escrow)
     expect(opts.withdrawal).toEqual({
       tuple: PORTAL_ONLY,
-      portal: PORTAL_STATE,
+      l1: expect.anything(),
       swap: expect.objectContaining({
         escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
       }),
@@ -467,7 +486,7 @@ describe("claimLinkToL1", () => {
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
     await expect(
       claimLinkToL1(
         deps(),
@@ -480,7 +499,9 @@ describe("claimLinkToL1", () => {
         SWAP_COMMIT,
       ),
     ).rejects.toThrow(/nothing left to swap/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
@@ -488,7 +509,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     const tip = parseUnits("0.5", 18)
     // Enough for the swap without the tip; the tip leaves the escrow nothing.
-    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP + tip
+    escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP + tip
     await expect(
       claimLinkToL1(
         deps(),
@@ -521,6 +542,86 @@ describe("claimLinkToL1", () => {
         SWAP_COMMIT,
       ),
     ).rejects.toThrow(/swapEscrowFactoryV2/)
-    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
+      0,
+    )
+  })
+})
+
+// Every send of a link saves its hash before the node takes it; one it cannot save is never sent.
+describe("a link's submit boundary", () => {
+  const node = {
+    getBlockData: async () => ({ header: { globalVariables: { timestamp: 1000n } } }),
+    getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
+  }
+  const run = (send: () => Promise<unknown>) => send().catch((e: unknown) => e)
+  const flows = [
+    {
+      name: "a create",
+      key: "activity",
+      sdk: sends.createSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => createSponsoredLink(on(), "25"),
+    },
+    {
+      name: "a claim",
+      key: "activity",
+      sdk: sends.claimSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => claimSponsoredLink(on(), "frag"),
+    },
+    {
+      name: "a recovery",
+      key: "activity",
+      sdk: sends.refundSponsoredPaylink,
+      at: 2,
+      result: L2_TX,
+      send: () => recoverSponsoredLink(on(), "frag"),
+    },
+    {
+      name: "a claim to Ethereum",
+      key: "withdrawals",
+      sdk: claimToL1,
+      at: 4,
+      result: { txHash: L2_TX, blockNumber: 42 },
+      send: () => claimLinkToL1(on(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    },
+  ]
+  function on() {
+    const d = deps()
+    ;(d.wallet as unknown as { node: object }).node = node
+    return d
+  }
+
+  beforeEach(() => localStorage.clear())
+
+  it.each(flows)("$name holds its hash when the node takes it", async (flow) => {
+    const { key, sdk, at, result, send } = flow
+    const db = watchWalletDb()
+    let heldAtNode: boolean | undefined
+    sdk.mockImplementationOnce(async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, () => {
+        heldAtNode = db.holds(key, L2_TX)
+      })
+      return result as never
+    })
+    await run(send)
+    expect(heldAtNode).toBe(true)
+  })
+
+  it.each(flows)("$name that cannot save its hash is not sent", async (flow) => {
+    const { key, sdk, at, result, send } = flow
+    watchWalletDb().refuse(key, L2_TX)
+    const sent = vi.fn()
+    sdk.mockImplementationOnce(async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent)
+      return result as never
+    })
+    const err = await run(send)
+    expect(sent).not.toHaveBeenCalled()
+    expect(err).toMatchObject({ message: "quota exceeded" })
+    expect(err).not.toBeInstanceOf(TxInFlightError)
   })
 })

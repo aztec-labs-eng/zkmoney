@@ -162,6 +162,15 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  activeWithdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutorAt: async () => ({ fee: 0n }),
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>()
   return {
@@ -202,14 +211,12 @@ vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) =>
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
-  hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,
+  hasOpeningBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   // A disabled read never lands, as in the real hooks.
   useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
-  useSweepDeductions: (_config: unknown, _token: unknown, enabled = true) =>
-    enabled ? { skim: h.skim, fpcCut: 250_000_000_000_000_000n } : undefined,
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -475,6 +482,13 @@ vi.mock("../src/features/paylink/registrationProverTip", async () => {
     },
   }
 })
+// The registration's table lists only the fixtures' deposit token.
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+  const { mockLoadDepositFacts, singleToken } = await import("./support/depositTokens")
+  return mockLoadDepositFacts(importOriginal, () =>
+    singleToken("0x00000000000000000000000000000000000000d4"),
+  )
+})
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
 // no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
@@ -499,6 +513,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
       sipaFactory: "0x00000000000000000000000000000000000000e7",
+      forwardingTable: "0x00000000000000000000000000000000000000e9",
       rollupVersion: "3",
       ensDomain: "zk.money",
     },
@@ -518,8 +533,11 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../src/features/paylink/PaylinkVisitorScreen")
-const { WithdrawalStorage } = await import("@obsidion/front-core")
-const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
 const { LostRegistrationNoticeCard } = await import(
   "../src/features/onboarding/LostRegistrationNoticeCard"
 )
@@ -2419,12 +2437,15 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
   })
 
   it("a matching passkey proceeds to adoption", async () => {
-    const commitSecret = vi.fn()
+    const commitSecret = vi.fn(async () => 1)
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
+      sessionHeld: () => true,
+      sessionAddress: async () => undefined,
+      markRecordsStale: () => {},
       recordRecoveryMetadata,
     })
     const addWebauthnAccount = vi.fn()
@@ -3224,13 +3245,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
     expect(termsValue("network-fee")).toBeUndefined()
-    const funding = 75n * 10n ** 16n
-    expect(termsValue("network-funding")).toBe(usd(funding))
-    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - funding))
+    expect(termsValue("network-funding")).toBe(usd(h.skim))
+    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - RANDOM.fee))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
       `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        funding,
+        h.skim,
       )} is network funding.`,
     )
     // The ask, never the signed floor.
@@ -4124,6 +4144,8 @@ describe("pending step — passkey telemetry", () => {
     h.fireEvent.mockClear()
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
+    const fresh = await import("../src/platform/session")
+    fresh.openSession(fresh.activeAccount())
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
     ;({ getPendingStore: pendingStore } = await import(
       "../src/features/onboarding/webRegistration"
@@ -6370,14 +6392,13 @@ describe("deposit terms step — before any passkey prompt", () => {
       await settleReads()
       expect(button("Claim your payment")?.disabled).toBe(false)
       // Another tab's claim seeded the burn's record between the render and the click.
-      const { WithdrawalStorage } = await import("@obsidion/front-core")
-      const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
-      await WithdrawalStorage.get(webStorage).create({
+      await session().withdrawals.create({
         localId: "wdraw_test",
         recipient: "0x00000000000000000000000000000000000000c3",
         recipientProvenance: "saved-recipient",
         amount: "0.61",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: Date.now(),
       })
@@ -6386,9 +6407,53 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("already claimed")
     })
 
+    it("offers no claim after a reload until the burns load, then reads the burn already out", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      await session().withdrawals.create({
+        localId: "wdraw_test",
+        recipient: "0x00000000000000000000000000000000000000c3",
+        recipientProvenance: "saved-recipient",
+        amount: "0.61",
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "submitting",
+        startTime: Date.now(),
+      })
+      // A reload whose withdrawal store has yet to open.
+      closeSession()
+      await walletStorage.batch(() =>
+        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+      )
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async (_version, ops) => {
+        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
+      }
+      openSession(activeAccount())
+      await render("/claim")
+      await settleReads()
+      expect(button("Claim your payment")).toBeUndefined()
+      await act(async () => land())
+      await settleReads()
+      await click("Claim your payment")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("already claimed")
+    })
+
     it("never asks a link-funded registration for a deposit when its link is not on this tab", async () => {
       screenProps = {}
-      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
       await seedRecord()
       saveRegistrationTerms({
         account: ACCOUNT,
@@ -6402,14 +6467,13 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkId: "id:paylink-frag",
       })
       // The link's burn is out; the reload lost the tab's stash.
-      const { WithdrawalStorage: Burns } = await import("@obsidion/front-core")
-      const { webStorage: store } = await import("../src/platform/storage/WebStorageAdapter")
-      await Burns.get(store).create({
+      await session().withdrawals.create({
         localId: "wdraw_reload",
         recipient: getPendingStore().current()!.sipaAddress as Hex,
         recipientProvenance: "saved-recipient",
         amount: "1.7",
         tokenSymbol: "DAI",
+        tokenDecimals: 18,
         phase: "submitting",
         startTime: Date.now(),
       })
@@ -6425,7 +6489,6 @@ describe("deposit terms step — before any passkey prompt", () => {
     it("claims from the pending step on the working beat, and enters once it is sent", async () => {
       screenProps = {}
       // No burn left in the store by an earlier case: this one's claim is ready.
-      ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
       await seedRecord()
       saveRegistrationTerms({
         account: ACCOUNT,
@@ -6870,12 +6933,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         flavor: "direct",
       } as never
       const BURN_HASH = `0x${"11".repeat(32)}` as Hex
-      const store = () => WithdrawalStorage.get(webStorage)
-      const resetStore = () => {
-        ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
-      }
-      beforeEach(resetStore)
-      afterEach(resetStore)
+      const store = () => session().withdrawals
       const renderVisitor = (link = LINK) =>
         act(async () => {
           root.render(
@@ -6905,7 +6963,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(h.claimSponsoredLink).not.toHaveBeenCalled()
         expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
         // No burn of the wizard's own: the batch is Home's to send.
-        expect(store().list()).toHaveLength(0)
+        expect(store().list.get().records).toHaveLength(0)
         expect(isClaimRunning("paylink-frag")).toBe(false)
         expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
         expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
@@ -6933,6 +6991,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           paylinkId: "id:paylink-frag",
           amount: "19.65",
           tokenSymbol: "DAI",
+          tokenDecimals: 18,
           phase: "l2_mined",
           l2TxHash: BURN_HASH,
           startTime: Date.now(),
@@ -6977,6 +7036,8 @@ describe("no loss line on an ordinary sign-up", () => {
 describe("onboarding_started", () => {
   it("is reported once per page load, however often the wizard mounts", async () => {
     vi.resetModules()
+    const fresh = await import("../src/platform/session")
+    fresh.openSession(fresh.activeAccount())
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
     await (await import("../src/features/onboarding/webRegistration")).getPendingStore().load()
     await render("/claim/taga", Screen)
@@ -6991,6 +7052,8 @@ describe("onboarding_started", () => {
 
   it("a ticket signup reports none, and an ordinary signup after it still reports its own", async () => {
     vi.resetModules()
+    const fresh = await import("../src/platform/session")
+    fresh.openSession(fresh.activeAccount())
     const { OnboardingScreen: Screen } = await import("../src/features/onboarding/OnboardingScreen")
     await (await import("../src/features/onboarding/webRegistration")).getPendingStore().load()
     const starts = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")

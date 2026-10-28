@@ -1,5 +1,6 @@
-import * as actual from "../../../src/features/invite/useInvite"
+import type { Invite } from "../../../src/features/invite/useInvite"
+
 export * from "../../../src/features/invite/useInvite"
 
-/** The account service is out of reach in a capture, so the invite row has no code yet. */
-export const useInvite: typeof actual.useInvite = () => ({ credited: false })
+/** Captures have no account service to sign an invite lookup against. */
+export const useInvite = (): Invite => ({ code: "DEMO42", credited: false })

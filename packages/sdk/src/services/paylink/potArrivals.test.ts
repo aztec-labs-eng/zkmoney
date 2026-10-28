@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { Hex } from "viem"
@@ -32,7 +32,6 @@ import {
 } from "./potArrivals.js"
 import {
   POT_SHARE_CAP,
-  computePotMetaHash,
   derivePotSigningPubkey,
   signPayoutTicket,
 } from "./potSigning.js"
@@ -82,7 +81,7 @@ describe("potArrivals", () => {
     const portal = {
       l1Portal: eth(0xb0n),
       l1ChainId: 31337n,
-      l2Portal: await AztecAddress.random(),
+      l2Token: await AztecAddress.random(),
       rollupVersion: 1n,
     }
     const arrival = { memberIndex: 2, leafIndex: 77n, amount: 1_000n }
@@ -174,7 +173,6 @@ describe("potArrivals", () => {
     expect(() => potOutEscrow(destination({ route: SkyRoute.Stake }), DAI)).toThrow(/unstakes/)
     const leg = potOutLeg(d, { l1Executor: EXECUTOR, amount: 9n, dai: DAI })
     expect(leg.userPayloadHash.equals(built.userPayloadHash)).toBe(true)
-    expect(computePotMetaHash(leg.meta).isZero()).toBe(false)
   })
 
   describe("payout tickets", () => {

@@ -10,9 +10,8 @@ What each backend service needs to run, how to check it, and its service-specifi
 | --- | --- | --- | --- | --- |
 | [account-service](#account-service) | ECS service, FARGATE only | 5060 | `account_service` | `account.<zone>` |
 | [zkmoney-api](#zkmoney-api) | ECS service | 5070 | `zkmoney_api` | `api.<zone>` |
-| [oidc-jwk-cron](#oidc-jwk-cron) | ECS task, hourly | none | none | none |
 
-All three boot the same way: load every SSM parameter under `/obsidion/<env>/common/` and `/obsidion/<env>/<service>/` into the environment (`OBSIDION_SECRETS_SOURCE=aws`), fetch the config profile if they use one, and refuse to start if anything required is missing. A crash loop is almost always a missing secret or a profile mismatch, and the first lines of the log say which.
+Both services boot the same way: load every SSM parameter under `/obsidion/<env>/common/` and `/obsidion/<env>/<service>/` into the environment (`OBSIDION_SECRETS_SOURCE=aws`), fetch the config profile if they use one, and refuse to start if anything required is missing. A crash loop is almost always a missing secret or a profile mismatch, and the first lines of the log say which.
 
 ## account-service
 
@@ -64,14 +63,13 @@ iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_M
 iac/scripts/seed-secrets.sh $ENV --rotate account-service/ACCOUNT_REGISTRATION_EARNED_MIN # 150000000000000000
 ```
 
-Then check that every fee covers the deployed registration SIPA's `depositFee()`. A lower fee makes every sweep revert, and the deposit can only be refunded. `SIPA_FACTORY` and `POOL` come from the Oxide manifest entry the profile points at; intent `2` is registration.
+Then check that every fee covers the registration row's sweep tip in the deployment's forwarding table. A lower fee makes every sweep revert, and the deposit can only be refunded. `FORWARDING_TABLE` and `FEE_TOKEN` come from the Oxide manifest entry the profile points at; intent `2` is registration.
 
 ```sh
-IMPL=$(cast call "$SIPA_FACTORY" "implementationFor(address,uint8)(address)" "$POOL" 2 --rpc-url "$RPC")
-cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
+cast call "$FORWARDING_TABLE" "rowFor(address,uint8)(address,address,uint128,uint128)" "$FEE_TOKEN" 2 --rpc-url "$RPC"
 ```
 
-The result must equal `ACCOUNT_REGISTRATION_SWEEP_FEE` if you set it (otherwise `500000000000000000`) and be no more than any configured fee. Then [re-roll](operations.md#re-roll-a-service).
+The last value is the sweep tip. It must equal `ACCOUNT_REGISTRATION_SWEEP_FEE` if you set it (otherwise `500000000000000000`) and be no more than any configured fee. Then [re-roll](operations.md#re-roll-a-service).
 
 ### Verify the domain-owner address
 
@@ -164,33 +162,9 @@ Then send an event through the wallet (`/svc/usage/events`) and check the stored
 
 ## oidc-jwk-cron
 
-Keeps the on-chain `OidcKeyRegistry` stocked with Google's and Apple's current signing keys, so email paylinks can verify a sign-in. It is a one-shot ECS task that EventBridge Scheduler starts every hour on the hour (`cron(0 * * * ? *)`, UTC). See the [JWK refresh flow](../../docs/architecture/runtime-flows.md#jwk-refresh).
+The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration; the staging audience workflow reads the canonical `deploy/` credentials.
 
-| Needs | Where |
-| --- | --- |
-| Registry address and node URL | Config profile |
-| `ADMIN_SECRET_KEY`, `FPC_PASSWORD`, `AZTEC_NODE_API_KEY` | SSM `oidc-jwk-cron/`, mirrored from `deploy/` by `seed-secrets.sh` |
-| Last-written key fingerprints | SSM `/obsidion/<env>/state/oidc-jwk-cron/jwks` (the task writes it) |
-| Fee payment | The PasswordFPC must stay funded |
-
-Check it is running:
-
-```sh
-aws logs tail /ecs/obsidion-$ENV-oidc-jwk-cron --region $AWS_REGION --since 3h
-aws scheduler get-schedule --region $AWS_REGION --name obsidion-$ENV-oidc-jwk-cron --query State
-```
-
-The alarm `obsidion-<env>-oidc-jwk-sync-stale` fires after three hours without a successful run. If paylink claims fail with "JWK not found", read the task log first.
-
-Run it now instead of waiting for the hour:
-
-```sh
-NET=$(aws scheduler get-schedule --region $AWS_REGION --name obsidion-$ENV-oidc-jwk-cron \
-  --query 'Target.EcsParameters.NetworkConfiguration.awsvpcConfiguration' --output json \
-  | jq -c '{awsvpcConfiguration: {subnets: .Subnets, securityGroups: .SecurityGroups, assignPublicIp: .AssignPublicIp}}')
-aws ecs run-task --region $AWS_REGION --cluster $CLUSTER --launch-type FARGATE \
-  --task-definition obsidion-$ENV-oidc-jwk-cron --network-configuration "$NET"
-```
+Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
 ## Add a backend service
 
@@ -209,7 +183,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 6. **First deploy.** The task family does not exist yet, so the image lookup fails on the first apply. Build the image first, then apply once with the tag pinned and tracking off, then deploy normally:
 
    ```sh
-   scripts/deployctl backend deploy --target $ENV --services <name> --build-only
+   pnpm deployctl backend deploy --target $ENV --services <name> --build-only
    iac/scripts/tf.sh $ENV zkmoney-app apply \
      -var '<name_underscored>_image_tag=<full git sha>' \
      -var '<name_underscored>_track_deployed_image=false'

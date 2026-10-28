@@ -4,20 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../src/features/paylink/claimWindow"
+import { actionUpgradeTitle, claimUpgradeLead } from "../src/features/migration/upgradeCopy"
+import { balanceMovingCopy } from "../src/features/backupPasskey/backupPasskeyCopy"
 import { TimeoutError } from "../src/lib/withTimeout"
 import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-/** Whether a claim must wait for the upgrade, and every action a press asked for. */
-const gate = vi.hoisted(() => ({ upgrade: false, asked: [] as string[] }))
+/** Whether a claim must wait for the upgrade or a balance move, and every action a press asked for. */
+const gate = vi.hoisted(() => ({ upgrade: false, moving: false, asked: [] as string[] }))
 vi.mock("../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
     gate.asked.push(action)
-    if (!gate.upgrade) run()
+    if (!gate.upgrade && !gate.moving) run()
   },
-  useActionVerdict: () => (gate.upgrade ? "upgrade" : "open"),
+  useActionVerdict: () => (gate.upgrade ? "upgrade" : gate.moving ? "moving" : "open"),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -39,33 +41,32 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const isWindowRevert = vi.fn((_e: unknown) => false)
-vi.mock("@obsidion/front-core", async () => {
-  // The ticket quote is core's real arithmetic under front-core's tips; the wallet runtime around
-  // it is stubbed, since this suite's sdk mock carries none of it.
+vi.mock("@obsidion/front-core", async (importOriginal) => {
+  // The ticket quote is core's real arithmetic under front-core's tips.
   const { GOLDEN_TICKET_BRIDGE_REMAINDER, goldenTicketQuote, WITHDRAW_RELAYER_TIP } = await import(
     "@obsidion/core/constants"
   )
   const goldenTicketBurn = (
     schedule: { fee: bigint; min: bigint },
-    cuts: { withdrawalCut: bigint; depositCut: bigint },
     proverTip: bigint,
+    withdrawalFee: bigint,
   ) =>
     goldenTicketQuote(schedule, {
-      ...cuts,
+      withdrawalFee,
       relayerTip: WITHDRAW_RELAYER_TIP,
       proverTip,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
   return {
-    ...(await import("../../front-core/src/utils/money")),
+    ...(await importOriginal<typeof import("@obsidion/front-core")>()),
     goldenTicketBurn,
     goldenTicketCoverage: (
       noteAmount: bigint,
       schedule: { fee: bigint; min: bigint },
-      cuts: { withdrawalCut: bigint; depositCut: bigint },
       proverTip: bigint,
+      withdrawalFee: bigint,
     ) => {
-      const quote = goldenTicketBurn(schedule, cuts, proverTip)
+      const quote = goldenTicketBurn(schedule, proverTip, withdrawalFee)
       const immediate = noteAmount - quote.burn
       return {
         ...quote,
@@ -83,10 +84,7 @@ vi.mock("@obsidion/front-core", async () => {
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
     TxInFlightError: class TxInFlightError extends Error {
-      constructor(
-        readonly txHash: string,
-        cause?: unknown,
-      ) {
+      constructor(readonly txHash: string, cause?: unknown) {
         super(cause instanceof Error ? cause.message : String(cause))
       }
     },
@@ -202,22 +200,11 @@ vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
   useOweRegistrationBroadcast: oweBroadcast,
 }))
 
-const withdrawals: { list: unknown[] } = { list: [] }
-/** The burns' load, which a reload has yet to finish. */
-const withdrawalsLoad = vi.fn(async () => {})
-vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({
-    list: () => withdrawals.list,
-    load: () => withdrawalsLoad(),
-    onListChanged: () => () => {},
-  }),
-}))
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useDepositSkim: () => skim.value,
-  useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
     commitTip(account, tag, tip),
   useRegistrationTerms: () => null,
@@ -226,6 +213,8 @@ vi.mock("../src/features/onboarding/registrationTerms", () => ({
 /** The tip the review decides; its quote and decision have a suite of their own. */
 const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
 vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
+// The executor fee is priced in the quote's own suite; here it costs nothing so the figures stay the tips'.
+vi.mock("../src/features/withdraw/withdrawalFee", () => ({ useActiveWithdrawalFee: () => 0n }))
 vi.mock("../src/features/paylink/registrationProverTip", () => ({
   useRegistrationSpeed: ({
     active,
@@ -301,8 +290,8 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     </div>
   ),
 }))
-vi.mock("@obsidion/sdk", () => ({
-  NeedsUserTap: class NeedsUserTap extends Error {},
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   EmailMismatchError: class EmailMismatchError extends Error {
     constructor(opts?: { lockedTo?: string }) {
       super(`This link is locked to ${opts?.lockedTo}. Sign in with that account and try again.`)
@@ -343,6 +332,13 @@ const { EmailMismatchError, NeedsUserTap } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
+const { activeAccount, closeSession, openSession, session } = await import(
+  "../src/platform/session"
+)
+const { testWalletDbs } = await import("./support/fakeWalletDb")
+beforeEach(() => void openSession(activeAccount()))
+afterEach(closeSession)
+const burns = () => session().withdrawals.list.get().records
 
 declare global {
   // eslint-disable-next-line no-var
@@ -434,6 +430,7 @@ describe("useClaimLinkFlow", () => {
     fireEvent.mockClear()
     resetRunningClaimsForTests()
     gate.upgrade = false
+    gate.moving = false
     gate.asked = []
   })
 
@@ -717,16 +714,26 @@ describe("useClaimLinkFlow", () => {
     expect(clearClaimStash).toHaveBeenCalledOnce()
   })
 
-  it("asks to upgrade before a claim, to this wallet or to Ethereum", async () => {
+  it("asks an account that must upgrade to upgrade to claim", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     l1Modal.props = undefined
     gate.upgrade = true
     await render()
-    await act(async () => button("Accept")!.click())
-    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
-    expect(gate.asked).toEqual(["claim", "claim"])
+    expect(container.textContent).toContain(claimUpgradeLead)
+    await act(async () => button(actionUpgradeTitle.claim)!.click())
+    expect(gate.asked).toEqual(["claim"])
     expect(claimSponsoredLink).not.toHaveBeenCalled()
     expect(l1Modal.props).toBeUndefined()
+  })
+
+  it("says why a claim waits while a backup passkey moves the balance", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    gate.moving = true
+    await render()
+    expect(container.textContent).toContain(balanceMovingCopy.message)
+    await act(async () => button("Accept")!.click())
+    expect(gate.asked).toEqual(["claim"])
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
   it("a second Accept in the same batch does not start a second claim", async () => {
@@ -1146,9 +1153,18 @@ describe("useClaimLinkFlow", () => {
 
     it("claims the link by itself, with the registration burn, and hands off to the bell at once", async () => {
       entered()
-      withdrawals.list = [{ recipient: "0xsipa", phase: "done" }]
+      await session().withdrawals.create({
+        localId: "w1",
+        recipient: "0xsipa",
+        recipientProvenance: "saved-recipient",
+        amount: "1",
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "done",
+        startTime: 1,
+      })
       await render()
-      expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme", withdrawals.list)
+      expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme", burns())
       expect(review()).toBeNull()
       expect(button("Accept")).toBeUndefined()
       expect(claimSponsoredLink).toHaveBeenCalledWith(
@@ -1268,16 +1284,22 @@ describe("useClaimLinkFlow", () => {
       entered()
       continuation.value = null
       committed.value = true
-      let loaded!: () => void
-      withdrawalsLoad.mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            loaded = () => {
-              continuation.value = { ...ready, activation: { state: "submitted" } }
-              resolve()
-            }
-          }),
+      // A reload's first open of the withdrawal store, which has yet to land.
+      closeSession()
+      const { walletStorage } = await import("../src/platform/storage/walletStorage")
+      await walletStorage.batch(() =>
+        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
       )
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async (_version, ops) => {
+        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
+      }
+      openSession(activeAccount())
+      const loaded = () => {
+        continuation.value = { ...ready, activation: { state: "submitted" } }
+        land()
+      }
       try {
         await render()
         await settle()
@@ -1289,6 +1311,28 @@ describe("useClaimLinkFlow", () => {
       } finally {
         committed.value = false
       }
+    })
+
+    it("claims nothing after a reload until the burns load, which may show the burn already out", async () => {
+      entered()
+      closeSession()
+      const { walletStorage } = await import("../src/platform/storage/walletStorage")
+      await walletStorage.batch(() =>
+        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+      )
+      let land!: () => void
+      const landed = new Promise<void>((resolve) => (land = resolve))
+      testWalletDbs().onApply = async (_version, ops) => {
+        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
+      }
+      openSession(activeAccount())
+      await render()
+      await settle()
+      expect(ticketSignupContinuation).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => land())
+      await settle()
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
     })
 
     it("shows the review, not a claim, for a link that closed before Home's first try", async () => {
@@ -1356,9 +1400,8 @@ describe("useClaimLinkFlow", () => {
       await remount()
       expect(review()).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
-      // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-      // relayer + 1 prover)
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      // 20 - (0.5 fee + 0.01 remainder + 0.1 relayer + 1 prover)
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n}`)
       expect(container.textContent).toContain(`proving ${10n ** 18n}`)
       // The tip on screen is the one the claim burns.
       expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 10n ** 18n)
@@ -1411,9 +1454,8 @@ describe("useClaimLinkFlow", () => {
         reviewTip.value = 0n
         await asked()
         await settle()
-        // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-        // relayer)
-        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+        // 20 - (0.5 fee + 0.01 remainder + 0.1 relayer)
+        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
         expect(container.textContent).toContain("proving 0")
         expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 0n)
         reviewTip.value = undefined
@@ -1660,7 +1702,7 @@ describe("useClaimLinkFlow", () => {
       commitTip.mockClear()
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
-      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
       expect(container.textContent).toContain("proving 0")
       expect(commitTip).not.toHaveBeenCalled()
     })
@@ -1881,7 +1923,7 @@ describe("useClaimLinkFlow", () => {
       decodeLink.mockReturnValue({ ...emailLink, amount: "20", memo: "From the link" })
       await render()
       expect(container.textContent).toContain("From the link")
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n}`)
     })
 
     it("a link this account's signup did not leave claims the ordinary way", async () => {

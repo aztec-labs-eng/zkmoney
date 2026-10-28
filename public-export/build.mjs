@@ -123,10 +123,7 @@ oxideRoots.push(...manifest.oxideSourceRoots)
 mkdirSync(output, { recursive: true })
 
 const projectFiles = [
-  "scripts/build-oxide-tee.mjs",
-  "scripts/build_contracts.sh",
-  "scripts/codegen.sh",
-  "scripts/transform-artifact.js",
+  "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",
 ]
@@ -201,7 +198,7 @@ const oxidePaths = [...oxidePackages].map((name) => `vendor/oxide/${oxideIndex.g
 writeFileSync(join(output, "pnpm-workspace.yaml"), `packages:\n${[...packagePaths, ...oxidePaths].sort().map((path) => `  - ${path}`).join("\n")}\n`)
 
 const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
-const aztecVersion = walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec/aztec.js"]
+const aztecVersion = walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec-labs/aztec.js"]
 const scripts = Object.fromEntries(manifest.publicRootScripts.map((name) => {
   const value = privatePackage.scripts[name]
   if (!value) throw new Error(`Missing private root script: ${name}`)
@@ -223,7 +220,7 @@ const rootPackage = {
   },
   devDependencies: {
     typescript: privatePackage.devDependencies.typescript,
-    "@aztec/builder": aztecVersion.replace(/^v/, ""),
+    "@aztec-labs/builder": aztecVersion.replace(/^v/, ""),
   },
   license: "MIT",
 }

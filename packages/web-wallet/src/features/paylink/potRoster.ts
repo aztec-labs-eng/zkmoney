@@ -4,10 +4,10 @@
  * message (from the live node), and each member's tag for routing (fragment tags, else the contact
  * book).
  */
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { computeContractAddressFromInstance, type ContractInstance } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { computeContractAddressFromInstance, type ContractInstance } from "@aztec-labs/stdlib/contract"
 import {
   ContractService,
   DEFAULT_CONTRACTS,

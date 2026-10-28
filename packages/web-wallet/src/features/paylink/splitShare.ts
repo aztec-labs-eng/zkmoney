@@ -13,7 +13,11 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SplitPayoutMode } from "@obsidion/core/types"
-import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
+import type {
+  RequestBroadcaster,
+  Requests,
+  StoredRequest,
+} from "@obsidion/front-core"
 import { announceToMember, type InviteFailure, type InviteRail } from "./inviteResend"
 import { potInviteRequestId, potLinkRequestId, type PotDraftMember } from "./potDraft"
 
@@ -35,7 +39,7 @@ export interface PotXmtpDeps {
 }
 
 export interface PotInviteDeps extends PotXmtpDeps {
-  store: Pick<RequestStorage, "addIfAbsent">
+  store: Pick<Requests, "addIfAbsent">
 }
 
 /** Mint the creator's outgoing invite row for one member — the row the accept/decline flips. */
@@ -46,7 +50,7 @@ export function newPotInviteRow(
   decimals: number,
   mode: SplitPayoutMode = "multisig",
   potName?: string,
-): PaymentRequest {
+): StoredRequest {
   return {
     id: potInviteRequestId(draftId, member.tag),
     contactTag: member.tag,

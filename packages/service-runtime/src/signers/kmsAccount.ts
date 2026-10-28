@@ -44,10 +44,12 @@ export interface KmsAccountConfig {
   keyArn: string
   /** AWS region. Defaults to the AWS_REGION env var. */
   region?: string
+  /** Defaults to a KMSClient for `region`. */
+  client?: Pick<KMSClient, "send">
 }
 
 export async function createKmsAccount(config: KmsAccountConfig): Promise<LocalAccount> {
-  const client = new KMSClient({ region: config.region ?? process.env.AWS_REGION })
+  const client = config.client ?? new KMSClient({ region: config.region ?? process.env.AWS_REGION })
   const keyId = config.keyArn
 
   // Fetch the public key once. Cached for the lifetime of this Account.

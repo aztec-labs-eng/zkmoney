@@ -4,7 +4,7 @@
  *  re-states it once a join has delivered somebody's signing key, which is what makes their entries
  *  verifiable on every other device. */
 import { describe, expect, it, vi } from "vitest"
-import type { BroadcastStatus, PaymentRequest } from "@obsidion/front-core"
+import type { BroadcastStatus, StoredRequest } from "@obsidion/front-core"
 import {
   announceGroupRoster,
   announceOwedRosters,
@@ -36,7 +36,7 @@ const sends: Announce = async () => ({ status: "sent", messageId: "m" })
 
 function makeDeps(behaviour: Announce = sends) {
   const announce = vi.fn(behaviour)
-  const addIfAbsent = vi.fn(async (_row: PaymentRequest) => ({ inserted: true }))
+  const addIfAbsent = vi.fn(async (_row: StoredRequest) => ({ inserted: true }))
   return {
     announce,
     addIfAbsent,

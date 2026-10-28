@@ -5,9 +5,9 @@ import {
   SavingsFeeError,
   savingsMoveEta,
   savingsPaybackYears,
-  SHARE,
-  useBalance,
+  useAssetContext,
   useSavings,
+  useStore,
   type SavingsDirection,
   type SavingsMoveStage,
   type SavingsMoveTiming,
@@ -42,7 +42,7 @@ import { SavingsTermsAccept } from "./SavingsTerms"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
-import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -53,6 +53,9 @@ import {
 import { apyPercent } from "./EarningsCalculator"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
+import { useTxAmountCap } from "../token/useTxAmountCap"
+import { getConfig } from "../../config/env"
+import { getSavingsTuple } from "./savingsGateway"
 
 const QUOTE_DEBOUNCE_MS = 400
 
@@ -64,7 +67,7 @@ function paybackLabel(years: number): string {
   return unit(Math.round(years), "year")
 }
 
-/** A move in pays fees there and back; the sheet says how long they take to earn back, and warns past a year. */
+/** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
 const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
@@ -93,6 +96,8 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
+const savingsDeployment = () => getSavingsTuple(getConfig())
+
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -102,8 +107,10 @@ export function MoveFundsSheet({
   initialAmount?: string
   onClose: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
+  const savingsCap = useTxAmountCap(savingsDeployment)
   const { position, quote, move } = useSavings()
-  const { walletAsset, assetsLoaded } = useBalance()
+  const wallet = useStore(useAssetContext().balances.view)
   const [direction, setDirection] = useState(initialDirection)
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
@@ -112,8 +119,6 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SavingsQuote
-    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
-    roundTrip?: bigint
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -132,16 +137,16 @@ export function MoveFundsSheet({
 
   const from = direction === "in" ? "Main Account" : "Savings"
   const to = direction === "in" ? "Savings" : "Main Account"
-  const available = direction === "in" ? walletAsset?.balanceAtomic ?? 0n : position?.value ?? 0n
-  const availableKnown = direction === "in" ? assetsLoaded : position !== null
+  const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
+  const availableKnown = direction === "in" ? wallet.live : position !== null
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  const maxShares = position ? sharesBurnMax(position.shares) : undefined
+  const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
     direction === "in"
-      ? withdrawalMaxAtomic(available) ?? 0n
+      ? withdrawalMaxAtomic(available, txAmountCap) ?? 0n
       : position && maxShares !== undefined && position.shares > 0n
       ? (position.value * maxShares) / position.shares
       : available
@@ -172,8 +177,8 @@ export function MoveFundsSheet({
     burnAtomic === undefined
       ? undefined
       : direction === "in"
-      ? withdrawalLimitProblem(burnAtomic)
-      : sharesBurnLimitProblem(burnAtomic)
+      ? withdrawalLimitProblem(burnAtomic, txAmountCap)
+      : sharesBurnLimitProblem(burnAtomic, savingsCap)
   const key =
     burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
@@ -204,16 +209,8 @@ export function MoveFundsSheet({
     const timer = setTimeout(() => {
       priceMove()
         .then(
-          async (result) => {
-            // Moving in pays fees there and back: the way back is quoted for the net that lands.
-            const roundTrip =
-              direction === "in" && position && position.sharePrice > 0n
-                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
-                    (back) => result.fee + back.fee,
-                    () => undefined,
-                  )
-                : undefined
-            if (!stale) setPriced({ key, quote: result, roundTrip })
+          (result) => {
+            if (!stale) setPriced({ key, quote: result })
           },
           (err: unknown) =>
             !stale &&
@@ -239,20 +236,22 @@ export function MoveFundsSheet({
   const feeOverspent =
     feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
   const grossLimitProblem =
-    feeOnTop && quoted !== undefined ? withdrawalLimitProblem(quoted.amount) : undefined
+    feeOnTop && quoted !== undefined
+      ? withdrawalLimitProblem(quoted.amount, txAmountCap)
+      : undefined
   const payback =
-    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
-      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
+    direction === "in" && quoted && position?.apy !== undefined
+      ? savingsPaybackYears(quoted.net, quoted.fee, position.apy)
       : undefined
   const paybackLine =
     payback !== undefined &&
     Number.isFinite(payback) &&
     position?.apy !== undefined &&
-    current?.roundTrip !== undefined &&
-    current.roundTrip > 0n
+    quoted &&
+    quoted.fee > 0n
       ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
           payback,
-        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
+        )} to earn back the ${usdAtomic(quoted.fee)} fee to move to savings.`
       : undefined
   const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid =
@@ -295,7 +294,7 @@ export function MoveFundsSheet({
       outcome.finish()
       if (e instanceof SavingsQuoteChangedError) {
         if (left.current) return
-        setPriced({ key, quote: e.quote, roundTrip: current?.roundTrip })
+        setPriced({ key, quote: e.quote })
         setRequoted(e.message)
         setPhase("confirm")
         return
@@ -415,6 +414,10 @@ export function MoveFundsSheet({
               <span>L1 fee</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
+            <ProtocolFeeNote
+              fee={quoting ? undefined : quoted?.withdrawalFee}
+              beneficiary={quoted?.feeBeneficiary}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
@@ -476,6 +479,10 @@ export function MoveFundsSheet({
               <DepositFact label="L1 fee">
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.withdrawalFee}
+                beneficiary={quoted?.feeBeneficiary}
+              />
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={`${from} pays`}>

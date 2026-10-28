@@ -5,7 +5,7 @@
 name: Release Prod
 
 # The approver sees only this line before clicking, so it has to name the commit.
-run-name: Release v${{ inputs.version }} @ ${{ inputs.commit || github.sha }}
+run-name: Release v${{ inputs.version }}${{ inputs.bootstrap && '-bootstrap' || '' }} @ ${{ inputs.commit || github.sha }}
 
 on:
   workflow_dispatch:
@@ -14,6 +14,11 @@ on:
         description: "Version, no prefix (e.g. 1.2.0)"
         required: true
         type: string
+      bootstrap:
+        description: "First deploy of a profile generation, without the web wallet (-bootstrap tag)"
+        required: false
+        type: boolean
+        default: false
       commit:
         description: "Commit to release (blank = next's tip at dispatch)"
         required: false
@@ -56,6 +61,7 @@ jobs:
         env:
           VALIDATE_ONLY: "true"
           VERSION: ${{ inputs.version }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
           COMMIT: ${{ inputs.commit }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
@@ -85,6 +91,7 @@ jobs:
       - name: Run production release
         env:
           VERSION: ${{ inputs.version }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
           COMMIT: ${{ inputs.commit }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh

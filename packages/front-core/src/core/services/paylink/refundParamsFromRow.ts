@@ -1,5 +1,11 @@
-import { PaylinkService, type PaylinkParams, type PaylinkWindow } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "src/types"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import {
+  PaylinkService,
+  type CreatedPaylinkParams,
+  type PaylinkParams,
+  type PaylinkWindow,
+} from "@obsidion/sdk"
+import { isPaylinkTransaction, type PaylinkTransaction, type Transaction } from "src/types"
 import { isRefundInFlight } from "./refundInFlight"
 
 /**
@@ -18,6 +24,27 @@ export async function refundParamsFromRow(row: PaylinkTransaction): Promise<Payl
   } catch {
     return null
   }
+}
+
+/**
+ * The links the creator's `rows` record, with the fallback secret each escrow's refund signs with. A
+ * row without that material or with a malformed link is skipped.
+ */
+export async function creatorLinksFromRows(
+  rows: readonly Transaction[],
+): Promise<CreatedPaylinkParams[]> {
+  const links: CreatedPaylinkParams[] = []
+  for (const row of rows) {
+    if (!isPaylinkTransaction(row)) continue
+    const params = await refundParamsFromRow(row)
+    if (!params) continue
+    try {
+      links.push({ ...params, fallbackSecret: Fr.fromString(row.fallbackSecret!) })
+    } catch {
+      // A malformed fallback secret recovers nothing.
+    }
+  }
+  return links
 }
 
 /**

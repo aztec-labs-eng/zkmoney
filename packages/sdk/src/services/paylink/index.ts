@@ -21,12 +21,12 @@ export {
   decodePaylinkInline,
   MAX_ROSTER_FRAGMENT_BYTES,
   MAX_PAYLINK_NAME_BYTES,
+  LINK_CLASS_REFUSAL,
 } from "./paylinkInlineCodec.js"
 export {
   buildPotSignatures,
   computePotJoinMessage,
   computePotMemoHash,
-  computePotMetaHash,
   computePotProposalHash,
   computePotProposalHashFields,
   newPotProposal,
@@ -55,6 +55,7 @@ export {
   computePayoutTicketMessage,
   computePotOutFields,
   POT_SHARE_CAP,
+  POT_TX_AMOUNT_CAP,
   signPayoutTicket,
   verifyPayoutTicket,
   type PayoutTicketInput,
@@ -116,6 +117,7 @@ export {
   type PotArrival,
   type PotOutDestination,
 } from "./potArrivals.js"
+export { resolveShortPaylink } from "./shortPaylink.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { paylinkL1Caller } from "./paylinkL1Claim.js"
 export type { PaylinkL1Payout, PaylinkL1Proof } from "./paylinkL1Claim.js"
@@ -146,8 +148,14 @@ export {
   type PotBatchEstimate,
   type PotFrameEffects,
 } from "./potBatch.js"
+
+export { discoverFrozenEscrows, paylinkRefundOwner } from "./frozenEscrows.js"
 export {
+  assertPaylinkTerms,
   buildPaylinkNoteView,
+  packPaylinkData,
+  PAYLINK_TERMS_REFUSAL,
+  paylinkTerms,
   unpackPaylinkData,
   type PaylinkClaimWindowStatus,
   type PaylinkNoteData,

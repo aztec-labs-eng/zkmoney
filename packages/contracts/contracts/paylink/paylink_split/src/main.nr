@@ -44,8 +44,6 @@ pub contract PaylinkSplit {
     };
     use std::embedded_curve_ops::EmbeddedCurvePoint;
 
-    global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
-
     #[storage]
     struct Storage<Context> {
         /// One claim per roster slot, so members' contributions never contend for one note.
@@ -333,7 +331,6 @@ pub contract PaylinkSplit {
         l1_executor: EthAddress,
         user_payload_hash: Field,
         out_amount: u128,
-        meta: [Field; WITHDRAW_META_LEN],
         memo_hash: Field,
         supersedes: Field,
         salt: Field,
@@ -376,7 +373,7 @@ pub contract PaylinkSplit {
             leg_amounts,
             [0; MAX_MEMBERS],
             debits,
-            out_fields(l1_executor, user_payload_hash, out_amount, meta),
+            out_fields(l1_executor, user_payload_hash, out_amount),
             0,
         );
         authorize_proposal(
@@ -410,7 +407,7 @@ pub contract PaylinkSplit {
         }
         pay_legs(self.context, recipients, leg_amounts, token_address);
         if has_out {
-            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount, meta);
+            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount);
         }
     }
 
@@ -439,7 +436,6 @@ pub contract PaylinkSplit {
         l1_executor: EthAddress,
         user_payload_hash: Field,
         out_amount: u128,
-        meta: [Field; WITHDRAW_META_LEN],
         memo_hash: Field,
         supersedes: Field,
         salt: Field,
@@ -489,7 +485,7 @@ pub contract PaylinkSplit {
             leg_amounts,
             shares,
             [0; MAX_MEMBERS],
-            out_fields(l1_executor, user_payload_hash, out_amount, meta),
+            out_fields(l1_executor, user_payload_hash, out_amount),
             seen_state(slots_total, actions),
         );
         authorize_proposal(
@@ -518,7 +514,7 @@ pub contract PaylinkSplit {
         assert_slots_total(seen, slots_total);
         pay_legs(self.context, recipients, leg_amounts, token_address);
         if has_out {
-            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount, meta);
+            self.internal.burn(token_address, l1_executor, user_payload_hash, out_amount);
         }
         if inline {
             assert(!arrival_portal.is_zero(), "pot does not save");
@@ -532,7 +528,6 @@ pub contract PaylinkSplit {
                 user_payload_hash,
                 min_out,
                 ticket_valid_until,
-                meta,
                 ticket_sig,
                 false,
             );
@@ -765,7 +760,6 @@ pub contract PaylinkSplit {
         user_payload_hash: Field,
         min_out: u128,
         valid_until: u64,
-        meta: [Field; WITHDRAW_META_LEN],
         ticket_sig: [Field; 4],
         _nonce: Field,
     ) {
@@ -790,7 +784,6 @@ pub contract PaylinkSplit {
             user_payload_hash,
             min_out,
             valid_until,
-            meta,
             ticket_sig,
             refund_date_passed,
         );
@@ -907,7 +900,6 @@ pub contract PaylinkSplit {
         user_payload_hash: Field,
         min_out: u128,
         valid_until: u64,
-        meta: [Field; WITHDRAW_META_LEN],
         ticket_sig: [Field; 4],
         refund_date_passed: bool,
     ) {
@@ -944,7 +936,7 @@ pub contract PaylinkSplit {
             )
             .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         if paid != 0 {
-            self.internal.burn(token_address, l1_executor, user_payload_hash, paid, meta);
+            self.internal.burn(token_address, l1_executor, user_payload_hash, paid);
         }
     }
 
@@ -955,10 +947,9 @@ pub contract PaylinkSplit {
         l1_executor: EthAddress,
         user_payload_hash: Field,
         amount: u128,
-        meta: [Field; WITHDRAW_META_LEN],
     ) {
         OxideToken::at(token_address)
-            .withdraw(self.address, l1_executor, user_payload_hash, amount, 0, meta, 0)
+            .withdraw(self.address, l1_executor, user_payload_hash, amount, 0, 0)
             .call(self.context);
     }
 

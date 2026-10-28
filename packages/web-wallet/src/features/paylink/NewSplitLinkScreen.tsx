@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
@@ -9,7 +9,6 @@ import {
   POT_NAME_MAX_BYTES,
   resolveAssetConstants,
   sanitizePotName,
-  RequestStorage,
   ContactStorage,
   useContactsDirectory,
   type ContactRow,
@@ -63,6 +62,7 @@ import { StageProgress } from "../../ui/StageProgress"
 import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useCopy } from "../../ui/hooks"
+import { session } from "../../platform/session"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** Remember a member's pot-signing key on their contact row; never throws. */
@@ -191,8 +191,7 @@ export function NewSplitLinkScreen() {
   // joiners are accepted rows for this draft that no contact invite created.
   const refreshJoins = useCallback(async () => {
     if (!draft) return
-    const rows = await RequestStorage.get()
-      .list()
+    const rows = await session().requests.all().then((rows) => [...rows])
       .catch(() => [])
     const next: Record<string, JoinState> = {}
     for (const m of draft.members) {
@@ -211,7 +210,7 @@ export function NewSplitLinkScreen() {
 
   useEffect(() => {
     void refreshJoins()
-    return RequestStorage.get().subscribe(() => void refreshJoins())
+    return session().requests.view.subscribe(() => void refreshJoins())
   }, [refreshJoins])
 
   const memberCount = selected.length + 1
@@ -321,7 +320,7 @@ export function NewSplitLinkScreen() {
         next.draftId,
         toInvite,
         next.members.length + 1,
-        { ...xmtp, store: RequestStorage.get() },
+        { ...xmtp, store: session().requests },
         next.mode,
         next.name,
       )
@@ -338,7 +337,7 @@ export function NewSplitLinkScreen() {
       draftNow.draftId,
       [member],
       draftNow.members.length + linkJoiners.length + 1,
-      { ...xmtp, store: RequestStorage.get() },
+      { ...xmtp, store: session().requests },
       draftNow.mode,
       sanitizePotName(draftNow.name),
     )
@@ -369,14 +368,13 @@ export function NewSplitLinkScreen() {
     persistDraft(next)
     setSelected(next.members)
     // Their pending invite row is dead weight now; a late accept lands "no-matching-request".
-    await RequestStorage.get()
-      .applyStatus(potInviteRequestId(draft.draftId, member.tag), "cancelled")
+    await session()
+      .requests.cancel(potInviteRequestId(draft.draftId, member.tag))
       .catch(() => {})
   }
 
   const removeLinkJoiner = async (row: PaymentRequest) => {
-    await RequestStorage.get()
-      .remove(row.id)
+    await session().requests.remove(row.id)
       .catch(() => {})
     await refreshJoins()
   }
@@ -385,13 +383,12 @@ export function NewSplitLinkScreen() {
     if (draft) {
       await Promise.all([
         ...draft.members.map((m) =>
-          RequestStorage.get()
-            .applyStatus(potInviteRequestId(draft.draftId, m.tag), "cancelled")
+          session()
+            .requests.cancel(potInviteRequestId(draft.draftId, m.tag))
             .catch(() => {}),
         ),
         ...linkJoiners.map((r) =>
-          RequestStorage.get()
-            .remove(r.id)
+          session().requests.remove(r.id)
             .catch(() => {}),
         ),
       ])

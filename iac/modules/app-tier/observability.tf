@@ -24,7 +24,7 @@ locals {
       description         = "${key} has no running ECS task."
       namespace           = "ECS/ContainerInsights"
       metric_name         = "RunningTaskCount"
-      dimensions          = { ClusterName = module.core.ecs_cluster_name, ServiceName = service.service_name }
+      dimensions          = { ClusterName = local.core.ecs_cluster_name, ServiceName = service.service_name }
       statistic           = "Minimum"
       comparison_operator = "LessThanThreshold"
       threshold           = 1
@@ -39,7 +39,7 @@ locals {
       description         = "${key} has no healthy ALB target."
       namespace           = "AWS/ApplicationELB"
       metric_name         = "HealthyHostCount"
-      dimensions          = { LoadBalancer = module.core.alb_arn_suffix, TargetGroup = service.target_group_arn_suffix }
+      dimensions          = { LoadBalancer = local.core.alb_arn_suffix, TargetGroup = service.target_group_arn_suffix }
       statistic           = "Minimum"
       comparison_operator = "LessThanThreshold"
       threshold           = 1
@@ -54,7 +54,7 @@ locals {
       description         = "${key} returned at least five server errors within five minutes."
       namespace           = "AWS/ApplicationELB"
       metric_name         = "HTTPCode_Target_5XX_Count"
-      dimensions          = { LoadBalancer = module.core.alb_arn_suffix, TargetGroup = service.target_group_arn_suffix }
+      dimensions          = { LoadBalancer = local.core.alb_arn_suffix, TargetGroup = service.target_group_arn_suffix }
       statistic           = "Sum"
       comparison_operator = "GreaterThanOrEqualToThreshold"
       threshold           = 5
@@ -69,7 +69,7 @@ locals {
       description         = "${key} CPU exceeded 85 percent for fifteen minutes."
       namespace           = "AWS/ECS"
       metric_name         = "CPUUtilization"
-      dimensions          = { ClusterName = module.core.ecs_cluster_name, ServiceName = service.service_name }
+      dimensions          = { ClusterName = local.core.ecs_cluster_name, ServiceName = service.service_name }
       statistic           = "Average"
       comparison_operator = "GreaterThanThreshold"
       threshold           = 85
@@ -84,7 +84,7 @@ locals {
       description         = "${key} memory exceeded 85 percent for fifteen minutes."
       namespace           = "AWS/ECS"
       metric_name         = "MemoryUtilization"
-      dimensions          = { ClusterName = module.core.ecs_cluster_name, ServiceName = service.service_name }
+      dimensions          = { ClusterName = local.core.ecs_cluster_name, ServiceName = service.service_name }
       statistic           = "Average"
       comparison_operator = "GreaterThanThreshold"
       threshold           = 85
@@ -102,7 +102,7 @@ locals {
       description         = "The backend load balancer itself returned at least five 5xx responses within five minutes."
       namespace           = "AWS/ApplicationELB"
       metric_name         = "HTTPCode_ELB_5XX_Count"
-      dimensions          = { LoadBalancer = module.core.alb_arn_suffix }
+      dimensions          = { LoadBalancer = local.core.alb_arn_suffix }
       statistic           = "Sum"
       comparison_operator = "GreaterThanOrEqualToThreshold"
       threshold           = 5
@@ -123,7 +123,7 @@ locals {
       description         = "The backend database stayed under 1 GiB free storage for fifteen minutes; autoscaling did not recover it."
       namespace           = "AWS/RDS"
       metric_name         = "FreeStorageSpace"
-      dimensions          = { DBInstanceIdentifier = module.core.rds_identifier }
+      dimensions          = { DBInstanceIdentifier = local.core.rds_identifier }
       statistic           = "Minimum"
       comparison_operator = "LessThanThreshold"
       threshold           = 1073741824
@@ -138,7 +138,7 @@ locals {
       description         = "The backend database CPU exceeded 90 percent for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "CPUUtilization"
-      dimensions          = { DBInstanceIdentifier = module.core.rds_identifier }
+      dimensions          = { DBInstanceIdentifier = local.core.rds_identifier }
       statistic           = "Average"
       comparison_operator = "GreaterThanThreshold"
       threshold           = 90
@@ -153,7 +153,7 @@ locals {
       description         = "The backend database had less than 100 MiB freeable memory for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "FreeableMemory"
-      dimensions          = { DBInstanceIdentifier = module.core.rds_identifier }
+      dimensions          = { DBInstanceIdentifier = local.core.rds_identifier }
       statistic           = "Minimum"
       comparison_operator = "LessThanThreshold"
       threshold           = 104857600
@@ -168,7 +168,7 @@ locals {
       description         = "The backend database held over ${local.rds_connections_warning} connections for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "DatabaseConnections"
-      dimensions          = { DBInstanceIdentifier = module.core.rds_identifier }
+      dimensions          = { DBInstanceIdentifier = local.core.rds_identifier }
       statistic           = "Average"
       comparison_operator = "GreaterThanThreshold"
       threshold           = local.rds_connections_warning
@@ -269,7 +269,7 @@ locals {
   posthog_alarms = var.enable_zkmoney_api ? {
     posthog-forward-dropped = {
       description         = "The zkmoney-api PostHog forwarding queue dropped an event."
-      namespace           = "Obsidion/${var.env}"
+      namespace           = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
       metric_name         = "PosthogForwardDropped"
       dimensions          = {}
       statistic           = "Sum"
@@ -284,82 +284,12 @@ locals {
     }
   } : {}
 
-  scheduler_alarms = var.enable_oidc_jwk_cron ? {
-    oidc-jwk-invocation-dropped = {
-      description         = "EventBridge Scheduler abandoned an OIDC JWK cron invocation."
-      namespace           = "AWS/Scheduler"
-      metric_name         = "InvocationDroppedCount"
-      dimensions          = { ScheduleGroup = "default" }
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "critical"
-      service             = "oidc-jwk-cron"
-    }
-    oidc-jwk-target-errors = {
-      description         = "EventBridge Scheduler could not invoke the OIDC JWK cron target."
-      namespace           = "AWS/Scheduler"
-      metric_name         = "TargetErrorCount"
-      dimensions          = { ScheduleGroup = "default" }
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "warning"
-      service             = "oidc-jwk-cron"
-    }
-  } : {}
-
-  oidc_cron_alarms = var.enable_oidc_jwk_cron ? {
-    oidc-jwk-cron-errors = {
-      description         = "The OIDC JWK cron logged an error."
-      namespace           = "Obsidion/${var.env}"
-      metric_name         = "OidcJwkCronErrors"
-      dimensions          = {}
-      statistic           = "Sum"
-      comparison_operator = "GreaterThanThreshold"
-      threshold           = 0
-      period              = 300
-      evaluation_periods  = 1
-      datapoints_to_alarm = 1
-      treat_missing_data  = "notBreaching"
-      severity            = "warning"
-      service             = "oidc-jwk-cron"
-    }
-    # Hour-aligned buckets: three of them absorb the current partial hour and one failed run, so this
-    # pages on the second consecutive miss, whatever stopped the sync (not scheduled, crashed, or hung).
-    oidc-jwk-sync-stale = {
-      description         = "No OIDC JWK sync succeeded in the last two hours; the on-chain key set is going stale."
-      namespace           = "Obsidion/${var.env}"
-      metric_name         = "OidcJwkSyncSucceeded"
-      dimensions          = {}
-      statistic           = "Sum"
-      comparison_operator = "LessThanThreshold"
-      threshold           = 1
-      period              = 3600
-      evaluation_periods  = 3
-      datapoints_to_alarm = 3
-      treat_missing_data  = "breaching"
-      severity            = "critical"
-      service             = "oidc-jwk-cron"
-    }
-  } : {}
-
   backend_alarms = merge(
     local.ecs_service_alarms,
     local.alb_alarms,
     local.database_alarms,
     local.web_wallet_alarms,
     local.posthog_alarms,
-    local.scheduler_alarms,
-    local.oidc_cron_alarms,
   )
 
   backend_edge_metrics = concat([for key, distribution_id in local.api_edge_distributions : [
@@ -368,23 +298,23 @@ locals {
   ]]...)
 
   backend_request_metrics = concat([for key, service in local.observable_ecs_services : [
-    ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", module.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} requests", stat = "Sum" }],
-    ["AWS/ApplicationELB", "HTTPCode_Target_4XX_Count", "LoadBalancer", module.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} 4xx", stat = "Sum" }],
-    ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", module.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} 5xx", stat = "Sum" }],
+    ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", local.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} requests", stat = "Sum" }],
+    ["AWS/ApplicationELB", "HTTPCode_Target_4XX_Count", "LoadBalancer", local.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} 4xx", stat = "Sum" }],
+    ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", local.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} 5xx", stat = "Sum" }],
   ]]...)
 
   backend_latency_metrics = concat([for key, service in local.observable_ecs_services : [
-    ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", module.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} p95", stat = "p95" }],
+    ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", local.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} p95", stat = "p95" }],
   ]]...)
 
   backend_availability_metrics = concat([for key, service in local.observable_ecs_services : [
-    ["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", module.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} healthy targets", stat = "Minimum" }],
-    ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", module.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} running tasks", stat = "Minimum" }],
+    ["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", local.core.alb_arn_suffix, "TargetGroup", service.target_group_arn_suffix, { label = "${key} healthy targets", stat = "Minimum" }],
+    ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", local.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} running tasks", stat = "Minimum" }],
   ]]...)
 
   backend_compute_metrics = concat([for key, service in local.observable_ecs_services : [
-    ["AWS/ECS", "CPUUtilization", "ClusterName", module.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} CPU", stat = "Average" }],
-    ["AWS/ECS", "MemoryUtilization", "ClusterName", module.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} memory", stat = "Average" }],
+    ["AWS/ECS", "CPUUtilization", "ClusterName", local.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} CPU", stat = "Average" }],
+    ["AWS/ECS", "MemoryUtilization", "ClusterName", local.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} memory", stat = "Average" }],
   ]]...)
 
   backend_dashboard_widgets = concat([
@@ -422,8 +352,8 @@ locals {
       properties = {
         title = "Database capacity", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
         metrics = [
-          ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", module.core.rds_identifier, { label = "Free storage", stat = "Minimum" }],
-          ["AWS/RDS", "FreeableMemory", "DBInstanceIdentifier", module.core.rds_identifier, { label = "Freeable memory", stat = "Minimum" }],
+          ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", local.core.rds_identifier, { label = "Free storage", stat = "Minimum" }],
+          ["AWS/RDS", "FreeableMemory", "DBInstanceIdentifier", local.core.rds_identifier, { label = "Freeable memory", stat = "Minimum" }],
         ]
       }
     },
@@ -432,22 +362,24 @@ locals {
       properties = {
         title = "Database load", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
         metrics = [
-          ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", module.core.rds_identifier, { label = "CPU", stat = "Average" }],
-          ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", module.core.rds_identifier, { label = "Connections", stat = "Average", yAxis = "right" }],
+          ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", local.core.rds_identifier, { label = "CPU", stat = "Average" }],
+          ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", local.core.rds_identifier, { label = "Connections", stat = "Average", yAxis = "right" }],
         ]
       }
     },
-    {
-      type = "metric", width = 24, height = 7,
-      properties = {
-        title = "Backend WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
-        metrics = [
-          ["AWS/WAFV2", "AllowedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-          ["AWS/WAFV2", "BlockedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-          ["AWS/WAFV2", "CountedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
-        ]
-      }
-    },
+    ], [for widget in [
+      {
+        type = "metric", width = 24, height = 7,
+        properties = {
+          title = "Backend WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
+          metrics = [
+            ["AWS/WAFV2", "AllowedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+            ["AWS/WAFV2", "BlockedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+            ["AWS/WAFV2", "CountedRequests", "WebACL", one(module.waf_cloudfront[*].web_acl_name), "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+          ]
+        }
+      },
+    ] : widget if var.waf_enabled], [
     {
       type = "metric", width = 24, height = 7,
       properties = {
@@ -461,7 +393,7 @@ locals {
         properties = {
           title = "Analytics delivery", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
           metrics = [
-            ["Obsidion/${var.env}", "PosthogForwardDropped", { label = "PostHog drops", stat = "Sum" }],
+            ["Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}", "PosthogForwardDropped", { label = "PostHog drops", stat = "Sum" }],
           ]
         }
       },
@@ -489,6 +421,7 @@ locals {
           ]
         }
       },
+      ] : widget if var.enable_web_wallet], [for widget in [
       {
         type = "metric", width = 24, height = 7,
         properties = {
@@ -500,21 +433,7 @@ locals {
           ]
         }
       },
-      ] : widget if var.enable_web_wallet], [for widget in [
-      {
-        type = "metric", width = 24, height = 7,
-        properties = {
-          title = "OIDC JWK schedule", region = var.aws_region, period = 300, view = "timeSeries", stacked = false,
-          metrics = [
-            ["AWS/Scheduler", "InvocationAttemptCount", "ScheduleGroup", "default", { label = "Attempts", stat = "Sum" }],
-            ["AWS/Scheduler", "TargetErrorCount", "ScheduleGroup", "default", { label = "Target errors", stat = "Sum" }],
-            ["AWS/Scheduler", "InvocationDroppedCount", "ScheduleGroup", "default", { label = "Dropped", stat = "Sum" }],
-            ["Obsidion/${var.env}", "OidcJwkSyncSucceeded", { label = "Syncs succeeded", stat = "Sum" }],
-            ["Obsidion/${var.env}", "OidcJwkCronErrors", { label = "Cron errors", stat = "Sum" }],
-          ]
-        }
-      },
-  ] : widget if var.enable_oidc_jwk_cron])
+  ] : widget if var.enable_web_wallet && var.waf_enabled])
 }
 
 module "observability" {
@@ -533,31 +452,17 @@ module "observability" {
       posthog-forward-dropped = {
         log_group_name = module.zkmoney_api[0].log_group_name
         pattern        = "{ $.event = \"posthog.forward.dropped\" }"
-        namespace      = "Obsidion/${var.env}"
+        namespace      = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}"
         metric_name    = "PosthogForwardDropped"
         value          = "$.count"
         unit           = "Count"
-      }
-    } : {},
-    var.enable_oidc_jwk_cron ? {
-      oidc-jwk-cron-errors = {
-        log_group_name = module.oidc_jwk_cron[0].log_group_name
-        pattern        = "{ $.level = \"error\" }"
-        namespace      = "Obsidion/${var.env}"
-        metric_name    = "OidcJwkCronErrors"
-      }
-      oidc-jwk-sync-succeeded = {
-        log_group_name = module.oidc_jwk_cron[0].log_group_name
-        pattern        = "{ $.event = \"scheduled_job.completed\" && $.outcome = \"succeeded\" }"
-        namespace      = "Obsidion/${var.env}"
-        metric_name    = "OidcJwkSyncSucceeded"
       }
     } : {},
   )
   # FreeStorageSpace cannot see the autoscaling cap approaching; RDS low-storage events can.
   rds_event_subscriptions = {
     database-low-storage = {
-      source_ids       = [module.core.rds_identifier]
+      source_ids       = [local.core.rds_identifier]
       event_categories = ["low storage"]
     }
   }

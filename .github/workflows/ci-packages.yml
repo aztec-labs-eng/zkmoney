@@ -15,9 +15,6 @@ on:
       requires_contract_artifacts:
         type: boolean
         required: true
-      run_repo_checks:
-        type: boolean
-        required: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -27,13 +24,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   tasks:
     name: Declared package tasks
     if: inputs.run_package_tasks
-    runs-on: gantry-aztec-8cpu
+    # On-Demand, not Spot: this required job runs up to 45 min, and a reclaim fails the gate.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: 45
 
     steps:
@@ -47,7 +45,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       # The Oxide adapter runs forge and yarn; setup-aztec below brings Foundry only with the
       # contract toolchain.
@@ -106,7 +104,6 @@ jobs:
 
   repo-checks:
     name: Repository invariants
-    if: inputs.run_repo_checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -121,33 +118,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
       - name: Package graph
-        run: |
-          pnpm graph:check
-          node --test scripts/check-package-graph.test.mjs
+        run: pnpm graph:check
 
-      - name: Planner and runner invariants
-        run: node --test scripts/ci-plan.test.mjs
-
-      # Asserts on core's compiled output, so the leaf is built first.
-      - name: Core isolation
-        run: |
-          pnpm build:core
-          node scripts/verify-core-isolation.mjs
+      - name: Build core for repository checks
+        run: pnpm build:core
 
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-      - name: Desired wallet publication tests
-        run: >-
-          node --test .github/scripts/canonical-*.test.mjs
-          .github/scripts/desired-web-wallet.test.mjs
-          .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs

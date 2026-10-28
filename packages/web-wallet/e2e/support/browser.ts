@@ -264,8 +264,10 @@ export async function assertionCount({
  * long as the app is mounted. Clearing `localStorage` out from under a LIVE PXE leaves a torn
  * pair — records gone, database still open and half-written — and the next boot fails with
  * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
- * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
- * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ * every attempt reopens the same corrupt file. So navigate away first, wait on a same-origin page
+ * that runs no wallet code until the old page's Web Locks are gone (each open store holds one, and
+ * they drop only once its handles do), then clear the origin over CDP, which reaches OPFS and
+ * IndexedDB as well.
  *
  * The analytics question stays answered: the shell asks it on any signed-in screen, and its dialog
  * would block every click of the recovery the wipe sets up.
@@ -273,6 +275,12 @@ export async function assertionCount({
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
   const origin = new URL(page.url()).origin
   await page.goto("about:blank")
+  await page.goto(`${origin}/favicon.png`)
+  await page.waitForFunction(
+    async () => (await navigator.locks.query()).held?.length === 0,
+    undefined,
+    { timeout: 30_000, polling: 250 },
+  )
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
   await page.addInitScript(() => {
@@ -307,8 +315,8 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
  */
 type WalletStorageHook = {
   ready: Promise<void>
-  keys(): string[]
-  read(key: string): string | null
+  keys(): Promise<string[]>
+  read(key: string): Promise<string | null>
   write(key: string, value: string): Promise<void>
   remove(key: string): Promise<void>
   flush(): Promise<void>
@@ -347,14 +355,21 @@ export async function walletEntries(page: Page, prefix = ""): Promise<Record<str
       if (!store) throw new Error(noHook)
       await store.ready
       const entries: Record<string, string> = {}
-      for (const key of store.keys()) {
-        const value = key.startsWith(prefix) ? store.read(key) : null
+      for (const key of await store.keys()) {
+        const value = key.startsWith(prefix) ? await store.read(key) : null
         if (value !== null) entries[key] = value
       }
       return entries
     },
     { prefix, noHook: NO_HOOK },
   )
+}
+
+/** The records of the persistent store `name` among `entries`, in whichever namespace holds them. */
+export function storedRecords<T>(entries: Record<string, string>, name: string): T[] {
+  return Object.entries(entries)
+    .filter(([key]) => key.includes(`acct/${name}/`))
+    .map(([, value]) => JSON.parse(value) as T)
 }
 
 /** The rollup the e2e build's config profile names, whose wallet database a page opens. */
@@ -375,7 +390,7 @@ export async function readWalletKey(page: Page, key: string): Promise<string | n
       const store = window.__zkmWalletStorage
       if (!store) throw new Error(noHook)
       await store.ready
-      return store.read(key)
+      return await store.read(key)
     },
     { key, noHook: NO_HOOK },
   )
@@ -408,8 +423,8 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
         const store = window.__zkmWalletStorage
         if (!store) throw new Error(noHook)
         await store.ready
-        const id = store.read("webwallet.storageId")
-        const raw = id && store.read(`obsidion.${id}.${key}`)
+        const id = await store.read("webwallet.storageId")
+        const raw = id && (await store.read(`obsidion.${id}.${key}`))
         return raw ? (JSON.parse(raw) as unknown) : null
       },
       { key, noHook: NO_HOOK },
@@ -418,4 +433,56 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
       if (String(e).includes(NO_HOOK)) throw e
       return null // a navigation mid-read is not a failure
     }) as Promise<T | null>
+}
+
+/**
+ * The bell's listed entries, as rendered: open the panel, read each row, close it again. The
+ * analytics prompt is modal and opens once the name is confirmed, whenever that lands; it is
+ * declined, as onboarding declines it, so it never covers the bell.
+ */
+export async function bellEntries(page: Page): Promise<{ title: string; description: string }[]> {
+  const consent = page.locator("dialog.ww-consent-dialog")
+  await page.addLocatorHandler(consent, () =>
+    consent.getByRole("button", { name: "No thanks" }).click(),
+  )
+  try {
+    const bell = page.getByRole("button", { name: "Notifications" })
+    const opened = (await bell.getAttribute("aria-expanded")) !== "true"
+    if (opened) await bell.click()
+    const panel = page.getByRole("dialog", { name: "Notifications" })
+    await panel.waitFor()
+    const entries = await panel.locator(".ww-notifications__row").evaluateAll((rows) =>
+      rows.map((row) => ({
+        title: row.querySelector(".ww-notifications__title")?.textContent ?? "",
+        description: row.querySelector(".ww-notifications__desc")?.textContent ?? "",
+      })),
+    )
+    if (opened) await bell.click()
+    return entries
+  } finally {
+    await page.removeLocatorHandler(consent)
+  }
+}
+
+/** The account's records of the persistent store `name`: one per key under `acct/<name>/`. */
+export async function readAccountRecords<T>(page: Page, name: string): Promise<T[]> {
+  await waitForWalletHook(page)
+  return page
+    .evaluate(
+      async ({ name, noHook }) => {
+        const store = window.__zkmWalletStorage
+        if (!store) throw new Error(noHook)
+        await store.ready
+        const id = await store.read("webwallet.storageId")
+        if (!id) return []
+        const prefix = `obsidion.${id}.acct/${name}/`
+        const keys = (await store.keys()).filter((key) => key.startsWith(prefix))
+        return Promise.all(keys.map(async (key) => JSON.parse((await store.read(key)) ?? "null")))
+      },
+      { name, noHook: NO_HOOK },
+    )
+    .catch((e: unknown) => {
+      if (String(e).includes(NO_HOOK)) throw e
+      return [] // a navigation mid-read is not a failure
+    }) as Promise<T[]>
 }

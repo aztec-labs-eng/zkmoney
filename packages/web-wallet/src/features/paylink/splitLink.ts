@@ -4,9 +4,9 @@
  * and gossip the signature over XMTP; whichever wallet sees enough signatures runs it. Payouts are
  * pushed to each member's own address, never claimed.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Point } from "@aztec-labs/foundation/curves/grumpkin"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   PaylinkService,
   buildPotJoin,
@@ -14,7 +14,6 @@ import {
   derivePotSigningPubkey,
   encodePaylinkInline,
   newPotProposal,
-  decodePaylinkInline,
   encodePotPubkey,
   nextOperationId,
   PaylinkActionEnum,
@@ -84,18 +83,9 @@ function decimals(): number {
   return tokenDecimalsForNetwork(getConfig().network)
 }
 
-/** Decode a split fragment, failing loudly on any other flavor. */
-export function decodeSplitFragment(fragment: string): PaylinkParams {
-  const params = decodePaylinkInline(fragment)
-  if (
-    params.paylinkType !== "paylinkSplit" ||
-    !params.members?.length ||
-    params.signerPubkeys?.length !== params.members.length
-  ) {
-    throw new Error("not a pot link")
-  }
-  return params
-}
+import { decodeSplitFragment } from "./splitFragment"
+
+export { decodeSplitFragment }
 
 /** The connected account's roster index, or -1 when the viewer is not a member. */
 export function splitMemberIndex(params: PaylinkParams, account: { toString(): string }): number {
@@ -206,12 +196,11 @@ export async function fundSplitLinkWeb(
   // Parked L1 funding deposits are claimed lazily by the first spend.
   await redeemPendingDeposits(deps)
 
-  const { queueId, operationId } = await startPaylinkRow(
+  const { operationId } = await startPaylinkRow(
     deps,
-    svc,
     "paylink-create",
     PaylinkActionEnum.PAY,
-    human,
+    { atomic, human },
     { flavor: "split" },
   )
   try {
@@ -219,10 +208,10 @@ export async function fundSplitLinkWeb(
     const txHash = await svc.fundSponsoredSplitLink(params, atomic, sponsor, { operationId })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc(deps)
-    await finishPaylinkRow(queueId, txHash, { payToEmailSecret: params.secret.toString() })
+    await finishPaylinkRow(operationId, txHash, { payToEmailSecret: params.secret.toString() })
     return { txHash, human }
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    failPaylinkRow(operationId, e)
     throw e
   }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { money, RequestStorage, type PaymentRequest } from "@obsidion/front-core"
+import { money, type PaymentRequest } from "@obsidion/front-core"
 import { Card, GlassCircleButton, Icon, IconCircle, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { GroupAvatar, GroupListRows, GroupPage } from "../../features/group/GroupListRows"
@@ -40,6 +40,7 @@ import {
 } from "../../platform/storage/accountLocalStorage"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { useBack } from "../hooks"
+import { session } from "../../platform/session"
 
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
   direct: "Payment link",
@@ -126,15 +127,14 @@ export function PotsScreen() {
   // roster arrives the same way, so the same read keeps the group index current.
   useEffect(() => {
     const read = () =>
-      void RequestStorage.get()
-        .list()
+      void session().requests.all().then((rows) => [...rows])
         .then((rows) => {
           setRequests(rows)
           setGroups(syncGroupsFromRequests(accountLocalStorage, rows))
         })
         .catch(() => setRequests([]))
     read()
-    return RequestStorage.get().subscribe(read)
+    return session().requests.view.subscribe(read)
   }, [])
 
   // A pot or roster this wallet's other device sent lands in these indexes with no request row.

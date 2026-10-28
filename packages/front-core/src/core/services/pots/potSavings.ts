@@ -5,8 +5,8 @@
  * credits and pushes go out only inside a tapped run. Fronts compose these with the sdk's
  * `PaylinkService` calls.
  */
-import { AztecAddress, type EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress, type EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   POT_ESCROW_TIP_LADDER,
   payoutTicketToWire,

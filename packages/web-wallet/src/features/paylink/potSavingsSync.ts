@@ -6,10 +6,9 @@
  * here signs a pot tx: credits and payouts go out only inside a member's tapped run.
  */
 import { useSyncExternalStore } from "react"
-import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ContractService,
@@ -35,10 +34,10 @@ import {
   type PotOutLeg,
   type PotTicketSource,
   type SkyEscrowArgsWire,
-  type TeeSigner,
+  type RegisteredTeeSigner,
 } from "@obsidion/sdk"
 import {
-  AppNotificationStore,
+  bestEffort,
   POT_OTHER_VERSION,
   POT_ESCROW_SCAN_GAP,
   PotRunDriver,
@@ -60,7 +59,6 @@ import {
   potDepositAddressReusable,
   potDepositNeedsRebroadcast,
   potEthAddId,
-  money,
   potPayoutId,
   potPayoutKeys,
   potPaidClaim,
@@ -68,8 +66,6 @@ import {
   quoteSavingsMove,
   readSavingsPrice,
   readSavingsVault,
-  resolveSkyFactory,
-  potTitle,
   sanitizePotName,
   savingsValue,
   scanPotArrivals,
@@ -85,11 +81,12 @@ import {
   type SavingsPrice,
   type SavingsQuote,
   type ScannedPotArrival,
+  type SavingsDeployments,
   type SkyFactory,
 } from "@obsidion/front-core"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -99,14 +96,13 @@ import { trackBackgroundProve } from "../provingGate"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
   activeSavingsSource,
   connectSavingsSigner,
-  getSavingsTuple,
+  getSkySavings,
 } from "../savings/savingsGateway"
-import { ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
+import { ownSwapRecoverer } from "../withdraw/withdrawGateway"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import {
   WRONG_POT_KEY,
@@ -157,6 +153,7 @@ function cached<T>(make: () => Promise<T>, ttlMs = Infinity): () => Promise<T> {
 export interface PotSky {
   main: OxideEnvTuple
   savings: OxideEnvTuple
+  deployments: SavingsDeployments
   factory: SkyFactory
   /** The Sky deployment's withdrawal executor: every burn from a pot that saves goes through it. */
   l1Executor: EthAddress
@@ -165,16 +162,15 @@ export interface PotSky {
 
 /** The profile's Sky pieces; undefined where it lists no sUSDS deployment. */
 export const potSky = cached(async (): Promise<PotSky | undefined> => {
-  const config = getConfig()
-  const savings = await getSavingsTuple(config)
-  if (!savings?.plainWithdrawalExecutor) return undefined
-  const main = await getOxideTuple(config)
-  const factory = await resolveSkyFactory(l1PublicClient(config), { main, savings })
+  const sky = await getSkySavings(getConfig())
+  if (!sky) return undefined
+  const { deployments, factory } = sky
   return {
-    main,
-    savings,
+    main: deployments.main,
+    savings: deployments.savings,
+    deployments,
     factory,
-    l1Executor: EthAddress.fromString(savings.plainWithdrawalExecutor),
+    l1Executor: EthAddress.fromString(deployments.skyExecutor),
     dai: EthAddress.fromString(factory.dai),
   }
 })
@@ -261,9 +257,8 @@ async function quote(direction: SavingsDirection, amount: bigint): Promise<Savin
   return quoteSavingsMove(
     {
       client,
-      deployments: { main: sky.main, savings: sky.savings },
+      deployments: sky.deployments,
       factory: sky.factory,
-      cutOf: (portal: Address) => fpcFundingCut(client, portal),
     },
     direction,
     amount,
@@ -277,6 +272,8 @@ export function potAddQuote(amount: bigint): Promise<SavingsQuote> {
 
 const REFERENCE_DAI = 100n * 10n ** 18n
 
+const max0 = (n: bigint) => (n > 0n ? n : 0n)
+
 /** One push's fees at a fresh price, read at most every five minutes. */
 export const potOutQuote = cached(async (): Promise<PotOutQuote> => {
   const { sharePrice } = await potSharePrice()
@@ -284,8 +281,9 @@ export const potOutQuote = cached(async (): Promise<PotOutQuote> => {
   return {
     escrowTip: q.escrowTip,
     releaseTip: q.releaseTip,
-    withdrawalCutShares: q.sourceCut,
-    depositCut: q.arrivalCut,
+    // The Sky withdrawal executor takes no fee; what else comes off lands on the deposit side.
+    withdrawalCutShares: 0n,
+    depositCut: max0(q.fee - q.escrowTip - q.releaseTip - q.withdrawalFee),
     sharePrice,
   }
 }, 5 * 60_000)
@@ -322,12 +320,15 @@ export const potShares = (dai: bigint, sharePrice: bigint | undefined): bigint =
 
 // ── Burns ────────────────────────────────────────────────────────────────────
 
-const signers = new WeakMap<ObsidionWallet, Promise<TeeSigner>>()
+const signers = new WeakMap<ObsidionWallet, Promise<RegisteredTeeSigner>>()
 
-function savingsSigner(wallet: ObsidionWallet, savings: OxideEnvTuple): Promise<TeeSigner> {
+function savingsSigner(
+  wallet: ObsidionWallet,
+  savings: OxideEnvTuple,
+): Promise<RegisteredTeeSigner> {
   let signer = signers.get(wallet)
   if (!signer) {
-    const made = connectSavingsSigner(wallet, savings)
+    const made = connectSavingsSigner(savings)
     signers.set(wallet, made)
     made.catch(() => signers.get(wallet) === made && signers.delete(wallet))
     signer = made
@@ -338,13 +339,11 @@ function savingsSigner(wallet: ObsidionWallet, savings: OxideEnvTuple): Promise<
 /** Where a pot that saves burns, and the enclave that attests its spends. */
 export async function potOutflow(wallet: ObsidionWallet): Promise<PotOutflow> {
   const sky = await requireSky()
-  const [{ portal }, teeSigner] = await Promise.all([
-    withdrawalOptions(sky.savings),
-    savingsSigner(wallet, sky.savings),
-  ])
+  const teeSigner = await savingsSigner(wallet, sky.savings)
   return {
     sky: sky.savings,
-    portal,
+    executor: sky.l1Executor,
+    l1: l1PublicClient(getConfig()),
     mainBroadcaster: tupleField(sky.main, "l2Broadcaster"),
     dai: sky.dai,
     teeSigner,
@@ -729,8 +728,6 @@ export async function notePotPayouts(
   portal: string,
   pot: { potAddress?: string; fragment?: string; potName?: string; reason?: PotPayoutReason },
 ): Promise<void> {
-  const notifications = AppNotificationStore.get(webStorage)
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
   for (const deposit of landed) {
     const id = potPayoutId(portal, deposit.inboxIndex)
     const at = await blockTimeMs(deposit.blockNumber)
@@ -742,20 +739,20 @@ export async function notePotPayouts(
       ...(deposit.txHash && { txHash: deposit.txHash }),
       ...pot,
     })
-    await notifications.createIfAbsent({
-      id: `pot:paid-you:${id}`,
-      producer: "potActivity",
-      domain: "pot",
-      sourceId: id,
-      title: "Payment received",
-      description: `${potTitle(pot.potName)} ${
-        pot.reason === "refund" ? "refunded" : "paid"
-      } you ${money(deposit.amount, decimals)}`,
-      timestampMs: at,
-      systemIcon: "arrow.down.left",
-      severity: "success",
-      target: { type: "pot.activity", ...(pot.fragment && { fragment: pot.fragment }) },
-    })
+    await bestEffort(
+      "unknown",
+      (await import("../../platform/session")).session().notifications.record({
+        id: `pot:paid-you:${id}`,
+        at,
+        kind: "potActivity",
+        data: {
+          pot: pot.potAddress?.toLowerCase() ?? id,
+          ...(pot.fragment && { fragment: pot.fragment }),
+          ...(pot.potName && { name: pot.potName }),
+          activity: { kind: "paidYou", refunded: pot.reason === "refund", amount: deposit.amount },
+        },
+      }),
+    )
   }
 }
 

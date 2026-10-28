@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom"
 import {
   getActiveNetworkId,
   POT_NAME_MAX_BYTES,
-  RequestStorage,
   resolveAssetConstants,
   sanitizePotName,
   useContactsDirectory,
@@ -24,6 +23,7 @@ import { sendGroupInvites, type GroupXmtpDeps } from "./groupInvites"
 import { MAX_GROUP_MEMBERS, rememberGroup, type GroupMember } from "./groupStore"
 import { sendOrQueue } from "./messageOutbox"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
+import { session } from "../../platform/session"
 
 type Phase = "details" | "sending"
 
@@ -82,7 +82,7 @@ export function NewGroupScreen() {
       requesterTag: myTag,
       networkId,
       token: { address: tokenAddress, symbol: asset.symbol, decimals: asset.decimals },
-      store: RequestStorage.get(),
+      store: session().requests,
       origin: location.origin,
     }
   }

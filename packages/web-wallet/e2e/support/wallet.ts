@@ -191,5 +191,10 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   // on a shorter cycle than that poll, so the balance, not the sheet, is the signal to wait on.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
+  // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
+  await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
+    0,
+    { timeout: 300_000 },
+  )
   return sipa
 }

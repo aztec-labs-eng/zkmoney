@@ -30,7 +30,7 @@ test("every browser spec and SDK relayer suite is scheduled exactly once", () =>
   assert.throws(
     () =>
       validateSuites(
-        suites.map((s) => (s.id === "sdk-email-relayer" ? { ...s, path: "missing.test.ts" } : s)),
+        suites.map((s) => (s.id === "sdk-direct-relayer" ? { ...s, path: "missing.test.ts" } : s)),
       ),
     /Unknown/,
   )

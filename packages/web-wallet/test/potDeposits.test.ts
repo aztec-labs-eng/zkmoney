@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { deriveSelfSipaKey, type SIPADepositRecord } from "@obsidion/front-core"
 import { deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 import {

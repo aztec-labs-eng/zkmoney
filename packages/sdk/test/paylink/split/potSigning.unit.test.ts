@@ -4,8 +4,8 @@
  * account call. Everything below the dispatch is stubbed.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 
 const POT = AztecAddress.fromBigIntUnsafe(33n)
 const USER = AztecAddress.fromBigIntUnsafe(11n)
@@ -62,7 +62,7 @@ vi.mock("../../../src/services/sponsoredTeeOperation.js", () => ({
   }),
 }))
 
-vi.mock("@aztec/aztec.js/authorization", () => ({
+vi.mock("@aztec-labs/aztec.js/authorization", () => ({
   computeAuthWitMessageHash: vi.fn(async () => Fr.fromString("0xa11ce")),
 }))
 

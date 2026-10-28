@@ -86,14 +86,16 @@ vi.mock("@obsidion/front-core", async () => {
   )
   return {
     ...actual,
-    RequestStorage: {
-      get: () => ({ list: async () => requests.rows, subscribe: () => () => {}, addIfAbsent }),
-    },
     useContactsDirectory: () => ({ contacts: [] }),
     getActiveNetworkId: () => "net",
     resolveAssetConstants: () => ({ DAI: { symbol: "zkUSD", decimals: 6 } }),
   }
 })
+vi.mock("../src/platform/session", () => ({
+  session: () => ({
+    requests: { all: async () => requests.rows, view: { subscribe: () => () => {} }, addIfAbsent },
+  }),
+}))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
   getRequestBroadcaster: () => ({ announce }),
   getXmtpSender: () => null,

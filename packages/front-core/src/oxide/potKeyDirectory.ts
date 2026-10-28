@@ -5,7 +5,7 @@
  * is the bootstrap owner the Registry names for the tag, the same anchor every messaging gate uses.
  */
 import { recoverMessageAddress, type Hex } from "viem"
-import type { Fr } from "@aztec/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { potKeyPreimage } from "@obsidion/core/constants"
 import {
   derivePotSigningPubkey,

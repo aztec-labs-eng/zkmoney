@@ -91,9 +91,7 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  # The cron boots from the tier's config profile.
-  enable_oidc_jwk_cron = true
-  enable_zkmoney_api   = true
+  enable_zkmoney_api = true
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
@@ -116,6 +114,8 @@ module "app_tier" {
   web_wallet_geo_enforce             = var.environment == "prod"
   # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
   # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
+  # Staging's apex already sits on the wallet distribution, so it serves short links too.
+  web_wallet_apex_links = var.environment == "staging"
   web_wallet_android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"
@@ -126,9 +126,6 @@ module "app_tier" {
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
   enable_account_service_profile = true
-
-  oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
-  oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
@@ -170,14 +167,10 @@ module "app_tier" {
   edge_observability_notification_topic_arn = one(data.aws_sns_topic.prod_us_east_1_alerts[*].arn)
 
   config_service_bucket_name = var.config_service_bucket_name
-  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
-  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
-  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
-  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
-  # here — which is the deliberate redeploy.
-  config_profile_generation  = "v5"
-  config_expected_profile_id = "${var.environment}-v5"
+  # The generation selects profiles/<generation>/current.json and matches the tier's
+  # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
+  config_profile_generation  = "v6"
+  config_expected_profile_id = "${var.environment}-v6"
 
   # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
   # deployed reader. A tier set to null gets no reader from them.

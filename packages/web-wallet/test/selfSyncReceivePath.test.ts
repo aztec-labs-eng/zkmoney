@@ -3,7 +3,7 @@
  * the real receive adapters: her group, its ledger and her pot signatures land there too, and a
  * copy bob forwards under her name does not.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   buildGroupExpense,
   buildPaymentRequestAccepted,
@@ -14,6 +14,10 @@ import {
   type PotProposalWire,
 } from "@obsidion/sdk"
 import {
+  createRequests,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
   GroupLedgerIngest,
   GroupLedgerStore,
   ParkingRequestReceiver,
@@ -21,7 +25,6 @@ import {
   PotSignatureStore,
   RequestBroadcaster,
   RequestReceiver,
-  RequestStorage,
   potInviteRequestId,
   type GroupEntryVerifier,
   type IStorageAdapter,
@@ -118,7 +121,10 @@ function wire() {
 function secondDevice() {
   const storage = memStorage()
   const groupIndex = local()
-  const requests = RequestStorage.get(storage)
+  const requests = createRequests({
+    db: openDatabase(memoryBackend()),
+    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+  })
   const ledger = new GroupLedgerStore(storage)
   const signatures = new PotSignatureStore(storage)
   let parking: ParkingRequestReceiver | null = null
@@ -195,10 +201,6 @@ const proposal: PotProposalWire = {
 }
 
 describe("a wallet's own messages on its second device", () => {
-  beforeEach(() => {
-    RequestStorage.resetForTests()
-  })
-
   it("rebuilds the group, lands its parked ledger, seats a joiner and refuses a forwarded copy", async () => {
     const device = secondDevice()
     const { sent, broadcaster } = wire()
@@ -226,7 +228,7 @@ describe("a wallet's own messages on its second device", () => {
       members: [{ tag: "alice", signerPubkey: ALICE_PK }, { tag: "bob" }],
     })
     const inviteId = potInviteRequestId(GROUP_ID, "bob")
-    expect(await device.requests.findById(inviteId)).toMatchObject({
+    expect(await device.requests.get(inviteId)).toMatchObject({
       direction: "outgoing",
       status: "pending",
       contactTag: "bob",
@@ -242,7 +244,7 @@ describe("a wallet's own messages on its second device", () => {
       potKind: "group",
     })
     expect(await device.fromBob(accept)).toEqual({ status: "accepted", kind: "request-accepted" })
-    applyGroupJoins(device.groupIndex, await device.requests.list())
+    applyGroupJoins(device.groupIndex, [...(await device.requests.all())])
     expect(loadGroup(device.groupIndex, GROUP_ID)?.members[1]).toMatchObject({
       tag: "bob",
       signerPubkey: BOB_PK,

@@ -4,12 +4,13 @@ import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
+  exceedsBalance,
   upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  useBalance,
   useContractServiceContext,
+  useStore,
   withdrawalMaxNet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -17,7 +18,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, fixedCents, parseAmount, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
@@ -25,13 +26,13 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { Warning } from "../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
+  ExecutorFeeNote,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
@@ -56,6 +57,7 @@ import {
 } from "../limits/publicLimit"
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
+import { useTxAmountCap } from "../token/useTxAmountCap"
 
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. The typed amount is
@@ -92,11 +94,12 @@ export function WithdrawToWalletModal({
   onClose: () => void
   onDone: () => void
 }) {
+  const txAmountCap = useTxAmountCap()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService } = useAssetContext()
+  const { tokenService, balances } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
+  const wallet = useStore(balances.view)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -130,7 +133,11 @@ export function WithdrawToWalletModal({
   const [floor, setFloor] = useState(0n)
   const burnAtomic = sendAtomic !== undefined ? sendAtomic + floor : undefined
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
-  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
+  const speed = useSpeedChoice({
+    active: phase !== "amount",
+    node: obsidionWallet?.node,
+    amount: sendAtomic,
+  })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
   const quote = useSwapSimulation({
     receiveAsset,
@@ -149,7 +156,7 @@ export function WithdrawToWalletModal({
   const valuation = NOMINAL_USD_VALUATION
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
-    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic) : undefined
+    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
   // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
   // validates.
   const valid = charged !== undefined && parsed >= 1 && quote.fee !== undefined && !problem
@@ -158,20 +165,21 @@ export function WithdrawToWalletModal({
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
-  const balance = walletAsset?.balanceAtomic ?? 0n
+  const balance = wallet.main?.atomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
-  const overspent = assetsLoaded && burnAtomic !== undefined && burnAtomic > balance
+  const overspent = exceedsBalance(wallet, burnAtomic)
   // The fee rides on top, so MAX leaves room for it and keeps the burn within the limit; a fee not
   // yet priced takes nothing until it lands. The tip is not in MAX: a maxed amount never moves for
   // it, and Faster is refused below when it would not fit.
   const tipInFee = quote.fee?.proverTip ?? 0n
-  const max = walletAsset
+  const max = wallet.main
     ? withdrawalMaxNet({
         spendableAtomic: balance,
         feeAtomic: learned - tipInFee,
         decimals: DEFAULT_DECIMALS,
         valuation,
+        txAmountCap,
       })
     : undefined
   const maxAmount =
@@ -183,8 +191,8 @@ export function WithdrawToWalletModal({
     feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
   // Under the $1 minimum there is nothing to send, and the sheet says why.
   const short =
-    assetsLoaded &&
-    walletAsset &&
+    wallet.live &&
+    wallet.main &&
     feeAtomic !== undefined &&
     balance - (feeAtomic - tipInFee) < minimum
       ? `Your balance can't cover the withdrawal fee (${feeFigure}) plus the $1 minimum.`
@@ -195,7 +203,7 @@ export function WithdrawToWalletModal({
   if (speed.offer && feeAtomic !== undefined && sendAtomic !== undefined) {
     const extra = speed.offer.proverTip - tipInFee
     if (balance - (feeAtomic + extra) < sendAtomic) tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(sendAtomic + learned + extra))
+    else if (withdrawalLimitProblem(sendAtomic + learned + extra, txAmountCap))
       tipBlocked = LIMIT_TIP_BLOCKED_COPY
   }
   const speedOutcome = useSpeedOutcome(
@@ -260,7 +268,7 @@ export function WithdrawToWalletModal({
       if (mined) void recordBurnDuration(durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
@@ -302,7 +310,6 @@ export function WithdrawToWalletModal({
           <GradientText size={24} weight={700}>
             Withdraw
           </GradientText>
-          <TeeSignerNotice />
         </>
       )}
 
@@ -312,7 +319,7 @@ export function WithdrawToWalletModal({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>Amount to send</span>
               <span>
-                Available: <b>{usdFigureGrouped(String(walletBalance))}</b>
+                Available: <b>{usdFigureGrouped(fixedCents(wallet.main))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -381,6 +388,7 @@ export function WithdrawToWalletModal({
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
             </div>
+            <ExecutorFeeNote state={quote} />
             {receiveOption.direct ? (
               quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
             ) : (

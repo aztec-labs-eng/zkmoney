@@ -7,7 +7,7 @@
  * Peer-supplied, so it is validated before it is stored. A malformed value drops on its own and the
  * join still lands; consumers fall back to tag resolution when the field is absent.
  */
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const ADDRESS_HEX = /^0x[0-9a-fA-F]{64}$/
 

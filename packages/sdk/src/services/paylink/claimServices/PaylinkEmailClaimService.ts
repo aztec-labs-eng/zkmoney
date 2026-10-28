@@ -3,10 +3,10 @@ import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
 import type { ClaimService, ClaimSubmitContext, ZkProofClaimInput } from "../types.js"
 import { preparePaylinkClaimSubmit } from "../paylinkClaimSubmit.js"
-import { Account } from "@aztec/aztec.js/account"
-import { TxReceipt } from "@aztec/aztec.js/tx"
-import { ContractBase } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Account } from "@aztec-labs/aztec.js/account"
+import { TxReceipt } from "@aztec-labs/aztec.js/tx"
+import { ContractBase } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import assert from "assert"
 
 /**
@@ -64,6 +64,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       recipient.getAddress(),
       new Fr(0),
       submitContext.transferMeta ?? emptyTransferMeta(),
+      ...(submitContext.claimTerms ?? []),
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({

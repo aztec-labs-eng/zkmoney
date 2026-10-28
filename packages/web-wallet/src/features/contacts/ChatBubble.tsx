@@ -1,7 +1,7 @@
-import { potBubbleLabel, type ChatMessage } from "@obsidion/front-core"
+import { bubbleViewOf, potBubbleLabel, type ChatMessage } from "./contactChat"
+import copy from "./contactChat.copy"
 import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
 import { splitModeInviteLine } from "../paylink/potDraft"
-import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
@@ -21,8 +21,14 @@ export function ChatBubble({
   leftName: string
   /** Avatar seed for outgoing bubbles (the user). */
   rightName: string
-  /** Open-request buttons, rendered left→right; the last one is the gradient primary. */
-  actions?: { label: string; onClick: () => void; disabled?: boolean; loading?: boolean }[]
+  /** Open-request buttons, left→right; the last is the gradient primary unless `secondary`. */
+  actions?: {
+    label: string
+    onClick: () => void
+    disabled?: boolean
+    loading?: boolean
+    secondary?: boolean
+  }[]
   onOpen: () => void
 }) {
   const view = bubbleViewOf(message.role)
@@ -37,7 +43,7 @@ export function ChatBubble({
         <div
           className="ww-bubble__body"
           role="button"
-          aria-label={view.request ? "Request details" : "Transaction details"}
+          aria-label={view.request ? copy.aria.request : copy.aria.transaction}
           tabIndex={0}
           onClick={onOpen}
           onKeyDown={(e) => {
@@ -94,7 +100,7 @@ export function ChatBubble({
                 key={a.label}
                 type="button"
                 className="zkm-btn-reset ww-bubble__btn"
-                data-primary={i === actions.length - 1 || undefined}
+                data-primary={(i === actions.length - 1 && !a.secondary) || undefined}
                 disabled={a.disabled || a.loading}
                 aria-busy={a.loading || undefined}
                 aria-label={a.loading ? a.label : undefined}

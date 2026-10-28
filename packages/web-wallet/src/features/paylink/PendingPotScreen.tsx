@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { GroupLedgerStore, money, RequestStorage, type PaymentRequest } from "@obsidion/front-core"
+import { GroupLedgerStore, money, type PaymentRequest } from "@obsidion/front-core"
 import { Card, GradientInitialAvatar, PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
@@ -23,6 +23,7 @@ import {
   pendingPotTitle,
   type PendingPotRow,
 } from "./pendingPots"
+import { session } from "../../platform/session"
 import { decodeSplitFragment } from "./splitLink"
 
 /**
@@ -70,12 +71,11 @@ export function PendingPotScreen() {
 
   useEffect(() => {
     const read = () =>
-      void RequestStorage.get()
-        .list()
+      void session().requests.all().then((rows) => [...rows])
         .then(setRows)
         .catch(() => setRows([]))
     read()
-    return RequestStorage.get().subscribe(read)
+    return session().requests.view.subscribe(read)
   }, [])
 
   const pending = useMemo<PendingPotRow | undefined>(

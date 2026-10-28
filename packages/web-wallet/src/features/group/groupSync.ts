@@ -1,7 +1,7 @@
 /**
  * How a group reaches a device that did not create it. The creator states the roster; it rides the
  * `link` field of the invite rail, so a group needs no new message type and no new receiver — the
- * rows are already in `RequestStorage` by the time this reads them.
+ * rows are already in the requests store by the time this reads them.
  *
  * Two moments carry a manifest: the invite (tags only — nobody has joined yet) and the roster
  * announcement the creator sends as joins deliver signing keys. Both merge into the same record by
@@ -19,7 +19,7 @@ import type {
   GroupRosterResolver,
   IncomingRequestInput,
   PaymentRequest,
-  RequestStorage,
+  Requests,
 } from "@obsidion/front-core"
 import type { DraftStorage } from "../paylink/linkRecords"
 import { parsePotInviteRequestId } from "../paylink/potDraft"
@@ -77,7 +77,7 @@ export function syncGroupsFromRequests(
  */
 export async function rememberOwnGroupMessage(
   storage: DraftStorage,
-  store: Pick<RequestStorage, "addIfAbsent">,
+  store: Pick<Requests, "addIfAbsent">,
   input: IncomingRequestInput,
 ): Promise<{ inserted: boolean } | null> {
   const manifest = input.link ? manifestFromUrl(input.link) : null

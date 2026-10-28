@@ -4,13 +4,13 @@
  * render it and hand back proposals.
  */
 import { useEffect, useState, type ReactNode } from "react"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   estimatePotBatch,
   newPotProposal,
   POT_MEMO_MAX_BYTES,
   potProposalProblem,
-  TX_AMOUNT_CAP,
+  POT_TX_AMOUNT_CAP,
   type PaylinkParams,
   type PotOutLeg,
   type PotProposal,
@@ -361,7 +361,7 @@ export function PotAddView({
   const quoted = useFee(feeFor, atomic)
   const rose = requoted && requoted.atomic === atomic ? requoted : undefined
   const fee = rose ? { value: rose.fee } : quoted
-  const overCap = view.saves && atomic !== undefined && atomic > TX_AMOUNT_CAP
+  const overCap = view.saves && atomic !== undefined && atomic > POT_TX_AMOUNT_CAP
   const underMin = fee.value !== undefined && atomic !== undefined && atomic < fee.value * 10n
   const valid = atomic !== undefined && atomic > 0n && !overCap && !underMin && !fee.error
   const cent = 10n ** BigInt(Math.max(0, view.decimals - 2))
@@ -412,7 +412,7 @@ export function PotAddView({
         </div>
         {overCap && (
           <span className="ww-pot-hint" data-tone="pink">{`Add at most ${daiCount(
-            TX_AMOUNT_CAP,
+            POT_TX_AMOUNT_CAP,
             view.decimals,
           )} DAI at a time.`}</span>
         )}
@@ -449,7 +449,7 @@ export function PotAddView({
           {view.saves &&
             depositAddress?.minimum !== undefined &&
             ` Send ${daiCount(depositAddress.minimum, view.decimals)} to ${daiCount(
-              TX_AMOUNT_CAP,
+              POT_TX_AMOUNT_CAP,
               view.decimals,
             )} DAI in one go. The next deposit gets a new address.`}
         </span>

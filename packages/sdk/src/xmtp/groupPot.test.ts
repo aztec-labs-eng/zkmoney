@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { derivePotSigningPubkey } from "../services/paylink/potSigning.js"
 import { AztecPaymentRequestCodec } from "./AztecPaymentRequestCodec.js"
 import { buildGroupPot } from "./buildGroupChat.js"

@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Buffer as PolyfillBuffer } from "buffer"
 import { generatePrivateKey } from "viem/accounts"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   buildGroupMessage,
   buildPaymentRequest,

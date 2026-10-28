@@ -6,13 +6,13 @@
  * Prerequisites: pnpm sandbox:up (aztec local network, anvil, the enclave).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { FunctionSelector } from "@aztec/stdlib/abi"
-import { TxHash } from "@aztec/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { FunctionSelector } from "@aztec-labs/stdlib/abi"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import {
   SipaIntent,
   encodeRegistrationIntentData,
@@ -38,6 +38,7 @@ import {
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
@@ -87,8 +88,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
+import { readEscrowL1Claim } from "../utils/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -143,7 +143,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     // not a shipped shape, so not recorded.
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
     const authorizeCall = (
-      await accountContract.methods.authorize_intents(padIntentHashes([])).request()
+      await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
     ).calls[0]!
     const payload = await buildClaimSubscribePayload({
       fpcAddress: fpc.fpcAddress,
@@ -209,7 +209,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sandbox.wallet,
           `sponsor[authorize_intents,paylink_${
             email ? "email" : "direct"
-          }.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]`,
+          }.deposit,link_locator.announce,claim_fpc.gift_voucher,oxide_token.publish_da]`,
           create,
         )
       : await create()
@@ -262,11 +262,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         flavor:
           "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
       })
-      const published = await readPublishedL1Claim(
-        sandbox.node,
+      const published = await readEscrowL1Claim(
+        sandbox,
         TxHash.fromString(result.txHash),
-        tokenAddress,
-        sandbox.teeSigner,
+        params,
+        holder,
       )
       expect(published).toHaveLength(1)
       const withdrawal = published[0]!
@@ -299,7 +299,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
 
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
@@ -333,7 +333,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // the slice. The SDK's payout plan refuses the first and last itself, so these simulate the
       // escrow call directly, as the creator.
       const { contract: escrow } = await paylinkService.reconstructPaylinkContract(params)
-      const direct = (withdrawal: bigint, proverTip = 0n) =>
+      const direct = (withdrawal: bigint, proverTip = 0n, terms = params.terms!) =>
         escrow.methods.claim_with_withdrawal!(
           fresh.getAddress(),
           withdrawal,
@@ -341,7 +341,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           Fr.ZERO,
           proverTip,
           emptyTransferMeta(),
+          terms,
         ).simulate({ from: user.getAddress(), additionalScopes: [escrow.address] })
+      await expect(direct(SLICE, 0n, Fr.random())).rejects.toThrow(
+        /link terms do not match the escrow/,
+      )
       await expect(direct(0n)).rejects.toThrow(/withdrawal required/)
       await expect(direct(PAYLINK_AMOUNT)).rejects.toThrow(/withdrawal must leave a payout/)
       await expect(direct(SLICE, SLICE + 1n)).rejects.toThrow(/prover tip exceeds amount/)
@@ -353,12 +357,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
-      const published = await readPublishedL1Claim(
-        sandbox.node,
-        TxHash.fromString(txHash),
-        tokenAddress,
-        sandbox.teeSigner,
-      )
+      // The escrow is the burn's `from`, so the token delivers the recovery events to it.
+      const published = await readEscrowL1Claim(sandbox, TxHash.fromString(txHash), params, holder)
       expect(published).toHaveLength(1)
       expect(published[0]!.amount).toBe(SLICE)
       expect(published[0]!.recipient.toString().toLowerCase()).toBe(
@@ -449,7 +449,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
         sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
@@ -515,6 +515,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
           rollupVersion: sandbox.rollupVersion,
           resweepable: false,
+          forwardingTable: l1Deployment.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
@@ -524,6 +525,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sipaArgs.recoveryCommitment,
           sipaArgs.rollupVersion,
           sipaArgs.resweepable,
+          sipaArgs.forwardingTable,
         )
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }
@@ -559,9 +561,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
             },
           }),
           operationExecutor,
-          depositSubsidy,
           chainId: 31337n,
-          tokens: [l1Deployment.testToken],
+          routes: [
+            { token: l1Deployment.testToken, portal: l1Deployment.tokenPortal, depositSubsidy },
+          ],
         })
       const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
       const burnTo = (sipa: RegistrationSipa) => ({
@@ -612,7 +615,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const batchedCalls = await publish(batched)
       const merged = await withRecordedSends(
         holder,
-        "sponsor[paylink_direct.claim_with_withdrawal,broadcaster.broadcast_l1_operation_2k,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
             voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
@@ -621,12 +624,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       expect(await freshTokens.getBalance()).toBe(2n * (PAYLINK_AMOUNT - SLICE))
-      const [burn] = await readPublishedL1Claim(
-        sandbox.node,
-        TxHash.fromString(merged),
-        tokenAddress,
-        sandbox.teeSigner,
-      )
+      const [burn] = await readEscrowL1Claim(sandbox, TxHash.fromString(merged), params, holder)
       expect(burn!.amount).toBe(SLICE)
       expect(burn!.recipient.toString().toLowerCase()).toBe(batched.sipaAddress.toLowerCase())
       expect(burn!.signedByEnclave).toBe(true)
@@ -714,7 +712,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
-        secret,
+        deriveAccountSecretKey(secret),
       )
 
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
@@ -773,7 +771,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     })
     emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(
-      sandbox.wallet,
+      sandbox.wallet as never,
       sandbox.accounts[0]!,
       Fr.random().toString(),
       sandbox.contractService,
@@ -810,11 +808,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       flavor:
         "sponsor[paylink_email.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
     })
-    const [published] = await readPublishedL1Claim(
-      sandbox.node,
+    const [published] = await readEscrowL1Claim(
+      sandbox,
       TxHash.fromString(result.txHash),
-      tokenAddress,
-      sandbox.teeSigner,
+      params,
+      holder,
     )
     expect(published!.recipient.equals(L1_RECIPIENT)).toBe(true)
     expect(published!.signedByEnclave).toBe(true)
@@ -834,25 +832,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           { zkProof },
         ),
     )
-    const [registeredWithdrawal] = await readPublishedL1Claim(
-      sandbox.node,
+    const [registeredWithdrawal] = await readEscrowL1Claim(
+      sandbox,
       TxHash.fromString(burn.txHash),
-      tokenAddress,
-      sandbox.teeSigner,
+      registered,
     )
     expect(registeredWithdrawal!.recipient.equals(L1_RECIPIENT)).toBe(true)
-    await finalizePaylinkWithdrawal(
-      sandbox,
-      result.txHash as Hex,
-      L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
-    )
-    await finalizePaylinkWithdrawal(
-      sandbox,
-      burn.txHash as Hex,
-      L1_RECIPIENT.toString(),
-      PAYLINK_AMOUNT - WITHDRAW_RELAYER_TIP,
-    )
   }, 1_200_000)
 
   afterAll(() => restoreFetch())

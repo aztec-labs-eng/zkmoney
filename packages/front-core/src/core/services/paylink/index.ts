@@ -1,4 +1,5 @@
 export {
+  creatorLinksFromRows,
   refundParamsFromRow,
   paylinkWindows,
   isPaylinkInRefundWindow,
@@ -9,6 +10,15 @@ export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./
 export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
 export type { PaylinkStatusKind } from "./paylinkStatus"
 export { paylinkRowView } from "./paylinkRowView"
+export {
+  canCancelAt,
+  creatorLinkAction,
+  isOpenCreatorLink,
+  isOtherRollupLink,
+  linkMadeBy,
+  paylinkStatusIsUnspent,
+  type CreatorLinkAction,
+} from "./creatorLinkAction"
 export type { PaylinkRecovery, PaylinkRowStatusLabel, PaylinkRowView } from "./paylinkRowView"
 export {
   isRefundInFlight,
@@ -16,6 +26,7 @@ export {
   clearRefundInFlight,
   onRefundInFlightChanged,
   refundInFlightVersion,
+  refundsInFlight,
   withRefundInFlight,
 } from "./refundInFlight"
 export {
@@ -46,10 +57,9 @@ export type {
 } from "./PendingPaylinkMigrationStore"
 export {
   PendingPaylinkMigrationService,
-  PAYLINK_MIGRATION_PRODUCER_ID,
   paylinkReclaimableNotificationId,
 } from "./PendingPaylinkMigrationService"
 export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"
 export { paylinkIdentity } from "./paylinkIdentity"
 export { rebuildPaylinks } from "./paylinkRescan"
-export type { PaylinkRescanDeps } from "./paylinkRescan"
+export type { PaylinkRescanDeps, PaylinkRescanResult } from "./paylinkRescan"

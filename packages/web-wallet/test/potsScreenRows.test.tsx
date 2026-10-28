@@ -54,12 +54,15 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
   tokenDecimalsForNetwork: () => DECIMALS,
 }))
+vi.mock("../src/platform/session", () => ({
+  session: () => ({ requests: { all: async () => requests.rows, view: { subscribe: () => () => {} } } }),
+}))
 vi.mock("@obsidion/front-core", async () => {
   const actual = await vi.importActual<typeof import("@obsidion/front-core")>(
     "@obsidion/front-core",
   )
   return {
-    RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
+    ...actual,
     GroupLedgerStore: {
       get: () => ({
         list: async (groupId: string) => ledgers.byGroup[groupId] ?? emptyLedger,

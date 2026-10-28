@@ -27,6 +27,8 @@ const SAMPLE_MS = 100
 const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
 const CLAIM_WATCH_MS = 15_000
 const CLAIM_TIMEOUT_MS = 900_000
+/** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
+const MAX_REQUOTES = 3
 
 type Direction = "in" | "out"
 /** What a figure is doing in a watch: funds landing in it, or leaving it. */
@@ -121,22 +123,15 @@ async function move(
     await sheet.getByLabel("Confirm you have read and accept the terms").check()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  await confirm.click()
-  // A fee that rises between review and send stops the move and shows the new fee; a person
-  // confirms again. The sandbox's L1 gas moves enough for that to happen.
-  const requoted = sheet.getByText(/^Fees went up since your review/)
-  const outcome = await Promise.race(
-    [
-      sheet.waitFor({ state: "hidden", timeout: 300_000 }).then(() => "sent" as const),
-      requoted.waitFor({ state: "visible", timeout: 300_000 }).then(() => "requoted" as const),
-    ].map((p) => p.catch(() => "timeout" as const)),
-  )
-  if (outcome === "requoted") {
-    await expect(confirm).toBeEnabled({ timeout: 120_000 })
+  // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
+  const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })
+  const requoted = sheet.locator(feesRose)
+  for (let requotes = 0; ; requotes++) {
+    // The click clears the last status, so a status seen after it is a new requote.
     await confirm.click()
-    await expect(sheet).toBeHidden({ timeout: 300_000 })
-  } else {
-    expect(outcome, "the move was neither sent nor re-quoted").toBe("sent")
+    await expect(sheet.filter({ hasNot: feesRose })).toBeHidden({ timeout: 300_000 })
+    if (!(await requoted.isVisible())) break
+    expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
   }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
@@ -284,7 +279,7 @@ function consoleLines(page: Page): string[] {
   page.on("console", (message) => {
     const line = message.text()
     if (
-      /\[savings|\[WalletSyncCoordinator\]|\[TransferScannerMount\]|\[TransferEventScanner\]|\[bootPriority\]|\[sipa/.test(
+      /\[savings|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[bootPriority\]|\[sipa/.test(
         line,
       )
     )

@@ -4,7 +4,7 @@
  * and only when every invited member has joined (each join carries the member's pot-signing pubkey)
  * can the contract deploy. The draft (roster, mode, threshold, seed) lives here in the account's
  * localStorage namespace — one active draft per account per browser; per-member join state lives in the creator's outgoing
- * RequestStorage rows, flipped by the members' accept/decline signals (or created by an
+ * request rows, flipped by the members' accept/decline signals (or created by an
  * invite-link join).
  *
  * A group has none of this: it is a shared ledger with no contract, so it exists the moment it is

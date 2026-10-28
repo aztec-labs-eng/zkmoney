@@ -9,31 +9,29 @@
  */
 import SCENARIO_HELP from "./demoScenarios.json"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
-  RequestStorage,
   SIPADepositStore,
   TokenStorage,
-  TRANSACTIONS_STORAGE_KEY,
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
-import { primeOxideTuple } from "../config/oxideTuple"
-import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
+import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock, requestsWriteLock } from "../platform/storage/contactsLock"
+import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
+import { activeAccount, openSession, session } from "../platform/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -55,26 +53,24 @@ import {
   DEMO_L2_ADDRESS,
   DEMO_L2_TOKEN,
   DEMO_MSK_HEX,
+  DEMO_OXIDE_DEPLOYMENT,
   DEMO_OXIDE_TUPLE,
   DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
 } from "./demoFixtures"
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
-import { installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
  * contacts and interleave two accounts' history. Scoped to the keys the wallet itself writes.
  */
-function resetWalletStorage(): void {
+async function resetWalletStorage(): Promise<void> {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
-  for (const key of walletStorage.keys()) {
-    if (key.startsWith(WEB_STORAGE_PREFIX) || key.startsWith("webwallet.")) {
-      walletStorage.removeItem(key)
-    }
-  }
+  await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
+  await walletStorage.commitRemoveUnder("webwallet.")
   // A hidden-balance pref left behind would blank the seeded figure.
   deviceStorage.removeItem("webwallet.hide-balances")
 }
@@ -107,7 +103,7 @@ async function seedIdentity(rpId: string): Promise<void> {
   await saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
 }
 
-/** Token row + scoped balance record — the pair `useAsset` hydrates the home figure from. */
+/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
@@ -135,17 +131,14 @@ async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
 }
 
 async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
-  const store = getWithdrawalStore()
+  const store = session().withdrawals
   for (const record of records) await store.create(record)
 }
 
-/**
- * `TransactionStorage.addTokenTransaction` stamps `Date.now()`, which would pile every fixture row
- * onto the same minute. The persisted shape is a plain `Transaction[]`, so past-dated history is
- * written directly — typed, so a schema change surfaces at compile time.
- */
+/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  await new WebStorageAdapter().setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(rows))
+  const { activity } = session()
+  for (const row of rows) await activity.insertPending(row)
 }
 
 async function seedContactsAndRequests(
@@ -159,23 +152,23 @@ async function seedContactsAndRequests(
   const contacts = ContactStorage.get(adapter, contactsWriteLock)
   await contacts.initialize()
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const requests = RequestStorage.get(adapter, requestsWriteLock)
+  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
 /**
  * What this origin already holds, named for the refusal message — or null when it holds nothing
  * but the demo's own prior seed. Both halves of the app's onboarded definition count: the claimed
- * handle AND the MSK-root passkey breadcrumb. An onboarding that died between the two leaves only
- * the breadcrumb, and the passkey behind it is still a real account key.
+ * handle AND the breadcrumb of a passkey that opens it. An onboarding that died between the two
+ * leaves only the breadcrumb, and the passkey behind it is still a real account key.
  */
 async function foreignWalletState(rpId: string): Promise<string | null> {
   const identity = loadWalletIdentity()
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const mskRoot = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getMskRoot()
-  if (mskRoot && mskRoot.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
+  const opening = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getOpeningRecord()
+  if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }
 
@@ -220,10 +213,16 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
-  resetWalletStorage()
+  await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
+  primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
+  openSession(activeAccount())
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
-  if (scenario === "onboarding") return true
+  // Its token lists still read the table.
+  if (scenario === "onboarding") {
+    installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
+    return true
+  }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   await seedIdentity(config.rpId)

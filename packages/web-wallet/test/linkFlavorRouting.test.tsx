@@ -10,8 +10,8 @@ const decoded: { link: { flavor: string; amount: string; status: string; url: st
   link: { flavor: "direct", amount: "12.50", status: "unclaimed", url: "https://w/link#frag" },
 }
 
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await import("../../front-core/src/utils/money")),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: undefined, rollupAddress: undefined }),
   useContractServiceContext: () => ({ contractService: undefined }),
 }))

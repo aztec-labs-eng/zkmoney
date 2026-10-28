@@ -79,6 +79,7 @@ resource "aws_cloudfront_function" "viewer_request" {
     wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
     basic_auth_required = var.basic_auth_required
     rp_hostname         = var.rp_hostname == null ? "" : var.rp_hostname
+    apex_links          = var.apex_links
     # A JS string literal holding the JSON document.
     asset_links = jsonencode(jsonencode([
       for app in var.android_apps : {

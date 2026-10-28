@@ -11,7 +11,7 @@
 // Usage:
 //   noir-cache.mjs keys                     # per-package keys, one per line
 //   noir-cache.mjs restore [--store DIR]    # unpack hits, emit GITHUB_OUTPUT
-//   noir-cache.mjs save    [--store DIR]    # pack this commit's set, prune
+//   noir-cache.mjs save    [--store DIR] [--no-prune]   # pack this commit's set, prune
 //   noir-cache.mjs store-key                # aggregate key for actions/cache
 
 import { createHash } from 'node:crypto';
@@ -24,7 +24,7 @@ import path from 'node:path';
 
 const KEY_SCHEMA = 'v2';
 
-// Mirrors scripts/build_contracts.sh SEARCH_ROOTS.
+// Mirrors packages/contracts/scripts/build_contracts.sh SEARCH_ROOTS.
 const SEARCH_ROOTS = [
   'packages/contracts/contracts',
   'packages/contracts/circuits',
@@ -161,7 +161,7 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
   // flags, its search roots, its skip list — so it belongs in every key.
   h.update(`build=${buildScriptDigest}|`);
   h.update(`flags=${OXIDE_FLAG_PKGS.has(name) ? '--inliner-aggressiveness 0' : ''}|type=${type}|`);
-  // codegen + transform-artifact.js shape the .ts that codegen.sh regenerates
+  // codegen + transform-artifact.cjs shape the .ts that codegen.sh regenerates
   // from this target/, so a change to either must rotate contract keys.
   if (type === 'contract') h.update(`transform=${transformDigest}|`);
   for (const d of pkgs) h.update(`${path.relative(repoRoot, d)}=${sourceDigest(d)}|`);
@@ -172,8 +172,8 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
 function inventory() {
   const aztecVersion = process.env.AZTEC_VERSION;
   if (!aztecVersion) throw new Error('AZTEC_VERSION must be set');
-  const transformDigest = fileDigest(path.join(repoRoot, 'scripts/transform-artifact.js'));
-  const buildScriptDigest = fileDigest(path.join(repoRoot, 'scripts/build_contracts.sh'));
+  const transformDigest = fileDigest(path.join(repoRoot, 'packages/contracts/scripts/transform-artifact.cjs'));
+  const buildScriptDigest = fileDigest(path.join(repoRoot, 'packages/contracts/scripts/build_contracts.sh'));
   return compilablePackages().map((p) => ({
     dir: path.relative(repoRoot, p),
     name: path.basename(p),
@@ -226,7 +226,7 @@ function restore(store) {
   }
 }
 
-function save(store) {
+function save(store, prune) {
   const items = inventory();
   mkdirSync(store, { recursive: true });
   let wrote = 0;
@@ -239,15 +239,21 @@ function save(store) {
       continue;
     }
     // Objects are immutable per key, so write via a temp name: a job cancelled
-    // mid-tar must not leave a truncated archive that later reads as a hit.
-    const tmp = `${obj}.partial`;
+    // mid-tar must not leave a truncated archive that later reads as a hit. The
+    // pid keeps concurrent writers to a shared store off each other's temp file.
+    const tmp = `${obj}.${process.pid}.partial`;
     execFileSync('tar', ['-czf', tmp, '-C', dir, '.']);
     execFileSync('mv', [tmp, obj]);
     wrote += 1;
     process.stdout.write(`saved ${e.name} ${e.key.slice(0, 12)}\n`);
   }
   // Prune to this commit's set so the store stays ~16 objects rather than
-  // growing without bound across every key any branch has ever produced.
+  // growing without bound across every key any branch has ever produced. A local
+  // store shared by worktrees on different branches skips this.
+  if (!prune) {
+    process.stdout.write(`\n${wrote} written\n`);
+    return;
+  }
   const keep = new Set(items.map((e) => path.basename(objectPath(store, e))));
   let pruned = 0;
   for (const f of readdirSync(store)) {
@@ -285,7 +291,7 @@ try {
   } else if (cmd === 'restore') {
     restore(store);
   } else if (cmd === 'save') {
-    save(store);
+    save(store, !rest.includes('--no-prune'));
   } else if (cmd === 'store-key') {
     process.stdout.write(`${storeKey()}\n`);
   } else {

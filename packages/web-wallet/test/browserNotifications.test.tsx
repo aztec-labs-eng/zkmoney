@@ -9,11 +9,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  AppNotificationStore,
-  type CreateAppNotificationInput,
-  type IStorageAdapter,
-} from "@obsidion/front-core"
+import { bootPriority, type NotificationEvent } from "@obsidion/front-core"
 import {
   BROWSER_NOTIFICATIONS_ASKED_KEY,
   BROWSER_NOTIFICATIONS_KEY,
@@ -22,6 +18,8 @@ import {
 } from "../src/features/notifications/browserNotifications"
 import { BrowserNotificationsMount } from "../src/features/notifications/BrowserNotificationsMount"
 import { walletStorage } from "../src/platform/storage/walletStorage"
+import { activeAccount, closeSession, openSession, session } from "../src/platform/session"
+import { notificationText } from "../src/ui/notificationText"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -55,33 +53,22 @@ function fakeWorkers() {
   return container
 }
 
-const memory = new Map<string, string>()
-const adapter: IStorageAdapter = {
-  getItem: async (k) => memory.get(k) ?? null,
-  setItem: async (k, v) => void memory.set(k, v),
-  removeItem: async (k) => void memory.delete(k),
-  clear: async () => memory.clear(),
-}
-
 let visibility: DocumentVisibilityState = "hidden"
 let landed: unknown = null
 function Activity() {
-  landed = useLocation().state
-  return <p>activity</p>
+  landed = useLocation().pathname
+  return <p>contact</p>
 }
 
-const received = (id: string): CreateAppNotificationInput => ({
+const contact = (id: string): NotificationEvent => ({
   id,
-  producer: "transfer",
-  domain: "transfer",
-  sourceId: id,
-  title: "Transfer received",
-  description: `+1 ETH · ${id}`,
-  timestampMs: Date.now(),
-  systemIcon: "arrow.down.left",
-  severity: "success",
-  target: { type: "transfer.txDetail", txHash: id },
+  at: Date.now(),
+  kind: "contactAdded",
+  data: { address: id, contactId: id },
 })
+
+/** What the bell words a contact entry as. */
+const words = (id: string) => notificationText({ about: { kind: "event", event: contact(id) } })
 
 describe("browser notifications", () => {
   let container: HTMLDivElement
@@ -100,10 +87,13 @@ describe("browser notifications", () => {
     FakeNotification.shown = []
     visibility = "hidden"
     landed = null
-    memory.clear()
-    const store = AppNotificationStore.get(adapter)
-    await store.load()
-    await store.createIfAbsent(received("0xold"))
+    // The bell lists entries once the boot's history replay is in.
+    bootPriority.notesSynced()
+    bootPriority.depositsReplayed()
+    bootPriority.historyReplayed()
+    await bootPriority.whenReady("notifications")
+    openSession(activeAccount())
+    await session().notifications.record(contact("0xold"))
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -115,6 +105,7 @@ describe("browser notifications", () => {
     delete (navigator as { serviceWorker?: unknown }).serviceWorker
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    closeSession()
   })
 
   const mount = () =>
@@ -123,13 +114,13 @@ describe("browser notifications", () => {
         <MemoryRouter initialEntries={["/"]}>
           <Routes>
             <Route path="/" element={<BrowserNotificationsMount />} />
-            <Route path="/activity" element={<Activity />} />
+            <Route path="/contacts/:id" element={<Activity />} />
           </Routes>
         </MemoryRouter>,
       )
     })
   const arrive = (id: string) =>
-    act(async () => void (await AppNotificationStore.get().createIfAbsent(received(id))))
+    act(async () => void (await session().notifications.record(contact(id))))
 
   it("shows a new entry while hidden, never the backlog, and a click opens its route", async () => {
     await mount()
@@ -138,13 +129,13 @@ describe("browser notifications", () => {
     await arrive("0xnew")
     expect(FakeNotification.shown).toHaveLength(1)
     const [n] = FakeNotification.shown
-    expect(n.title).toBe("Transfer received")
-    expect(n.options).toEqual({ body: "+1 ETH · 0xnew", tag: "0xnew" })
+    expect(n.title).toBe(words("0xnew").title)
+    expect(n.options).toEqual({ body: words("0xnew").description, tag: "0xnew" })
 
     await act(async () => n.onclick!())
     expect(window.focus).toHaveBeenCalled()
-    expect(landed).toMatchObject({ openTxHash: "0xnew" })
-    expect(AppNotificationStore.get().get("0xnew")?.dismissedAt).toBeTruthy()
+    expect(landed).toBe("/contacts/0xnew")
+    expect(session().notifications.state.get().get("0xnew")?.dismissedAt).toBeTruthy()
   })
 
   it("stays quiet while the page is visible and focused", async () => {
@@ -227,10 +218,10 @@ describe("browser notifications", () => {
     expect(workers.register).toHaveBeenCalledWith("/notifications-sw.js", {
       scope: "/notifications-sw/",
     })
-    expect(workers.showNotification).toHaveBeenCalledWith("Transfer received", {
-      body: "+1 ETH · 0xphone",
+    expect(workers.showNotification).toHaveBeenCalledWith(words("0xphone").title, {
+      body: words("0xphone").description,
       tag: "0xphone",
-      data: { entry: "0xphone", url: "/activity" },
+      data: { entry: "0xphone", url: "/contacts/0xphone" },
     })
     expect(FakeNotification.shown).toHaveLength(0)
 
@@ -238,7 +229,7 @@ describe("browser notifications", () => {
       data: { type: "wallet-notification-open", entry: "0xphone" },
     })
     await act(async () => void workers.dispatchEvent(click))
-    expect(landed).toMatchObject({ openTxHash: "0xphone" })
+    expect(landed).toBe("/contacts/0xphone")
   })
 
   it("falls back to a page notification, and a refused one fails quietly", async () => {

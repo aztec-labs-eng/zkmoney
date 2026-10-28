@@ -8,10 +8,10 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { SplitLinkStatus } from "@obsidion/core/types"
 import { ContractService, PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 
@@ -83,6 +83,14 @@ vi.mock("../src/features/deposit/sipaGateway", () => ({
 }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => SAVINGS,
+  getSkySavings: async () => ({
+    deployments: {
+      main: { portal: "0x" + "71".repeat(20), l2Broadcaster: "0x" + "b1".repeat(32) },
+      savings: SAVINGS,
+      skyExecutor: "0x" + "5e".repeat(20),
+    },
+    factory: { address: "0x" + "fa".repeat(20), dai: "0x" + "da".repeat(20) },
+  }),
   connectSavingsSigner: async () => ({}),
   activeSavingsSource: () => undefined,
 }))
@@ -102,18 +110,15 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
   ownSwapRecoverer: async () => ({ account: "0x" + "ac".repeat(20), secret: "0x01" }),
   withdrawalOptions: async () => ({ portal: {} }),
 }))
-vi.mock("../src/features/fees/fpcFundingCut", () => ({ fpcFundingCut: async () => 0n }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({ getRequestBroadcaster: () => undefined }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveSkyFactory: async () => ({ address: "0x" + "fa".repeat(20), dai: "0x" + "da".repeat(20) }),
   readSavingsVault: async () => "0x" + "5b".repeat(20),
   readSavingsPrice: async () => ({ sharePrice: 10n ** 18n, apy: 0.04 }),
   quoteSavingsMove: async () => ({
     escrowTip: 10n ** 17n,
     releaseTip: 10n ** 17n,
-    sourceCut: 0n,
-    arrivalCut: 0n,
+    withdrawalFee: 0n,
     fee: 0n,
     net: 0n,
   }),
@@ -127,7 +132,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   },
   findPotDepositEscrows: async () => ({ found: [], next: 0 }),
   potPayoutKeys: async () => [],
-  landPotPayouts: async () => ({ scanFrom: 999n, claimed: [] }),
+  landPotPayouts: async () => ({ scanFrom: 999n, claimed: [], landed: [] }),
   landPotPaid: async () => ({ scanFrom: 999n, claimed: [] }),
 }))
 
@@ -210,7 +215,7 @@ let credentialsGet: ReturnType<typeof vi.fn>
 
 beforeEach(async () => {
   MSK.value = Fr.random()
-  ContractService.adoptInstance({
+  vi.spyOn(ContractService, "getInstance").mockReturnValue({
     getContractAddress: async () => AztecAddress.fromStringUnsafe("0x" + "7".padStart(64, "0")),
   } as never)
 

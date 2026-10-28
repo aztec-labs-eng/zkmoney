@@ -13,7 +13,7 @@
  * starts a fresh balance.
  */
 
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
 import { groupNets, settleUp } from "./expenseMath.js"
 import {
   compareTags,

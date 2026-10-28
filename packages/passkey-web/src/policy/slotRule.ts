@@ -1,7 +1,13 @@
+import { ZERO_AAGUID } from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
-import type { PasskeyAttachment, PasskeyHint } from "../ceremony/passkeyCeremony.js"
+import type {
+  PasskeyAttachment,
+  PasskeyHint,
+  PasskeyResidentKey,
+} from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
 import type { LocalManager } from "./laptopCreation.js"
+import { providerNameFor } from "./passkeyProviders.js"
 import {
   LaptopPasskeyRefusedError,
   LocalPasskeyRequiredError,
@@ -24,19 +30,24 @@ export const isPhysicalOnly = (transports: readonly string[] | undefined): boole
 
 /**
  * A security key: another device's authenticator that the browser says is reached only over a
- * physical transport. Everything else is treated as a phone — a list naming a transport this code
- * does not know, an empty list, no list at all, or a local answer — so a key the browser described
- * poorly meets the backup gate and is refused rather than quietly exempted.
+ * physical transport, or one it lists no transports for while attesting an all-zero provider id.
+ * The second shape is what Chrome reports for a Trezor under "none" attestation — a compatibility
+ * heuristic bounded by the browsers measured, not a guarantee the spec gives. Everything else is
+ * treated as a phone — a list naming a transport this code does not know, no list at all, an empty
+ * list beside a reported id, or a local answer — so a key the browser described poorly meets the
+ * backup gate and is refused rather than quietly exempted.
  */
 export function isSecurityKey(response: {
   authenticatorAttachment?: PasskeyAttachment
   // Required key, possibly-undefined value: only a creation response carries transports, and an
   // assertion passed here would silently answer "not a key" on a route that holds one.
   transports: readonly string[] | undefined
+  /** The id as attested, zeros included; `aaguid` drops zeros and cannot tell them from absent. */
+  attestedAaguid?: string
 }): boolean {
-  return (
-    response.authenticatorAttachment === "cross-platform" && isPhysicalOnly(response.transports)
-  )
+  if (response.authenticatorAttachment !== "cross-platform") return false
+  if (isPhysicalOnly(response.transports)) return true
+  return response.transports?.length === 0 && response.attestedAaguid === ZERO_AAGUID
 }
 
 /**
@@ -197,7 +208,7 @@ const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[
 const PHONE_CREATION_HINTS: readonly PasskeyHint[] = ["client-device", "security-key"]
 
 /** A laptop creation whose consumer names no route: the phone over QR first, then a key. */
-const LAPTOP_CREATION_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
+export const LAPTOP_CREATION_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
 
 /**
  * Steering to this computer that names no security key, so a password manager's extension may
@@ -229,15 +240,55 @@ export function creationHintsFor(
   return laptopHints?.length ? namingSecurityKey(laptopHints) : LAPTOP_CREATION_HINTS
 }
 
+/**
+ * Whether a creation may leave the passkey unstored. A laptop creation that names a security key
+ * asks `"preferred"`: a Ledger stores no passkey and refuses a creation that demands one, while a
+ * YubiKey, a Trezor, a phone and a password manager store theirs whatever is asked. A phone's
+ * hints name a key too, but a Ledger is admitted from a laptop only, and a laptop route that names
+ * no key is a manager's: both keep `"required"`.
+ */
+export function residentKeyFor(
+  posture: DevicePosture,
+  hints: readonly PasskeyHint[] | undefined,
+): PasskeyResidentKey {
+  return posture === "laptop" && hints?.includes("security-key") ? "preferred" : "required"
+}
+
 /** The two routes a laptop sign-in accepts when the device's own copy is not admitted. */
 const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
+
+/** Every route a laptop sign-in admitting its own copy accepts, this computer first. */
+export const EVERY_SIGN_IN_ROUTE: readonly PasskeyHint[] = [
+  "client-device",
+  "hybrid",
+  "security-key",
+]
+
+/**
+ * The routes a chosen key's recorded transports name, in `EVERY_SIGN_IN_ROUTE` order: a record's
+ * list is sorted, and `hybrid` first would open a synced passkey's sheet on the QR code. Every
+ * route when nothing is recorded, or nothing recorded names a route.
+ */
+export function chosenKeyHints(transports?: readonly string[]): readonly PasskeyHint[] {
+  const routes = new Set((transports ?? []).map(routeOf))
+  const named = EVERY_SIGN_IN_ROUTE.filter((hint) => routes.has(hint))
+  return named.length ? named : EVERY_SIGN_IN_ROUTE
+}
+
+const routeOf = (transport: string): PasskeyHint | undefined => {
+  if (transport === LOCAL_TRANSPORT) return "client-device"
+  if (transport === "hybrid") return "hybrid"
+  return PHYSICAL_TRANSPORTS.includes(transport) ? "security-key" : undefined
+}
 
 /**
  * Steering for a sign-in. Without `localAllowed` a laptop names the two cross-device routes it
  * accepts, because `checkAssertionRoute` refuses a local answer there — both, since `hybrid` alone
  * risks a sheet that hides the security-key option. With `localAllowed` it opens on this computer,
- * naming a security key only when `securityKey` says the credential is one. A consumer's own hints
- * still win, and `null` still sends none.
+ * naming a security key only when `securityKey` says the credential is one. A key the user chose
+ * (`chosen`) is the request's only credential, so its hints name the routes its record names, and
+ * every route when this browser has no record: one class must not hide the others. A consumer's
+ * own hints still win, and `null` still sends none.
  *
  * A phone sends none. Its sign-in legitimately accepts another phone over QR, so steering there
  * would push those users off the route they need.
@@ -247,9 +298,68 @@ export function signInHintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
   localAllowed = false,
   securityKey = false,
+  chosen?: { transports?: readonly string[] },
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || laptopHints === null) return undefined
   if (laptopHints?.length) return namingSecurityKey(laptopHints)
   if (!localAllowed) return LAPTOP_SIGN_IN_HINTS
+  if (chosen) return chosenKeyHints(chosen.transports)
   return securityKey ? namingSecurityKey(LAPTOP_LOCAL_HINTS) : LAPTOP_LOCAL_HINTS
+}
+
+/** One of an account's keys, as a sign-in names it. */
+export type AccountKey = {
+  credentialId: string
+  /** Opens the wallet through its envelope; the sign-up key derives it. */
+  backup: boolean
+  /** The provider this browser recorded for the key, when it holds a record. */
+  aaguid?: string
+  /** When this browser last opened the wallet with the key. */
+  usedAt?: number
+}
+
+/**
+ * One option of a sign-in's key choice. `provider` is set only where this browser knows it;
+ * `lastUsed` marks the key this browser last opened the wallet with.
+ */
+export type SignInKeyChoice = {
+  credentialId: string
+  label: string
+  provider?: string
+  lastUsed?: true
+}
+
+/**
+ * The keys a sign-in asks the user to choose between before any prompt, sign-up key first; none
+ * when the account has one key to ask for. Naming every key leaves the browser to pick a route,
+ * and on a Mac that is the sign-up key's local manager, behind which a backup is only reached
+ * through Cancel. The chain says which key is a backup, not which provider holds it. Either key
+ * opens the same wallet, so the guide is the one this browser last used, not the role.
+ */
+export function signInKeyChoices(keys: readonly AccountKey[]): SignInKeyChoice[] | undefined {
+  // L1 may list a key twice; its first entry stands.
+  const byId = new Map<string, AccountKey>()
+  for (const key of keys) if (!byId.has(key.credentialId)) byId.set(key.credentialId, key)
+  const unique = [...byId.values()]
+  if (unique.length < 2) return undefined
+  const lastUsed = unique.reduce<AccountKey | undefined>(
+    (latest, k) => (k.usedAt !== undefined && k.usedAt > (latest?.usedAt ?? -1) ? k : latest),
+    undefined,
+  )
+  const choice = (key: AccountKey, label: string): SignInKeyChoice => {
+    const provider = providerNameFor(key.aaguid)
+    return {
+      credentialId: key.credentialId,
+      label,
+      ...(provider ? { provider } : {}),
+      ...(key === lastUsed ? { lastUsed: true as const } : {}),
+    }
+  }
+  const backups = unique.filter((k) => k.backup)
+  return [
+    ...unique.filter((k) => !k.backup).map((k) => choice(k, "Sign-up passkey")),
+    ...backups.map((k, i) =>
+      choice(k, backups.length > 1 ? `Backup passkey ${i + 1}` : "Backup passkey"),
+    ),
+  ]
 }
