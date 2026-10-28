@@ -989,9 +989,6 @@ importers:
       '@aztec-foundation/noir-noir_js':
         specifier: v6.0.0
         version: 6.0.0
-      '@aztec-labs/standard-contracts':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../backend/account-service
