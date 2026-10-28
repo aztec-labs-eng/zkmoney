@@ -10,7 +10,7 @@ The records are logs, not metrics. Each export is a one-shot batch, and PR numbe
 
 ## Records
 
-Each record's body is the record as JSON. Its timestamp is the completion time of the run or job. The attributes `ci.event`, `ci.workflow`, `ci.conclusion`, `ci.branch_class` and `ci.runner_class` repeat the body fields for indexing. The resource carries `service.name=ci-exporter`, `service.namespace=ci` and `vcs.repository.name`.
+Each record's body is the record as JSON. Its timestamp is the completion time of the run or job. The attributes `ci.event`, `ci.workflow`, `ci.conclusion`, `ci.branch_class` and `ci.runner_class` repeat the body fields for indexing. The resource carries `project=zkmoney`, `service.name=ci-exporter`, `deployment.environment.name=ci` and `vcs.repository.name`. Loki indexes the first three as the labels `project`, `service_name` and `deployment_environment_name`, following the label contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` with its own `project`.
 
 `ci.run`, one per run attempt:
 
@@ -40,22 +40,22 @@ Each record's body is the record as JSON. Its timestamp is the completion time o
 
 ## Queries
 
-The stream selector depends on how the collector maps resource attributes to Loki labels. These examples assume `{service_name="ci-exporter"}`. Confirm it in the commissioning check.
+The shared Loki lets one query span at most 24 hours (`max_query_length` in `aztec-observability`, `terraform/deploy-loki/values.yaml`). The 7-day and 30-day windows below need that limit raised. Until then, use `[24h]`.
 
 | Measurement | LogQL |
 | --- | --- |
-| Failure rate on `next` | `sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion="failure" [7d])) / sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion=~"success\|failure" [7d]))` |
+| Failure rate on `next` | `sum(count_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion="failure" [7d])) / sum(count_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="next" and conclusion=~"success\|failure" [7d]))` |
 | Failure rate on PRs | the same with `branch_class="pr"` |
-| Flake signal | `sum(count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and run_attempt > 1 and previous_conclusion="failure" and conclusion="success" [7d]))` |
-| Wall clock p50, p90 | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" and conclusion="success" \| unwrap wall_s [7d]) by ()` |
+| Flake signal | `sum(count_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and run_attempt > 1 and previous_conclusion="failure" and conclusion="success" [7d]))` |
+| Wall clock p50, p90 | `quantile_over_time(0.9, {project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" and conclusion="success" \| unwrap wall_s [7d]) by ()` |
 | Time to a failure verdict | the same with `conclusion="failure"` and `0.5` |
-| Queue time by runner class | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap queue_s [7d]) by (runner_class)` |
-| Runner hours by runner class | `sum by (runner_class) (sum_over_time({service_name="ci-exporter"} \| json \| event="ci.job" \| unwrap duration_s [7d])) / 3600` |
-| Wasted runner time | `sum by (conclusion) (sum_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" \| unwrap runner_s [7d]))` |
-| Cost per PR | `topk(20, sum by (pr_number) (sum_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" \| unwrap cost_usd_est [30d])))` |
-| Runs per PR | `sum by (pr_number) (count_over_time({service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" [30d]))` |
-| Time and failures per job | `quantile_over_time(0.9, {service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap duration_s [7d]) by (job_name)` |
-| Actions cache size | `max_over_time({service_name="ci-exporter"} \| json \| event="ci.cache_usage" \| unwrap actions_cache_bytes [1h]) by ()` |
+| Queue time by runner class | `quantile_over_time(0.9, {project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap queue_s [7d]) by (runner_class)` |
+| Runner hours by runner class | `sum by (runner_class) (sum_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.job" \| unwrap duration_s [7d])) / 3600` |
+| Wasted runner time | `sum by (conclusion) (sum_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and branch_class="pr" \| unwrap runner_s [7d]))` |
+| Cost per PR | `topk(20, sum by (pr_number) (sum_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" \| unwrap cost_usd_est [30d])))` |
+| Runs per PR | `sum by (pr_number) (count_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.run" and pr_number!="" [30d]))` |
+| Time and failures per job | `quantile_over_time(0.9, {project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.job" and reused="false" \| unwrap duration_s [7d]) by (job_name)` |
+| Actions cache size | `max_over_time({project="zkmoney", service_name="ci-exporter"} \| json \| event="ci.cache_usage" \| unwrap actions_cache_bytes [1h]) by ()` |
 
 The time `next` stays red needs the ordered `ci.run` records for `next`, not a single query. Build it as a Grafana table transformation.
 
@@ -63,16 +63,16 @@ Jobs are the smallest unit here. Package tasks run in one job, and the shared E2
 
 ## Setup
 
-1. Ask the owner of `otel.aztec-labs.com` for a token that may write logs. oxide's collectors use the same endpoint (`engineering-design-docs/telemetry.md` in the oxide repository).
+1. Ask the `aztec-observability` maintainers for the shared ingestion key, and confirm that the authenticated logs route to Loki is deployed (`docs/loki.md` in that repository). oxide's collectors use the same endpoint and key.
 2. Store it as the repository secret `CI_OTEL_TOKEN`. Without it, the workflow prints a warning and sends nothing.
-3. Optional repository variables: `CI_OTEL_ENDPOINT` (default `https://otel.aztec-labs.com`) and `CI_COST_PER_SELF_HOSTED_HOUR` (default `0.59`, from about $3,000 a month over 5,115 self-hosted hours in September and October 2026).
+3. Optional repository variables: `CI_OTEL_ENDPOINT` (default `https://otel.aztec-labs.com`), `CI_OTEL_PROJECT` (default `zkmoney`) and `CI_COST_PER_SELF_HOSTED_HOUR` (default `0.59`, from about $3,000 a month over 5,115 self-hosted hours in September and October 2026).
 
 `workflow_run` runs the default branch's copy of the workflow, so the exporter starts after this file reaches `next`.
 
 ## Commissioning check
 
 1. Run `CI — Metrics export` by hand with a recent `run_id`, `run_attempt` and `dry_run` set. Check the printed records.
-2. Run it again without `dry_run`. Find the records in Grafana Explore with `{service_name="ci-exporter"} | json | run_id="<id>"` and check the stream labels the queries above assume.
+2. Run it again without `dry_run`. Find the records in Grafana Explore with `{project="zkmoney", service_name="ci-exporter"} | json | run_id="<id>"` and check the stream labels the queries above assume.
 3. Run it a third time with the same inputs. Check that the record count for that `run_id` does not change. The exporter sends identical lines with identical timestamps, which Loki drops as duplicates. If the count doubles, queries must deduplicate on `run_id`, `run_attempt` and `job_id` before the dashboard is trusted.
 4. Check that records whose timestamp is several hours old are accepted, because a run's completion time comes before its export.
 

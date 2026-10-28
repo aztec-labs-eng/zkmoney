@@ -8,6 +8,7 @@ import { jobRecords, needsPrLookup, resolvePr, runRecord, withRunFields } from "
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
 const DEFAULT_COST_PER_SELF_HOSTED_HOUR = 0.59
+const DEFAULT_PROJECT = "zkmoney"
 
 function github(repo, token) {
   const get = async (path) => {
@@ -96,7 +97,7 @@ async function main() {
     costPerSelfHostedHour,
     now: new Date(),
   })
-  const payload = encodeLogs(records, { repo })
+  const payload = encodeLogs(records, { repo, project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT })
   console.log(`run ${runId} attempt ${attempt}: ${records.length} records`)
 
   if (dryRun) {

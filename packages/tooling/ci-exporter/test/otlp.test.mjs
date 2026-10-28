@@ -14,8 +14,8 @@ const record = {
 }
 
 test("a record encodes to a deterministic OTLP log record", () => {
-  const a = encodeLogs([record], { repo: "o/r" })
-  const b = encodeLogs([{ ...record }], { repo: "o/r" })
+  const a = encodeLogs([record], { repo: "o/r", project: "p" })
+  const b = encodeLogs([{ ...record }], { repo: "o/r", project: "p" })
   assert.deepEqual(a, b)
   const [rec] = a.resourceLogs[0].scopeLogs[0].logRecords
   assert.equal(rec.timeUnixNano, `${Date.parse(record.completed_at)}000000`)

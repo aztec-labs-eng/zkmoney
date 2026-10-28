@@ -11,14 +11,15 @@ const INDEXED = ["event", "workflow", "conclusion", "branch_class", "runner_clas
  * its completion time, with no observed timestamp, so a re-sent record repeats the same line and
  * timestamp and Loki can drop it as a duplicate.
  */
-export function encodeLogs(records, { repo }) {
+export function encodeLogs(records, { repo, project }) {
   return {
     resourceLogs: [
       {
         resource: {
           attributes: [
+            attr("project", project),
             attr("service.name", "ci-exporter"),
-            attr("service.namespace", "ci"),
+            attr("deployment.environment.name", "ci"),
             attr("vcs.repository.name", repo),
           ],
         },
