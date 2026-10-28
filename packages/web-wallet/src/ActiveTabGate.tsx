@@ -21,7 +21,13 @@ import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompat
 import { findRetiredSession } from "./platform/auth/retiredSession"
 import { warmBarretenberg } from "./platform/bbWasm"
 import { activeAccount, openSession } from "./platform/session"
-import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
+import {
+  activateTab,
+  beforeSend,
+  revokeTab,
+  sendOnlyWhileActive,
+} from "./platform/storage/activeTab"
+import { assertPortalLive } from "./features/withdraw/portalFrozen"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
 import { originWasFresh } from "./platform/storage/freshOrigin"
@@ -96,7 +102,9 @@ async function openPxeStore(
 
 function walletDeps(): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
-  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  const node = beforeSend(sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey)), () =>
+    assertPortalLive(),
+  )
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined

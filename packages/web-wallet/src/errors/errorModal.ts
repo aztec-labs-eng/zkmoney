@@ -1,6 +1,7 @@
 import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import { FROZEN_COPY, PortalFrozenError } from "../features/withdraw/portalFrozenError"
 import { reloadPage } from "../platform/storage/walletStorage"
 
 /**
@@ -80,6 +81,10 @@ export function showReportableError(
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
     showErrorModal({ ...sponsorship, context })
+    return
+  }
+  if (raw instanceof PortalFrozenError) {
+    showErrorModal({ ...FROZEN_COPY, context })
     return
   }
   if (isWedgedTabError(raw)) {

@@ -23,6 +23,7 @@ import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
 import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
 import { useWalletFrozen } from "./withdraw/portalFrozen"
+import { FROZEN_COPY } from "./withdraw/portalFrozenError"
 
 export type WalletAction =
   | "send"
@@ -163,11 +164,6 @@ export function useActionState(): ActionState {
 
 export function useActionVerdict(action: WalletAction): ActionVerdict {
   return actionVerdict(action, useActionState())
-}
-
-export const FROZEN_COPY = {
-  title: "zk.money is down for its upgrade",
-  message: "Your funds are safe. You can still withdraw with your own wallet.",
 }
 
 /**

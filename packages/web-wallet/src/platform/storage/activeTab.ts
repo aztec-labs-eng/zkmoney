@@ -34,6 +34,13 @@ export function revokeTab(): void {
  * interrupted.
  */
 export function sendOnlyWhileActive<T extends object>(node: T): T {
+  return beforeSend(node, () => {
+    if (state !== "active") throw new InactiveTabError(state)
+  })
+}
+
+/** The node, running `check` before each `sendTx`. A check that throws refuses the send. */
+export function beforeSend<T extends object>(node: T, check: () => void | Promise<void>): T {
   return new Proxy(node, {
     get(target, property) {
       const value: unknown = Reflect.get(target, property)
@@ -42,7 +49,7 @@ export function sendOnlyWhileActive<T extends object>(node: T): T {
       const method = value.bind(target) as (...args: unknown[]) => unknown
       if (property !== "sendTx") return method
       return async (...args: unknown[]) => {
-        if (state !== "active") throw new InactiveTabError(state)
+        await check()
         return method(...args)
       }
     },
