@@ -77,25 +77,51 @@ if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1
   step "oxide forge artifacts: cache hit $FK"
 fi
 
-kill_tree() {
-  local child
-  for child in $(pgrep -P "$1"); do kill_tree "$child"; done
-  kill "$1" 2>/dev/null || true
+# Sets UNION_ARGS to the filters of one pnpm run that builds every target, so a package two targets
+# share builds once. Fails unless every target is a plain filtered build with the same exclusions,
+# since an exclusion applies to the whole run.
+union_args() {
+  local filters filter
+  filters=$(node -e '
+    const { scripts } = require("./package.json")
+    const filters = new Set()
+    const exclusions = new Set()
+    for (const target of process.argv.slice(1)) {
+      const plainBuild = /^pnpm ((?:--filter \x27[^\x27]+\x27 )+)-r --if-present run build$/
+      const run = plainBuild.exec(scripts[target])
+      if (!run) process.exit(1)
+      const own = [...run[1].matchAll(/--filter \x27([^\x27]+)\x27/g)].map((match) => match[1])
+      for (const filter of own) filters.add(filter)
+      exclusions.add(own.filter((filter) => filter.startsWith("!")).sort().join(" "))
+    }
+    if (exclusions.size > 1) process.exit(1)
+    console.log([...filters].join("\n"))
+  ' "${TARGETS[@]}") || return 1
+  UNION_ARGS=()
+  while IFS= read -r filter; do UNION_ARGS+=(--filter "$filter"); done <<<"$filters"
 }
+
 OXIDE_PID=
-# Compiles the contracts, with oxide-build alongside: it reads no Obsidion artifact. Its refund
-# circuits compile with nargo, which shares the host compile's dependency cache, so a build that
-# wants them leaves oxide-build to the targets' run.
+# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps. A build that
+# wants Oxide's refund circuits leaves it to the targets' run: they compile with nargo, which shares
+# the host compile's dependency cache.
+start_oxide_build() {
+  [ "${OXIDE_REFUND_CIRCUITS:-}" != required ] || return 0
+  OXIDE_LOG=$(mktemp)
+  step "oxide-build, in the background (log: $OXIDE_LOG)"
+  pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
+  OXIDE_PID=$!
+  # Killed mid-build, it can leave output its next run trusts, so a run that stops early waits.
+  trap '[ -z "$(jobs -pr)" ] || { step "waiting for oxide-build before exiting"; wait; }' EXIT
+}
+targets_build_oxide() {
+  local projects
+  union_args && projects=$(pnpm "${UNION_ARGS[@]}" ls -r --depth -1 --json) &&
+    grep -q '"name": "@obsidion/oxide-build"' <<<"$projects"
+}
 compile_contracts() {
-  if [ -z "${OXIDE_REFUND_CIRCUITS:-}" ]; then
-    OXIDE_LOG=$(mktemp)
-    step "oxide-build, in the background (log: $OXIDE_LOG)"
-    pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
-    OXIDE_PID=$!
-    # A run that stops early must not leave it writing into vendor/oxide under the next run.
-    trap '[ -z "$(jobs -pr)" ] || kill_tree "$OXIDE_PID"' EXIT
-  fi
-  # build_contracts.sh's own dist build would build oxide-build a second time, alongside this one.
+  start_oxide_build
+  # The targets' run builds the contracts' dist; build_contracts.sh's own would race oxide-build.
   SKIP_CONTRACTS_DIST_REBUILD=1 CODEGEN_JOBS=${CODEGEN_JOBS:-4} pnpm build-contracts ${1+"$@"}
   TARGETS=(build:contracts "${TARGETS[@]}")
 }
@@ -110,7 +136,9 @@ else
     node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
   out=$(noir_cache restore)
   grep -v '=' <<<"$out" || true
-  if ! grep -qx 'all-hit=true' <<<"$out"; then
+  if grep -qx 'all-hit=true' <<<"$out"; then
+    if targets_build_oxide; then start_oxide_build; fi
+  else
     read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
     step "contract artifacts: compiling the misses"
     compile_contracts ${exclude[@]+"${exclude[@]}"}
@@ -140,31 +168,12 @@ if [ -n "$OXIDE_PID" ]; then
     echo "oxide-build failed; full log: $OXIDE_LOG" >&2
     exit 1
   fi
-  trap - EXIT
   rm -f "$OXIDE_LOG"
 fi
 
-# Plain filtered build targets with the same exclusions run as one pnpm run over the union of their
-# filters, so a package two targets share builds once.
-if filters=$(node -e '
-  const { scripts } = require("./package.json")
-  const filters = new Set()
-  const exclusions = new Set()
-  for (const target of process.argv.slice(1)) {
-    const run = /^pnpm ((?:--filter \x27[^\x27]+\x27 )+)-r --if-present run build$/.exec(scripts[target])
-    if (!run) process.exit(1)
-    const own = [...run[1].matchAll(/--filter \x27([^\x27]+)\x27/g)].map((match) => match[1])
-    for (const filter of own) filters.add(filter)
-    exclusions.add(own.filter((filter) => filter.startsWith("!")).sort().join(" "))
-  }
-  // An exclusion applies to the whole run.
-  if (exclusions.size > 1) process.exit(1)
-  console.log([...filters].join("\n"))
-' "${TARGETS[@]}"); then
-  args=()
-  while IFS= read -r filter; do args+=(--filter "$filter"); done <<<"$filters"
+if union_args; then
   step "pnpm ${TARGETS[*]}, as one run"
-  pnpm "${args[@]}" -r --if-present run build
+  pnpm "${UNION_ARGS[@]}" -r --if-present run build
 else
   for t in "${TARGETS[@]}"; do
     step "pnpm $t"

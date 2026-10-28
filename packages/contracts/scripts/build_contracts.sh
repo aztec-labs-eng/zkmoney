@@ -91,9 +91,9 @@ if [[ ${#EXCLUDE_CONTRACTS[@]} -gt 0 ]]; then
   echo "Excluding contracts containing: ${EXCLUDE_CONTRACTS[*]}"
 fi
 
-# CODEGEN_JOBS above 1 finishes up to that many contracts in the background while the next
-# package compiles. Each codegen starts its own Aztec CLI, about 300 MB, and touches only its
-# contract's files.
+# CODEGEN_JOBS above 1 finishes up to that many contracts at once in the background while the loop
+# moves on. Each codegen starts its own Aztec CLI, about 300 MB, and touches only its contract's
+# files.
 CODEGEN_JOBS=${CODEGEN_JOBS:-1}
 if ! [[ "$CODEGEN_JOBS" =~ ^[1-9][0-9]*$ ]]; then
   echo "ERROR: CODEGEN_JOBS must be a positive integer, not '$CODEGEN_JOBS'"

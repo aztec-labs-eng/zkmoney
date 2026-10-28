@@ -105,46 +105,47 @@ describe("build_contracts.sh", () => {
     return { ...result, calls }
   }
   const nix = (env: Record<string, string> = {}) => build({ ENABLE_NIX: "1", ...env })
-  const copiedEveryContract = () => {
-    expect(existsSync(join(artifacts(), "target/app/app-C.json"))).toBe(true)
-    expect(
-      existsSync(join(artifacts(), "target/oxide_token_contract/oxide_token_contract-C.json")),
-    ).toBe(true)
-    expect(existsSync(join(fixture, "packages/contracts/contracts/app/target"))).toBe(false)
-  }
+  it.each(["1", "4"])(
+    "compiles on the host and derives the VK there without ENABLE_NIX, with CODEGEN_JOBS=%s",
+    (jobs) => {
+      const result = build({ CODEGEN_JOBS: jobs })
+      expect(result.status, result.stderr).toBe(0)
+      expect(existsSync(spec())).toBe(false)
+      expect(result.calls.sort()).toEqual([
+        `aztec codegen ./ -o ${artifacts()}`,
+        `aztec codegen ./ -o ${artifacts()}`,
+        "aztec compile --silence-warnings",
+        "aztec compile --silence-warnings --inliner-aggressiveness 0",
+        "aztec-nargo compile",
+        "aztec-nargo compile",
+        `generate-vk --in ./target/golden_ticket.json --out ${fixture}/packages/core/src/constants/index.ts --circuit golden_ticket`,
+      ])
+      expect(existsSync(join(artifacts(), "target/app/app-C.json"))).toBe(true)
+      expect(
+        existsSync(join(artifacts(), "target/oxide_token_contract/oxide_token_contract-C.json")),
+      ).toBe(true)
+      expect(existsSync(join(fixture, "packages/contracts/contracts/app/target"))).toBe(false)
+    },
+  )
 
-  it("compiles on the host and derives the VK there without ENABLE_NIX", () => {
-    const result = build({})
-    expect(result.status, result.stderr).toBe(0)
-    expect(existsSync(spec())).toBe(false)
-    expect(result.calls.sort()).toEqual([
-      `aztec codegen ./ -o ${artifacts()}`,
-      `aztec codegen ./ -o ${artifacts()}`,
-      "aztec compile --silence-warnings",
-      "aztec compile --silence-warnings --inliner-aggressiveness 0",
-      "aztec-nargo compile",
-      "aztec-nargo compile",
-      `generate-vk --in ./target/golden_ticket.json --out ${fixture}/packages/core/src/constants/index.ts --circuit golden_ticket`,
-    ])
-    copiedEveryContract()
-  })
-
-  it("finishes contracts in the background with CODEGEN_JOBS above 1", () => {
-    const result = build({ CODEGEN_JOBS: "4" })
-    expect(result.status, result.stderr).toBe(0)
-    copiedEveryContract()
-  })
-
-  it.each(["1", "4"])("fails when a contract's copy fails with CODEGEN_JOBS=%s", (jobs) => {
+  // Only a background contract's failure prints the replayed-log error.
+  it.each([
+    ["1", "mkdir"],
+    ["4", "ERROR: finishing a contract failed"],
+  ])("fails when a contract's copy fails with CODEGEN_JOBS=%s", (jobs, message) => {
     const result = build({ CODEGEN_JOBS: jobs, BLOCK_COPY: "1" })
     expect(result.status).toBe(1)
-    expect(result.stdout + result.stderr).toContain(`${artifacts()}/target/app`)
+    const output = result.stdout + result.stderr
+    expect(output).toContain(`${artifacts()}/target/app`)
+    expect(output).toContain(message)
   })
 
-  it("refuses a CODEGEN_JOBS that is not a positive integer", () => {
-    const result = build({ CODEGEN_JOBS: "0" })
+  it("refuses a CODEGEN_JOBS that is not a positive integer before compiling", () => {
+    const result = nix({ CODEGEN_JOBS: "0" })
     expect(result.status).toBe(1)
     expect(result.stdout).toContain("CODEGEN_JOBS must be a positive integer")
+    expect(existsSync(spec())).toBe(false)
+    expect(result.calls).toEqual([])
   })
 
   it.each(["CI", "GITHUB_ACTIONS"])("refuses ENABLE_NIX=1 when %s is set", (flag) => {
