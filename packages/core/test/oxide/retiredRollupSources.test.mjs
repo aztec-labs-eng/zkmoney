@@ -4,7 +4,7 @@ import {
   isRetiredRollupSource,
   parseDeployment,
   retiredRollupSources,
-} from "../dist/oxide/index.js"
+} from "../../dist/oxide/index.js"
 
 const REGISTRY = "0xa14905681a6d078c0bd03957df3685d4f009aacb"
 const OTHER_REGISTRY = "0xb14905681a6d078c0bd03957df3685d4f009aacb"
@@ -42,7 +42,10 @@ function manifestWith(...deployments) {
 test("retiredRollupSources returns a well-formed entry on a different rollup, same L1 chain and registry", () => {
   const retired = entry({ label: "retired", rollupVersion: "6", chainId: "1" })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), ["retired"])
+  assert.deepEqual(
+    retiredRollupSources(manifest, pinned).map((t) => t.version),
+    ["retired"],
+  )
 })
 
 test("retiredRollupSources never returns an entry on the pinned rollup", () => {
@@ -102,9 +105,10 @@ test("retiredRollupSources compares the name registry without case", () => {
     nameRegistry: REGISTRY.toUpperCase().replace("0X", "0x"),
   })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), [
-    "retired-upper",
-  ])
+  assert.deepEqual(
+    retiredRollupSources(manifest, pinned).map((t) => t.version),
+    ["retired-upper"],
+  )
 })
 
 test("retiredRollupSources throws on a malformed known-schema entry instead of dropping it", () => {

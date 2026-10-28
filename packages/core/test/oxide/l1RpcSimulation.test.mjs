@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "../dist/oxide/index.js"
+import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "../../dist/oxide/index.js"
 
 const RPC = "https://rpc.example/v3/secret-key"
 

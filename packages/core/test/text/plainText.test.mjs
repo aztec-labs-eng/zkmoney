@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { plainText } from "../dist/text/index.js"
+import { plainText } from "../../dist/text/index.js"
 
 test("drops direction overrides", () => {
   assert.equal(plainText("ko " + String.fromCharCode(0x202e) + "olleh"), "ko olleh")

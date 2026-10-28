@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../dist/constants/index.js"
-import { loadOxideManifestTuple } from "../dist/oxide/index.js"
+import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../../dist/constants/index.js"
+import { loadOxideManifestTuple } from "../../dist/oxide/index.js"
 
 const MANIFEST_URL = "https://oxide.example/manifest.json"
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"

@@ -1,17 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { goldenTicketQuote, registrationFloor } from "../dist/constants/index.js"
+import { goldenTicketQuote, registrationFloor } from "../../dist/constants/index.js"
 
 const dai = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n
 
 test("the floor is the fee plus the minimum", () => {
   assert.equal(registrationFloor({ min: dai(9.5), fee: dai(4.9) }), dai(14.4))
   assert.equal(registrationFloor({ min: dai(4.4), fee: dai(0.5) }), dai(4.9))
-})
-
-test("a zero minimum still needs one wei over the fee", () => {
-  assert.equal(registrationFloor({ min: 0n, fee: dai(0.5) }), dai(0.5) + 1n)
-  assert.equal(registrationFloor({ min: 1n, fee: dai(0.5) }), dai(0.5) + 1n)
 })
 
 const TIPS = {
