@@ -1,0 +1,112 @@
+{
+  "alpha_account": {
+    "dir": "packages/contracts/contracts/alpha/alpha_account",
+    "source": "1efc3f70d9db8980f83bf0bacf88306b65e4a8e02e5b705a454c7dc3765516fe",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "obsidion_alpha_account-ObsidionAccountAlpha.json": {
+        "sha256": "8af39f4a5f0a2e62160c6fc0ece337cabe103faf8a84c19fd9e1ef77765a6e9f",
+        "classId": "0x03461842e6b1ea47d624dd2b09496d72b047f8809f1dc16aa658df76781ecd84"
+      }
+    }
+  },
+  "broadcaster_contract": {
+    "dir": "vendor/oxide/noir-projects/broadcaster_contract",
+    "source": "7e71a35773a87af1d94a9dff5e5744864058e1678db2a90dabca8bb99932a3ba",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "broadcaster_contract-Broadcaster.json": {
+        "sha256": "955943fb3b0bc4bbdf673e7f992f303d6ff892acdee45a9dbb6709743bb3cd94",
+        "classId": "0x24f2762acb13987a767a20c311d980936ed4379147c8bf6db04c193aa93778ae"
+      }
+    }
+  },
+  "claim_fpc": {
+    "dir": "packages/contracts/contracts/fee_paying/claim_fpc",
+    "source": "f62be1393afb44acdab284fbd94f3c08f79e2ac320db0d248e0fa7c8d8ae13b8",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "claim_fpc-ClaimFPC.json": {
+        "sha256": "83dfbbeb6fb08169ae0614fcff5d9c4edb80399eb3dfba972aa6a65263f9f9d8",
+        "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b"
+      }
+    }
+  },
+  "link_locator": {
+    "dir": "packages/contracts/contracts/link_locator",
+    "source": "a06d08543ccd0c8abf787cda067ddf636ce507e57b7aa755d7605ee8edc37717",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "link_locator-LinkLocator.json": {
+        "sha256": "ea2f9a88cef06711b4d000b6eb70afaa6450b9c223310c2f7d248a28554c57f0",
+        "classId": "0x2f64572c012c76450cdf752ab9aca56219b9331efb1747685ae48ab455af620e"
+      }
+    }
+  },
+  "oidc_key_registry": {
+    "dir": "packages/contracts/contracts/oidc_key_registry",
+    "source": "befd98cdd820c4b67536a7179d6f6528b6aa52e72415f5ef8bad9206ba215eae",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "oidc_key_registry-OidcKeyRegistry.json": {
+        "sha256": "730c1b8c35040c74c58c21379b0e4e51bd9810f192565f3bb420c099f097778c",
+        "classId": "0x28572b4e14e21898a92e905f08402b771e15a458ccc325ebdafb0ed034aa6d8a"
+      }
+    }
+  },
+  "oxide_token_contract": {
+    "dir": "vendor/oxide/noir-projects/oxide_token_contract",
+    "source": "f8954a2033c891e2e81c7070ea5141499885cd3055a9a44423f7e1cba85bd7dd",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "oxide_token_contract-OxideToken.json": {
+        "sha256": "ef22335f8227671dd43d20451f861203e4100170eafb49ea78111d4ae8c62f83",
+        "classId": "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949"
+      }
+    }
+  },
+  "password_fpc": {
+    "dir": "packages/contracts/contracts/fee_paying/password_fpc",
+    "source": "d82b59ce2aaaa0190e4ddb1e07e37a72810f8ca9ba1fb896e51f2cbed3ad24d5",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "password_fpc-PasswordFPC.json": {
+        "sha256": "4dc99c97216dd76f2f1e76dbdd784acab5f06ee05c1398bfa361cb031bb0e771",
+        "classId": "0x15bfb34047d8023fd35a969d6fbaadde4f35f66b3483a2745a99a70ff0155b7c"
+      }
+    }
+  },
+  "paylink_direct": {
+    "dir": "packages/contracts/contracts/paylink/paylink_direct",
+    "source": "c05f65c47fa3188a57bcac4e484b369eeaf2f728e7e186b3e5a4d896efa07a04",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "paylink_direct-PaylinkDirect.json": {
+        "sha256": "14fb78c1573fd79927bcdeae9afda9cfc9f219df58d08344bb14665e635dd8c4",
+        "classId": "0x0a50799bbccaa0d0b8196faf0381804d4d6d11498b95b803faf5b2eb42d4580a"
+      }
+    }
+  },
+  "paylink_email": {
+    "dir": "packages/contracts/contracts/paylink/paylink_email",
+    "source": "5ae61b6f9849ec5bbd8c27fee2761c9498f2f7cbb3cc01d561f384e6cf397fc9",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "paylink_email-PaylinkEmail.json": {
+        "sha256": "af8efd42c638926aef81bfc638635e634b32296a177fd4af99ab9d107139d6c6",
+        "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
+      }
+    }
+  },
+  "sponsor_fpc": {
+    "dir": "packages/contracts/contracts/fee_paying/sponsor_fpc",
+    "source": "77ff9d34f5c8107fca56d4e90c1dfaec5b9304ec1d309f19ed8a1db735d1fd62",
+    "aztecVersion": "6.0.0",
+    "artifacts": {
+      "sponsor_fpc-SponsorFPC.json": {
+        "sha256": "f6b2b44532c26e07f9d4acb9ca0fea251ea8673fb6b254096f7fffc08612f0f4",
+        "classId": "0x2f5af673b5eb7214d73a54e08bc5d985f9373b21506416301d9fd6da289e7c85"
+      }
+    }
+  }
+}
