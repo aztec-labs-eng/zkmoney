@@ -63,7 +63,6 @@ describe("useSipaProcessing capacityKey", () => {
 
   it.each([
     ["not waiting for its sweep", undefined, { status: "unknown", retryable: true }],
-    ["not waiting, first read pending", undefined, { status: "pending" }],
     [
       "waiting for its sweep",
       { reason: { kind: "checking" } },

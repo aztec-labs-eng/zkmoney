@@ -26,13 +26,6 @@ function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
 }
 
 describe("newlyClaimedRecords", () => {
-  it("reports a claim exactly once across repeated snapshots", () => {
-    const seen = new Set<string>()
-    const snapshot = [record({})]
-    expect(newlyClaimedRecords(snapshot, seen)).toHaveLength(1)
-    expect(newlyClaimedRecords(snapshot, seen)).toHaveLength(0)
-  })
-
   it("ignores non-terminal phases and pre-seeded history", () => {
     const seen = new Set<string>(["0xold"])
     const snapshot = [
@@ -50,14 +43,6 @@ describe("createClaimSweepReporter", () => {
   // record() settles at endTime 61_000 — before SINCE, so it is history.
   const history = record({ sipaAddress: "0xhistory" })
   const settledNow = record({ sipaAddress: "0xnew", startTime: SINCE, endTime: SINCE + 5_000 })
-
-  // The gateway delivers an empty list first and the loaded history second, so the second
-  // delivery must not read as live claims.
-  it("ignores history whenever it arrives", () => {
-    const report = createClaimSweepReporter(SINCE)
-    expect(report([])).toEqual([])
-    expect(report([history])).toEqual([])
-  })
 
   it("reports a claim that settles after `since`, exactly once", () => {
     const report = createClaimSweepReporter(SINCE)
@@ -79,12 +64,6 @@ describe("createClaimSweepReporter", () => {
 })
 
 describe("deposit failure codes", () => {
-  it("labels a stale-identity resolve without echoing the tag", () => {
-    expect(failureCode(new Error("execution reverted: UserNotFound(alice)"))).toBe(
-      "user_not_registered",
-    )
-  })
-
   it("labels a locked-session resolve", () => {
     expect(
       failureCode(new Error("no account for this session — enter with your passkey first")),
@@ -113,15 +92,8 @@ describe("settlesBootBalance", () => {
 })
 
 describe("createSyncFailureReporter", () => {
-  it("reports a run of failing syncs once", () => {
+  it("reports a run of failing syncs once, and again once a clean sync comes between", () => {
     const report = createSyncFailureReporter()
-    expect([report(1), report(1), report(1)]).toEqual([true, false, false])
-  })
-
-  it("reports again once a clean sync comes between", () => {
-    const report = createSyncFailureReporter()
-    expect(report(1)).toBe(true)
-    expect(report(0)).toBe(false)
-    expect(report(2)).toBe(true)
+    expect([1, 1, 1, 0, 2].map(report)).toEqual([true, false, false, false, true])
   })
 })

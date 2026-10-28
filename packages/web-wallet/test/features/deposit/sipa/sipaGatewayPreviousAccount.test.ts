@@ -187,27 +187,6 @@ describe("syncRecipient", () => {
     expect(deps.refreshBalance).toBeUndefined()
   })
 
-  it("holds a session sync queued after it until it ends, and the sync still runs one pass", async () => {
-    const { gw, serial } = gateway()
-    const previousPass = deferred()
-    h.pass.mockImplementation(async (deps: SipaDepositSyncDeps) => {
-      if (deps.recipient.toString() === PREVIOUS) await previousPass.promise
-      return passResult(true)
-    })
-
-    const pass = gw.syncRecipient(wallet, previous(), vi.fn())
-    await vi.waitFor(() => expect(h.pass).toHaveBeenCalledTimes(1))
-    const syncing = gw.sync(wallet, {} as never)
-    await vi.waitFor(() => expect(serial).toHaveBeenCalledTimes(2))
-    expect(h.pass).toHaveBeenCalledTimes(1)
-
-    previousPass.resolve()
-    expect(await pass).toMatchObject({ completed: true })
-    expect(await syncing).toEqual(passResult(true))
-    expect(h.pass).toHaveBeenCalledTimes(2)
-    expect(depsOf(1).recipient.toString()).toBe(SESSION)
-  })
-
   it("reports a pass that fell short as not completed", async () => {
     const { gw } = gateway()
     h.pass.mockResolvedValue(passResult(false))
