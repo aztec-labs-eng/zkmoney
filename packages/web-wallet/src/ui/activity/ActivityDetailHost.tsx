@@ -47,6 +47,9 @@ import {
   type UpgradePricing,
   type WithdrawalExit,
   type WithdrawalRecord,
+  type ReadonlyStore,
+  type RecordSet,
+  type Transaction,
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../features/actionGate"
 import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
@@ -202,7 +205,14 @@ function shareLink(url: string, text: string): void {
  * Owns every detail and exit sheet a feed row opens, and the router deep links into them, so Home,
  * Activity and Requests share one path. Exit sheets outlive the row they came from.
  */
-export function ActivityDetailHost({ children }: { children: ReactNode }) {
+export function ActivityDetailHost({
+  children,
+  rows,
+}: {
+  children: ReactNode
+  /** The activity rows the feed lists; Home's newest rows by default. */
+  rows?: ReadonlyStore<RecordSet<Transaction>>
+}) {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
@@ -227,15 +237,31 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
   const timing = useSavingsMoveTiming()
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
+  const {
+    openTxHash,
+    openPaylink,
+    openWithdrawalId,
+    openDepositAddress,
+    openUpgradeRun,
+    openRequestId,
+    notice: routedText,
+    noticeStaleOn: routedStale,
+  } = (useLocation().state as RouterState | null) ?? {}
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
+  // A row outside the listed rows stays watched by its hash while its sheet is open.
+  const shownHash = detail?.kind === "tx" ? detail.item.tx.txHash : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
     chainNode: paylinkDeps?.wallet.node,
     account: paylinkDeps?.account.getAddress().toString(),
+    rows,
+    txHash: openTxHash ?? shownHash,
   })
-  const [sheet, setSheet] = useState<Sheet>(null)
-  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   const notice = sheet && "detail" in sheet ? sheet.notice : undefined
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
@@ -293,18 +319,6 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // A just-created paylink or a tapped notification lands here with its row key in router state;
-  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  const {
-    openTxHash,
-    openPaylink,
-    openWithdrawalId,
-    openDepositAddress,
-    openUpgradeRun,
-    openRequestId,
-    notice: routedText,
-    noticeStaleOn: routedStale,
-  } = (useLocation().state as RouterState | null) ?? {}
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {

@@ -38,6 +38,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useSession } from "../../platform/session"
 import { wallClock } from "../../lib/clock"
 import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
+import { peerRows } from "../../ui/activity/feedSources"
+import { useFeed } from "../../ui/activity/useFeed"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -103,8 +105,18 @@ function ContactDetail() {
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const host = useActivityHost()
-  const { feed } = host
-  const requests = feed.csv.requests
+  const requests = host.feed.csv.requests
+  // The chat lists the rows exchanged with the contact's L2 addresses.
+  const party = entry ? chatContactOf(entry) : undefined
+  const peers =
+    party?.addressKind === "aztec-l2" && party.address
+      ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
+      : ""
+  const chatRows = useMemo(
+    () => peerRows(session.activity, peers ? peers.split(",") : []),
+    [session.activity, peers],
+  )
+  const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
   const thread = useStore(
     wallClock,

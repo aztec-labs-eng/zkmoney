@@ -4,6 +4,7 @@ import type { WalletBalances } from "@obsidion/sdk"
 import { WalletSyncCoordinator } from "../../src/core/services/transactions/WalletSyncCoordinator"
 import { createCatchUp } from "../../src/engine/catchUp"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { seededActivity } from "../utils/activityFixture"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 import { createTransferScan, type TransferScan } from "../../src/engine/transferScan"
@@ -19,7 +20,7 @@ const flush = () => vi.advanceTimersByTimeAsync(0)
 const hung = new Promise<never>(() => {})
 
 function harness() {
-  const kv = createMemoryKv()
+  const activity = seededActivity()
   const catchUp = createCatchUp()
   const visible = memoryStore(true)
   const reads = { hang: false, count: 0 }
@@ -44,13 +45,8 @@ function harness() {
           },
           readBalanceSnapshot: async () => ({ balances: await balances(), anchorBlock: 100 }),
         },
-        kv,
-        transactionStore: {
-          hasTxHash: () => false,
-          upsertScanned: () => {
-            throw new Error("no events")
-          },
-        },
+        db: activity.db,
+        transactionStore: activity,
         tags: { resolveL2: async () => null },
         contacts: { findByL2Address: async () => null },
         token,
@@ -64,7 +60,6 @@ function harness() {
       })),
   })
   return {
-    kv,
     visible,
     reads,
     scan,

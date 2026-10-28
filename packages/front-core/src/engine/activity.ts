@@ -1,46 +1,58 @@
-import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
-import type { TokenInTxService } from "../types/tokens"
-import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../xmtp/receiverTypes"
-import { kvPersistentStore, recordPrefix } from "./kvPersistentStore"
-import { decodeRecord } from "./persistentStore"
+import { TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
+import { normalizeTag } from "../utils/normalizeTag"
+import type { Database, Write } from "./database"
+import {
+  decodeRecord,
+  encodeRecord,
+  loadRecords,
+  persistentStore,
+  timeKey,
+  type IndexRange,
+  type RecordSet,
+} from "./persistentStore"
 import type { Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
-import type { KvStore } from "./kv"
-import { legacyActivity, legacyRow, legacyRows } from "./activityLegacy"
-import { derived, type ReadonlyStore } from "./store"
+import { legacyRow, legacyRows } from "./activityLegacy"
+import { memoryStore, type ReadonlyStore } from "./store"
 
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
 export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 
-/** A creator PAY row rebuilt from the funding transfer's own copy (see `rebuildPaylinks`). */
-export interface RecoveredPaylink {
-  txHash: string
-  flavor: "direct" | "email"
-  token: TokenInTxService
-  amountAtomic: bigint
-  timestamp: number
-  blockNumber: number
-  to?: string
-  payToEmailSecret: string
-  obsidionAccountAddress: string
-  tokenAddress: string
-  paylink: string
-  fallbackSecret: string
-  fromClaimable?: number
-  untilClaimable?: number
-  refundableUntil?: number
-  memo?: string
-  networkId: string
-  isClaimed?: boolean
-  claimedAt?: number
-  claimedBy?: "self" | "chain"
-  isRefunded?: boolean
-  refundTxHash?: string
-}
+/** Rows the store keeps in memory: the newest, which Home and the recent feed read. */
+export const RECENT_ROWS = 10
+
+/**
+ * - `time`: the row's timestamp.
+ * - `hash`: its own hash and its refund's.
+ * - `request`: the payment request it carries.
+ * - `peer`: a send's or receive's counterparty, as an address and as a tag.
+ * - `link`: a paylink row's secret.
+ * - `pending`: every pending row, under `PENDING`.
+ * - `open`: every created link still in escrow, under `OPEN`.
+ * - `claimed`: a created link's claim time, kept when a reorg undoes the claim.
+ */
+export type ActivityIndex =
+  | "time"
+  | "hash"
+  | "request"
+  | "peer"
+  | "link"
+  | "pending"
+  | "open"
+  | "claimed"
+
+export const PENDING = "1"
+export const OPEN = "1"
+
+export type Recorded<T extends Transaction> =
+  | { tx: T; inserted: true }
+  | { tx: Transaction; inserted: false }
 
 export interface ActivityDeps {
-  kv: KvStore
+  /** The account's database. */
+  db: Database
   /** The network a row is stamped with when its writer names none. */
   networkId: () => string | undefined
 }
@@ -48,68 +60,110 @@ export interface ActivityDeps {
 /**
  * The account's activity rows, one record each: keyed by operation id for a row this device
  * started, else by tx hash. Every hash a row carries, its refund's included, resolves to that row.
- * A row's status, anchors and claim state change only through `activityTransition`. `rows` holds
- * saved rows only; every writer reads the latest write through `latest`. `insertPending` and
- * `setHash` resolve once durable, since a flow awaits them before it proves or submits; every other
- * write saves in the background, or with the open `kv.batch`.
+ * A row's status, anchors and claim state change only through `activityTransition`. Reads hold
+ * saved rows only. A write without `w` commits on its own and resolves once saved; with one, it
+ * joins that transaction.
  */
 export interface Activity {
-  /** Saved rows, oldest first. */
-  readonly rows: ReadonlyStore<readonly Transaction[]>
-  /** Settles once the open's migration is saved. */
+  /** Settles once the open's migration and index build are saved. */
   readonly ready: Promise<void>
-  latest(id: string): Transaction | undefined
-  byHash(txHash: string): Transaction | undefined
+  /** The `RECENT_ROWS` newest rows, newest first. */
+  readonly view: ReadonlyStore<RecordSet<Transaction>>
+  query(index: ActivityIndex, at: string | IndexRange): ReadonlyStore<RecordSet<Transaction>>
+  get(id: string, w?: Write): Promise<Transaction | undefined>
+  /** The row whose own hash this is. */
+  byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
   /** Whether any row carries this hash, as its own or its refund's. */
-  hasTxHash(txHash: string): boolean
-  insertPending(row: Transaction): Promise<void>
+  hasTxHash(txHash: string, w?: Write): Promise<boolean>
+  insertPending(row: Transaction, w?: Write): Promise<void>
   /** Stamps the submitted hash on a pending row that has none. False unless the row holds one. */
-  setHash(id: string, txHash: string): Promise<boolean>
+  setHash(id: string, txHash: string, w?: Write): Promise<boolean>
   /** Changes fields `activityTransition` does not own. */
-  patch(id: string, change: (row: Transaction) => Transaction): boolean
-  /** Applies `event` to the first row `match` accepts; the row when it changed. */
-  apply(match: (row: Transaction) => boolean, event: ActivityEvent): Transaction | undefined
+  patch(id: string, change: (row: Transaction) => Transaction, w?: Write): Promise<boolean>
+  /** Applies `event` to the row; the row when it changed. */
+  apply(id: string, event: ActivityEvent, w?: Write): Promise<Transaction | undefined>
   /**
    * The flow's own outcome. `epoch` is the row's `reorgEpoch` when the flow started, so a write
    * that a reorg overtook is ignored. True when the row changed.
    */
-  settle(id: string, txHash?: string, epoch?: number): boolean
-  fail(id: string, failure: Failure, epoch?: number): boolean
-  remove(id: string): void
+  settle(id: string, txHash?: string, epoch?: number): Promise<boolean>
+  fail(id: string, failure: Failure, epoch?: number): Promise<boolean>
+  remove(id: string, w?: Write): Promise<void>
   /** Fails rows this device started that hold no hash and are older than `maxAgeMs`. */
-  failInterrupted(now: number, maxAgeMs: number): Transaction[]
-  /** A transfer the chain scan read. The first writer of a hash wins. */
-  upsertScanned(input: NewIncomingTokenTx): { tx: TokenTransaction; inserted: boolean }
-  /** Upgrades a scanned send; any other row with the hash is left as it is. */
-  addRecoveredPaylink(input: RecoveredPaylink): { tx: PaylinkTransaction; inserted: boolean }
-  /** Upgrades a scanned receive; any other row with the hash is left as it is. */
-  addRecoveredPayout(input: NewPaylinkPayoutTx): boolean
+  failInterrupted(now: number, maxAgeMs: number): Promise<Transaction[]>
+  /**
+   * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a row
+   * whose action is `replaces`: this row takes its place, under its id.
+   */
+  record<T extends Transaction>(
+    row: T,
+    opts?: { replaces?: Transaction["action"] },
+    w?: Write,
+  ): Promise<Recorded<T>>
   /** Sets the memo on the row with this hash when it has none. */
-  backfillMemo(txHash: string, memo: string): boolean
+  backfillMemo(txHash: string, memo: string, w?: Write): Promise<boolean>
   /** Reorg: back to pending under a new epoch, or failed for good. */
   demoteByTxHash(
     txHash: string,
     opts?: { terminal?: "failed" },
-  ): { matched: boolean; reorgEpoch?: number }
+  ): Promise<{ matched: boolean; reorgEpoch?: number }>
   /** Settles by hash unless the write is from an older reorg epoch or the row was cancelled. */
   settleByHash(
     txHash: string,
     status: QueueStatus.SUCCESS | QueueStatus.FAILED,
     completionTime: number,
     reorgEpoch?: number,
-  ): { matched: boolean }
+  ): Promise<{ matched: boolean }>
+  /** Every row, read once. */
+  all(): Promise<readonly Transaction[]>
   /**
    * Rows from a retired rollup's database, in the legacy format. Nothing here can finish one, so an
    * unfinished row lands failed. A row whose hash, or link, is already here is skipped, and so is
-   * one with neither. Rows keep the network they were stamped with. Resolves, once durable, to how
+   * one with neither. Rows keep the network they were stamped with. Resolves, once saved, to how
    * many were added.
    */
   importHistoricRows(rows: readonly object[]): Promise<number>
 }
 
-const key = (txHash: string) => txHash.toLowerCase()
+const lower = (value: string) => value.toLowerCase()
 
-const STORE = { scope: "acct", name: "activity" } as const
+const PREFIX = "acct/activity"
+
+/** Index values: present, lowercase, and free of the key separator. */
+function values(...raw: (string | undefined | null | false)[]): string[] {
+  return [...new Set(raw.flatMap((v) => (v && !v.includes("/") ? [lower(v)] : [])))]
+}
+
+/** A tag as the index keeps it, or an address lowercased. */
+const peerOf = (raw: string | undefined) =>
+  !raw ? undefined : /^0x/i.test(raw) ? raw : normalizeTag(raw) ?? undefined
+
+const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = {
+  time: (row) => [timeKey(row.timestamp)],
+  hash: (row) => values(row.txHash, (row as PaylinkTransaction).refundTxHash),
+  request: (row) => values((row as TokenTransaction).requestId),
+  peer: (row) => {
+    const tx = row as TokenTransaction
+    if (tx.action === "send") return values(peerOf(tx.to), peerOf(tx.toTag))
+    if (tx.action === "receive") return values(peerOf(tx.from), peerOf(tx.senderL2Address))
+    return []
+  },
+  link: (row) =>
+    typeof (row as PaylinkTransaction).emailPaymentAction === "string"
+      ? values((row as PaylinkTransaction).payToEmailSecret)
+      : [],
+  pending: (row) => (row.status === "pending" ? [PENDING] : []),
+  open: (row) => {
+    const link = row as PaylinkTransaction
+    const escrowed = !link.isClaimed && !link.isRefunded && !link.isMigrated
+    return link.emailPaymentAction === PaylinkActionEnum.PAY && escrowed ? [OPEN] : []
+  },
+  claimed: (row) => {
+    const link = row as PaylinkTransaction
+    const created = link.emailPaymentAction === PaylinkActionEnum.PAY
+    return created && link.claimedAt !== undefined ? [timeKey(link.claimedAt)] : []
+  },
+}
 
 /**
  * The rows a database no activity store is open on holds, such as a retired rollup's: this store's
@@ -119,200 +173,198 @@ export function storedActivity(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
 }): object[] {
-  const saved = db.keys(recordPrefix(STORE)).flatMap((k) => {
+  const saved = db.keys(`${PREFIX}/`).flatMap((k) => {
     const raw = db.get(k)
     return raw === null || raw === undefined ? [] : [decodeRecord(raw) as object]
   })
   return [...saved, ...legacyRows((k) => db.get(k))]
 }
 
-export function createActivity(deps: ActivityDeps): Activity {
-  const saved = kvPersistentStore<Transaction>(deps.kv, {
-    ...STORE,
-    version: 1,
-    migrate: (from, saved, kv) => {
-      if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
-      // Records saved after an import whose version write was lost win over a second import.
-      const records = legacyActivity(kv)
-      for (const [id, row] of saved) records.push([id, row as Transaction])
-      return { records }
-    },
+/** Imports the legacy blob's rows on the first open; rows saved under the store already win. */
+async function migrate(from: number | undefined, w: Write): Promise<void> {
+  if (from === 1 || from === 2) return
+  if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
+  const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
+  const legacy = new Map<string, string | undefined>([
+    [TRANSACTIONS_STORAGE_KEY, own],
+    [ACCOUNT_STORAGE_KEY, account],
+  ])
+  const rows = new Map<string, Transaction>()
+  legacyRows((key) => legacy.get(key)).forEach((row, i) => {
+    const converted = legacyRow(row, i)
+    rows.set(converted.id, converted)
   })
-  const rows = derived([saved], (map) =>
-    [...map.values()].sort((a, b) => a.timestamp - b.timestamp),
-  )
-  const index = derived([saved], (map) => {
-    const hashes = new Map<string, string>()
-    const refunds = new Set<string>()
-    for (const row of map.values()) {
-      if (row.txHash) hashes.set(key(row.txHash), row.id)
-      const refund = (row as PaylinkTransaction).refundTxHash
-      if (refund) refunds.add(key(refund))
-    }
-    return { hashes, refunds }
+  const ids = [...rows.keys()]
+  const saved = await w.getMany(ids.map((id) => `${PREFIX}/${id}`))
+  ids.forEach((id, i) => {
+    if (saved[i] === undefined) w.put(`${PREFIX}/${id}`, encodeRecord(rows.get(id)))
   })
+}
 
-  const { latest } = saved
-  /** Each hash written this session, saved or not; a failed write drops out of `latest`, so it stops matching. */
-  const written = new Map<string, string>()
-  const put = (id: string, row: Transaction) => {
-    if (row.txHash) written.set(key(row.txHash), id)
-    saved.put(id, row)
+export function createActivity(deps: ActivityDeps): Activity {
+  const { db } = deps
+  const store = persistentStore<Transaction, ActivityIndex>(db, {
+    prefix: PREFIX,
+    version: 3,
+    id: (row) => row.id,
+    migrate,
+    indexes: INDEXES,
+    load: { index: "time", window: RECENT_ROWS, reverse: true },
+  })
+  /** Runs `fn` in the caller's write, or in one of its own. */
+  const writing = async <T>(w: Write | undefined, fn: (w: Write) => Promise<T>): Promise<T> => {
+    if (w) return fn(w)
+    await store.ready
+    return db.write(fn)
   }
-  const byHash = (txHash: string) => {
-    if (!txHash) return undefined
-    const hash = key(txHash)
-    for (const id of [written.get(hash), index.get().hashes.get(hash), hash]) {
-      const row = id === undefined ? undefined : latest(id)
-      if (row?.txHash && key(row.txHash) === hash) return row
-    }
-    return undefined
+  /** Every row carrying the hash. Inside a write, rows are read through `w`, so what it staged counts. */
+  const carrying = async (txHash: string, w?: Write): Promise<Transaction[]> => {
+    if (!txHash) return []
+    const hash = lower(txHash)
+    const [indexed, keyed] = await Promise.all([
+      loadRecords(store.query("hash", hash)),
+      store.get(hash, w),
+    ])
+    const rows = new Map(indexed.map((row) => [row.id, row]))
+    if (keyed) rows.set(keyed.id, keyed)
+    const ids = [...rows.keys()]
+    // What the write staged over the saved rows.
+    const current = await Promise.all(ids.map((id) => store.get(id, w)))
+    return current.flatMap((row) =>
+      row &&
+      (lower(row.txHash) === hash || lower((row as PaylinkTransaction).refundTxHash ?? "") === hash)
+        ? [row]
+        : [],
+    )
   }
-  const patch = (id: string, change: (row: Transaction) => Transaction) => {
-    const row = latest(id)
-    if (!row) return false
-    put(id, keepOwned(row, change(row)))
-    return true
-  }
-  /** Applies `event` to the row's latest write; the result is the row when it changed. */
-  const apply = (id: string | undefined, event: ActivityEvent) => {
-    const row = id === undefined ? undefined : latest(id)
-    const next = row && activityTransition(row, event)
-    if (next) put(next.id, next)
-    return next
-  }
+  const own = (rows: Transaction[], txHash: string) =>
+    rows.find((row) => !!row.txHash && lower(row.txHash) === lower(txHash))
+  const byHash = (txHash: string, w?: Write) =>
+    carrying(txHash, w).then((rows) => own(rows, txHash))
+  const apply = (id: string, event: ActivityEvent, w?: Write) =>
+    store.apply(id, (row) => row && activityTransition(row, event), w)
 
   return {
-    rows,
-    ready: saved.ready,
-    latest,
+    ready: store.ready,
+    view: store.view,
+    query: store.query,
+    get: store.get,
     byHash,
-    hasTxHash: (txHash) =>
-      !!txHash && (index.get().hashes.has(key(txHash)) || index.get().refunds.has(key(txHash))),
-    insertPending(row) {
-      const stamped = { ...row, networkId: row.networkId ?? deps.networkId() }
-      return deps.kv.batch(() => put(row.id, stamped))
+    hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
+    insertPending: (row, w) =>
+      store.put({ ...row, networkId: row.networkId ?? deps.networkId() }, w),
+    async setHash(id, txHash, w) {
+      let held = false
+      const next = await store.apply(
+        id,
+        (row) => {
+          held = !!row?.txHash
+          return row && activityTransition(row, { type: "sent", txHash })
+        },
+        w,
+      )
+      return !!next || held
     },
-    async setHash(id, txHash) {
-      const row = latest(id)
-      const next = row && activityTransition(row, { type: "sent", txHash })
-      if (next) await deps.kv.batch(() => put(id, next))
-      return !!(next ?? row)?.txHash
+    async patch(id, change, w) {
+      return !!(await store.apply(id, (row) => row && keepOwned(row, change(row)), w))
     },
-    patch,
-    apply: (match, event) =>
-      apply(rows.get().find((row) => match(latest(row.id) ?? row))?.id, event),
-    settle(id, txHash, epoch) {
-      return !!apply(id, { type: "settled", at: Date.now(), txHash, epoch })
+    apply,
+    async settle(id, txHash, epoch) {
+      return !!(await apply(id, { type: "settled", at: Date.now(), txHash, epoch }))
     },
-    fail(id, failure, epoch) {
-      return !!apply(id, { type: "failed", at: Date.now(), failure, epoch })
+    async fail(id, failure, epoch) {
+      return !!(await apply(id, { type: "failed", at: Date.now(), failure, epoch }))
     },
-    remove: (id) => saved.remove(id),
-    failInterrupted(now, maxAgeMs) {
-      const due = rows.get().filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
-      return due.flatMap((row) => apply(row.id, { type: "interrupted" }) ?? [])
-    },
-    upsertScanned(input) {
-      const existing = byHash(input.txHash)
-      if (existing) return { tx: existing as TokenTransaction, inserted: false }
-      const txHash = key(input.txHash)
-      const tx: TokenTransaction = {
-        id: txHash,
-        action: input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE,
-        token: input.token,
-        amountAtomic: input.amountAtomic,
-        timestamp: input.timestamp,
-        status: "success",
-        txHash,
-        from: input.from,
-        to: input.to,
-        senderL2Address: input.senderL2Address,
-        memo: input.memo,
-        networkId: input.networkId ?? deps.networkId(),
-        blockNumber: input.blockNumber,
-        requestId: input.requestId,
-      }
-      put(tx.id, tx)
-      return { tx, inserted: true }
-    },
-    addRecoveredPaylink(input) {
-      const existing = byHash(input.txHash)
-      if (existing && existing.action !== TokenActionEnum.SEND) {
-        return { tx: existing as PaylinkTransaction, inserted: false }
-      }
-      const txHash = key(input.txHash)
-      const tx: PaylinkTransaction = {
-        ...input,
-        id: existing?.id ?? txHash,
-        txHash,
-        action: PaylinkActionEnum.PAY,
-        emailPaymentAction: PaylinkActionEnum.PAY,
-        status: "success",
-        isClaimed: input.isClaimed ?? false,
-        // A settled refund scrubs the link, as the refund flow does.
-        ...(input.isRefunded ? { paylink: undefined } : {}),
-      }
-      put(tx.id, tx)
-      return { tx, inserted: true }
-    },
-    addRecoveredPayout(input) {
-      const existing = byHash(input.txHash)
-      if (existing && existing.action !== TokenActionEnum.RECEIVE) return false
-      const txHash = key(input.txHash)
-      put(existing?.id ?? txHash, {
-        ...input,
-        id: existing?.id ?? txHash,
-        txHash,
-        emailPaymentAction: input.action,
-        status: "success",
+    remove: store.remove,
+    async failInterrupted(now, maxAgeMs) {
+      const pending = await loadRecords(store.query("pending", PENDING))
+      const due = pending.filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
+      if (due.length === 0) return []
+      return writing(undefined, async (w) => {
+        const failed: Transaction[] = []
+        for (const row of due) {
+          const next = await apply(row.id, { type: "interrupted" }, w)
+          if (next) failed.push(next)
+        }
+        return failed
       })
-      return true
     },
-    backfillMemo(txHash, memo) {
-      const row = byHash(txHash)
-      if (!row || (row as { memo?: string }).memo) return false
-      return patch(row.id, (r) => ({ ...r, memo } as Transaction))
-    },
-    demoteByTxHash(txHash, opts = {}) {
-      const row = byHash(txHash)
-      if (!row) return { matched: false }
-      const next = apply(row.id, { type: "demoted", at: Date.now(), terminal: opts.terminal })
-      return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }
-    },
-    settleByHash(txHash, status, completionTime, reorgEpoch) {
-      const row = byHash(txHash)
-      if (!row) return { matched: false }
-      apply(row.id, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch })
-      return { matched: true }
-    },
-    importHistoricRows(legacy) {
-      const hashes = new Set<string>()
-      const links = new Set<string>()
-      const index = (row: Transaction) => {
-        if (row.txHash) hashes.add(key(row.txHash))
-        const link = (row as PaylinkTransaction).paylink
-        if (isLink(row) && link) links.add(link)
-      }
-      rows.get().forEach(index)
-      const added: [string, Transaction][] = []
-      legacy.forEach((raw, i) => {
-        // No queue here owns a retired rollup's row.
-        const kept: Record<string, unknown> = { ...raw }
-        delete kept.queueId
-        const row = historicRow(legacyRow(kept, i))
-        const hash = row.txHash ? key(row.txHash) : undefined
-        const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
-        if (!hash && !link) return
-        if ((hash && (hashes.has(hash) || byHash(hash))) || (link && links.has(link))) return
-        if (latest(row.id) || added.some(([id]) => id === row.id)) return
-        index(row)
-        added.push([row.id, row])
-      })
-      return deps.kv
-        .batch(() => added.forEach(([id, row]) => put(id, row)))
-        .then(() => added.length)
-    },
+    record: <T extends Transaction>(
+      row: T,
+      opts: { replaces?: Transaction["action"] } = {},
+      w?: Write,
+    ): Promise<Recorded<T>> =>
+      writing(w, async (w): Promise<Recorded<T>> => {
+        const existing = await byHash(row.txHash, w)
+        if (existing && existing.action !== opts.replaces) return { tx: existing, inserted: false }
+        const txHash = lower(row.txHash)
+        const tx: T = {
+          ...row,
+          id: existing?.id ?? txHash,
+          txHash,
+          networkId: row.networkId ?? deps.networkId(),
+        }
+        await store.put(tx, w)
+        return { tx, inserted: true }
+      }),
+    backfillMemo: (txHash, memo, w) =>
+      writing(w, async (w) => {
+        const row = await byHash(txHash, w)
+        if (!row || (row as { memo?: string }).memo) return false
+        return !!(await store.apply(
+          row.id,
+          (current) => current && keepOwned(current, { ...current, memo } as Transaction),
+          w,
+        ))
+      }),
+    demoteByTxHash: (txHash, opts = {}) =>
+      writing(undefined, async (w) => {
+        const row = await byHash(txHash, w)
+        if (!row) return { matched: false }
+        const next = await apply(
+          row.id,
+          { type: "demoted", at: Date.now(), terminal: opts.terminal },
+          w,
+        )
+        return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }
+      }),
+    settleByHash: (txHash, status, completionTime, reorgEpoch) =>
+      writing(undefined, async (w) => {
+        const row = await byHash(txHash, w)
+        if (!row) return { matched: false }
+        await apply(row.id, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch }, w)
+        return { matched: true }
+      }),
+    all: () => loadRecords(store.query("time", {})),
+    importHistoricRows: (legacy) =>
+      writing(undefined, async (w) => {
+        const saved = await loadRecords(store.query("time", {}))
+        const hashes = new Set<string>()
+        const links = new Set<string>()
+        const ids = new Set<string>()
+        const index = (row: Transaction) => {
+          ids.add(row.id)
+          if (row.txHash) hashes.add(lower(row.txHash))
+          const link = (row as PaylinkTransaction).paylink
+          if (isLink(row) && link) links.add(link)
+        }
+        saved.forEach(index)
+        let added = 0
+        for (const [i, raw] of legacy.entries()) {
+          // No queue here owns a retired rollup's row.
+          const kept: Record<string, unknown> = { ...raw }
+          delete kept.queueId
+          const row = historicRow(legacyRow(kept, i))
+          const hash = row.txHash ? lower(row.txHash) : undefined
+          const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
+          if (!hash && !link) continue
+          if ((hash && hashes.has(hash)) || (link && links.has(link)) || ids.has(row.id)) continue
+          index(row)
+          await store.put(row, w)
+          added++
+        }
+        return added
+      }),
   }
 }
 
@@ -329,5 +381,81 @@ function historicRow(row: Transaction): Transaction {
     progress: 100,
     endTime: row.endTime ?? row.timestamp,
     failure: { code: "tx.failed" },
+  }
+}
+
+/** Rows the Activity screen reads per page. */
+export const ACTIVITY_PAGE = 50
+
+export interface ActivityPages {
+  /** The newest rows, a page more after each `more`; a page that is loading keeps the last shown. */
+  readonly rows: ReadonlyStore<RecordSet<Transaction> & { complete: boolean }>
+  /** Reads one more page, once the last one loaded and filled. */
+  more(): void
+}
+
+/**
+ * The Activity screen's rows, newest first. Each page is a larger `time` query; the one shown stays
+ * watched until the next one loads, so the list never empties while it grows.
+ */
+export function activityPages(
+  activity: Pick<Activity, "query">,
+  page = ACTIVITY_PAGE,
+): ActivityPages {
+  type Shown = RecordSet<Transaction> & { complete: boolean }
+  type Page = { limit: number; query: ReadonlyStore<RecordSet<Transaction>> }
+  const shown = memoryStore<Shown>({ records: [], loaded: false, failed: false, complete: false })
+  const pageOf = (limit: number): Page => ({
+    limit,
+    query: activity.query("time", { reverse: true, limit }),
+  })
+  /** The page shown, and the larger one loading behind it. */
+  let held = [pageOf(page)]
+  let offs: (() => void)[] = []
+  let watchers = 0
+  const publish = () => {
+    const next = held[held.length - 1].query.get()
+    if (held.length > 1 && next.loaded) {
+      // The larger page landed: the smaller one goes.
+      offs.shift()?.()
+      held = held.slice(1)
+    } else if (held.length > 1 && next.failed) {
+      // The larger page failed: the smaller one stays, and the next `more` reads it again.
+      if (offs.length === held.length) offs.pop()?.()
+      held = held.slice(0, -1)
+    }
+    const { limit, query } = held[0]
+    const set = query.get()
+    shown.set({ ...set, complete: set.loaded && set.records.length < limit })
+  }
+  const watch = ({ query }: Page) => offs.push(query.subscribe(publish))
+  return {
+    rows: {
+      get: shown.get,
+      subscribe(listener) {
+        const off = shown.subscribe(listener)
+        if (watchers++ === 0) {
+          held.forEach(watch)
+          publish()
+        }
+        let done = false
+        return () => {
+          if (done) return
+          done = true
+          off()
+          if (--watchers > 0) return
+          offs.forEach((stop) => stop())
+          offs = []
+        }
+      },
+    },
+    more() {
+      const current = shown.get()
+      if (held.length > 1 || !current.loaded || current.complete) return
+      const next = pageOf(held[0].limit + page)
+      held = [...held, next]
+      if (watchers > 0) watch(next)
+      publish()
+    },
   }
 }

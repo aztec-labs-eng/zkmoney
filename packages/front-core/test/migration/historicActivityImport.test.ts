@@ -22,6 +22,9 @@ import {
   type WithdrawalRecord,
 } from "../../src/core"
 import { createActivity } from "../../src/engine/activity"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { encodeRecord } from "../../src/engine/persistentStore"
 import { createMemoryKv } from "../../src/engine/kv"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
@@ -124,7 +127,10 @@ function setup() {
   resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   const storage = new InMemoryStorageAdapter()
   AccountStorage.get(storage)
-  const transactions = createActivity({ kv: createMemoryKv(), networkId: () => ACTIVE })
+  const transactions = createActivity({
+    db: openDatabase(memoryBackend()),
+    networkId: () => ACTIVE,
+  })
   const sipaDeposits = SIPADepositStore.get(storage)
   const withdrawals = WithdrawalStorage.get(storage)
   const savingsMoves = new SavingsMoveStorage(storage)
@@ -171,7 +177,7 @@ describe("importHistoricActivity", () => {
       savingsMoves: 0,
       unstamped: 0,
     })
-    const rows = transactions.rows.get()
+    const rows = await transactions.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([
       ["0xA1", OLD],
       ["0xA2", OLD],
@@ -201,16 +207,18 @@ describe("importHistoricActivity", () => {
 
   it("skips a row already here, keeps a row's own stamp, and leaves existing records alone", async () => {
     const { transactions, sipaDeposits, deps } = setup()
-    transactions.upsertScanned({
-      action: "receive",
-      txHash: "0xa1",
-      from: "0xbob",
-      senderL2Address: "0xbob",
-      to: ACCOUNT,
-      token,
-      amountAtomic: 5_000_000n,
-      timestamp: 5,
-    })
+    await transactions.record(
+      scannedRow({
+        action: "receive",
+        txHash: "0xa1",
+        from: "0xbob",
+        senderL2Address: "0xbob",
+        to: ACCOUNT,
+        token,
+        amountAtomic: 5_000_000n,
+        timestamp: 5,
+      }),
+    )
     await sipaDeposits.create("0xsipa1", { ...deposit({ amount: "1" }), networkId: ACTIVE })
     const db = database("7", {
       scanned: [OLD],
@@ -221,7 +229,7 @@ describe("importHistoricActivity", () => {
     const result = await importHistoricActivity(deps([db]))
 
     expect(result).toMatchObject({ transactions: 1, deposits: 0 })
-    const rows = transactions.rows.get()
+    const rows = await transactions.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([
       ["0xa1", ACTIVE],
       ["0xA2", "0xother"],
@@ -263,7 +271,7 @@ describe("importHistoricActivity", () => {
     }
     const db = database("7", { scanned: [OLD], rows: [link, link] as unknown as Transaction[] })
     expect((await importHistoricActivity(deps([db])))?.transactions).toBe(1)
-    expect(transactions.rows.get()).toHaveLength(1)
+    expect(await transactions.all()).toHaveLength(1)
   })
 
   it("leaves deposits and withdrawals that name no single network, but still carries the rows", async () => {
@@ -292,7 +300,7 @@ describe("importHistoricActivity", () => {
       savingsMoves: 0,
       unstamped: 3,
     })
-    const rows = transactions.rows.get()
+    const rows = await transactions.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([
       ["0xA1", undefined],
       ["0xB1", undefined],
@@ -315,7 +323,7 @@ describe("importHistoricActivity", () => {
     const { storage, transactions, deps } = setup()
     const db = database("7", { scanned: [OLD], rows: [row({})] })
     await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
-    expect(transactions.rows.get()).toEqual([])
+    expect(await transactions.all()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
 
@@ -334,7 +342,7 @@ describe("importHistoricActivity", () => {
     })
 
     expect((await importHistoricActivity(deps([unsplit, split])))?.transactions).toBe(2)
-    expect(transactions.rows.get().map((r) => r.txHash)).toEqual(["0xL1", "0xS1"])
+    expect((await transactions.all()).map((r) => r.txHash)).toEqual(["0xL1", "0xS1"])
   })
 
   it("reads the rows a database's activity store saved, ahead of its legacy copy", async () => {
@@ -350,7 +358,7 @@ describe("importHistoricActivity", () => {
     })
 
     expect((await importHistoricActivity(deps([db])))?.transactions).toBe(2)
-    expect(transactions.rows.get().map((r) => [r.txHash, r.status, r.amountAtomic])).toEqual([
+    expect((await transactions.all()).map((r) => [r.txHash, r.status, r.amountAtomic])).toEqual([
       ["0xN1", "success", 7n],
       ["0xL2", "success", 5_000_000n],
     ])
@@ -381,7 +389,7 @@ describe("importHistoricActivity writes", () => {
     const db = database("7", { scanned: [OLD], rows: [row({})], deposits: [deposit({})] })
     let rowsWhenHeld = -1
     const holdSession = vi.fn(async <T>(fn: () => Promise<T>) => {
-      rowsWhenHeld = transactions.rows.get().length
+      rowsWhenHeld = (await transactions.all()).length
       return fn()
     })
 
@@ -389,7 +397,7 @@ describe("importHistoricActivity writes", () => {
 
     expect(holdSession).toHaveBeenCalledTimes(1)
     expect(rowsWhenHeld).toBe(0)
-    expect(transactions.rows.get()).toHaveLength(1)
+    expect(await transactions.all()).toHaveLength(1)
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
   })
 
@@ -431,7 +439,7 @@ describe("importHistoricActivity from a source generation", () => {
         .map((w) => w.localId)
         .sort(),
     ).toEqual(["here", "other"])
-    expect(transactions.rows.get()[0]?.networkId).toBe(OLD)
+    expect((await transactions.all())[0]?.networkId).toBe(OLD)
     expect(await storage.getItem(key)).not.toBeNull()
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
     expect(await importHistoricActivity({ ...deps([db]), key })).toBeNull()

@@ -312,7 +312,7 @@ Where the v6 branch stands against this model:
 
 | Store | Loads | Indexes and their readers |
 |---|---|---|
-| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen pages older rows, the bell reads the last 24 hours, the reorg monitor its margin. `hash`: the scan and the rescan dedupe. `request`: request resolution. `peer`: contact chat. CSV export and other rollups' databases read a full range on demand. |
+| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `link` (a paylink row's secret): keyed lookups by the claim reconciler and the creator-row writes. `open`: the created links still in escrow, which Home and the bell read. `claimed` (claim time): the bell's claim and reversal entries. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
 | Notifications | the last 24 hours plus anything unread | "already rang" checks read by id |
 | Requests | the pending ones | the Requests screen pages the settled ones |
 | Withdrawals | all | — |
@@ -369,7 +369,7 @@ const cancel = (id: string) =>
 
 // 6. One fact across stores: one transaction, its `w` passed to each write.
 await db.write(async (w) => {
-  for (const row of found) await activity.put(row, w)
+  for (const row of found) await activity.record(row, {}, w)
   w.put(SCAN_CURSOR, String(head))
 })
 
@@ -409,7 +409,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 - **The runtime runs every background job.** A task declares its boot stage, cadence and backoff. The runtime owns timers, visibility, single flight, persisted backoff and the abort signal.
 - **Runs are idempotent.** Running one twice gives the same state.
-- **Progress saves with its records, in one `kv.batch`.**
+- **Progress saves with its records, in one `db.write`.**
 - **A watcher that writes, sends or rings acts on saved records only,** which is what every store holds.
 - **Durable jobs are ledgers that check the chain (`landed()`) before every attempt.**
 - **Boot reconciles saved hashes before it fails anything.** A probe that throws means "unknown", never "none".
@@ -704,7 +704,7 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 | Shape | What goes wrong | Primitive | Rule |
 |---|---|---|---|
 | **A. Engine state fed by React or by timing** | An effect pushes data into a store, or a store input is read once at first render. A change between that read and the subscribe is lost, and the screen stays on its placeholder. Seen in: the balances' token rows, the feed's upgrade-runs flag, identity and replaced registrations read inside a compute, migration notices written from effects. | A store gets its inputs when it is built, in `openSession`; a source not yet converted enters through `legacyStore`, which subscribes first, then reads | React never writes engine state. Stores derive from stores. A `derived` compute reads only its arguments. |
-| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `kv.batch(write)`: the rows and the cursor save as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact save together. A persistent store holds saved records only; a writer reads its own pending write through `latest(id)`. |
+| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `db.write(async (w) => …)`: the rows and the cursor commit as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact commit together, each store's write taking the same `w`. A persistent store holds committed records only; inside the write, `w` reads what it staged. |
 | **C. Transitions spread across methods** | Each write path re-implements part of a record's rules, so a fence (reorg epoch, terminal state, refund vs claim) holds in some paths and not others. Seen in: activity `settle`/`fail` vs `settleByHash`, a link's claimed/refunded flips, request cancel vs a payment landing, the notification cap re-ringing forgotten entries. | One pure `<record>Transition(record, event)` per record type (`activityTransition`, `requestTransition`, `notificationTransition`), tested as a table of every event against every state | Every write path calls the transition. No method patches a field the transition owns. |
 | **D. Holds and waits across start, stop and abort** | Moving a loop from a component to the runtime changed when things start and stop. An aborted run kept a shared flag held, so Activity stayed loading after a restart. A wait inside a run outlived the run. | `within(work, label, { ms, signal })`: a wait that ends on its work, its timeout or the run's abort | On abort, a run releases everything it holds at once, and every wait ends. Nothing waits on a runtime that hasn't started. Every task has a start, hide, stop, restart and show test table. |
 
@@ -731,7 +731,9 @@ What the code still holds that the design above does not. A change that resolves
 | Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, withdrawals, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
 | Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
-| `KvStore`: the synchronous storage under `kvPersistentStore` (activity, requests, notifications, withdrawals), the runtime's persisted backoff and the session's scan cursors, with `prefixedKv`, `kv.batch` and `latest(id)` | Converting activity, then requests, notifications and withdrawals onto `persistentStore` over the `Database`, and the backoff and cursors with them. The last conversion deletes `kv.ts` and `kvPersistentStore.ts`. |
+| `KvStore`: the synchronous storage under `kvPersistentStore` (requests, notifications) and the runtime's persisted backoff, with `prefixedKv`, `kv.batch` and `latest(id)` | Converting requests and notifications onto `persistentStore` over the `Database`, and the backoff with them. The last conversion deletes `kv.ts` and `kvPersistentStore.ts`. |
+| Request resolution reads every row that pays a request, at any age. `fulfilled` is not stored, so only the rows tell a paid request from a pending one, and keying the read by the pending requests would be circular | Converting requests with their resolution saved, so they load the pending ones and read payments per request (§4.3). |
+| The bell's activity rows start from a bound fixed when the session opens: 24 hours before the oldest unread receive or claim, read off the notification state that `KvStore` loads at once | Converting notifications: the bell reads its unread entries' rows through their own load. |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the whole wallet database, read through `getItem` and `keys` by legacy platform and feature code and by the `KvStore` stores. Commits through `opfsBackend` land in it too. | Skipping every `acct/` key in the load, and in what commits add to the copy, lands with the conversion of the last `KvStore` store, which reads `acct/` keys through it until then. The load goes when the last legacy reader converts. |
 | `useAsset`: the token service and its decimals repair retry on timers in React. They need the PXE wallet and the unlocked account, which are `AztecProvider` and `AccountProvider` state written from effects, with no store; the token service also serves `/link` and the ticket-funded `/claim` | A token-service task in a session-owned runtime, once the PXE wallet and the account enter the session as stores. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
@@ -739,6 +741,6 @@ What the code still holds that the design above does not. A change that resolves
 | Older test suites that mock `platform/session` | Converting them to the real `openSession`. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
-| A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed | The burn record moves into the account's persistent stores, saved in one `kv.batch` with the row. |
+| A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed. Boot's hash reconcile writes an operation's hash to its row and its burn one store at a time | Converting withdrawals onto the `Database`: then each saves the row's hash and the burn's in one `db.write`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |

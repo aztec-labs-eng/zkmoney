@@ -68,8 +68,8 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     config: opts.config,
     tag: identity.persisted.tag,
     hooks: {
-      onTransferStored: (input) => {
-        log.raw({ kind: "transfer-verified", ...input })
+      onTransferStored: (row) => {
+        log.raw({ kind: "transfer-verified", ...row })
         void status("transfer-verified")
       },
       onIncomingRequest: (input) => {

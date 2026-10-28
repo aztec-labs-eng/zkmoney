@@ -97,7 +97,7 @@ beforeEach(async () => {
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
   const { activity } = openSession(activeAccount())
-  for (const row of activity.rows.get()) activity.remove(row.id)
+  for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")
   document.body.appendChild(container)

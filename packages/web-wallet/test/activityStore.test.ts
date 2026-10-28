@@ -59,6 +59,6 @@ describe("the web activity store", () => {
     )
     const { activity } = openSession({ id: "acct-c", prefix: "obsidion.acct-c." })
     await activity.ready
-    expect(activity.latest("op-c")?.amountAtomic).toBe(1_000_000n)
+    expect((await activity.get("op-c"))?.amountAtomic).toBe(1_000_000n)
   })
 })

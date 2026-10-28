@@ -5,7 +5,7 @@ import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { NetworkStorage } from "../../src/core/storages/NetworkStorage"
 import { WithdrawalStorage } from "../../src/core/services/bridge/WithdrawalStorage"
 import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
-import { createActivity } from "../../src/engine/activity"
+import { seededActivity } from "../utils/activityFixture"
 import { createMemoryKv } from "../../src/engine/kv"
 import { bootPriority } from "../../src/core/services/transactions/bootPriority"
 import { createReorgMonitor, type CreateReorgMonitorOptions } from "../../src/core/reorgBoot"
@@ -17,7 +17,7 @@ vi.mock("@aztec-labs/aztec.js/node", async (importOriginal) => {
   return { ...actual, createAztecNodeClient: vi.fn() }
 })
 
-const emptyActivity = () => createActivity({ kv: createMemoryKv(), networkId: () => undefined })
+const emptyActivity = () => seededActivity()
 
 function setup() {
   resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })

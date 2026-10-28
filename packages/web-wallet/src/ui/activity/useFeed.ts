@@ -7,19 +7,41 @@ import {
   useSavingsPosition,
   useStore,
   type Feed,
+  type FeedSources,
+  type ReadonlyStore,
+  type RecordSet,
   type Registrations,
+  type Transaction,
 } from "@obsidion/front-core"
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession } from "../../platform/session"
+import { useSession, type Session } from "../../platform/session"
+import { feedSources, mergedRows } from "./feedSources"
+
+/** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
+export function feedRows(
+  session: Session,
+  rows?: ReadonlyStore<RecordSet<Transaction>>,
+  txHash?: string,
+): ReadonlyStore<FeedSources> {
+  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
+  const opened = session.activity.query("hash", txHash.toLowerCase())
+  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+}
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
   registration,
   chainNode,
   account,
+  rows,
+  txHash,
 }: {
+  /** The activity rows it lists; Home's newest rows by default. */
+  rows?: ReadonlyStore<RecordSet<Transaction>>
+  /** A row a deep link opens, read by its hash wherever it sits. */
+  txHash?: string
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
   /** The node to read chain time from, which gates a creator paylink's recovery offer. */
@@ -78,5 +100,6 @@ export function useFeed({
     account,
     previousAccount,
   ])
-  return { feed: useStore(session.feed, select), registrations: records, handle }
+  const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])
+  return { feed: useStore(sources, select), registrations: records, handle }
 }

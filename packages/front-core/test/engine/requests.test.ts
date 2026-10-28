@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import { REQUEST_STORAGE_KEY } from "../../src/core/storages/storage-constants"
 import { createActivity } from "../../src/engine/activity"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { createMemoryKv, type KvStore } from "../../src/engine/kv"
 import {
   createRequests,
@@ -531,31 +534,33 @@ describe("watchPayerApprovals", () => {
   })
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
-    const disk = diskKv()
-    const activity = createActivity({ kv: disk.kv, networkId: () => "net" })
-    const payments = derived([activity.rows], (rows) => ({ rows, deposits: [] }))
-    const requests = createRequests({ kv: disk.kv, payments })
+    const backend = memoryBackend()
+    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const paying = activity.query("request", {})
+    const payments = derived([paying], (rows) => ({ rows: rows.records, deposits: [] }))
+    const requests = createRequests({ kv: createMemoryKv(), payments })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)
-    watchPayerApprovals({ requests, rows: activity.rows, approve })
+    watchPayerApprovals({ requests, rows: derived([paying], (rows) => rows.records), approve })
     const { txHash, from, senderL2Address, requestId, amountAtomic, token, timestamp } = receive()
     const payment = {
       txHash,
-      from,
-      senderL2Address,
+      from: from ?? "",
+      senderL2Address: senderL2Address ?? "",
       to: "me",
       requestId,
       amountAtomic,
       token,
       timestamp,
     }
-    const scan = () => disk.kv.batch(() => activity.upsertScanned(payment))
-    disk.fail(true)
-    await expect(scan()).rejects.toThrow("disk")
+    const scan = () => activity.record(scannedRow(payment))
+    await activity.ready
+    backend.failing.commits = true
+    await expect(scan()).rejects.toThrow("commit failed")
     expect(approve).not.toHaveBeenCalled()
-    disk.fail(false)
+    backend.failing.commits = false
     await scan()
-    expect(approve).toHaveBeenCalledWith("0xalice")
+    await vi.waitFor(() => expect(approve).toHaveBeenCalledWith("0xalice"))
   })
 })
 

@@ -20,6 +20,7 @@ import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { ReadonlyStore } from "../../../engine/store"
+import type { RecordSet } from "../../../engine/persistentStore"
 import { bootPriority, type BootPriority } from "./bootPriority"
 import {
   TransferEventScanner,
@@ -53,8 +54,11 @@ export interface WalletSyncCoordinatorOptions
     /** Main's token: the balance every snapshot must carry, and the one boot waits for. */
     tokenAddress: string
   }
-  /** Terminal send rows trigger a refresh. */
-  transactions?: ReadonlyStore<readonly Transaction[]>
+  /**
+   * The newest activity rows and every pending one: a new terminal send among them, or a pending
+   * row that leaves them wherever it settled, triggers a refresh.
+   */
+  transactions?: ReadonlyStore<RecordSet<Transaction>>
   /** Withdrawals live in their own store; a record leaving `submitting` triggers a refresh. */
   withdrawals?: {
     list(): readonly WithdrawalRecord[]
@@ -197,8 +201,15 @@ export class WalletSyncCoordinator {
     const { transactions, withdrawals } = this.opts
     if (transactions) {
       const seen = watch(wake)
-      off.push(transactions.subscribe(() => seen(terminalKeys(transactions.get()))))
-      seen(terminalKeys(transactions.get()))
+      const left = watchLeaving(wake)
+      const check = () => {
+        const rows = transactions.get()
+        if (!rows.loaded) return
+        seen(terminalKeys(rows.records))
+        left(pendingKeys(rows.records))
+      }
+      off.push(transactions.subscribe(check))
+      check()
     }
     if (withdrawals) {
       const seen = watch(wake)
@@ -281,6 +292,22 @@ function watch(changed: () => void): (current: Set<string>) => void {
     previous = current
     if (grew) changed()
   }
+}
+
+/** Calls `changed` when a key of the previous set is gone from the current one. */
+function watchLeaving(changed: () => void): (current: Set<string>) => void {
+  let previous: Set<string> | undefined
+  return (current) => {
+    const shrank = previous !== undefined && [...previous].some((key) => !current.has(key))
+    previous = current
+    if (shrank) changed()
+  }
+}
+
+function pendingKeys(txs: readonly Transaction[]): Set<string> {
+  const out = new Set<string>()
+  for (const tx of txs) if (tx.status === "pending") out.add(tx.id)
+  return out
 }
 
 function terminalKeys(txs: readonly Transaction[]): Set<string> {

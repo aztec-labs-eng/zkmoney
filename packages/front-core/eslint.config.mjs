@@ -7,6 +7,7 @@ export default migrated({
     "src/core/paymentRequest/requestLinkMint.ts",
     "src/core/services/transactions/TransferEventScanner.ts",
     "src/core/services/transactions/WalletSyncCoordinator.ts",
+    "src/core/services/paylink/paylinkRescan.ts",
   ],
   react: ["src/hooks/useStore.ts", "src/hooks/useAsset.ts", "src/contexts/useSavingsContext.tsx"],
   tests: [
@@ -17,7 +18,8 @@ export default migrated({
     "test/services/transactions/transferScanCommit.test.ts",
     "test/services/transactions/TransferEventScanner.test.ts",
     "test/services/transactions/WalletSyncCoordinator.test.ts",
-    "test/utils/xmtpReceiveFixtures.ts",
+    "test/services/transactions/balanceReadBeforeClaim.test.ts",
+    "test/services/paylinkRescan.test.ts",
     "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",

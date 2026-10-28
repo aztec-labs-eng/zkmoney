@@ -1,5 +1,6 @@
 import {
   ContactStorage,
+  loadRecords,
   normalizeTag,
   TagValidationError,
   type Contact,
@@ -45,9 +46,9 @@ export async function lookUpUnsavedContact(idOrTag: string): Promise<Contact | n
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const { activity } = session()
-    await activity.ready
-    return unsavedContact(tag, pastAddressOf(tag, activity.rows.get()) ?? "")
+    const rows = await loadRecords(session().activity.query("peer", tag))
+    const oldestFirst = [...rows].sort((a, b) => a.timestamp - b.timestamp)
+    return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
   } catch (e) {
     if (e instanceof TagValidationError) return null
     throw e

@@ -17,6 +17,7 @@ export default migrated({
     "src/features/contacts/contactChat.ts",
     "src/features/contacts/contactPay.ts",
     "src/features/contacts/requestActions.ts",
+    "src/features/cutover/ChooseTransactions.tsx",
     "src/features/deposit/DepositExitModal.tsx",
     "src/features/deposit/sipaProcessing.ts",
     "src/features/identity/logout.ts",
@@ -56,6 +57,7 @@ export default migrated({
     "src/ui/activity/ActivityDetailHost.tsx",
     "src/ui/activity/ActivityRow.tsx",
     "src/ui/activity/feedSources.ts",
+    "src/ui/activity/pagedRows.tsx",
     "src/ui/activity/useFeed.ts",
     "src/ui/notificationText.ts",
     "src/ui/screens/ActivityScreen.tsx",
@@ -76,5 +78,7 @@ export default migrated({
     "test/requestRowBadges.test.ts",
     "test/session.test.ts",
     "test/support/balances.ts",
+    "test/useFeed.test.tsx",
+    "test/watchRequestPayment.test.ts",
   ],
 })

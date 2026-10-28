@@ -154,7 +154,7 @@ describe("capture service boundary contracts", () => {
     }, (stage) => { if (stage === "proving") throw cancelled }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBe(cancelled)
-    expect(session().activity.rows.get()).toEqual([])
+    expect((await session().activity.all())).toEqual([])
     expect(events).toEqual([])
   })
 
@@ -170,7 +170,7 @@ describe("capture service boundary contracts", () => {
     }, () => {}))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBeInstanceOf(Error)
-    const rows = session().activity.rows.get()
+    const rows = (await session().activity.all())
     expect(rows).toHaveLength(2)
     expect(rows.find((row) => row.id === "unrelated-send")?.status).toBe("pending")
     const failed = rows.find((row) => row.id.startsWith("capture-send-"))!
@@ -269,7 +269,7 @@ describe("capture service boundary contracts", () => {
     await vi.advanceTimersByTimeAsync(6000)
     const { value, error } = await result
     expect(error).toBeUndefined()
-    const rows = session().activity.rows.get() as PaylinkTransaction[]
+    const rows = (await session().activity.all()) as PaylinkTransaction[]
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ kind: "paylink-claim", emailPaymentAction: PaylinkActionEnum.CLAIM, status: "success", txHash: value, token: { amount: 100 } })
     expect(value).toMatch(/^0x[0-9a-f]{64}$/)

@@ -110,14 +110,13 @@ export async function readChainFacts(
 function useOpenLink(account: string | undefined): boolean | "unreadable" | undefined {
   const rescanned = usePaylinksRescanned(account)
   const network = getActiveNetworkId()
-  const open = useStore(
-    useSession().activity.rows,
-    (rows) =>
-      !!account &&
-      rows.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network)),
-  )
-  if (rescanned === false) return "unreadable"
-  return rescanned ? open : undefined
+  // The links still in escrow, once loaded: a link not yet read is not "none".
+  const rows = useStore(useSession().reads.open)
+  const open =
+    !!account &&
+    rows.records.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
+  if (rescanned === false || rows.failed) return "unreadable"
+  return rescanned && rows.loaded ? open : undefined
 }
 
 /** Whether a withdrawal of this wallet's is still on its way. */

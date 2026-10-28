@@ -8,9 +8,13 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { bootPriority, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
+import {
+  bootPriority,
+  scannedRow,
+  type NotificationEntry,
+  type NotificationEvent,
+} from "@obsidion/front-core"
 import { activeAccount, closeSession, openSession, session } from "../src/platform/session"
-import { walletStorage } from "../src/platform/storage/walletStorage"
 import { useMigrationDialogRequest } from "../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../src/ui/NotificationsBell"
 import { NotificationsPanel, freshToasts, toastKey } from "../src/ui/NotificationsPanel"
@@ -47,25 +51,26 @@ const rows = (container: HTMLElement) => [
 /** A transfer the chain scan read, saved. */
 const scan = (txHash: string, action: "send" | "receive" = "receive") =>
   act(async () => {
-    session().activity.upsertScanned({
-      action,
-      txHash,
-      from: "alice",
-      senderL2Address: "0xa11ce",
-      to: "me",
-      token: {
-        address: "0xt",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-        logo: "",
-        amount: 1,
-        price: 1,
-      },
-      amountAtomic: 10n ** 18n,
-      timestamp: Date.now(),
-    })
-    await walletStorage.flush()
+    await session().activity.record(
+      scannedRow({
+        action,
+        txHash,
+        from: "alice",
+        senderL2Address: "0xa11ce",
+        to: "me",
+        token: {
+          address: "0xt",
+          name: "DAI",
+          symbol: "DAI",
+          decimals: 18,
+          logo: "",
+          amount: 1,
+          price: 1,
+        },
+        amountAtomic: 10n ** 18n,
+        timestamp: Date.now(),
+      }),
+    )
   })
 
 let container: HTMLDivElement

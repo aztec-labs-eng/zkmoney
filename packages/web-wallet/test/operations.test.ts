@@ -351,7 +351,7 @@ describe("recoverInterrupted", () => {
       txHash,
       to: "0x2",
     })
-    return () => rows.latest(operationId)
+    return () => rows.get(operationId)
   }
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
@@ -403,7 +403,7 @@ describe("recoverInterrupted", () => {
     expect(ops.get("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(ops.get("never-proved")).toBeNull()
     expect(ops.get("new")?.state).toBe("local")
-    expect(row()?.status).toBe("failed")
+    expect((await row())?.status).toBe("failed")
   })
 
   it("stamps a sent operation's hash onto the flow's records, so neither is failed", async () => {
@@ -424,7 +424,7 @@ describe("recoverInterrupted", () => {
       startTime: activeSince - 5_000,
     } as Parameters<typeof withdrawals.create>[0])
     await recoverInterrupted(activity(), activeSince, now)
-    expect(row()).toMatchObject({ status: "pending", txHash: hash })
+    expect(await row()).toMatchObject({ status: "pending", txHash: hash })
     expect(withdrawals.get("rep-burn")).toMatchObject({ phase: "submitting", l2TxHash: hash })
     expect(ops.get("rep")?.state).toBe("sent")
   })
@@ -437,10 +437,10 @@ describe("recoverInterrupted", () => {
     const row = await sendRow("rep2", hash)
     await recoverInterrupted(activity(), activeSince, now)
     expect(ops.get("rep2")).toMatchObject({ state: "sent", txHash: hash })
-    expect(row()?.status).toBe("pending")
+    expect((await row())?.status).toBe("pending")
   })
 
-  it("sends, not fails, a local operation whose legacy row holds the hash, once a failed import lands", async () => {
+  it("sends, not fails, a local operation whose legacy row holds the hash, once an open lands", async () => {
     const token = { address: "0x1", name: "DAI", symbol: "DAI", decimals: 18, logo: "", price: 1 }
     const legacy = {
       operationId: "imported",
@@ -464,6 +464,10 @@ describe("recoverInterrupted", () => {
     ops.release("imported")
     await recoverInterrupted(activity(), activeSince, now)
     expect(failed).toBe(true)
+    // A store that did not open is not empty: nothing is failed until a later page reads it.
+    expect(ops.get("imported")).toMatchObject({ state: "local" })
+    closeSession()
+    await recoverInterrupted(activity(), activeSince, now)
     expect(ops.get("imported")).toMatchObject({ state: "sent", txHash: hash })
   })
 

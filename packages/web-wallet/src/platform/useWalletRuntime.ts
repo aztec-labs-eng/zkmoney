@@ -32,7 +32,7 @@ import { upgradeFirst } from "../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../features/savings/savingsGateway"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
-import { oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
+import { mergedRows, oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
 import { useSession } from "./session"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
@@ -56,7 +56,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, kv } = useSession()
+  const { activity, reads, kv, db } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -94,7 +94,7 @@ export function useWalletRuntime(enabled: boolean): void {
             accountAddress: identity.address,
             contractService: contractService ?? undefined,
           }),
-          kv,
+          db,
           transactionStore: activity,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
@@ -108,7 +108,8 @@ export function useWalletRuntime(enabled: boolean): void {
             ),
             tokenAddress: token.address,
           },
-          transactions: activity.rows,
+          // A pending row settles wherever it sits, even past the newest rows.
+          transactions: mergedRows([activity.view, reads.pending]),
           withdrawals: WithdrawalStorage.get(webStorage),
         }),
     })
@@ -165,6 +166,8 @@ export function useWalletRuntime(enabled: boolean): void {
     currentNetwork,
     contractService,
     activity,
+    reads,
     kv,
+    db,
   ])
 }

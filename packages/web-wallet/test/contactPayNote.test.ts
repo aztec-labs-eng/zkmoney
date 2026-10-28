@@ -5,8 +5,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createActivity, type Activity } from "../../front-core/src/engine/activity"
-import { createMemoryKv } from "../../front-core/src/engine/kv"
-import { toFailure } from "../../front-core/src/engine/errors"
+import { openDatabase } from "../../front-core/src/engine/database"
+import { memoryBackend } from "../../front-core/src/engine/memoryBackend"
+import { bestEffort, toFailure } from "../../front-core/src/engine/errors"
 import type { WalletSendOptions } from "./support/submitBoundary"
 
 const h = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ vi.mock("@obsidion/front-core", () => ({
     announce = h.announce
   },
   toFailure,
+  bestEffort,
   ContactStorage: {
     get: () => ({
       addEntry: h.addEntry,
@@ -102,7 +104,7 @@ const { runContactPay, RecipientNotUpgradedError } = await import(
 )
 
 beforeEach(() => {
-  h.activity = createActivity({ kv: createMemoryKv(), networkId: () => "0xrollup" })
+  h.activity = createActivity({ db: openDatabase(memoryBackend()), networkId: () => "0xrollup" })
   vi.spyOn(h.activity, "insertPending")
 })
 const inserted = () => vi.mocked(h.activity.insertPending).mock.calls[0]?.[0]
@@ -422,7 +424,7 @@ describe("contact send cancellation and failure identity", () => {
         if (stage === "proving") throw cancelled
       }),
     ).rejects.toBe(cancelled)
-    expect(h.activity.rows.get()).toEqual([])
+    expect(await h.activity.all()).toEqual([])
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
 
@@ -434,7 +436,7 @@ describe("contact send cancellation and failure identity", () => {
     const operationId = inserted()!.id
     expect(inserted()).toMatchObject({ status: "pending", operationId })
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId })
-    expect(h.activity.rows.get()).toEqual([
+    expect(await h.activity.all()).toEqual([
       expect.objectContaining({
         id: operationId,
         status: "failed",
@@ -449,7 +451,7 @@ describe("contact send cancellation and failure identity", () => {
     let heldAtNode: string | undefined
     h.sendTokenSponsored.mockImplementationOnce(async (...args: unknown[]) => {
       await (args[3] as WalletSendOptions).onTxHash?.("0xhash", { expiresAtMs: 0 })
-      heldAtNode = h.activity.rows.get()[0]?.txHash
+      heldAtNode = (await h.activity.all())[0]?.txHash
       return { txHash: "0xhash", amount: 5n }
     })
     await runContactPay(send, () => {})
@@ -469,7 +471,10 @@ describe("contact send cancellation and failure identity", () => {
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toBeInstanceOf(h.TxInFlightError)
     expect(node).not.toHaveBeenCalled()
-    expect(h.activity.rows.get()).toEqual([expect.objectContaining({ status: "failed" })])
+    // The failure saves in the background; the rows show it once saved.
+    await vi.waitFor(async () =>
+      expect(await h.activity.all()).toEqual([expect.objectContaining({ status: "failed" })]),
+    )
   })
 
   // ULT-876: the wallet emits the submit boundary before handing the tx to the node, so a
@@ -485,7 +490,7 @@ describe("contact send cancellation and failure identity", () => {
       expect(thrown).toBeInstanceOf(h.TxInFlightError)
       expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
       // Neither failed nor dropped: the chain settles it.
-      expect(h.activity.rows.get()).toEqual([expect.objectContaining({ status: "pending" })])
+      expect(await h.activity.all()).toEqual([expect.objectContaining({ status: "pending" })])
     } finally {
       h.survivingHash = undefined
     }
@@ -500,6 +505,6 @@ describe("contact send cancellation and failure identity", () => {
     h.sendTokenSponsored.mockRejectedValueOnce(closed)
     await expect(runContactPay(send, () => {})).rejects.toBe(closed)
     expect(inserted()).toBeDefined()
-    expect(h.activity.rows.get()).toEqual([])
+    expect(await h.activity.all()).toEqual([])
   })
 })

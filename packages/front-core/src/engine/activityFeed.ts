@@ -74,6 +74,7 @@ import {
   type WithdrawalExit,
 } from "./feedRules"
 import type { Loaded } from "./recordSource"
+import type { RecordSet } from "./persistentStore"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
@@ -84,7 +85,13 @@ export interface Money {
 
 /** The stored records the feed reads, and wall time. */
 export interface FeedSources {
-  rows: readonly Transaction[]
+  /**
+   * The activity rows the feed lists, with every pending row, paylink row and request payment, so
+   * lookups by hash, link or request find theirs. `loaded` once every read landed.
+   */
+  rows: RecordSet<Transaction>
+  /** The time of the oldest row listed while older rows are not read: older items wait for them. */
+  cutoff?: number
   requests: readonly PaymentRequest[]
   deposits: Loaded<SIPADepositRecord>
   withdrawals: Loaded<WithdrawalRecord>
@@ -715,6 +722,7 @@ export function arrivingFunds(input: {
 /** Every source merged into the feed. */
 export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const { now } = sources
+  const rows = sources.rows.records
   const directory = directoryOf(ctx.contacts.rows)
   const bridge = bridgeOf(sources)
   const deposits = sources.deposits.records
@@ -734,8 +742,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   )
   const { registration } = ctx
   const items: FeedItem[] = [
-    ...requestItems(sources.requests, sources.rows, deposits, directory, ctx, now),
-    ...txItems(sources.rows, sources.requests, directory, sources, ctx),
+    ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
+    ...txItems(rows, sources.requests, directory, sources, ctx),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",
@@ -774,7 +782,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
           },
         ]
       : []),
-  ].sort((a, b) => b.ts - a.ts)
+  ]
+    .filter((item) => sources.cutoff === undefined || item.ts >= sources.cutoff)
+    .sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const savingsItems = moves.map(
@@ -793,6 +803,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     groups,
     upgradeRuns,
     hydrated:
+      sources.rows.loaded &&
+      !sources.rows.failed &&
       sources.deposits.hydrated &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
@@ -805,7 +817,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
-      rows: sources.rows,
+      rows,
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
       oldVersions: ctx.oldVersions,
@@ -817,7 +829,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       hydrated: sources.moves.hydrated,
       ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
     },
-    csv: { transactions: sources.rows, items: bridge, requests: sources.requests },
+    csv: { transactions: rows, items: bridge, requests: sources.requests },
     savingsCsv: { moves, burns },
   }
 }

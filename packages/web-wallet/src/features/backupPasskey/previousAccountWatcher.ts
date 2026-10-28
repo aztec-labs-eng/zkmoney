@@ -11,6 +11,7 @@ import {
   bootPriority,
   deriveBootstrapKey,
   isDust,
+  loadRecords,
   movePreviousBalance,
   observeWatch,
   openWatch,
@@ -445,14 +446,17 @@ export class PreviousAccountWatcher {
           sameHex(record.recipientL2Address, address) &&
           recordHoldsMoney(record, previous.row, dust),
       )
-    // With no session open, its paylink rows are unread: the check is incomplete.
+    // With no session open, or a failed read, its paylink rows are unread: the check is incomplete.
     const activity = openedSession.get()?.activity
-    await activity?.ready
-    const refunding = !!activity?.rows
-      .get()
-      .some((row) => refundOnItsWay(row as PaylinkTransaction, address))
+    const links = activity
+      ? await loadRecords(activity.query("link", {})).catch((err: unknown) => {
+          console.warn("[previousAccount] paylink rows unread", err)
+          return undefined
+        })
+      : undefined
+    const refunding = !!links?.some((row) => refundOnItsWay(row as PaylinkTransaction, address))
     const observation = {
-      completed: passCompleted && balance !== undefined && !!activity,
+      completed: passCompleted && balance !== undefined && !!links,
       held: (balance !== undefined && !isDust(balance, dust)) || recordHolds || refunding,
       inFlight: !!this.running,
     }

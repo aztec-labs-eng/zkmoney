@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { createMemoryKv } from "../../../src/engine/kv"
-import type { TokenTransaction } from "../../../src/types/transactions"
-import type { NewIncomingTokenTx, NewPaylinkPayoutTx } from "../../../src/xmtp/receiverTypes"
+import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import type { Transaction } from "../../../src/types/transactions"
 import {
   TransferEventScanner,
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
@@ -9,8 +8,10 @@ import {
   type ScannedTransferEvent,
   type TransferEventSource,
   type TransferScanPass,
+  scannedRow,
 } from "../../../src/core/services/transactions/TransferEventScanner"
-import { fakeIncomingTokenTx } from "../../utils/xmtpReceiveFixtures"
+import { seededActivity } from "../../utils/activityFixture"
+import type { MemoryBackend } from "../../../src/engine/memoryBackend"
 import { syncCatchUp } from "../../../src/engine/catchUp"
 
 const ME = "0x" + "aa".repeat(32)
@@ -48,9 +49,24 @@ function harness(opts: {
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
 }) {
-  const rows = new Map<string, TokenTransaction>()
-  const adds: NewIncomingTokenTx[] = []
-  const payouts: NewPaylinkPayoutTx[] = []
+  const activity = seededActivity(
+    (opts.otherRowHashes ?? []).map((txHash) => ({
+      action: PaylinkActionEnum.CLAIM,
+      emailPaymentAction: PaylinkActionEnum.CLAIM,
+      txHash,
+      timestamp: 1,
+      status: "success",
+    })) as Transaction[],
+  )
+  const { backend } = activity
+  const adds: Transaction[] = []
+  const payouts: Transaction[] = []
+  const record = activity.record.bind(activity)
+  vi.spyOn(activity, "record").mockImplementation(async (row, recordOpts, w) => {
+    if (opts.addThrows?.()) throw new Error("store write failed")
+    ;(recordOpts?.replaces === TokenActionEnum.RECEIVE ? payouts : adds).push(row)
+    return record(row, recordOpts, w)
+  })
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
@@ -61,31 +77,13 @@ function harness(opts: {
     blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
-  const kv = createMemoryKv()
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
-  const cursor = async () => Number(kv.getItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`))
+  const cursor = async () =>
+    Number(backend.entries.get(`@obsidion/transfer-scan/cursor/v1/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
     source,
-    kv,
-    transactionStore: {
-      hasTxHash: (h) =>
-        (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
-      upsertScanned: (input) => {
-        if (opts.addThrows?.()) throw new Error("store write failed")
-        adds.push(input)
-        const tx = fakeIncomingTokenTx(input)
-        rows.set(input.txHash.toLowerCase(), tx)
-        return { tx, inserted: true }
-      },
-      addRecoveredPayout: (input) => {
-        payouts.push(input)
-        rows.set(
-          input.txHash.toLowerCase(),
-          fakeIncomingTokenTx({ ...input, from: "", senderL2Address: "", to: ME }),
-        )
-        return true
-      },
-    },
+    db: activity.db,
+    transactionStore: activity,
     tags: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
@@ -101,7 +99,7 @@ function harness(opts: {
   /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
   const pass = (o: TransferScanPass = {}, c: typeof ctx & { endpointScope?: string } = ctx) =>
     scanner.pass(c, { full: true, ...o })
-  return { scanner, ctx, pass, adds, payouts, rows, registered, listIncoming, cursor, kv }
+  return { scanner, ctx, pass, adds, payouts, activity, registered, listIncoming, cursor, backend }
 }
 
 describe("TransferEventScanner", () => {
@@ -133,7 +131,18 @@ describe("TransferEventScanner", () => {
   it("upgrades a payout filed as a plain receive before its lane was read", async () => {
     const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
     const h = harness({ events: [event({ paylinkPayout: lane })] })
-    h.rows.set(event().txHash, fakeIncomingTokenTx(event() as never))
+    await h.activity.record(
+      scannedRow({
+        txHash: event().txHash,
+        from: ALICE,
+        senderL2Address: ALICE,
+        to: "me",
+        token: { ...TOKEN, name: "DAI", logo: "", amount: 5, price: 1 },
+        amountAtomic: 5_000_000n,
+        timestamp: 10_000,
+      }),
+    )
+    h.adds.length = 0
     await h.pass()
     expect(h.adds).toEqual([])
     expect(h.payouts.map((p) => p.txHash)).toEqual([event().txHash])
@@ -578,30 +587,23 @@ describe("TransferEventScanner", () => {
 describe("TransferEventScanner cursor scope", () => {
   const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
   const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
-  const cursorKeys = (keys: string[]) =>
-    keys.filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
-  const saved = (calls: [key: string, value: string][]) => calls.map(([k]) => k)
+  const cursorKeys = (backend: MemoryBackend) =>
+    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })
-    const getItem = vi.spyOn(h.kv, "getItem")
-    const commit = vi.spyOn(h.kv, "setItem")
     const scoped = { ...h.ctx, endpointScope: "A" }
     await h.pass({}, scoped)
     await h.pass({}, scoped)
-    const keys = cursorKeys([...getItem.mock.calls.map(([k]) => k), ...saved(commit.mock.calls)])
-    expect(keys.length).toBeGreaterThan(0)
-    expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
-    expect(h.kv.getItem(SCOPED_KEY)).toBe("100")
-    expect(h.kv.getItem(UNSCOPED_KEY)).toBeNull()
+    expect(cursorKeys(h.backend)).toEqual([SCOPED_KEY])
+    expect(h.backend.entries.get(SCOPED_KEY)).toBe("100")
   })
 
   it("uses the unscoped key without a scope", async () => {
     const h = harness({ events: [] })
-    const commit = vi.spyOn(h.kv, "setItem")
     await h.pass()
-    expect(cursorKeys(saved(commit.mock.calls))).toEqual([UNSCOPED_KEY])
-    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("100")
+    expect(cursorKeys(h.backend)).toEqual([UNSCOPED_KEY])
+    expect(h.backend.entries.get(UNSCOPED_KEY)).toBe("100")
   })
 
   it("a scoped scan advances its own cursor; the unscoped scan resumes from its older one", async () => {
@@ -613,12 +615,12 @@ describe("TransferEventScanner cursor scope", () => {
     head = 5_000
     await h.pass({}, { ...h.ctx, endpointScope: "A" })
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5_001) // cursorless under A
-    expect(h.kv.getItem(SCOPED_KEY)).toBe("5000")
-    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("1000")
+    expect(h.backend.entries.get(SCOPED_KEY)).toBe("5000")
+    expect(h.backend.entries.get(UNSCOPED_KEY)).toBe("1000")
 
     await h.pass()
     expect(h.listIncoming).toHaveBeenLastCalledWith(1_000 - TRANSFER_SCAN_REORG_MARGIN, 5_001)
-    expect(h.kv.getItem(UNSCOPED_KEY)).toBe("5000")
-    expect(h.kv.getItem(SCOPED_KEY)).toBe("5000")
+    expect(h.backend.entries.get(UNSCOPED_KEY)).toBe("5000")
+    expect(h.backend.entries.get(SCOPED_KEY)).toBe("5000")
   })
 })

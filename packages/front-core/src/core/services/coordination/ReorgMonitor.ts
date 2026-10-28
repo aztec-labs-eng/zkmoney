@@ -14,9 +14,11 @@ import {
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
 import { getActiveNetworkId } from "../../activeNetworkId"
+import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
-// services barrel (a store → services index → coordination → this file)
-import type { Activity } from "../../../engine/activity"
+// services barrel (a store → services index → coordination → this file). `activity` reaches no
+// services module.
+import { PENDING, type Activity } from "../../../engine/activity"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
@@ -39,7 +41,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Activity,
-  "rows" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<
   WithdrawalStorage,
@@ -79,6 +81,8 @@ export interface ReorgPassSummary {
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_POLL_INTERVAL_MS = 30_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
+/** How far back a pass reads settled rows; a pending row is read at any age. */
+export const REORG_MARGIN_MS = 24 * 60 * 60 * 1000
 /**
  * How long to wait before believing a "dropped" answer for a tx that is still being sent. Shorter
  * than the poll interval, so the very next poll is the one that decides: if the node still says
@@ -219,7 +223,12 @@ export class ReorgMonitor {
     // submit and carry no receipt to reconcile.
     const txStore = this.deps.transactionStorage
     if (txStore) {
-      const rows = txStore.rows.get().filter(
+      const [recent, pending] = await Promise.all([
+        loadRecords(txStore.query("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
+        loadRecords(txStore.query("pending", PENDING)),
+      ])
+      const read = new Map([...recent, ...pending].map((row) => [row.id, row]))
+      const rows = [...read.values()].filter(
         (tx) =>
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
@@ -324,15 +333,15 @@ export class ReorgMonitor {
     if (!receipt) return
     const status = receipt.status
 
-    const writeAnchor = (tier: TxStatus) => {
+    const writeAnchor = async (tier: TxStatus) => {
       const changed =
         row.tier !== tier ||
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      const current = store.byHash(txHash)
+      const current = await store.byHash(txHash)
       if (!current) return
-      store.apply((tx) => tx.id === current.id, {
+      await store.apply(current.id, {
         type: "anchored",
         tier,
         blockNumber: receipt.blockNumber,
@@ -358,12 +367,12 @@ export class ReorgMonitor {
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
-          store.settleByHash(txHash, QueueStatus.FAILED, this.now(), epoch)
+          await store.settleByHash(txHash, QueueStatus.FAILED, this.now(), epoch)
           summary.failed++
           this.grace.delete(key)
           this.emit({ type: "failed", txHash, reorgEpoch: epoch, ...incoming })
         } else {
-          const result = store.demoteByTxHash(txHash, { terminal: "failed" })
+          const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
           summary.failed++
           this.grace.delete(key)
           this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch, ...incoming })
@@ -380,19 +389,19 @@ export class ReorgMonitor {
       if (row.status === "success") {
         if (status !== TxStatus.FINALIZED && hasBlockMoved(row, receipt)) {
           // moved blocks between checks: demote now, re-confirm at the new anchor next pass
-          store.demoteByTxHash(txHash)
+          await store.demoteByTxHash(txHash)
           summary.demoted++
           this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
           this.emit({ type: "demoted", txHash })
           return
         }
-        writeAnchor(status)
+        await writeAnchor(status)
       } else {
         // demoted → re-included, failed → re-included (corrective), or confirmed while closed
         if (row.status === "failed" && !canCorrectFailed) return
         const hadAlerted = row.status === "failed" || (this.grace.get(key)?.alerted ?? false)
-        writeAnchor(status)
-        store.settleByHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
+        await writeAnchor(status)
+        await store.settleByHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
         summary.reConfirmed++
         this.grace.delete(key)
         this.emit({ type: "re-confirmed", txHash, hadAlerted, reorgEpoch: epoch })
@@ -406,7 +415,7 @@ export class ReorgMonitor {
       // Still-pending in-flight rows stay with their flow (its epoch-less settle must not be
       // fenced by a needless demote); failed rows wait for inclusion.
       if (row.status === "success") {
-        store.demoteByTxHash(txHash)
+        await store.demoteByTxHash(txHash)
         summary.demoted++
         this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
         this.emit({ type: "demoted", txHash })
