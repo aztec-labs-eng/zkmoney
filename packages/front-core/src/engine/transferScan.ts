@@ -1,13 +1,20 @@
-import type { WalletBalanceRead, WalletBalances } from "@obsidion/sdk"
+import type {
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
+  WalletBalanceRead,
+  WalletBalances,
+} from "@obsidion/sdk"
 import type { WalletSyncCoordinator } from "../core/services/transactions/WalletSyncCoordinator"
 import {
   TRANSFER_SCAN_POLL_INTERVAL_MS,
-  type TransferScanContext,
   type TransferScanPass,
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
 import { BOOT_WAIT_MS } from "./milestones"
-import { task, within, type RunBase, type Task } from "./runtime"
+import type { Resource } from "./resource"
+import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
 /** How long a failed Savings lookup waits before it tries again. */
@@ -21,11 +28,12 @@ export interface BalanceReader {
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
  * backing off to a minute while passes fail. A wake runs a full pass.
  */
-export function transferScanTask(
-  pass: (opts: TransferScanPass, ctx: RunBase) => Promise<boolean>,
+export function transferScanTask<const N extends Needs>(
+  needs: N,
+  pass: (opts: TransferScanPass, ctx: RunCtx<N>) => Promise<boolean>,
 ): Task {
   return task("transferScan", {
-    needs: {},
+    needs,
     every: TRANSFER_SCAN_POLL_INTERVAL_MS,
     backoff: { baseMs: 2 * TRANSFER_SCAN_POLL_INTERVAL_MS, maxMs: 60_000 },
     async run(ctx) {
@@ -35,37 +43,47 @@ export function transferScanTask(
   })
 }
 
-type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach">
-type Token = { address: string; symbol: string; decimals: number }
+type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach" | "readBalanceCoalesced">
 
-export interface TransferScanDeps {
-  context: TransferScanContext
-  /** Main's token. A throw is retried by the next run. */
-  token(): Promise<Token>
-  main: BalanceReader
+type Ready = {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  token: TokenService
+  contractService: ContractService
+}
+
+export type TransferScanDeps = { [K in keyof Ready]: Resource<Ready[K]> } & {
+  /** The account's display tag; a nameless account shows its address. */
+  tag(): string | undefined
+  endpointScope?(): string | undefined
+  /** The coordinator's refreshes run passes only while it holds. */
+  visible: ReadonlyStore<boolean>
   /** The coordinator over Main's token, reading every balance through `readBalances`. */
-  coordinator(token: Token, readBalances: () => Promise<WalletBalanceRead>): SyncCoordinator
-  /** The runtime's visibility: the coordinator's refreshes run passes only while it holds. */
-  visible?: ReadonlyStore<boolean>
+  coordinator(ready: Ready, readBalances: () => Promise<WalletBalanceRead>): SyncCoordinator
 }
 
 export interface TransferScan {
   readonly task: Task
   /** Reads `reader` beside Main's balance at every synced anchor. */
   alsoRead(address: string, reader: BalanceReader): void
+  /** The balances alone at a fresh anchor; a full pass while the coordinator is not live. */
+  refreshBalance(): Promise<void>
   dispose(): void
 }
 
-/** The wallet's chain sync: the coordinator, built on the first run that reads Main's token. */
-export function createTransferScan(deps: TransferScanDeps): TransferScan {
+/** The wallet's chain sync: a coordinator per value of Main's token. */
+export function transferScan(deps: TransferScanDeps): TransferScan {
   const others = new Map<string, BalanceReader>()
-  let coordinator: SyncCoordinator | undefined
+  let built:
+    | { token: TokenService; coordinator: SyncCoordinator; wake(): Promise<void> }
+    | undefined
   let detach: (() => void) | undefined
   let disposed = false
+  const live = () => !disposed && deps.visible.get()
 
-  const build = async (ctx: RunBase) => {
-    const token = await within(deps.token(), "token", { signal: ctx.signal })
-    const built = deps.coordinator(token, async () => {
+  const build = (ready: Ready, wake: () => Promise<void>) => {
+    const { account, token } = ready
+    const coordinator = deps.coordinator(ready, async () => {
       const balances: WalletBalances = {}
       const readAt: Record<string, number> = {}
       // Each token is stamped when its read resolves: a Savings claim stored after it is missing.
@@ -73,7 +91,7 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
         balances[address] = atomic
         readAt[address] = Date.now()
       }
-      stamp(token.address, await deps.main.readBalanceAssumingSynced())
+      stamp(token.metadata.address, await token.readBalanceAssumingSynced(account))
       // Another token's failed read leaves Main's standing; the next pass reads it again.
       for (const [address, reader] of others) {
         const atomic = await bestEffort("balance.unread", reader.readBalanceAssumingSynced())
@@ -81,21 +99,31 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
       }
       return { balances, readAt }
     })
-    if (!disposed)
-      detach = built.attach({
-        wake: () => ctx.wake(scan),
-        live: () => !disposed && (deps.visible?.get() ?? true),
-      })
-    return built
+    detach?.()
+    detach = disposed ? undefined : coordinator.attach({ wake, live })
+    return (built = { token, coordinator, wake })
   }
 
-  const scan = transferScanTask(async (opts, ctx) => {
-    coordinator ??= await build(ctx)
-    return coordinator.pass(deps.context, opts)
+  const { wallet, account, token, contractService } = deps
+  const scan: Task = transferScanTask({ wallet, account, token, contractService }, (opts, ctx) => {
+    const { coordinator } = built?.token === ctx.token ? built : build(ctx, () => ctx.wake(scan))
+    const address = ctx.account.getAddress().toString()
+    const context = {
+      accountAddress: address,
+      accountTag: deps.tag() ?? address,
+      networkId: ctx.wallet.networkId,
+      endpointScope: deps.endpointScope?.(),
+    }
+    return coordinator.pass(context, opts)
   })
   return {
-    alsoRead: (address, reader) => others.set(address, reader),
     task: scan,
+    alsoRead: (address, reader) => others.set(address, reader),
+    async refreshBalance() {
+      if (!built) return
+      if (!live()) return built.wake()
+      await built.coordinator.readBalanceCoalesced().catch(built.wake)
+    },
     dispose() {
       disposed = true
       detach?.()
@@ -103,22 +131,25 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
   }
 }
 
+type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString(): string } } }
+
 /** Savings' token, looked up after the first balance; from then on its shares are read beside Main's. */
-export function createSavingsLookup(deps: {
-  lookup(): Promise<(BalanceReader & { tokenAddress: { toString(): string } }) | undefined>
-  scan: Pick<TransferScan, "alsoRead">
-  refreshBalance(): Promise<void>
+export function savingsLookup<W, A>(deps: {
+  wallet: Resource<W>
+  account: Resource<A>
+  lookup(wallet: W, account: A): Promise<SavingsToken | undefined>
+  scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
   return task("savingsLookup", {
-    needs: {},
+    needs: { wallet: deps.wallet, account: deps.account },
     after: { firstBalance: BOOT_WAIT_MS },
     every: "once",
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
-    async run({ signal }) {
-      const savings = await within(deps.lookup(), "savingsLookup", { signal })
-      if (!savings) return
-      deps.scan.alsoRead(savings.tokenAddress.toString(), savings)
-      await within(deps.refreshBalance(), "refreshBalance", { signal })
+    async run({ wallet, account, signal }) {
+      const found = await within(deps.lookup(wallet, account), "savingsLookup", { signal })
+      if (!found) return
+      deps.scan.alsoRead(found.tokenService.tokenAddress.toString(), found.tokenService)
+      await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
     },
   })
 }

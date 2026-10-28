@@ -232,7 +232,7 @@ export class WalletSyncCoordinator {
    * One read in flight plus one trailing, so a burst of claims costs at most two reads. A caller
    * joins only a read that has not started, so its read always begins after the call.
    */
-  private readBalanceCoalesced(): Promise<boolean> {
+  readBalanceCoalesced(): Promise<boolean> {
     if (this.balanceReadQueued) return this.balanceReadQueued
     if (!this.balanceRead) return (this.balanceRead = this.runBalanceRead())
     this.balanceReadQueued = this.balanceRead.then(noop, noop).then(() => {

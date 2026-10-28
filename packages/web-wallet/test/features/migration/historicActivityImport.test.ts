@@ -103,13 +103,13 @@ describe("importHistoricActivityOnce", () => {
     old.set(scoped("acct1", CURSOR), "10")
     old.set(scoped("acct2", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xB1")]))
 
-    const result = await importHistoricActivityOnce()
+    const result = await importHistoricActivityOnce("acct1")
 
     expect(result).toMatchObject({ databases: 1, transactions: 1 })
     await session().activity.ready
     const rows = await session().activity.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([["0xA1", OLD_NETWORK]])
     expect(await webStorage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
-    await expect(importHistoricActivityOnce()).resolves.toBe(result)
+    await expect(importHistoricActivityOnce("acct1")).resolves.toBe(result)
   })
 })

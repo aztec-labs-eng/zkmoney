@@ -2,13 +2,20 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WalletBalances } from "@obsidion/sdk"
+import type {
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
+  WalletBalances,
+} from "@obsidion/sdk"
 import { WalletSyncCoordinator } from "../../src/core/services/transactions/WalletSyncCoordinator"
 import { createCatchUp } from "../../src/engine/catchUp"
 import { seededActivity } from "../utils/activityFixture"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
+import { fixed } from "../../src/engine/resource"
 import { memoryStore } from "../../src/engine/store"
-import { createTransferScan, type TransferScan } from "../../src/engine/transferScan"
+import { transferScan, type TransferScan } from "../../src/engine/transferScan"
 
 /**
  * What the transfer scan holds across its run lifecycle. An aborted or stopped run lets go of the
@@ -27,12 +34,17 @@ function harness() {
   const reads = { hang: false, count: 0 }
   const balances = async (): Promise<WalletBalances> => ({ [TOKEN.address]: 1n })
   let coordinator!: WalletSyncCoordinator
-  const scan = createTransferScan({
-    context: { accountAddress: "0xme", accountTag: "me", networkId: "net" },
-    token: async () => TOKEN,
-    main: { readBalanceAssumingSynced: async () => 1n },
+  const scan = transferScan({
+    wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+    contractService: fixed("contractService", {} as ContractService),
+    account: fixed("account", { getAddress: () => "0xme" } as unknown as ObsidionAccount),
+    token: fixed("token", {
+      metadata: TOKEN,
+      readBalanceAssumingSynced: async () => 1n,
+    } as unknown as TokenService),
+    tag: () => "me",
     visible: visible.readonly,
-    coordinator: (token, readBalances) =>
+    coordinator: ({ token }, readBalances) =>
       (coordinator = new WalletSyncCoordinator({
         source: {
           headBlock: async () => 100,
@@ -50,11 +62,11 @@ function harness() {
         transactionStore: activity,
         tags: { resolveL2: async () => null },
         contacts: { findByL2Address: async () => null },
-        token,
+        token: token.metadata,
         balance: {
           store: { updateBalance: async () => true },
           scope: "net:me",
-          tokenAddress: token.address,
+          tokenAddress: TOKEN.address,
         },
         boot: { notesSynced: () => {}, historyReplayed: () => {} },
         catchUp,

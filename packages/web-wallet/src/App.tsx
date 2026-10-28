@@ -76,7 +76,6 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
-import { useWalletRuntime } from "./platform/useWalletRuntime"
 import { useAssetDemand, useSession } from "./platform/session"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
@@ -279,8 +278,6 @@ function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
-  // Background work, the chain sync among it, runs once the account is unlocked.
-  useWalletRuntime(!isDemoMode())
   if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the

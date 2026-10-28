@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   sourceFrozenEscrows: vi.fn(),
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
-  importOnce: vi.fn(async () => null),
+  importOnce: vi.fn(async (_storageId: string, _from?: never) => null),
   settled: vi.fn<(account: string, source: string) => boolean>(() => false),
   recordRead: vi.fn(),
   candidate: vi.fn<(account: string, source: string) => unknown>(),
@@ -459,7 +459,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   it("checks a frozen source's links for L1 refunds once both imports are in", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     const order: string[] = []
-    h.importOnce.mockImplementation(async (from?: unknown) => {
+    h.importOnce.mockImplementation(async (_storageId, from?: unknown) => {
       order.push(from ? "replay" : "browser")
       return null
     })
@@ -479,7 +479,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("still checks the links when the history replay fails", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.importOnce.mockImplementation(async (from?: unknown) => {
+    h.importOnce.mockImplementation(async (_storageId, from?: unknown) => {
       if (from) throw new Error("short read")
       return null
     })
@@ -559,7 +559,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },
       })
-      h.importOnce.mockImplementation(async (from?: { read(): Promise<unknown> }) => {
+      h.importOnce.mockImplementation(async (_storageId, from?: { read(): Promise<unknown> }) => {
         await from?.read()
         return null
       })

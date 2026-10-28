@@ -7,18 +7,24 @@
  */
 import {
   WalletError,
+  WalletSyncCoordinator,
   accountResource,
+  balanceScope,
   createActivity,
   createBalances,
   createMilestones,
   createNotifications,
   createRequests,
+  createTagForwardResolver,
   createWithdrawals,
   derived,
   memoryStore,
+  oldVersionWithdrawalTask,
+  savingsLookup,
   startRuntime,
   teeSignerResource,
   tokenResource,
+  transferScan,
   useStore,
   watchNotifications,
   watchPayerApprovals,
@@ -28,6 +34,7 @@ import {
   type Activity,
   type Balances,
   type BalanceSource,
+  type BalanceStorage,
   type CatchUp,
   type ContactStorage,
   type Database,
@@ -43,18 +50,26 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
-import type {
-  AlphaAuthService,
-  ContractService,
-  Network,
-  ObsidionAccount,
-  ObsidionWallet,
-  TokenService,
+import {
+  createWalletSyncSource,
+  type AlphaAuthService,
+  type ContractService,
+  type Network,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import { broadcastState } from "../features/broadcasts/broadcastState"
+import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
+import { historicImports } from "../features/migration/historicActivityImport"
 import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
+import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
+import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
+import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
+import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -62,12 +77,14 @@ import {
   mergedRows,
   feedBase,
   feedSources,
+  oldVersionWithdrawalRecords,
   registrationRecords,
 } from "../ui/activity/feedSources"
 import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
+import { createContactsByL2 } from "./xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Namespace = { readonly id: string | null; readonly prefix: string }
@@ -84,7 +101,7 @@ export const activeNamespace = (): Namespace => namespaceOf(getActiveStorageId()
 export interface SignInDeps {
   storageId: string
   accounts: AccountStorage
-  balances: BalanceSource
+  balances: BalanceStorage
   tokens: TokenStorage
   contacts: ContactStorage
   auth(wallet: ObsidionWallet): AlphaAuthService
@@ -102,6 +119,8 @@ export interface SessionDeps {
   contractService: Resource<ContractService>
   visible: ReadonlyStore<boolean>
   network: Network
+  /** Keys the scan's cursor to a non-default node endpoint. */
+  endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
   operations: OperationStore
@@ -184,30 +203,6 @@ export function openSession(deps: SessionDeps) {
     signIn && account
       ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
       : null
-  const tasks = {
-    withdrawalTracker: withdrawalTracker({
-      wallet,
-      store: withdrawals,
-      rails: deps.withdrawalRails,
-    }),
-  }
-  const { operations } = deps
-  // They need the page's wallet: demo mode has none, so they never run.
-  const runtime = startRuntime(
-    [
-      tasks.withdrawalTracker,
-      operationsSettle({ wallet, operations }),
-      interruptedSweep({
-        wallet,
-        db,
-        activity,
-        withdrawals,
-        operations,
-        activeSince: () => deps.activeSince,
-      }),
-    ],
-    { db, milestones, visible: deps.visible },
-  )
   let balances: Balances | undefined
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
@@ -228,6 +223,101 @@ export function openSession(deps: SessionDeps) {
     return built
   }
   if (signIn) open()
+  /** An account's chain sync, its Savings and the background work over them. */
+  const accountWork = (
+    signIn: SignInDeps,
+    account: Resource<ObsidionAccount>,
+    token: Resource<TokenService>,
+  ) => {
+    const scan = transferScan({
+      wallet,
+      account,
+      token,
+      contractService,
+      tag: () => open().identity.get().value?.handle,
+      endpointScope: () => deps.endpointScope,
+      visible: deps.visible,
+      coordinator: ({ wallet, account, token, contractService }, readBalances) =>
+        new WalletSyncCoordinator({
+          source: createWalletSyncSource({
+            readBalances,
+            prepareToken: async () => void (await token.getTokenContract()),
+            wallet,
+            tokenAddress: token.metadata.address,
+            accountAddress: account.getAddress().toString(),
+            contractService,
+          }),
+          db,
+          transactionStore: activity,
+          // A fresh manifest: the contact cache never vouches for a sender.
+          tags: createTagForwardResolver(resolveTagForCommit),
+          contacts: createContactsByL2(signIn.contacts),
+          token: token.metadata,
+          balance: {
+            store: signIn.balances,
+            scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
+            tokenAddress: token.metadata.address,
+          },
+          // A pending row settles wherever it sits, even past the newest rows.
+          transactions: mergedRows([activity.view, open().reads.pending]),
+          withdrawals: withdrawals.list,
+          milestones,
+        }),
+    })
+    const savings = savingsResource(
+      [wallet, account, token, contractService],
+      (wallet, account, tokenService, contractService) =>
+        openSavings({
+          wallet,
+          account,
+          tokenService,
+          network: deps.network,
+          contractService,
+          refreshBalance: () => scan.refreshBalance(),
+        }),
+    )
+    const tasks = [
+      scan.task,
+      withdrawalRescan({ wallet, token }),
+      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
+      savingsMovesReplay({ wallet, account, token, savings }, milestones),
+      oldVersionWithdrawalTask({
+        wallet,
+        records: oldVersionWithdrawalRecords(),
+        settle: (id, wallet) =>
+          settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
+      }),
+      ...historicImports(wallet, signIn),
+    ]
+    return { scan, savings, tasks }
+  }
+  const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const tasks = {
+    withdrawalTracker: withdrawalTracker({
+      wallet,
+      store: withdrawals,
+      rails: deps.withdrawalRails,
+    }),
+    transferScan: work?.scan.task ?? null,
+  }
+  const { operations } = deps
+  // They need the page's wallet: demo mode has none, so they never run.
+  const runtime = startRuntime(
+    [
+      tasks.withdrawalTracker,
+      operationsSettle({ wallet, operations }),
+      interruptedSweep({
+        wallet,
+        db,
+        activity,
+        withdrawals,
+        operations,
+        activeSince: () => deps.activeSince,
+      }),
+      ...(work?.tasks ?? []),
+    ],
+    { db, milestones, visible: deps.visible },
+  )
   return {
     namespace,
     get network() {
@@ -242,7 +332,7 @@ export function openSession(deps: SessionDeps) {
     milestones,
     wallet,
     contractService,
-    /** The chain tasks every session runs, a visitor's too. */
+    /** The withdrawal tracker runs in every session, a visitor's too; the scan in an account's. */
     tasks,
     wake: (task: Task) => runtime.wake(task),
     /** Null for a visitor. */
@@ -250,6 +340,8 @@ export function openSession(deps: SessionDeps) {
     /** Null for a visitor; built once a route that needs assets demands it. */
     token,
     teeSigner,
+    /** Null for a visitor; its value is null without a sUSDS deployment. */
+    savings: work?.savings ?? null,
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
@@ -304,6 +396,8 @@ export function openSession(deps: SessionDeps) {
       runtime.stop()
       milestones.stop()
       for (const stop of stops) stop()
+      work?.scan.dispose()
+      work?.savings.close()
       token?.close()
       account?.close()
       teeSigner.close()

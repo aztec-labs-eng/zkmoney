@@ -258,8 +258,8 @@ stores only what the user did, its payment read from the chain by `resolveReques
 only through `requestTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
-inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
-a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
+never a `*Mount` component; web's `openSession` starts each session's tasks. The React contexts,
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 

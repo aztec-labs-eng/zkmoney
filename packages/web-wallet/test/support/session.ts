@@ -7,6 +7,7 @@ export interface SessionValues {
   account?: unknown
   token?: unknown
   teeSigner?: unknown
+  savings?: unknown
   balances?: Pick<Balances, "view" | "records">
 }
 
