@@ -157,9 +157,8 @@ export async function claimSponsorRail(
 /**
  * One named ClaimFPC instance as a batch rides it, registered in this PXE. Registration leads every
  * read of the FPC. `has_subscription` is a utility call on it, and a PXE that holds neither the
- * instance nor the class throws instead of answering — which the read takes for "unsubscribed",
- * replaying the rail's one-per-identity nullifier. Registration is guarded: a PXE that already holds
- * both pays two store reads, not the class hashing.
+ * instance nor the class throws instead of answering, which fails the batch. Registration is
+ * guarded: a PXE that already holds both pays two store reads, not the class hashing.
  */
 async function sponsorFor(
   deps: ClaimSponsorRailDeps,
@@ -284,24 +283,46 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
-  const check = hasClaimFpcSubscription(
-    deps.wallet,
-    deps.fpcAddress,
-    deps.fpcArtifact,
-    deps.account.getAddress(),
-    deps.rail.railId,
-  )
-    .then((has) => !has)
-    // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
-    // subscribe is needed and let the tx be the judge.
-    .catch(() => true)
+  const check = readSubscription(deps).then((has) => !has)
   subscriptionChecks.set(key, check)
-  // Only "subscribed" is worth holding on to. A pending subscribe is transient, so drop that answer
-  // and re-read next time rather than pinning the wallet to it.
-  void check.then((needs) => {
-    if (needs) subscriptionChecks.delete(key)
-  })
+  // Only "subscribed" is worth holding on to. A pending subscribe or a failed read is transient, so
+  // drop that answer and re-read next time rather than pinning the wallet to it.
+  void check.then(
+    (needs) => needs && subscriptionChecks.delete(key),
+    () => subscriptionChecks.delete(key),
+  )
   return check
+}
+
+const SUBSCRIPTION_READ_RETRY_MS = [1_000, 3_000]
+
+/**
+ * `has_subscription`, retried, then thrown. Neither answer is safe to guess: "unsubscribed"
+ * subscribes again, and after a rotation that subscribe's identity check fails because the L1
+ * record names the two-key account; "subscribed" rides a note the FPC may not hold.
+ */
+async function readSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await hasClaimFpcSubscription(
+        deps.wallet,
+        deps.fpcAddress,
+        deps.fpcArtifact,
+        deps.account.getAddress(),
+        deps.rail.railId,
+      )
+    } catch (cause) {
+      const wait = SUBSCRIPTION_READ_RETRY_MS[attempt]
+      if (wait === undefined) {
+        throw new Error(
+          "This transaction was not sent: zk.money could not confirm it is sponsored. Please try " +
+            "again in a moment.",
+          { cause },
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
 }
 
 /** Record a landed subscribe so the next batch on this rail rides `sponsor` without re-reading. */

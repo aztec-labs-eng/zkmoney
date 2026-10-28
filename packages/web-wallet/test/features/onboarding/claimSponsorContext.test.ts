@@ -103,8 +103,8 @@ describe("claimSponsorContext", () => {
       RAIL_REGISTERED,
     )
 
-    // A read against an unregistered FPC throws, and the throw reads as "unsubscribed" — which
-    // replays the rail's one-per-identity nullifier on any device whose PXE never held the FPC.
+    // A read against an unregistered FPC throws, which would fail every sponsored batch on a device
+    // whose PXE never held the FPC.
     expect(order).toEqual(["register", "read"])
     // The read runs against the registered artifact, not the bundled one it was built from.
     expect(hasClaimFpcSubscription.mock.calls[0][2]).toBe(REGISTERED)

@@ -105,6 +105,8 @@ describe("the payer of a sponsored batch", () => {
     expect(sponsor.payer).toBeUndefined()
     expect(sponsor.subscribe).toBeDefined()
     expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
+    // An answered "unsubscribed" is taken at once, not retried.
+    expect(askedFor()).toEqual(["0xpayer3", "0xacting3"])
   })
 
   it("is unnamed when the acting account pays itself", async () => {
@@ -129,5 +131,42 @@ describe("the payer of a sponsored batch", () => {
     hasClaimFpcSubscription.mockResolvedValue(true)
     expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer).toBeUndefined()
     expect(askedFor()).toEqual(["0xpayer5", "0xacting5"])
+  })
+})
+
+/** After a rotation, a subscribe by the two-key account fails its identity check. */
+describe("a failed subscription read", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("is read again, and the payer's note it then finds pays", async () => {
+    vi.useFakeTimers()
+    const payer = account("0xpayer6")
+    const acting = account("0xacting6")
+    const deps = setup(["0xpayer6"], { payer, acting })
+    hasClaimFpcSubscription.mockRejectedValueOnce(new Error("node timeout"))
+    const pending = claimSponsorContext(deps, RAIL_REGISTERED)
+    await vi.runAllTimersAsync()
+    const sponsor = await pending
+    expect(sponsor.payer?.toString()).toBe("0xpayer6")
+    expect(sponsor.subscribe).toBeUndefined()
+    expect(askedFor()).toEqual(["0xpayer6", "0xpayer6"])
+  })
+
+  it("that keeps failing fails the batch instead of subscribing, and is read again next time", async () => {
+    vi.useFakeTimers()
+    const payer = account("0xpayer7")
+    const acting = account("0xacting7")
+    const deps = setup(["0xpayer7"], { payer, acting })
+    hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
+    const failed = expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toThrow(
+      /could not confirm it is sponsored/,
+    )
+    await vi.runAllTimersAsync()
+    await failed
+    expect(askedFor()).toEqual(["0xpayer7", "0xpayer7", "0xpayer7"])
+    expect(collectOnboardingKeys).not.toHaveBeenCalled()
+
+    hasClaimFpcSubscription.mockResolvedValue(true)
+    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
   })
 })
