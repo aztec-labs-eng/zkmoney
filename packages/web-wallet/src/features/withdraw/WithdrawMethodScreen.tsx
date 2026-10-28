@@ -201,8 +201,16 @@ export function WithdrawMethodScreen() {
                 <small>
                   <IconStack>
                     <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={16} />
+                    {routes.map(({ chain }) => (
+                      <ChainIcon
+                        key={chain.chainId}
+                        chainId={chain.chainId}
+                        name={chain.name}
+                        size={16}
+                      />
+                    ))}
                   </IconStack>
-                  1 network
+                  {routes.length + 1} {routes.length > 0 ? "networks" : "network"}
                 </small>
               </span>
               <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

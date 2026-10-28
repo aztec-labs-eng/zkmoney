@@ -136,6 +136,21 @@ describe("WithdrawMethodScreen", () => {
     expect(container.querySelector("[data-bridge-out]")).not.toBeNull()
   })
 
+  it("counts every chain a new address can be withdrawn to", async () => {
+    const newAddress = () =>
+      container.querySelector("[data-testid='withdraw-new-address']")!.textContent
+    await render()
+    expect(newAddress()).toContain("1 network")
+    act(() => root.unmount())
+    root = createRoot(container)
+    bridge.routes = [
+      { chain: { chainId: 8453, name: "Base", etaMinutes: 2 }, tokens: [] },
+      { chain: { chainId: 42161, name: "Arbitrum", etaMinutes: 2 }, tokens: [] },
+    ]
+    await render()
+    expect(newAddress()).toContain("3 networks")
+  })
+
   it("rates each saved wallet and goes straight on with the one picked", async () => {
     saved.wallets = [{ address: RAINBOW, name: "Rainbow", entry: {} }]
     await render()
