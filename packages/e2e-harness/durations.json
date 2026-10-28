@@ -5,7 +5,6 @@
   "bridge-withdraw": 127,
   "onboarding-session": 125,
   "bridge-deposit": 119,
-  "sdk-email-relayer": 119,
   "onboarding-earned-tag": 104,
   "onboarding-consent": 97,
   "sdk-direct-relayer": 76,
