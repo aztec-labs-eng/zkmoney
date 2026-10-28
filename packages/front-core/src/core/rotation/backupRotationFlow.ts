@@ -421,7 +421,7 @@ export async function signRotation(
  * The checks before anything is published or funded: the route and the quote, then the
  * fundability read. Answers the phase the record goes to instead, or nothing to proceed. A change
  * the factory no longer clones restarts the attempt at `created`, since a funding of it would
- * strand; money already at its deposit address strands it instead. Every answer is written over
+ * strand; money there that could be the funding strands it instead. Every answer is written over
  * the record as read here, so a record that moved during the reads declines it.
  */
 async function preconditions(
@@ -442,7 +442,7 @@ async function preconditions(
     case "applied-pending":
       return { patch: fenced(() => ({})), wait: "applied-pending" }
     case "superseded": {
-      const held = await depositHeld(deps, rotation.sipa)
+      const held = (await readDeposit(deps, rotation.sipa, fundingFloor(record.plan))).held
       return { patch: fenced((c) => (held ? attention(c, "stranded") : RESTART)) }
     }
     default:
@@ -974,9 +974,10 @@ async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): P
 }
 
 /**
- * The least this wallet's funding leaves at the deposit address: the plan's deposit less the margin
- * its credit carries for a fee rise before the send. Anyone can pay the address once it is
- * published, so less than this is not the funding. A plan saved without its deposit counts any money.
+ * The least that counts as this wallet's funding at the deposit address: the plan's deposit less
+ * the margin its credit carries for a fee rise. Anyone can pay the address once it is published,
+ * so less is someone else's. A larger fee rise can land a funding below this; its own entry, not
+ * the balance, keeps the salt then. A plan saved without its deposit counts any money.
  */
 function fundingFloor(plan: BackupRotationPlan | undefined): bigint {
   const floor = plan?.deposited ? BigInt(plan.deposited) - BACKUP_FUNDING_MARGIN : 0n
@@ -993,7 +994,10 @@ async function depositFunded(
   return (await readDeposit(deps, sipa, fundingFloor(record.plan))).settled
 }
 
-/** Whether at least `floor` sits at the deposit address, or a sweep took some since the attempt began. */
+/**
+ * Whether at least `floor` sits at the deposit address, or a sweep took some since the attempt
+ * began.
+ */
 async function depositSeen(
   deps: Pick<RotationFlowDeps, "l1">,
   record: BackupRotationRecord,
@@ -1156,8 +1160,8 @@ async function resumeOnce(
           if (verdict === "applied") {
             then = await installedPatch(deps, rotation)
           } else if (verdict === "superseded" || verdict === "conflict") {
-            // Money already sent to the deposit address of a change that cannot run is the user's to recover.
-            const held = await depositHeld(deps, sipa)
+            // Money that could be the funding of a change that cannot run is the user's to recover.
+            const held = (await readDeposit(deps, sipa, fundingFloor(snapshot.plan))).held
             const stop = verdict === "conflict" ? CONFLICT : RESTART
             then = (c) => (acting(c) === "funded" || held ? attention(c, "stranded") : stop)
           }
