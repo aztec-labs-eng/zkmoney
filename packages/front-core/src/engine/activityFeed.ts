@@ -131,7 +131,10 @@ export interface FeedContext {
   sharePrice?: bigint
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  /**
+   * A rotated wallet's previous account. Deposits to it wait there, outside the balance, until a
+   * move forwards them; Home's own line counts them.
+   */
   previousAccount?: string
 }
 
@@ -168,6 +171,8 @@ export type FeedItem = Base &
         paylinkStatus?: PaylinkStatusKind
         refundStatus?: Transaction["status"]
         creatorAction?: CreatorLinkAction
+        /** Sent by this wallet's previous account: a move of what it held. */
+        fromPrevious?: boolean
       }
     | { kind: "upgrade"; run: UpgradeRun }
     | {
@@ -201,6 +206,8 @@ export type FeedItem = Base &
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
+        /** Paid to this wallet's previous account: held there, outside the balance, until moved. */
+        toPrevious?: boolean
       }
     | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
     | { kind: "registration" }
@@ -237,6 +244,9 @@ export interface Feed {
 }
 
 const lower = (value: string) => value.toLowerCase()
+
+const isPrevious = (ctx: Pick<FeedContext, "previousAccount">, address: string | undefined) =>
+  !!ctx.previousAccount && !!address && lower(address) === lower(ctx.previousAccount)
 
 /** A request's amount. Rows from before `amountAtomic` carry only the dollar figure. */
 export function requestMoney(request: PaymentRequest): Money {
@@ -329,7 +339,7 @@ function txItems(
   requests: readonly PaymentRequest[],
   directory: TxContactDirectory,
   sources: Pick<FeedSources, "refunding" | "now">,
-  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
+  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account" | "previousAccount">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
   // A receive that paid a request link shows as the paid link.
@@ -371,11 +381,17 @@ function txItems(
         : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
+      const received = tx as TokenTransaction
+      // The wallet's own previous account is no contact, whatever tag its transfer carried.
+      const fromPrevious =
+        !view &&
+        tx.action === "receive" &&
+        (isPrevious(ctx, received.senderL2Address) || isPrevious(ctx, received.from))
       if (!view && tx.action === "send") {
         const to = (tx as TokenTransaction).to
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
         counterpartyTag = (tx as TokenTransaction).toTag
-      } else if (!view && tx.action !== "faucet") {
+      } else if (!view && tx.action !== "faucet" && !fromPrevious) {
         const { from, senderL2Address } = tx as TokenTransaction
         contact =
           from || senderL2Address
@@ -401,6 +417,7 @@ function txItems(
         paylinkStatus,
         refundStatus,
         creatorAction: view?.recovery ?? undefined,
+        ...(fromPrevious ? { fromPrevious } : {}),
       }
     })
 }
@@ -608,6 +625,10 @@ function depositItems(
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
+      // An account move's SIPA is the rotation's own funding, which its own row names.
+      ...(!isAccountMoveSipa(record) && isPrevious(ctx, record.recipientL2Address)
+        ? { toPrevious: true }
+        : {}),
     },
   ]
 }

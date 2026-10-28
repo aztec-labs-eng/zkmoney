@@ -2,7 +2,8 @@
  * What the activity rows and their detail sheets say about a feed item: words from the row copy,
  * dollars from base units.
  */
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
@@ -153,6 +154,23 @@ export function depositRowAmount(
 }
 
 /**
+ * A deposit item's figure. Funds held at the previous account are not in the balance: the move that
+ * forwards them carries the "+", so one arrival reads once.
+ */
+export function depositItemAmount(
+  item: Extract<FeedItem, { kind: "deposit" }>,
+  decimals?: number,
+): string {
+  const { arriving } = item
+  const figure = arriving
+    ? arriving.net !== undefined
+      ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
+      : ""
+    : depositRowAmount(item.record, !!item.offer, decimals)
+  return item.toPrevious ? figure.replace(/^\+/, "") : figure
+}
+
+/**
  * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
  * detail sheet and the bell read the same word. A claimed deposit carries no badge.
  */
@@ -200,6 +218,8 @@ export function txRowView(item: TxItem): ActivityRowView {
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
     ? sendLabel(tx as TokenTransaction, item.contact)
+    : item.fromPrevious
+    ? copy.counterparty.previousAccount
     : receiveLabel((tx as TokenTransaction).from, item.contact)
   const statusLabel: StatusLabel | undefined = link
     ? link.statusLabel

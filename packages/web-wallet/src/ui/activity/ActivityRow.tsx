@@ -37,7 +37,7 @@ import { l1TxUrl } from "../detailRows"
 import { rowTimestamp, shortL1Addr, usdFigure } from "../format"
 import { usePhoneLayout } from "../usePhoneLayout"
 import {
-  depositRowAmount,
+  depositItemAmount,
   depositRowStatusLabel,
   requestAmountText,
   txRowView,
@@ -147,6 +147,7 @@ function TxRow({ item }: { item: Of<"tx"> }) {
   return (
     <ActivityListRow
       counterparty={row.counterparty}
+      counterpartyBadge={item.fromPrevious ? copy.badge.moved : undefined}
       timestamp={row.timestamp}
       amount={row.amount}
       statusLabel={row.statusLabel}
@@ -328,6 +329,8 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
       counterpartyBadge={
         intent === "registration"
           ? copy.badge.registration
+          : item.toPrevious
+          ? copy.badge.previousAccount
           : intent === "migration" && isSettledSipaPhase(record.phase)
           ? copy.badge.arrived
           : undefined
@@ -339,13 +342,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? SIPA_PROCESSING_COPY[subline.reason].short
           : rowTimestamp(item.ts)
       }
-      amount={
-        arriving
-          ? arriving.net !== undefined
-            ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
-            : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
-      }
+      amount={depositItemAmount(item, host.depositDecimals(record.tokenAddress))}
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
       onClick={() => host.open({ kind: "deposit", address: depositDetailId(item) })}

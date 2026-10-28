@@ -81,6 +81,7 @@ export default migrated({
     "test/platform/session.test.ts",
     "test/support/balances.ts",
     "test/ui/activity/useFeed.test.tsx",
+    "test/ui/activity/previousAccountRows.test.ts",
     "test/features/requests/useNonContactRequests.test.tsx",
     "test/features/receive/watchRequestPayment.test.ts",
   ],
