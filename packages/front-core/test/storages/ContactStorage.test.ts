@@ -368,6 +368,21 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries).toHaveLength(1)
       expect(entries[0]).toMatchObject({ address: ADDR_A, addressKind: "aztec-l2" })
     })
+
+    it("returns the input object only when it adds a new row", async () => {
+      const { contactStorage } = setup()
+      const fresh = { name: "Bob", address: ADDR_B, tag: "bob" }
+      expect(await contactStorage.addOrMergeContact(fresh)).toBe(fresh)
+
+      await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+        addressKind: "pending-handshake",
+        tag: "alice",
+      })
+      const upgrade = { name: "Alice", address: ADDR_A, tag: "alice", autoAdded: true }
+      expect(await contactStorage.addOrMergeContact(upgrade)).not.toBe(upgrade)
+    })
   })
 
   describe("autoAdded (sender added from a transfer)", () => {

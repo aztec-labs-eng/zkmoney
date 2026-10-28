@@ -935,7 +935,8 @@ export class ContactStorage {
    * blob never deleted). Treating any identity collision as a no-op keeps the
    * operation idempotent and the handshake loop terminating.
    *
-   * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
+   * Returns the resulting (existing, upgraded, or newly-added) contact. It returns `entry` itself
+   * only when it adds a new row, so a caller can undo its own add. Pending
    * handshake rows are allowed to upgrade to real L2 rows when a later scan or
    * connect-back brings the missing address. An entry without `autoAdded` approves an `autoAdded`
    * row with the same address and tag; a row with another tag stays as it is. The throwing
@@ -950,9 +951,10 @@ export class ContactStorage {
           addressKindOf(existing) === "pending-handshake" &&
           addressKindOf(entry) === "aztec-l2"
         ) {
-          this.entries[existingIndex] = entry
+          const upgraded = { ...entry }
+          this.entries[existingIndex] = upgraded
           await this.saveToStorage()
-          return entry
+          return upgraded
         }
         const index = this.autoAddedIndex(entry)
         if (index !== -1 && sameTag(this.entries[index], entry)) {
