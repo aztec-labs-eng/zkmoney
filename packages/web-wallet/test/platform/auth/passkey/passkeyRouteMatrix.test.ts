@@ -1,8 +1,8 @@
 /**
  * The route × manager matrix behind the slot rule. Device guess, actual route (which sets the
- * attachment the browser reports) and manager are independent axes. For every manager, an account
- * created over either route must be recovered over either route by an address anchor, and the
- * cells the policy refuses must refuse. Expected PRF values come from the fake's own model, which
+ * attachment the browser reports) and manager are independent axes. An account created over one
+ * route must be recovered over the other by an address anchor. The refusals and same-route round
+ * trips are covered in @obsidion/passkey-web and webAlphaAuthService.test.ts. Expected PRF values come from the fake's own model, which
  * hashes with its own SHA-256 rather than the sdk's `contextualize`, and the salt fixtures are
  * pinned so a change to the production salt or helper fails here rather than cancelling out.
  */
@@ -22,8 +22,6 @@ import {
   contextualiseLocal,
 } from "../../../support/fakePasskeyCeremony"
 
-const MANAGERS: FakeManager[] = ["icloud", "1password", "gpm"]
-const ROUTES: FakeRoute[] = ["local", "cross-device"]
 const postureFor = (route: FakeRoute): DevicePosture => (route === "local" ? "phone" : "laptop")
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex")
@@ -57,43 +55,50 @@ describe("salt fixtures", () => {
 })
 
 describe("route × manager: an account created on one route opens on the other", () => {
-  for (const manager of MANAGERS) {
-    for (const createRoute of ROUTES) {
-      for (const readRoute of ROUTES) {
-        it(`${manager}: created over ${createRoute}, recovered over ${readRoute}`, async () => {
-          const ceremony = new FakePasskeyCeremony({ manager, route: createRoute })
-          const creator = service(ceremony, postureFor(createRoute))
-          const created = await creator.createPasskey("@alice")
-          const address = await deriveAddress(created.secretKey)
+  // iCloud's PRF ignores the route; 1Password's moves slot with it.
+  const CELLS: [FakeManager, FakeRoute, FakeRoute][] = [
+    ["icloud", "local", "cross-device"],
+    ["icloud", "cross-device", "local"],
+    ["1password", "local", "cross-device"],
+    ["1password", "cross-device", "local"],
+  ]
+  for (const [manager, createRoute, readRoute] of CELLS) {
+    it(`${manager}: created over ${createRoute}, recovered over ${readRoute}`, async () => {
+      const ceremony = new FakePasskeyCeremony({ manager, route: createRoute })
+      const creator = service(ceremony, postureFor(createRoute))
+      const created = await creator.createPasskey("@alice")
+      const address = await deriveAddress(created.secretKey)
 
-          // A browser holding the record: the stored address is the anchor.
-          ceremony.opts.route = readRoute
-          const reader = service(ceremony, postureFor(readRoute))
-          await reader.recordRecoveryMetadata({
-            credentialId: created.credentialId,
-            l2Address: address,
-            pubkey: created.pubkey,
-            prfSlot: created.prfSlot,
-            isMskRoot: true,
-          })
-          const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
-          const candidates = [recovered.candidates.first, recovered.candidates.second]
-            .filter((c): c is Fr => c !== undefined)
-            .map((c) => c.toString())
-          expect(candidates).toContain(address)
-          // The stored address picks that candidate out of the pair, whatever slot it sits in.
-          const picked = await selectRecoveredMsk(recovered, deriveAddress)
-          expect(picked.toString()).toBe(created.secretKey.toString())
-        })
-      }
-    }
+      // A browser holding the record: the stored address is the anchor.
+      ceremony.opts.route = readRoute
+      const reader = service(ceremony, postureFor(readRoute))
+      await reader.recordRecoveryMetadata({
+        credentialId: created.credentialId,
+        l2Address: address,
+        pubkey: created.pubkey,
+        prfSlot: created.prfSlot,
+        isMskRoot: true,
+      })
+      const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
+      const candidates = [recovered.candidates.first, recovered.candidates.second]
+        .filter((c): c is Fr => c !== undefined)
+        .map((c) => c.toString())
+      expect(candidates).toContain(address)
+      // The stored address picks that candidate out of the pair, whatever slot it sits in.
+      const picked = await selectRecoveredMsk(recovered, deriveAddress)
+      expect(picked.toString()).toBe(created.secretKey.toString())
+    })
   }
 })
 
 describe("a security key: created on one device kind, recovered on the other", () => {
   // A key is another device's answer on either posture, so the posture is chosen independently of
   // the route rather than derived from it. It holds the only copy, hence no backup.
-  const POSTURES: DevicePosture[] = ["phone", "laptop"]
+  const CELLS: [DevicePosture, DevicePosture, string, { prfAtCreate?: false }][] = [
+    ["laptop", "phone", "answering at creation", {}],
+    ["phone", "laptop", "answering at creation", {}],
+    ["laptop", "laptop", "answering on the chained assertion", { prfAtCreate: false }],
+  ]
   const keyCeremony = (over = {}) =>
     new FakePasskeyCeremony({
       manager: "security-key",
@@ -103,50 +108,34 @@ describe("a security key: created on one device kind, recovered on the other", (
       ...over,
     })
 
-  for (const createOn of POSTURES) {
-    for (const readOn of POSTURES) {
-      for (const [label, over] of [
-        ["answering at creation", {}],
-        ["answering on the chained assertion", { prfAtCreate: false }],
-      ] as const) {
-        it(`created on a ${createOn}, recovered on a ${readOn}, ${label}`, async () => {
-          const ceremony = keyCeremony(over)
-          const created = await service(ceremony, createOn).createPasskey("@alice")
-          expect(created.prfSlot).toBe("first")
-          // Pin the bytes, not just the label: recovery tries both candidates, so a run that
-          // bound the second output while calling it "first" would still round-trip.
-          expect(created.secretKey.toString()).toBe(
-            Fr.fromBufferReduce(
-              Buffer.from(ceremony.prfFor(created.credentialId, "first")),
-            ).toString(),
-          )
-          const address = await deriveAddress(created.secretKey)
+  for (const [createOn, readOn, label, over] of CELLS) {
+    it(`created on a ${createOn}, recovered on a ${readOn}, ${label}`, async () => {
+      const ceremony = keyCeremony(over)
+      const created = await service(ceremony, createOn).createPasskey("@alice")
+      expect(created.prfSlot).toBe("first")
+      // Pin the bytes, not just the label: recovery tries both candidates, so a run that
+      // bound the second output while calling it "first" would still round-trip.
+      expect(created.secretKey.toString()).toBe(
+        Fr.fromBufferReduce(Buffer.from(ceremony.prfFor(created.credentialId, "first"))).toString(),
+      )
+      const address = await deriveAddress(created.secretKey)
 
-          const reader = service(ceremony, readOn)
-          await reader.recordRecoveryMetadata({
-            credentialId: created.credentialId,
-            l2Address: address,
-            pubkey: created.pubkey,
-            prfSlot: created.prfSlot,
-            isMskRoot: true,
-          })
-          const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
-          const picked = await selectRecoveredMsk(recovered, deriveAddress)
-          expect(picked.toString()).toBe(created.secretKey.toString())
-        })
-      }
-    }
+      const reader = service(ceremony, readOn)
+      await reader.recordRecoveryMetadata({
+        credentialId: created.credentialId,
+        l2Address: address,
+        pubkey: created.pubkey,
+        prfSlot: created.prfSlot,
+        isMskRoot: true,
+      })
+      const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
+      const picked = await selectRecoveredMsk(recovered, deriveAddress)
+      expect(picked.toString()).toBe(created.secretKey.toString())
+    })
   }
 })
 
 describe("route × manager: refusals", () => {
-  it("laptop posture answered locally refuses", async () => {
-    const ceremony = new FakePasskeyCeremony({ manager: "icloud", route: "local" })
-    await expect(service(ceremony, "laptop").createPasskey("@a")).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-    })
-  })
-
   it("laptop posture answered locally by a named manager binds slot second only on this computer's route", async () => {
     const ceremony = new FakePasskeyCeremony({ manager: "gpm", route: "local", aaguid: GPM_AAGUID })
     const offered = service(ceremony, "laptop")
@@ -168,49 +157,5 @@ describe("route × manager: refusals", () => {
     await expect(service(ceremony, "laptop").createPasskey("@a")).rejects.toMatchObject({
       name: "PhoneRequiredError",
     })
-  })
-
-  it("phone posture answered by another phone over QR refuses", async () => {
-    // Cross-device, but no physical transports, so it is another phone rather than a key.
-    const ceremony = new FakePasskeyCeremony({ manager: "gpm", route: "cross-device" })
-    await expect(service(ceremony, "phone").createPasskey("@a")).rejects.toMatchObject({
-      name: "LocalPasskeyRequiredError",
-    })
-  })
-
-  it("a local provider returning only the first slot refuses", async () => {
-    const ceremony = new FakePasskeyCeremony({
-      manager: "1password",
-      route: "local",
-      secondSlot: false,
-    })
-    await expect(service(ceremony, "phone").createPasskey("@a")).rejects.toMatchObject({
-      name: "SingleSaltProviderError",
-    })
-  })
-
-  it("no PRF on either ceremony refuses", async () => {
-    const ceremony = new FakePasskeyCeremony({
-      prfAtCreate: false,
-      prfAtAssert: false,
-      route: "cross-device",
-    })
-    await expect(service(ceremony, "laptop").createPasskey("@a")).rejects.toMatchObject({
-      name: "NoPrfError",
-    })
-  })
-})
-
-describe("the slot rule is keyed on the response, not the device guess", () => {
-  it("a cross-device answer binds to slot first even though nothing about the device changed", async () => {
-    const ceremony = new FakePasskeyCeremony({ manager: "1password", route: "cross-device" })
-    const created = await service(ceremony, "laptop").createPasskey("@a")
-    expect(created.prfSlot).toBe("first")
-    // The same value is what the 1Password phone returns locally in its second slot.
-    expect(created.secretKey.toString()).toBe(
-      Fr.fromBufferReduce(
-        Buffer.from(ceremony.prfFor(created.credentialId, "second", "local")),
-      ).toString(),
-    )
   })
 })

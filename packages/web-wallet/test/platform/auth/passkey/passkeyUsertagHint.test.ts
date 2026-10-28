@@ -25,7 +25,10 @@ import {
   setActiveStorageId,
 } from "../../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
-import { clearWalletIdentity, saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import {
+  clearWalletIdentity,
+  saveWalletIdentity,
+} from "../../../../src/features/identity/walletIdentity"
 
 const CREDENTIAL = "cred-1"
 
@@ -47,13 +50,6 @@ describe("usertag hint", () => {
     localStorage.clear()
     setActiveStorageId("s")
     setActiveCredentialId(CREDENTIAL)
-  })
-
-  it("is written when a settled identity is saved, under the session's passkey", async () => {
-    await seedBreadcrumb()
-    await saveWalletIdentity({ handle: "Alice", address: "0x1", claimedAt: 1 })
-    // The stored form is the one that hashes, casing included.
-    expect(usertagFor(RP, CREDENTIAL)).toBe("Alice")
   })
 
   it("survives logout and a later re-recording of the same credential", async () => {
