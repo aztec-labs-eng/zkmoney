@@ -13,7 +13,7 @@ export default defineConfig({
     environment: "node",
     setupFiles: ["./test/integration/reportSetup.ts"],
     include: ["test/integration/**/*.integration.{ts,tsx}"],
-    globalSetup: ["../backend/zkmoney-api/test/pg/globalSetup.ts"],
+    globalSetup: ["../backend/zkmoney-api/test/support/globalSetup.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     fileParallelism: false,

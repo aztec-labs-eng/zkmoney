@@ -26,7 +26,7 @@ If you want to see CI feedback before the PR is ready for review, ask the user w
 
 ## Workflow rule: package graph and CI ownership
 
-The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `scripts/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
+The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `packages/tooling/ci-planner/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
 
 When adding or changing a package:
 
@@ -47,7 +47,7 @@ When adding or moving tests:
 - tests live with the package owning the behaviour; a cross-package integration test belongs to the higher-level consumer and declares the lower package as a development dependency;
 - a test that needs Docker, a sandbox, credentials, or network access must run in the matching environment suite and fail clearly when that selected environment is unavailable.
 
-Changes under `.github/**` run the repository invariants only and never widen package or suite selection; CODEOWNERS review protects that tree. Edit `scripts/ci-plan.mjs` only for a repository-global input, a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Unknown inputs must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
+Repository invariants run on every CI run that passes the draft guard, independently of the planner. Changes under `.github/**` never widen package or suite selection; CODEOWNERS review protects that tree. Edit `packages/tooling/ci-planner/ci-plan.mjs` only for a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Files without a package or explicit external owner add no package tasks or suite selection. An incomplete changed-file inventory must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
 
 ## Workflow rule: the web wallet refactor
 
@@ -195,6 +195,7 @@ packages/
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
+    ci-planner/      — @obsidion/ci-planner: package graph validation, CI planning and task execution
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
@@ -209,10 +210,7 @@ packages/
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
 
 scripts/
-  build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
-  codegen.sh            — Generate TS from compiled contracts
   update_versions.sh    — Update Aztec SDK versions across repo
-  transform-artifact.js — Convert codegen output to injectable artifact format
 
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
@@ -342,7 +340,7 @@ never the reverse.
 - The `.nr` source under `contracts/` and the codegen pipeline that produces TS artifacts from it.
 - `ContractService` / `ServiceContractBase` and the artifact-loading runtime that wires compiled
   artifacts into PXE.
-- The transformed-injectable artifact format (the `transform-artifact.js` output shape and the
+- The transformed-injectable artifact format (the `transform-artifact.cjs` output shape and the
   loader on the consumer side).
 - Re-exports of `@obsidion/core` types/constants for backward compat with consumers that pull them
   from `@obsidion/contracts`.

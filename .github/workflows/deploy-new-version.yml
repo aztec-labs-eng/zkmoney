@@ -455,7 +455,7 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      # The Dockerfile COPYs vendor/ and Dockerfile.service.dockerignore admits the oxide subtree.
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
