@@ -33,8 +33,9 @@ Usage: pnpm deployctl <layer> <action> --target <target>
                     -> backend build -> profile publish -> pinned backend roll under one identity
                     and one source commit; infra and contracts compose their profile slices locally,
                     then --promote points `current` at the version only after the roll succeeds.
-                    --web additionally publishes packages/web-wallet/dist (opt-in for now; build
-                    the bundle first). --bootstrap-generation starts the artifact history of a
+                    --web additionally publishes the wallet: named playground targets build it
+                    automatically; build legacy target bundles first.
+                    --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump).
                     It derives the preceding generation's version-profile URL automatically.
                     Use --no-previous-generation when starting a fresh tier.
@@ -230,6 +231,20 @@ case "${layer} ${action}" in
     commit="$(source_commit)"
     echo "deployctl: end-to-end deploy of ${target} at ${commit}"
 
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${web}" = true ] && [ "${dry_run}" != true ]; then
+      need pnpm
+      phase "prepare — web wallet dependencies and v5 source generation"
+      v5_status=0
+      pnpm --filter @obsidion/generation-v5 fetch:bundle || v5_status=$?
+      if [ "${v5_status}" = 2 ]; then
+        pnpm --filter @obsidion/generation-v5 build:bundle
+      elif [ "${v5_status}" != 0 ]; then
+        exit "${v5_status}"
+      fi
+      pnpm --filter @obsidion/generation-v5 check:bundle
+      OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps
+    fi
+
     # The contracts publish merges an envelope the deploy writes. Each run allocates a directory
     # of its own, so an earlier or concurrent run's envelope cannot be picked up; the trap keeps
     # the scratch from accumulating. The base directory does not exist in a clean checkout.
@@ -360,7 +375,6 @@ case "${layer} ${action}" in
         phase "web wallet — skipped (dry run)"
       else
         if [ -n "${TARGET_DEPLOYMENT}" ]; then
-          pnpm build:web-deps
           CONFIG_VERSION="${profile_version}" REQUIRE_SOURCE_GENERATIONS=true \
             .github/scripts/build-target-wallet.sh "${target}"
         fi
