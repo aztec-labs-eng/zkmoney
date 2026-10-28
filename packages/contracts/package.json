@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.scripts.json",
-    "recompile:paylinks": "tsx scripts/recompile-paylinks.ts"
+    "recompile:paylinks": "tsx scripts/recompile-paylinks.ts",
+    "pin:contracts": "node scripts/pinned-contracts.mjs pin"
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "v6.0.0",

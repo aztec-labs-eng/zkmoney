@@ -193,6 +193,8 @@ fi
 # from the commit.
 step "contract artifacts: drift check"
 .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+step "pinned contract class ids"
+node packages/contracts/scripts/pinned-contracts.mjs verify
 
 if [ -n "$OXIDE_PID" ]; then
   step "waiting for oxide-build"
