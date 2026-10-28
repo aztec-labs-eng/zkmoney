@@ -146,6 +146,7 @@ describe("BootPriority", () => {
     boot.notesSynced()
     boot.depositsReplayed()
     boot.movesReplayed()
+    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSync.get().syncing).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
@@ -157,6 +158,7 @@ describe("BootPriority", () => {
   it("on a catching-up device, runs restore readers at notes and settles once the moves are replayed too", async () => {
     const catchUp = catchUpSource()
     const boot = new BootPriority({ catchUp })
+    boot.oldVersionsRead()
     catchUp.set(true)
     let restored = false
     let balance = false
@@ -193,6 +195,7 @@ describe("BootPriority", () => {
 
     boot.depositsReplayed()
     boot.movesReplayed()
+    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSync.get().syncing).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
@@ -208,6 +211,26 @@ describe("BootPriority", () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(boot.balanceSync.get().syncing).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
+  })
+
+  it("holds a boot sync open until the old versions are read, or its backstop", async () => {
+    for (const read of [true, false]) {
+      const catchUp = catchUpSource()
+      const boot = new BootPriority({ syncWaitMs: 3_000, catchUp })
+      catchUp.set(true)
+      let balance = false
+      void boot.whenReady("paylinkRescan").then(() => (balance = true))
+      boot.notesSynced()
+      boot.depositsReplayed()
+      boot.movesReplayed()
+      await vi.advanceTimersByTimeAsync(2_999)
+      expect(balance).toBe(true)
+      expect(boot.balanceSync.get().syncing).toBe(true)
+      if (read) boot.oldVersionsRead()
+      await vi.advanceTimersByTimeAsync(read ? 0 : 1)
+      expect(boot.balanceSync.get().syncing).toBe(false)
+      expect(catchUp.ownHolds()).toBe(0)
+    }
   })
 
   it("closes a boot sync whose balance never settles after the bound, for good", async () => {
@@ -234,6 +257,7 @@ describe("BootPriority", () => {
     boot.notesSynced()
     boot.depositsReplayed()
     boot.movesReplayed()
+    boot.oldVersionsRead()
     await vi.advanceTimersByTimeAsync(0)
     expect(boot.balanceSync.get().progress).toBeNull()
     boot.depositProgress(3, 4)

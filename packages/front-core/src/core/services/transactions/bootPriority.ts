@@ -16,8 +16,9 @@
  * other readers. `history` likewise settles on `HISTORY_WAIT_MS` after the balance.
  *
  * A catch-up that starts before the balance settles opens a boot sync that lasts until the replays
- * end, even past `DEPOSITS_WAIT_MS`, so the balance never changes once it stops showing as syncing;
- * it closes regardless `BALANCE_SYNC_WAIT_MS` after `notes`. While open, the balance shows as
+ * end, even past `DEPOSITS_WAIT_MS`, so the balance never changes once it stops showing as syncing.
+ * The first read of what old versions hold is one more replay, but no reader waits for it. The sync
+ * closes regardless `BALANCE_SYNC_WAIT_MS` after `notes`. While open, the balance shows as
  * "syncing deposits", since it can still be short of replayed claims, and the sync holds a catch-up
  * of its own so the activity skeleton stays up across the gap between the scanner's pass and the
  * replays. It never reopens once closed. Readers at `restore` rebuild what a replay needs: at
@@ -94,6 +95,7 @@ export class BootPriority {
   private readonly notes = deferred()
   private readonly sipa = deferred()
   private readonly moves = deferred()
+  private readonly oldVersions = deferred()
   private readonly deposits = deferred()
   private readonly caughtUp = deferred()
   private readonly settled: Promise<void>
@@ -135,10 +137,10 @@ export class BootPriority {
       })
     }
     let notesAt = 0
-    void Promise.all([this.sipa.promise, this.moves.promise]).then(() => {
-      this.deposits.resolve()
-      this.endReplays()
-    })
+    void Promise.all([this.sipa.promise, this.moves.promise]).then(this.deposits.resolve)
+    void Promise.all([this.deposits.promise, this.oldVersions.promise]).then(() =>
+      this.endReplays(),
+    )
     void this.notes.promise.then(() => {
       notesAt = now()
       this.notesReached = true
@@ -151,9 +153,7 @@ export class BootPriority {
       }, opts.depositsWaitMs ?? DEPOSITS_WAIT_MS)
       setTimeout(() => {
         if (this.syncing && !this.replaysEnded)
-          logger.warn(
-            "[bootPriority] deposit replay still running; balance stops showing as syncing",
-          )
+          logger.warn("[bootPriority] replays still running; balance stops showing as syncing")
         this.endReplays()
       }, opts.syncWaitMs ?? BALANCE_SYNC_WAIT_MS)
     })
@@ -208,6 +208,11 @@ export class BootPriority {
   /** A settle pass that began after the Savings moves were rebuilt ended. */
   movesReplayed(): void {
     this.moves.resolve()
+  }
+
+  /** What old versions hold was read, or there is nothing to read. */
+  oldVersionsRead(): void {
+    this.oldVersions.resolve()
   }
 
   /** Resolves when `reader` may start: its stage was reached, or each stage's wait gave up. */

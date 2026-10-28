@@ -27,7 +27,6 @@ import {
   importHistoricActivityOnce,
   importHistoricContactsOnce,
 } from "../features/migration/historicActivityImport"
-import { upgradeFirst } from "../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../features/savings/savingsGateway"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
@@ -71,11 +70,7 @@ export function useWalletRuntime(enabled: boolean): void {
         networkId,
         endpointScope: getConfig().nodeEndpointDigest,
       },
-      // The v6 balance sync waits for the upgrade's probe of a stale record.
-      token: async () => {
-        await upgradeFirst.v6MayStart()
-        return tokenService.fetchTokenInformation()
-      },
+      token: () => tokenService.fetchTokenInformation(),
       visible: documentVisible,
       // The balance of the account the page runs on.
       main: {

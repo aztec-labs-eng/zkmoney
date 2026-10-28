@@ -173,15 +173,13 @@ export function selectHomeMain(
   home: {
     arriving: bigint
     lock: { checked: boolean; held: boolean; main?: bigint }
-    oldVersionsPending: boolean
     upgradesLoaded: boolean
   },
 ): { shown: bigint | undefined; known: boolean } {
   const { lock } = home
-  const settled = view.known && !home.oldVersionsPending && home.upgradesLoaded
   return {
     shown: lock.held ? lock.main : (view.main?.atomic ?? 0n) + home.arriving,
-    known: lock.checked && (lock.held || settled),
+    known: lock.checked && (lock.held || (view.known && home.upgradesLoaded)),
   }
 }
 
