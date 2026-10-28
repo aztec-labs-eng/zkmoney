@@ -104,6 +104,17 @@ export async function verify() {
   }
 }
 
+// The compiler writes absolute source paths into an artifact's file_map: this checkout's and nargo's
+// dependency cache in $HOME. Pins keep them relative, so they carry no local path and re-pinning on
+// another machine gives the same bytes. Class ids do not depend on them.
+const relativePaths = (buf) =>
+  Buffer.from(
+    buf
+      .toString("utf8")
+      .replaceAll(`"${repoRoot}/`, '"')
+      .replace(/"[^"]*\/nargo\/github\.com\//g, '"nargo/github.com/'),
+  )
+
 // gzip with a fixed header (no mtime, unix OS byte), so re-pinning identical output changes no bytes.
 const gzip = (buf) => {
   const out = gzipSync(buf, { level: 9 })
@@ -138,7 +149,7 @@ async function pin(names) {
     mkdirSync(path.join(PIN_DIR, name), { recursive: true })
     const artifacts = {}
     for (const file of files) {
-      const json = readFileSync(path.join(TARGET, name, file))
+      const json = relativePaths(readFileSync(path.join(TARGET, name, file)))
       writeFileSync(path.join(PIN_DIR, name, `${file}.gz`), gzip(json))
       artifacts[file] = { sha256: sha(json), classId: await classIdOf(json) }
       console.log(`pinned ${name}/${file} class ${artifacts[file].classId}`)
