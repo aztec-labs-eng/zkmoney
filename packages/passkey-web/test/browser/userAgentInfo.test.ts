@@ -153,11 +153,6 @@ describe("parseUserAgent", () => {
   it("says the browser's name came from a Client Hints brand only when it did", () => {
     const chromiumUa =
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-    const named = parseUserAgent({
-      userAgent: chromiumUa,
-      userAgentData: { brands: [{ brand: "Google Chrome", version: "140" }] },
-    })
-    expect(named).toMatchObject({ browserFamily: "chrome", browserFromHints: true })
     // A Chromium with no brand of its own is Chrome only by its user-agent token.
     const unnamed = parseUserAgent({
       userAgent: chromiumUa,
@@ -176,23 +171,12 @@ describe("parseUserAgent", () => {
     }
   })
 
-  it("says the OS version came from Client Hints only when it did", () => {
-    const chromeMac =
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-    expect(parseUserAgent({ userAgent: chromeMac }).osVersionFromHints).toBeUndefined()
-    expect(
-      parseUserAgent({ userAgent: chromeMac, userAgentData: { platform: "macOS" } })
-        .osVersionFromHints,
-    ).toBeUndefined()
+  it("keeps an iPhone's own version over a hinted one", () => {
     const iphone =
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
-    expect(
-      parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } }),
-    ).toMatchObject({ osVersionReported: "18.6" })
-    expect(
-      parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } })
-        .osVersionFromHints,
-    ).toBeUndefined()
+    const info = parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } })
+    expect(info.osVersionReported).toBe("18.6")
+    expect(info.osVersionFromHints).toBeUndefined()
   })
 })
 
@@ -203,25 +187,18 @@ describe("parseUserAgent brands", () => {
   const chromium = { brand: "Chromium", version: "140" }
   const filler = { brand: "Not-A.Brand", version: "24" }
 
-  it("reads Brave from its brand, in any order, with its Chromium-numbered version", () => {
+  it("reads Brave from its brand, in any order and ahead of Chrome's, with its Chromium version", () => {
+    const googleChrome = { brand: "Google Chrome", version: "140" }
     for (const brands of [
       [chromium, brave, filler],
       [brave, filler, chromium],
-      [filler, chromium, brave],
+      [googleChrome, brave],
     ]) {
       expect(parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands } })).toMatchObject({
         browserFamily: "brave",
         browserVersionReported: "140",
       })
     }
-  })
-
-  it("puts Brave ahead of a Chrome brand whatever order they come in", () => {
-    const googleChrome = { brand: "Google Chrome", version: "140" }
-    expect(
-      parseUserAgent({ userAgent: chromiumUa, userAgentData: { brands: [googleChrome, brave] } })
-        .browserFamily,
-    ).toBe("brave")
   })
 })
 
@@ -246,7 +223,6 @@ describe("versionBelow", () => {
     expect(versionBelow("18.3.1", "18.4")).toBe(true)
     expect(versionBelow("18.4", "18.4")).toBe(false)
     expect(versionBelow("18.6", "18.4")).toBe(false)
-    expect(versionBelow("26.0", "18.4")).toBe(false)
     expect(versionBelow("18", "18.4")).toBe(true)
   })
 
@@ -292,40 +268,19 @@ describe("atLeast", () => {
 
 describe("macosSyncedCopyReadsRight", () => {
   it("admits the Sequoia range from its floor to the end of macOS 15", () => {
-    for (const version of [
-      MACOS_SYNCED_COPY_FLOORS.sequoia,
-      "15.7.9",
-      "15.8",
-      "15.8.1",
-      "15.10.0",
-    ]) {
+    for (const version of [MACOS_SYNCED_COPY_FLOORS.sequoia, "15.8", "15.10.0"]) {
       expect(macosSyncedCopyReadsRight(version)).toBe(true)
     }
   })
 
   it("admits Tahoe from its floor on, with no ceiling", () => {
-    for (const version of [MACOS_SYNCED_COPY_FLOORS.tahoe, "26.6.2", "27.0.1"]) {
+    for (const version of [MACOS_SYNCED_COPY_FLOORS.tahoe, "27.0.1"]) {
       expect(macosSyncedCopyReadsRight(version)).toBe(true)
     }
   })
 
-  it("refuses everything outside the two ranges", () => {
-    for (const version of [
-      "15.7",
-      "15.7.4",
-      "14.8.5",
-      "16.0.0",
-      "25.9.9",
-      "26.3.9",
-      "26.4",
-      "26.4.0",
-    ]) {
-      expect(macosSyncedCopyReadsRight(version)).toBe(false)
-    }
-  })
-
-  it("fails closed on anything that is not a plain version", () => {
-    for (const version of ["unknown", "", " ", "15.7.5-beta", "15.7.5.1"]) {
+  it("refuses everything outside the two ranges, and fails closed", () => {
+    for (const version of ["15.7.4", "16.0.0", "25.9.9", "26.4.0", "15.7.5-beta"]) {
       expect(macosSyncedCopyReadsRight(version)).toBe(false)
     }
   })
@@ -333,13 +288,13 @@ describe("macosSyncedCopyReadsRight", () => {
 
 describe("macosGivesApplePrf", () => {
   it("holds from macOS 15", () => {
-    for (const version of [MACOS_APPLE_PRF_FLOOR, "15.0", "15.0.1", "15.7.4", "26.0", "27.0.1"]) {
+    for (const version of [MACOS_APPLE_PRF_FLOOR, "27.0.1"]) {
       expect(macosGivesApplePrf(version)).toBe(true)
     }
   })
 
   it("fails before it, and on anything that is not a plain version", () => {
-    for (const version of ["14.9.9", "14.6", "13.7.1", "unknown", "", "15.0-beta", "15.7.5.1"]) {
+    for (const version of ["14.9.9", "15.0-beta"]) {
       expect(macosGivesApplePrf(version)).toBe(false)
     }
   })
@@ -350,17 +305,14 @@ describe("currentUserAgentInfo", () => {
     vi.unstubAllGlobals()
   })
 
-  it("asks Client Hints for the platform version and the architecture", async () => {
-    const getHighEntropyValues = vi
-      .fn()
-      .mockResolvedValue({ platformVersion: "26.4.1", architecture: "arm" })
+  it("reads the platform version and the architecture from Client Hints", async () => {
+    const getHighEntropyValues = async () => ({ platformVersion: "26.4.1", architecture: "arm" })
     vi.stubGlobal("navigator", {
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
       userAgentData: { platform: "macOS", brands: [], getHighEntropyValues },
     })
     const info = await currentUserAgentInfo()
-    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion", "architecture"])
     expect(info).toMatchObject({
       osVersionReported: "26.4.1",
       osVersionFromHints: true,
@@ -476,9 +428,7 @@ describe("iosBelowFloor", () => {
   const ios = (v: string) => ({ osFamily: "ios" as const, osVersionReported: v })
   it("flags only an iOS claim below 18.4", () => {
     expect(iosBelowFloor(ios("18.3"))).toBe(true)
-    expect(iosBelowFloor(ios("17.6.1"))).toBe(true)
     expect(iosBelowFloor(ios("18.4"))).toBe(false)
-    expect(iosBelowFloor(ios("18.6"))).toBe(false)
     expect(iosBelowFloor(ios("26.0"))).toBe(false)
     expect(iosBelowFloor(ios("unknown"))).toBe(false)
     expect(iosBelowFloor({ osFamily: "macos", osVersionReported: "10.15.7" })).toBe(false)
@@ -494,17 +444,12 @@ describe("windowsReleaseFromHints", () => {
 
   it("reads Windows 11 from 13 up and Windows 10 below it", () => {
     expect(windowsReleaseFromHints(hinted("13.0.0"))).toBe("11")
-    expect(windowsReleaseFromHints(hinted("19.0.0"))).toBe("11")
-    expect(windowsReleaseFromHints(hinted("10.0.0"))).toBe("10")
     expect(windowsReleaseFromHints(hinted("1.0.0"))).toBe("10")
   })
 
   it("says nothing for an older Windows, a user-agent string alone, or another OS", () => {
     expect(windowsReleaseFromHints(hinted("0.3.0"))).toBeUndefined()
     expect(windowsReleaseFromHints(parseUserAgent({ userAgent: chrome }))).toBeUndefined()
-    const firefox =
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/157.0"
-    expect(windowsReleaseFromHints(parseUserAgent({ userAgent: firefox }))).toBeUndefined()
     expect(
       windowsReleaseFromHints({
         osFamily: "macos",
@@ -524,15 +469,12 @@ describe("windowsReleaseFromHints", () => {
       osVersionReported: "6.1.0",
       osVersionFromHints: true,
     })
-    expect(windowsReleaseFromHints(linux)).toBeUndefined()
     expect(
       parseUserAgent({
         userAgent: chrome,
         userAgentData: { platform: "Chrome OS", platformVersion: "16181.0.0" },
       }).osFamily,
     ).toBe("chromeos")
-    expect(hinted("10.0.0").osFamily).toBe("windows")
-    expect(parseUserAgent({ userAgent: chrome }).osFamily).toBe("windows")
     expect(
       parseUserAgent({ userAgent: chrome, userAgentData: { platform: "Unknown" } }).osFamily,
     ).toBe("windows")

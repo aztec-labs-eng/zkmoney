@@ -12,7 +12,7 @@ describe("deployment RP selection", () => {
     ["prod-preview", "preview.zk.money"],
     ["local", "localhost"],
     [undefined, "localhost"],
-  ])("selects %s independently of the chain", (environment, rpId) => {
+  ])("selects the RP id for %s, with or without a matching override", (environment, rpId) => {
     expect(selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment })).toBe(rpId)
     expect(
       selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_PASSKEY_RP_ID: rpId }),
@@ -28,57 +28,37 @@ describe("deployment RP selection", () => {
     },
   )
 
-  it("refuses a hosted override without a deployment environment", () => {
+  it("refuses a hosted override without an environment, and an unknown environment", () => {
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(/conflicts/)
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
   })
 
-  it.each(["staging", "preview"])(
-    "accepts paired %s origins through the suffix rule",
-    (environment) => {
-      for (const [wallet, campaign] of [
-        ["wallet.staging.zk.money", "launch.staging.zk.money"],
-        ["wallet-pr-123.staging.zk.money", "pr-123.launch.staging.zk.money"],
-      ]) {
-        expect(
-          assertWebPasskeyBuild({
-            VITE_PASSKEY_ENVIRONMENT: environment,
-            VITE_WALLET_URL: `https://${wallet}`,
-            VITE_SITE_ORIGIN: `https://${campaign}`,
-          }),
-        ).toBe("staging.zk.money")
-      }
-    },
-  )
-
-  it("accepts a prod-backed preview pair whose site origin is production's", () => {
+  it.each([
+    ["staging", "wallet.staging.zk.money", "launch.staging.zk.money", "staging.zk.money"],
+    [
+      "staging",
+      "wallet-pr-123.staging.zk.money",
+      "pr-123.launch.staging.zk.money",
+      "staging.zk.money",
+    ],
+    ["preview", "wallet.staging.zk.money", "launch.staging.zk.money", "staging.zk.money"],
+    [
+      "preview",
+      "wallet-pr-123.staging.zk.money",
+      "pr-123.launch.staging.zk.money",
+      "staging.zk.money",
+    ],
+    ["prod-preview", "wallet-pr-123.preview.zk.money", "launch.zk.money", "preview.zk.money"],
+    ["dev", "wallet.dev.zk.money", "launch-aws.dev.zk.money", "dev.zk.money"],
+    ["production", "wallet.zk.money", "launch.zk.money", "auth.zk.money"],
+  ])("accepts %s wallet %s with site %s", (environment, wallet, site, rpId) => {
     expect(
       assertWebPasskeyBuild({
-        VITE_PASSKEY_ENVIRONMENT: "prod-preview",
-        VITE_WALLET_URL: "https://wallet-pr-123.preview.zk.money",
-        VITE_SITE_ORIGIN: "https://launch.zk.money",
+        VITE_PASSKEY_ENVIRONMENT: environment,
+        VITE_WALLET_URL: `https://${wallet}`,
+        VITE_SITE_ORIGIN: `https://${site}`,
       }),
-    ).toBe("preview.zk.money")
-  })
-
-  it("accepts the dev wallet and campaign hosts", () => {
-    expect(
-      assertWebPasskeyBuild({
-        VITE_PASSKEY_ENVIRONMENT: "dev",
-        VITE_SITE_ORIGIN: "https://launch-aws.dev.zk.money",
-        VITE_WALLET_URL: "https://wallet.dev.zk.money",
-      }),
-    ).toBe("dev.zk.money")
-  })
-
-  it("accepts the production wallet/campaign pair", () => {
-    expect(
-      assertWebPasskeyBuild({
-        VITE_PASSKEY_ENVIRONMENT: "production",
-        VITE_WALLET_URL: "https://wallet.zk.money",
-        VITE_SITE_ORIGIN: "https://launch.zk.money",
-      }),
-    ).toBe("auth.zk.money")
+    ).toBe(rpId)
   })
 
   it.each([

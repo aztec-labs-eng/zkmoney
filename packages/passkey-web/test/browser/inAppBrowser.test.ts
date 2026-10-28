@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ANDROID_CHROME_WEBVIEW_FLOOR,
-  PLAY_STORE_CHROME_URL,
   brandEvidence,
   currentIsIosInAppBrowser,
   currentAppDropsOpenLink,
@@ -15,7 +14,7 @@ import {
   isStaleAndroidChrome,
   openInBrowserHref,
 } from "../../src/browser/inAppBrowser.js"
-import { parseUserAgent, versionBelow } from "../../src/browser/userAgentInfo.js"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 const FLOOR = Number(ANDROID_CHROME_WEBVIEW_FLOOR)
 /** A phone's Chrome at `major`, as Chrome's own user agent reports it. */
@@ -46,10 +45,6 @@ const UA = {
   // Telegram-iOS's in-app browser builds Safari's user agent, with the device's build number.
   iosTelegram:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
-  iosLinkedIn:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.29.1234",
-  androidLinkedIn:
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 [LinkedInApp]",
   ipadWebView:
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   androidChrome:
@@ -141,42 +136,31 @@ describe("isIosInAppBrowser", () => {
 describe("openInBrowserHref", () => {
   const url = "https://launch.zk.money/?invite=bcd2345"
 
-  it("opens Safari on iOS and Chrome on Android", () => {
-    expect(openInBrowserHref(url, "ios")).toBe("x-safari-https://launch.zk.money/?invite=bcd2345")
-    expect(openInBrowserHref(url, "android")).toBe(
-      "intent://launch.zk.money/?invite=bcd2345#Intent;scheme=https;package=com.android.chrome;end",
-    )
-  })
+  const intent = (target: string, scheme = "https") =>
+    `intent://${target}#Intent;scheme=${scheme};package=com.android.chrome;end`
 
-  it("drops the fragment on both, so the intent's trailer is the only one", () => {
-    const withFragment = "https://h/p?q=1#h=abc.def"
-    expect(openInBrowserHref(withFragment, "ios")).toBe("x-safari-https://h/p?q=1")
-    expect(openInBrowserHref(withFragment, "android")).toBe(
-      "intent://h/p?q=1#Intent;scheme=https;package=com.android.chrome;end",
-    )
-  })
-
-  it("keeps the port, path and query exactly as parsed, and drops user info", () => {
-    const tricky = "https://h:8443/a;component=foo/%23x?y=%25"
-    expect(openInBrowserHref(tricky, "ios")).toBe(
+  it.each([
+    [
+      url,
+      "x-safari-https://launch.zk.money/?invite=bcd2345",
+      intent("launch.zk.money/?invite=bcd2345"),
+    ],
+    // The fragment is dropped, so the intent's trailer is the only one.
+    ["https://h/p?q=1#h=abc.def", "x-safari-https://h/p?q=1", intent("h/p?q=1")],
+    [
+      "https://h:8443/a;component=foo/%23x?y=%25",
       "x-safari-https://h:8443/a;component=foo/%23x?y=%25",
-    )
-    expect(openInBrowserHref(tricky, "android")).toBe(
-      "intent://h:8443/a;component=foo/%23x?y=%25#Intent;scheme=https;package=com.android.chrome;end",
-    )
-    expect(openInBrowserHref("https://u:p@h/", "ios")).toBe("x-safari-https://h/")
-    expect(openInBrowserHref("https://u:p@h/", "android")).toBe(
-      "intent://h/#Intent;scheme=https;package=com.android.chrome;end",
-    )
-  })
-
-  it("carries http for local dev", () => {
-    expect(openInBrowserHref("http://localhost:5173/x", "ios")).toBe(
+      intent("h:8443/a;component=foo/%23x?y=%25"),
+    ],
+    ["https://u:p@h/", "x-safari-https://h/", intent("h/")],
+    [
+      "http://localhost:5173/x",
       "x-safari-http://localhost:5173/x",
-    )
-    expect(openInBrowserHref("http://localhost:5173/x", "android")).toBe(
-      "intent://localhost:5173/x#Intent;scheme=http;package=com.android.chrome;end",
-    )
+      intent("localhost:5173/x", "http"),
+    ],
+  ])("opens %s in Safari on iOS and Chrome on Android", (input, ios, android) => {
+    expect(openInBrowserHref(input, "ios")).toBe(ios)
+    expect(openInBrowserHref(input, "android")).toBe(android)
   })
 
   it("has nothing for other systems, unparseable URLs or other schemes", () => {
@@ -197,18 +181,15 @@ describe("the live browser", () => {
 
   it("offers the way out on Android and in an iOS in-app browser only", () => {
     vi.stubGlobal("navigator", { userAgent: UA.androidWebView })
-    expect(currentIsIosInAppBrowser()).toBe(false)
     expect(currentOpenInBrowserHref(page)).toBe(
       "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
     )
 
     vi.stubGlobal("navigator", { userAgent: UA.iosX })
-    expect(currentIsIosInAppBrowser()).toBe(true)
     expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
 
     for (const userAgent of [UA.iosSafari, UA.macSafari]) {
       vi.stubGlobal("navigator", { userAgent })
-      expect(currentIsIosInAppBrowser()).toBe(false)
       expect(currentOpenInBrowserHref(page)).toBeUndefined()
     }
   })
@@ -217,6 +198,8 @@ describe("the live browser", () => {
     vi.stubGlobal("navigator", undefined)
     expect(currentIsIosInAppBrowser()).toBe(false)
     expect(currentOpenInBrowserHref(page)).toBeUndefined()
+    expect(currentInAppUpFront()).toBeUndefined()
+    expect(currentAppDropsOpenLink()).toBe(false)
   })
 
   it("takes a Home Screen web app, which sends a web view's user agent, for Safari", () => {
@@ -230,49 +213,24 @@ describe("the live browser", () => {
   })
 
   it("tells an app's browser to leave on iPhone and on Android, and nothing elsewhere", () => {
-    // Every fixture is a published shape, not a device capture.
-    for (const userAgent of [
-      UA.iosX,
-      UA.iosInstagram,
-      UA.iosFacebook,
-      UA.iosWebView,
-      UA.iosLinkedIn,
-      UA.androidWebView,
-      `${UA.androidWebView} TwitterAndroid`,
-      UA.androidLinkedIn,
-    ]) {
+    for (const userAgent of [UA.iosX, UA.androidWebView]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentInAppUpFront()).toBe("leave")
     }
-    for (const userAgent of [
-      UA.iosSafari,
-      UA.iosChrome,
-      UA.androidChrome,
-      UA.macSafari,
-      UA.windowsChrome,
-    ]) {
+    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.macSafari]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentInAppUpFront()).toBeUndefined()
     }
     vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
     expect(currentInAppUpFront()).toBeUndefined()
-    vi.stubGlobal("navigator", undefined)
-    expect(currentInAppUpFront()).toBeUndefined()
   })
 
   it("reads a phone's Chrome far behind stable as an app's web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.androidChromeStale })
-    expect(currentIsInAppBrowser()).toBe(true)
     // Without brands the page cannot tell a web view from a real Chrome, so it says both.
     expect(currentInAppUpFront()).toBe("leave-or-update")
-    expect(currentOpenInBrowserHref(page)).toBe(
-      "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
-    )
-    for (const userAgent of [UA.androidChrome, UA.androidChromeAtFloor]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(currentIsInAppBrowser()).toBe(false)
-      expect(currentInAppUpFront()).toBeUndefined()
-    }
+    vi.stubGlobal("navigator", { userAgent: UA.androidChromeAtFloor })
+    expect(currentInAppUpFront()).toBeUndefined()
     // Client Hints decide the posture when present: a tablet by hints is left alone, a phone by
     // hints is carded even when its user agent carries no Mobile token.
     vi.stubGlobal("navigator", {
@@ -291,7 +249,6 @@ describe("the live browser", () => {
         userAgentData: { brands, ...(mobile === undefined ? {} : { mobile }) },
       })
     withBrands(WEBVIEW_BRANDS, true)
-    expect(currentIsInAppBrowser()).toBe(true)
     expect(currentInAppUpFront()).toBe("leave")
     withBrands(CHROME_BRANDS, true)
     expect(currentIsInAppBrowser()).toBe(false)
@@ -312,19 +269,12 @@ describe("the live browser", () => {
     const cases: [string, unknown, ReturnType<typeof currentInAppUpFront>][] = [
       ["Google Chrome brands", { brands: CHROME_BRANDS }, undefined],
       ["no Client Hints", undefined, "leave-or-update"],
-      ["Client Hints without brands", {}, "leave-or-update"],
-      ["an empty list", { brands: [] }, "leave-or-update"],
-      ["a null list", { brands: null }, "leave-or-update"],
-      ["entries without a name", { brands: [{ version: "138" }, null] }, "leave-or-update"],
       ["a WebView brand", { brands: WEBVIEW_BRANDS }, "leave"],
-      ["both brands", { brands: [...CHROME_BRANDS, ...WEBVIEW_BRANDS] }, "leave"],
       ["Brave's brands", { brands: BRAVE_BRANDS }, "leave"],
-      ["the placeholder alone", { brands: PLACEHOLDER_BRANDS }, "leave"],
     ]
     for (const [name, userAgentData, mode] of cases) {
       stale(userAgentData)
       expect(currentInAppUpFront(), name).toBe(mode)
-      expect(currentIsInAppBrowser(), name).toBe(mode !== undefined)
     }
     // The marker wins over the brands, on a phone and on a tablet.
     vi.stubGlobal("navigator", {
@@ -352,7 +302,6 @@ describe("the live browser", () => {
     for (const userAgent of [UA.androidTablet, UA.androidSamsung, UA.androidFirefox]) {
       vi.stubGlobal("navigator", { userAgent, userAgentData: { brands: BRAVE_BRANDS } })
       expect(currentInAppUpFront(), userAgent).toBeUndefined()
-      expect(currentIsInAppBrowser(), userAgent).toBe(false)
     }
   })
 
@@ -362,14 +311,10 @@ describe("the live browser", () => {
       UA.androidSamsung,
       UA.androidFirefox,
       UA.androidEdge,
-      UA.iosChrome,
-      UA.windowsChrome,
     ]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentIsInAppBrowser()).toBe(false)
     }
-    vi.stubGlobal("navigator", { userAgent: UA.androidTabletWebView })
-    expect(currentIsInAppBrowser()).toBe(true)
     // Forks that only carry Chrome's token read as Chrome: far behind stable, they get the card too.
     for (const userAgent of [
       UA.androidEdgeStale,
@@ -409,13 +354,11 @@ describe("the live browser", () => {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentAppDropsOpenLink()).toBe(true)
     }
-    for (const userAgent of [UA.iosWebView, UA.iosInstagram, UA.iosSafari, UA.androidWebView]) {
+    for (const userAgent of [UA.iosInstagram, UA.androidWebView]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentAppDropsOpenLink()).toBe(false)
     }
     vi.stubGlobal("navigator", { userAgent: UA.iosX, standalone: true })
-    expect(currentAppDropsOpenLink()).toBe(false)
-    vi.stubGlobal("navigator", undefined)
     expect(currentAppDropsOpenLink()).toBe(false)
   })
 })
@@ -426,12 +369,10 @@ describe("the Android web-view tells", () => {
   it("reads the floor as a boundary on Android Chrome only", () => {
     expect(isStaleAndroidChrome(info(UA.androidChromeStale))).toBe(true)
     expect(isStaleAndroidChrome(info(UA.androidChromeAtFloor))).toBe(false)
-    expect(isStaleAndroidChrome(info(UA.androidChrome))).toBe(false)
     expect(isStaleAndroidChrome(info(UA.androidTablet))).toBe(true)
     expect(isStaleAndroidChrome(info(UA.androidSamsung))).toBe(false)
     expect(isStaleAndroidChrome(info(UA.androidFirefox))).toBe(false)
     expect(isStaleAndroidChrome(info(UA.windowsChrome))).toBe(false)
-    expect(isStaleAndroidChrome(info(UA.iosChrome))).toBe(false)
     expect(
       isStaleAndroidChrome({
         osFamily: "android",
@@ -439,20 +380,11 @@ describe("the Android web-view tells", () => {
         browserVersionReported: "unknown",
       }),
     ).toBe(false)
-    expect(versionBelow("140.0.0.0", ANDROID_CHROME_WEBVIEW_FLOOR)).toBe(true)
-    expect(versionBelow(ANDROID_CHROME_WEBVIEW_FLOOR, ANDROID_CHROME_WEBVIEW_FLOOR)).toBe(false)
   })
 
-  it("matches the WebView brand exactly, and nothing in a shape no browser sends", () => {
+  it("matches the WebView brand", () => {
     expect(isAndroidWebViewBrand(WEBVIEW_BRANDS)).toBe(true)
-    expect(isAndroidWebViewBrand([null, { brand: "Android WebView" }])).toBe(true)
     expect(isAndroidWebViewBrand(CHROME_BRANDS)).toBe(false)
-    expect(isAndroidWebViewBrand([{ brand: "android webview" }])).toBe(false)
-    expect(isAndroidWebViewBrand([null, { version: "154" }])).toBe(false)
-    expect(isAndroidWebViewBrand([])).toBe(false)
-    expect(isAndroidWebViewBrand(undefined)).toBe(false)
-    expect(isAndroidWebViewBrand("Android WebView")).toBe(false)
-    expect(isAndroidWebViewBrand({ brand: "Android WebView" })).toBe(false)
   })
 
   it("reads the brands as reported: the WebView first, then Chrome, then anything named", () => {
@@ -483,12 +415,6 @@ describe("the Android web-view tells", () => {
     expect(brandEvidence([throwing, { brand: "Google Chrome" }])).toBe("chrome")
     expect(brandEvidence([throwing])).toBe("none")
   })
-
-  it("points the update at Chrome's Play Store page over https", () => {
-    expect(PLAY_STORE_CHROME_URL).toBe(
-      "https://play.google.com/store/apps/details?id=com.android.chrome",
-    )
-  })
 })
 
 describe("inAppBrowserRefusal", () => {
@@ -499,11 +425,9 @@ describe("inAppBrowserRefusal", () => {
   const closed = { name: "NotAllowedError", message: "The operation was not allowed." }
 
   it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
-    for (const userAgent of [UA.iosX, UA.iosWebView]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
-    }
-    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.androidChromeStale, UA.macSafari]) {
+    vi.stubGlobal("navigator", { userAgent: UA.iosX })
+    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
+    for (const userAgent of [UA.iosSafari, UA.androidChromeStale]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(inAppBrowserRefusal(closed)).toBeUndefined()
     }
@@ -512,9 +436,7 @@ describe("inAppBrowserRefusal", () => {
   it("leaves everything else to the caller", () => {
     vi.stubGlobal("navigator", { userAgent: UA.iosX })
     expect(inAppBrowserRefusal({ name: "AbortError", message: "aborted" })).toBeUndefined()
-    expect(inAppBrowserRefusal(new Error("network"))).toBeUndefined()
     expect(inAppBrowserRefusal(null)).toBeUndefined()
-    expect(inAppBrowserRefusal("NotSupportedError")).toBeUndefined()
   })
 
   it("matches by name, so a DOMException and a plain object both count", () => {

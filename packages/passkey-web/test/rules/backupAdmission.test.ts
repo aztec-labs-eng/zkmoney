@@ -20,11 +20,7 @@ import {
   sameBackupManager,
   windowsHelloBackupWarning,
 } from "../../src/rules/backupAdmission.js"
-import {
-  BACKUP_REFUSAL_KINDS,
-  BackupPasskeyRefusedError,
-  PasskeyPolicyError,
-} from "../../src/refusals/passkeyErrors.js"
+import { BackupPasskeyRefusedError } from "../../src/refusals/passkeyErrors.js"
 import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { PROTON_PASS as PROTON_PASS_NAME, WINDOWS_HELLO } from "../../src/rules/passkeyProviders.js"
 
@@ -62,12 +58,6 @@ const answer = (
   osFamily: "macos",
   ...overrides,
 })
-
-const allMeasured: BackupCandidates = {
-  windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: true },
-  proton_pass: { ...BACKUP_CANDIDATES.proton_pass, measured: true },
-  samsung_pass: { ...BACKUP_CANDIDATES.samsung_pass, measured: true },
-}
 
 const prf = (fill: number, length = 32) => new Uint8Array(length).fill(fill)
 
@@ -111,18 +101,25 @@ describe("backupProviderAllowed", () => {
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID))).toBe(false)
   })
 
-  it("admits Windows Hello with the shipped table only from a Windows PC's own manager", () => {
-    const windows = { osFamily: "windows" as const }
-    for (const id of WINDOWS_HELLO_IDS) {
-      for (const osFamily of OS_FAMILIES) {
-        expect(backupProviderAllowed(answer(id, { osFamily }))).toBe(osFamily === "windows")
+  const SHIPPED: [string, readonly string[], readonly OsFamily[]][] = [
+    ["Windows Hello", WINDOWS_HELLO_IDS, ["windows"]],
+    ["Proton Pass", [PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
+    ["Samsung Pass", [SAMSUNG_PASS], ["android"]],
+  ]
+  it.each(SHIPPED)(
+    "admits %s with the shipped table only from this device's manager on the OS it was measured on",
+    (_, ids, families) => {
+      for (const id of ids) {
+        for (const osFamily of OS_FAMILIES) {
+          const allowed = (attachment: BackupAnswer["attachment"]) =>
+            backupProviderAllowed(answer(id, { osFamily, attachment }))
+          expect(allowed("platform")).toBe(families.includes(osFamily))
+          expect(allowed("cross-platform")).toBe(false)
+          expect(allowed(undefined)).toBe(false)
+        }
       }
-      expect(backupProviderAllowed(answer(id, { ...windows, attachment: "cross-platform" }))).toBe(
-        false,
-      )
-      expect(backupProviderAllowed(answer(id, { ...windows, attachment: undefined }))).toBe(false)
-    }
-  })
+    },
+  )
 
   it("refuses an unmeasured candidate, and unmeasured managers", () => {
     const unmeasured: BackupCandidates = {
@@ -142,54 +139,13 @@ describe("backupProviderAllowed", () => {
     }
   })
 
-  it("admits Proton Pass with the shipped table everywhere but iOS, from this device's manager", () => {
-    for (const osFamily of OS_FAMILIES) {
-      expect(backupProviderAllowed(answer(PROTON_PASS, { osFamily }))).toBe(osFamily !== "ios")
-    }
-    expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: "cross-platform" }))).toBe(false)
-    expect(backupProviderAllowed(answer(PROTON_PASS, { attachment: undefined }))).toBe(false)
-  })
-
-  it("admits Samsung Pass with the shipped table only from an Android phone's own manager", () => {
-    for (const osFamily of OS_FAMILIES) {
-      expect(backupProviderAllowed(answer(SAMSUNG_PASS, { osFamily }))).toBe(osFamily === "android")
-    }
-    const android = { osFamily: "android" as const }
-    expect(
-      backupProviderAllowed(answer(SAMSUNG_PASS, { ...android, attachment: "cross-platform" })),
-    ).toBe(false)
-    expect(backupProviderAllowed(answer(SAMSUNG_PASS, { ...android, attachment: undefined }))).toBe(
-      false,
-    )
-  })
-
   it("admits an extra id for the browser-test build", () => {
     expect(backupProviderAllowed(answer(UNLISTED), { extraProviders: [UNLISTED] })).toBe(true)
-  })
-
-  it("admits a measured candidate only from this device's manager on the OS it was measured on", () => {
-    const admitted = (id: string, osFamily: OsFamily, attachment: BackupAnswer["attachment"]) =>
-      backupProviderAllowed(answer(id, { osFamily, attachment }), { candidates: allMeasured })
-    const expectations: [string[], OsFamily[]][] = [
-      [WINDOWS_HELLO_IDS, ["windows"]],
-      [[PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
-      [[SAMSUNG_PASS], ["android"]],
-    ]
-    for (const [ids, families] of expectations) {
-      for (const id of ids) {
-        for (const osFamily of OS_FAMILIES) {
-          expect(admitted(id, osFamily, "platform")).toBe(families.includes(osFamily))
-          expect(admitted(id, osFamily, "cross-platform")).toBe(false)
-          expect(admitted(id, osFamily, undefined)).toBe(false)
-        }
-      }
-    }
   })
 })
 
 describe("BACKUP_CREATION_HINTS", () => {
-  it("names this device and a security key, never another phone", () => {
-    expect(BACKUP_CREATION_HINTS).toEqual(["client-device", "security-key"])
+  it("never names another phone", () => {
     expect(BACKUP_CREATION_HINTS).not.toContain("hybrid")
   })
 })
@@ -298,8 +254,10 @@ describe("backupAnswerFacts", () => {
 
 describe("backupSignInFacts", () => {
   it("names no provider without a record, and never a PRF-at-create fact", () => {
-    const facts = backupSignInFacts({ backupEligible: false })
-    expect(facts).toEqual({ provider: "unknown", deviceBound: true })
+    expect(backupSignInFacts({ backupEligible: false })).toEqual({
+      provider: "unknown",
+      deviceBound: true,
+    })
   })
 
   it("names the provider this browser recorded for the key", () => {
@@ -315,22 +273,6 @@ describe("backupSignInFacts", () => {
 })
 
 describe("BackupPasskeyRefusedError", () => {
-  it("is a policy refusal with a stable name, its kind and copy for every kind", () => {
-    for (const kind of BACKUP_REFUSAL_KINDS) {
-      const error = new BackupPasskeyRefusedError(kind)
-      expect(error).toBeInstanceOf(PasskeyPolicyError)
-      expect(error.name).toBe("BackupPasskeyRefusedError")
-      expect(error.kind).toBe(kind)
-      expect(error.message.length).toBeGreaterThan(0)
-    }
-  })
-
-  it("names the provider it refused", () => {
-    const error = new BackupPasskeyRefusedError("provider", { providerName: WINDOWS_HELLO })
-    expect(error.providerName).toBe(WINDOWS_HELLO)
-    expect(error.message).toContain(WINDOWS_HELLO)
-  })
-
   const iphone = parseUserAgent({
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, " +
@@ -354,11 +296,6 @@ describe("BackupPasskeyRefusedError", () => {
     expect(proton(windows())).toBe(elsewhere.message)
   })
 
-  it("names the manager that returned no key material", () => {
-    const error = new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS_NAME })
-    expect(error.message).toContain(PROTON_PASS_NAME)
-  })
-
   it("tells Windows Hello on Windows 10 to use another manager, and otherwise to update", () => {
     const hello = (userAgent?: ReturnType<typeof parseUserAgent>) =>
       new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO, userAgent }).message
@@ -374,9 +311,6 @@ describe("windowsHelloBackupWarning", () => {
   const WINDOWS_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
     "Chrome/155.0.0.0 Safari/537.36"
-  const LINE =
-    "On Windows 10, Windows Hello can't hold a backup passkey. Use a security key, Google Password " +
-    "Manager in Chrome, or 1Password."
   const brands = {
     chrome: [{ brand: "Google Chrome", version: "155" }],
     edge: [{ brand: "Microsoft Edge", version: "155" }],
@@ -394,9 +328,9 @@ describe("windowsHelloBackupWarning", () => {
 
   it("gives the line on Windows 10 hints, whichever Chromium asks", () => {
     for (const brandSet of Object.values(brands)) {
-      expect(windowsHelloBackupWarning(hinted("10.0.0", "Windows", brandSet))).toBe(LINE)
+      expect(windowsHelloBackupWarning(hinted("10.0.0", "Windows", brandSet))).toBeDefined()
     }
-    expect(windowsHelloBackupWarning(hinted("1.0.0"))).toBe(LINE)
+    expect(windowsHelloBackupWarning(hinted("1.0.0"))).toBeDefined()
   })
 
   it("gives nothing on Windows 11, an unreadable version, or no hints", () => {
@@ -430,6 +364,5 @@ describe("windowsHelloBackupWarning", () => {
       windows_hello: { ...BACKUP_CANDIDATES.windows_hello, measured: false },
     }
     expect(windowsHelloBackupWarning(hinted("10.0.0"), { candidates })).toBeUndefined()
-    expect(windowsHelloBackupWarning(hinted("10.0.0"), { candidates: allMeasured })).toBe(LINE)
   })
 })

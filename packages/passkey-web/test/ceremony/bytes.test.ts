@@ -16,9 +16,8 @@ describe("bytes", () => {
     expect(bytesToHex(Uint8Array.from([0, 171, 255]))).toBe("00abff")
   })
 
-  it("reads hex with or without a prefix and in either case", () => {
+  it("reads hex with a prefix and in either case", () => {
     expect(hexToBytes("0x00AbFf")).toEqual(Uint8Array.from([0, 171, 255]))
-    expect(hexToBytes("00abff")).toEqual(Uint8Array.from([0, 171, 255]))
   })
 
   it("rejects odd lengths and non-hex characters", () => {

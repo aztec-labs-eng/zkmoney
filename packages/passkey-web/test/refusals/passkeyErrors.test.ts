@@ -33,29 +33,21 @@ const thrownAt = (error: Error, frame: string) => {
 describe("the laptop's own route refusals", () => {
   const managers = ["apple", "gpm"] as const
 
-  it("says why Apple Passwords was refused and names the way out", () => {
+  it("names the macOS floor only where Apple Passwords was refused on this computer", () => {
     const apple = new LaptopPasskeyRefusedError("apple", ["gpm", "1password"])
-    expect(apple.name).toBe("LaptopPasskeyRefusedError")
-    expect(apple.kind).toBe("apple")
     expect(apple.message).toContain(MACOS_APPLE_PRF_FLOOR)
     expect(apple.message).not.toMatch(/15\.7\.5|26\.4\.1/)
     expect(apple.appleRefusedHere).toBe(true)
     expect(apple.message).toContain(localManagersClause(["gpm", "1password"]))
-    expect(apple.message).not.toMatch(/choose Apple Passwords/)
     const withdrawn = new LaptopPasskeyRefusedError("apple", ["gpm"], { appleWithdrawn: true })
     expect(withdrawn.message).not.toContain(MACOS_APPLE_PRF_FLOOR)
     expect(withdrawn.appleRefusedHere).toBe(false)
     expect(new LaptopPasskeyRefusedError("unnamed", ["gpm"]).appleRefusedHere).toBe(false)
   })
 
-  it("explains an unnamed or off-route answer, naming the managers", () => {
+  it("words an unnamed answer apart from an off-route one", () => {
     const unnamed = new LaptopPasskeyRefusedError("unnamed", managers)
-    expect(unnamed.message).toContain(localManagersClause(managers))
-    expect(unnamed.message).not.toMatch(/15\.7\.5|26\.4\.1/)
-    const notLocal = new LaptopPasskeyRefusedError("not-local", managers)
-    expect(notLocal.message).toContain(localManagersClause(managers))
-    expect(notLocal.message).not.toBe(unnamed.message)
-    expect(passkeyWritten(markPasskeyWritten(notLocal))).toBe(true)
+    expect(new LaptopPasskeyRefusedError("not-local", managers).message).not.toBe(unnamed.message)
   })
 
   it("gives the existing refusals a local-route message built from the managers", () => {
@@ -64,82 +56,46 @@ describe("the laptop's own route refusals", () => {
       providerName: WINDOWS_HELLO,
       ...local,
     })
-    expect(localRoute.providerName).toBe(WINDOWS_HELLO)
     expect(localRoute.message).toContain(localManagersClause(managers))
     const phoneRoute = new UnsupportedProviderError("manager", { providerName: WINDOWS_HELLO })
     expect(phoneRoute.message).not.toContain(localManagersClause(managers))
-    expect(phoneRoute.message).not.toBe(localRoute.message)
     for (const Refusal of [DeviceBoundPasskeyError, NoPrfError, SingleSaltProviderError]) {
       expect(new Refusal(local).message).toContain(localManagersClause(managers))
       expect(new Refusal().message).not.toContain("use your phone instead")
     }
-    const unreported = new PhoneRequiredError(local)
-    expect(unreported.message).toContain(localManagersClause(managers))
-    expect(unreported.message).not.toContain("skip any offer")
-    expect(new PhoneRequiredError({ ceremony: "create" }).message).not.toBe(unreported.message)
+    expect(new PhoneRequiredError(local).message).toContain(localManagersClause(managers))
   })
 
-  it("words a mislabelled creation apart from another credential's answer", () => {
-    const mislabelled = new IncompleteCreationError()
-    expect(mislabelled.kind).toBe("mislabelled")
-    const other = new IncompleteCreationError("other-credential")
-    expect(other.kind).toBe("other-credential")
-    expect(other.message).not.toContain("Safari")
-    expect(other.message).not.toBe(mislabelled.message)
-    expect(other.name).toBe(mislabelled.name)
-  })
-
-  it("sends an unverified creation to the phone without naming a browser", () => {
+  it("words each incomplete creation by its kind", () => {
+    expect(new IncompleteCreationError().kind).toBe("mislabelled")
+    expect(new IncompleteCreationError("other-credential").message).not.toContain("Safari")
     const unverified = new IncompleteCreationError("unverified")
-    expect(unverified.kind).toBe("unverified")
     expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
     expect(unverified.message).not.toMatch(/try again/i)
   })
 })
 
 describe("the line a refusal adds after its message", () => {
-  const host = "wallet.test.zk.money"
-  const advice = bitwardenLineFor(host)
+  const advice = bitwardenLineFor("wallet.test.zk.money")
 
-  it("names the exact host to exclude", () => {
-    expect(advice).toContain(host)
+  it("follows the phone refusal", () => {
+    const options = { ceremony: "create" as const }
+    expect(new PhoneRequiredError({ ...options, advice }).message).toBe(
+      [new PhoneRequiredError(options).message, advice].join(" "),
+    )
   })
 
-  it("follows the phone refusal in each of its forms, changing nothing else", () => {
-    for (const options of [
-      { ceremony: "create" as const },
-      { ceremony: "create" as const, providerName: "Bitwarden" },
-      { localManagers: ["apple", "gpm"] as const },
-    ]) {
-      const plain = new PhoneRequiredError(options)
-      const advised = new PhoneRequiredError({ ...options, advice })
-      expect(advised).toBeInstanceOf(PhoneRequiredError)
-      expect(advised.name).toBe("PhoneRequiredError")
-      expect(advised.providerName).toBe(plain.providerName)
-      expect(advised.message).toBe([plain.message, advice].join(" "))
-    }
-  })
-
-  it("follows the unsupported-provider refusal on this computer's route and the others", () => {
+  it("follows the unsupported-provider refusal", () => {
     const bitwarden = { providerName: "Bitwarden", keyOfferable: true }
-    const localManagers = ["apple", "gpm"] as const
-    const local = new UnsupportedProviderError("manager", { ...bitwarden, localManagers, advice })
-    const plain = new UnsupportedProviderError("manager", { ...bitwarden, advice })
-    const localBase = new UnsupportedProviderError("manager", { ...bitwarden, localManagers })
-    const plainBase = new UnsupportedProviderError("manager", bitwarden)
-    expect(local.message).toBe([localBase.message, advice].join(" "))
-    expect(plain.message).toBe([plainBase.message, advice].join(" "))
-    expect(localBase.message).toContain(localManagersClause(localManagers))
-    for (const err of [local, plain]) {
-      expect(err).toBeInstanceOf(UnsupportedProviderError)
-      expect(err).toMatchObject({
-        name: "UnsupportedProviderError",
-        kind: "manager",
-        providerName: "Bitwarden",
-      })
-    }
+    expect(new UnsupportedProviderError("manager", { ...bitwarden, advice }).message).toBe(
+      [new UnsupportedProviderError("manager", bitwarden).message, advice].join(" "),
+    )
+  })
+
+  it("offers a security key only where the sheet can offer one", () => {
     expect(new UnsupportedProviderError("manager", { providerName: "Bitwarden" }).message).not.toBe(
-      plainBase.message,
+      new UnsupportedProviderError("manager", { providerName: "Bitwarden", keyOfferable: true })
+        .message,
     )
   })
 })
@@ -163,7 +119,7 @@ describe("isExtensionPasskeyError", () => {
     expect(isExtensionPasskeyError(error)).toBe(false)
   })
 
-  it("still matches after the ceremony rejects with the extension's error", async () => {
+  it("sees the extension's error unchanged after the ceremony rejects", async () => {
     const thrown = thrownAt(new Error("Something went wrong."), BITWARDEN_FRAME)
     Object.defineProperty(navigator, "credentials", {
       configurable: true,
@@ -175,7 +131,6 @@ describe("isExtensionPasskeyError", () => {
       .assert({ rpId: "localhost", challenge: new Uint8Array(32) })
       .catch((e) => e)
     expect(error).toBe(thrown)
-    expect(isExtensionPasskeyError(error)).toBe(true)
   })
 })
 

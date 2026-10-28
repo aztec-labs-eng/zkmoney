@@ -10,15 +10,17 @@ const assertion = (ceremony: FakePasskeyCeremony, credentialId: string, seed: nu
     credentialIds: [credentialId],
   })
 
+const request = {
+  rpId: "localhost",
+  rpName: "zk.money",
+  userName: "@alice",
+  prfFirstSalt: new Uint8Array(32),
+}
+
 describe("public-key recovery", () => {
   it("recovers the created key from two assertions over different payloads", async () => {
     const ceremony = new FakePasskeyCeremony()
-    const created = await ceremony.create({
-      rpId: "localhost",
-      rpName: "zk.money",
-      userName: "@alice",
-      prfFirstSalt: new Uint8Array(32),
-    })
+    const created = await ceremony.create(request)
     const first = await assertion(ceremony, created.credentialId, 1)
     const second = await assertion(ceremony, created.credentialId, 2)
     expect(await candidatePubkeys(first)).toContain(bytesToHex(created.pubkey))
@@ -30,12 +32,6 @@ describe("public-key recovery", () => {
   it("refuses two assertions from different credentials", async () => {
     const a = new FakePasskeyCeremony()
     const b = new FakePasskeyCeremony()
-    const request = {
-      rpId: "localhost",
-      rpName: "zk.money",
-      userName: "@alice",
-      prfFirstSalt: new Uint8Array(32),
-    }
     const first = await assertion(a, (await a.create(request)).credentialId, 1)
     const second = await assertion(b, (await b.create(request)).credentialId, 2)
     await expect(recoverPubkeyFromAssertions(first, second)).rejects.toThrow(/ambiguous/)

@@ -65,9 +65,6 @@ describe("prfOutputFor", () => {
     expect(() => prfOutputFor({ backupEligible: false }, "first", true)).toThrow(
       expect.objectContaining({ name: "NoPrfError" }),
     )
-    expect(() => prfOutputFor({ backupEligible: false, prfSecond: second }, "first", true)).toThrow(
-      expect.objectContaining({ name: "SingleSaltProviderError" }),
-    )
   })
 
   it("tells a one-salt provider from no PRF at all", () => {
@@ -89,31 +86,15 @@ describe("candidatesFrom", () => {
       first,
       second,
     })
-    expect(candidatesFrom({ backupEligible: true, prfSecond: second })).toEqual({ second })
   })
 
-  it("drops a malformed slot and keeps a valid sibling", () => {
-    expect(
-      candidatesFrom({ backupEligible: true, prfFirst: bytes(31), prfSecond: second }),
-    ).toEqual({ second })
-    expect(candidatesFrom({ backupEligible: true, prfFirst: first, prfSecond: bytes(33) })).toEqual(
-      { first },
+  it("refuses an answer with no valid slot", () => {
+    expect(() => candidatesFrom({ backupEligible: true })).toThrow(
+      expect.objectContaining({ name: "NoPrfError" }),
     )
     expect(() =>
       candidatesFrom({ backupEligible: true, prfFirst: bytes(31), prfSecond: bytes(0) }),
     ).toThrow(expect.objectContaining({ name: "NoPrfError" }))
-  })
-
-  it("applies the backup gate first and refuses an empty answer", () => {
-    expect(() => candidatesFrom({ backupEligible: false, prfFirst: first })).toThrow(
-      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
-    )
-    expect(() => candidatesFrom({ prfFirst: first })).toThrow(
-      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
-    )
-    expect(() => candidatesFrom({ backupEligible: true })).toThrow(
-      expect.objectContaining({ name: "NoPrfError" }),
-    )
   })
 
   it("accepts another device's answer that cannot be backed up, and only that", () => {

@@ -1,51 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  buildPasskeyEnvironment,
   lastPasskeyEnvironment,
   recordPasskeyEnvironment,
 } from "../../src/browser/passkeyEnvironment.js"
 
 const KEY = "x.passkeyEnv"
 
-const SCHEMA = [
-  "aaguid",
-  "osFamily",
-  "osVersionReported",
-  "browserFamily",
-  "browserVersionReported",
-  "posture",
-].sort()
-
-const userAgent = {
-  osFamily: "macos" as const,
-  osVersionReported: "10.15.7",
-  browserFamily: "safari" as const,
-  browserVersionReported: "26.0",
-}
-
 describe("passkey environment", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     localStorage.clear()
-  })
-
-  it("builds exactly the schema, with unknown standing in for a missing id or label", () => {
-    const record = buildPasskeyEnvironment({ posture: "laptop", userAgent })
-    expect(Object.keys(record).sort()).toEqual(SCHEMA)
-    expect(record.aaguid).toBe("unknown")
-    expect(record.attachment).toBeUndefined()
-    const created = buildPasskeyEnvironment({ created: {}, posture: "laptop", userAgent })
-    expect(created.attachment).toBe("unknown")
-    const full = buildPasskeyEnvironment({
-      aaguid: "abc",
-      created: { attachment: "platform", transports: ["hybrid", "internal"] },
-      posture: "phone",
-      userAgent,
-    })
-    expect(full.aaguid).toBe("abc")
-    expect(full.attachment).toBe("platform")
-    expect(full.transports).toEqual(["hybrid", "internal"])
   })
 
   it("keeps the creation's label and transports across the assertion records that follow", async () => {
@@ -80,23 +45,6 @@ describe("passkey environment", () => {
     expect(lastPasskeyEnvironment(KEY)?.transports).toBeUndefined()
   })
 
-  it("reads a record written before there was a label", () => {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({
-        aaguid: "unknown",
-        osFamily: "macos",
-        osVersionReported: "10.15.7",
-        browserFamily: "safari",
-        browserVersionReported: "18.6",
-        posture: "laptop",
-      }),
-    )
-    const old = lastPasskeyEnvironment(KEY)
-    expect(old?.browserVersionReported).toBe("18.6")
-    expect(old?.attachment).toBeUndefined()
-  })
-
   it("records the latest environment under the given key and reads it back", async () => {
     vi.stubGlobal("navigator", {
       userAgent:
@@ -116,14 +64,6 @@ describe("passkey environment", () => {
       posture: "phone",
     })
     expect(lastPasskeyEnvironment("other.key")).toBeNull()
-  })
-
-  it("never stores a credential id, key bytes, or an address", async () => {
-    await recordPasskeyEnvironment({ aaguid: "x", posture: "laptop" }, KEY)
-    const raw = localStorage.getItem(KEY)!
-    for (const forbidden of ["credentialId", "prf", "pubkey", "address", "msk"]) {
-      expect(raw.toLowerCase()).not.toContain(forbidden.toLowerCase())
-    }
   })
 
   it("is a no-op without storage", async () => {

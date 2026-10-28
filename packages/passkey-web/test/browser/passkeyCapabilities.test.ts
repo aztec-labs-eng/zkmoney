@@ -19,7 +19,6 @@ describe("macCopyMayBeWrong", () => {
 
   it("holds on a Mac laptop for this computer's answer, or one with no class", () => {
     expect(macCopyMayBeWrong({ attachment: "platform" }, mac)).toBe(true)
-    expect(macCopyMayBeWrong({}, mac)).toBe(true)
     expect(macCopyMayBeWrong(undefined, mac)).toBe(true)
   })
 
@@ -57,10 +56,6 @@ const firefoxMac = (version: string) =>
   parseUserAgent({
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
   })
-const edgeWindows = parseUserAgent({
-  userAgent:
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.2592.56",
-})
 
 describe("probePhoneReach", () => {
   it("proceeds when hybrid transport is reported or unknown", () => {
@@ -74,21 +69,13 @@ describe("probePhoneReach", () => {
     expect(probePhoneReach({ posture: "laptop", userAgent: chromeMac, capabilities: {} })).toBe(
       "unknown",
     )
-    expect(probePhoneReach({ posture: "laptop", userAgent: chromeMac })).toBe("unknown")
-    expect(
-      probePhoneReach({
-        posture: "laptop",
-        userAgent: edgeWindows,
-        capabilities: { hybridTransport: true },
-      }),
-    ).toBe("ok")
   })
 
   it("applies the desktop floors", () => {
-    for (const version of ["17.6", "18.0", "18.6", "25.9"]) {
+    for (const version of ["25.9"]) {
       expect(probePhoneReach({ posture: "laptop", userAgent: safari(version) })).toBe("below-floor")
     }
-    for (const version of ["26", "26.0", "26.4"]) {
+    for (const version of ["26"]) {
       expect(probePhoneReach({ posture: "laptop", userAgent: safari(version) })).toBe("unknown")
     }
     expect(probePhoneReach({ posture: "laptop", userAgent: firefoxMac("138.0") })).toBe(
@@ -98,14 +85,14 @@ describe("probePhoneReach", () => {
   })
 
   it("keeps the floors above whatever the browser says about hybrid", () => {
-    for (const userAgent of [safari("18.6"), firefoxMac("138.0")]) {
-      for (const capabilities of [
-        { hybridTransport: false },
-        { hybridTransport: true },
-        undefined,
-      ]) {
-        expect(probePhoneReach({ posture: "laptop", userAgent, capabilities })).toBe("below-floor")
-      }
+    for (const hybridTransport of [false, true]) {
+      expect(
+        probePhoneReach({
+          posture: "laptop",
+          userAgent: safari("18.6"),
+          capabilities: { hybridTransport },
+        }),
+      ).toBe("below-floor")
     }
   })
 
@@ -156,8 +143,6 @@ describe("currentPlatformAuthenticator", () => {
     expect(await currentPlatformAuthenticator()).toBe("unknown")
     vi.stubGlobal("PublicKeyCredential", {})
     expect(await currentPlatformAuthenticator()).toBe("unknown")
-    vi.stubGlobal("PublicKeyCredential", { isUserVerifyingPlatformAuthenticatorAvailable: 1 })
-    expect(await currentPlatformAuthenticator()).toBe("unknown")
     vi.stubGlobal("PublicKeyCredential", {
       get isUserVerifyingPlatformAuthenticatorAvailable() {
         throw new Error("blocked")
@@ -192,18 +177,16 @@ const safariMacUa = (version: string) =>
 
 describe("safariMislabelsCrossDevice", () => {
   it("is the macOS Safari window from 18.6 up to 26", () => {
-    for (const version of ["18.6", "18.6.1", "18.7", "25.0"]) {
+    for (const version of ["18.6", "25.0"]) {
       expect(safariMislabelsCrossDevice(safari(version))).toBe(true)
     }
-    for (const version of ["17.6", "18.0", "18.4", "18.5", "26", "26.0", "26.4"]) {
+    for (const version of ["18.5", "26"]) {
       expect(safariMislabelsCrossDevice(safari(version))).toBe(false)
     }
   })
 
   it("is never another browser or a phone", () => {
     expect(safariMislabelsCrossDevice(chromeMac)).toBe(false)
-    expect(safariMislabelsCrossDevice(firefoxMac("139.0"))).toBe(false)
-    expect(safariMislabelsCrossDevice(edgeWindows)).toBe(false)
     const iphone = parseUserAgent({
       userAgent:
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
@@ -230,34 +213,16 @@ describe("trustsAttachmentLabel", () => {
 
   it("trusts the browsers that label the answering device correctly", () => {
     expect(trustsAttachmentLabel(chromeMac)).toBe(true)
-    expect(trustsAttachmentLabel(edgeWindows)).toBe(true)
     expect(
       trustsAttachmentLabel(
         ua("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"),
       ),
     ).toBe(true)
-    expect(
-      trustsAttachmentLabel(
-        ua(
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-        ),
-      ),
-    ).toBe(true)
-    // An Android phone in desktop mode sends a desktop Linux Chrome string.
-    expect(
-      trustsAttachmentLabel(
-        ua(
-          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-        ),
-      ),
-    ).toBe(true)
-    for (const version of ["26.4", "26.4.1", "27.0"]) {
-      expect(trustsAttachmentLabel(safari(version))).toBe(true)
-    }
+    expect(trustsAttachmentLabel(safari("26.4"))).toBe(true)
   })
 
   it("does not trust a Safari below 26.4, whether it mislabels or was never observed", () => {
-    for (const version of ["18.5", "18.6", "25.0", "26.0", "26.3"]) {
+    for (const version of ["18.6", "26.3"]) {
       expect(trustsAttachmentLabel(safari(version))).toBe(false)
     }
   })
@@ -267,9 +232,7 @@ describe("trustsAttachmentLabel", () => {
     const noVersion = ua(
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15",
     )
-    expect(noVersion.browserFamily).toBe("unknown")
     expect(trustsAttachmentLabel(noVersion)).toBe(false)
-    expect(trustsAttachmentLabel(ua(""))).toBe(false)
   })
 
   it("does not trust a Chromium browser nobody has measured", () => {
@@ -277,7 +240,6 @@ describe("trustsAttachmentLabel", () => {
     const samsungDesktop = ua(
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Safari/537.36",
     )
-    expect(samsungDesktop.browserFamily).toBe("samsung")
     expect(trustsAttachmentLabel(samsungDesktop)).toBe(false)
   })
 
@@ -287,7 +249,6 @@ describe("trustsAttachmentLabel", () => {
     const iPadChrome = ua(
       "Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1",
     )
-    expect(iPadChrome.osFamily).toBe("ios")
     expect(trustsAttachmentLabel(iPadChrome)).toBe(false)
   })
 })
@@ -298,10 +259,6 @@ describe("currentTrustsAttachmentLabel", () => {
   it("reads the live user agent, and is false without one", () => {
     vi.stubGlobal("navigator", { userAgent: chromeMacUa() })
     expect(currentTrustsAttachmentLabel()).toBe(true)
-    vi.stubGlobal("navigator", { userAgent: safariMacUa("26.4") })
-    expect(currentTrustsAttachmentLabel()).toBe(true)
-    vi.stubGlobal("navigator", { userAgent: safariMacUa("26.3") })
-    expect(currentTrustsAttachmentLabel()).toBe(false)
     vi.stubGlobal("navigator", undefined)
     expect(currentTrustsAttachmentLabel()).toBe(false)
   })

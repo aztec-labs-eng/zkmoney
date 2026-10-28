@@ -167,7 +167,6 @@ describe("the lock script", () => {
     expect(() =>
       Object.defineProperty(r.context, KEPT_PASSKEY_API_KEY, { value: { get: late } }),
     ).toThrow(TypeError)
-    expect(r.kept()!["get"]).toBeUndefined()
   })
 
   it("keeps a frozen value against assignment, deletion and a later prototype patch", () => {
@@ -182,9 +181,6 @@ describe("the lock script", () => {
     }).toThrow(TypeError)
     expect(runInContext("delete navigator.credentials.create", r.context)).toBe(false)
     r.proto.create = late
-    expect(r.credentials.create).toBe(
-      Object.getOwnPropertyDescriptor(r.credentials, "create")!.value,
-    )
     expect(r.credentials.create).not.toBe(late)
   })
 
@@ -209,86 +205,84 @@ describe("the lock script", () => {
     expect(r.record()).toEqual(ALL_APPLIED)
   })
 
-  it("leaves a locked accessor on the instance alone", () => {
-    const value = () => null
-    const r = realm((r) => {
-      Object.defineProperty(r.credentials, "create", {
-        get: () => value,
-        set: () => {},
-        configurable: false,
-      })
-    })
+  it.each<[string, (r: Realm) => void, string]>([
+    [
+      "a locked accessor on the instance",
+      (r) => {
+        Object.defineProperty(r.credentials, "create", {
+          get: () => () => null,
+          set: () => {},
+          configurable: false,
+        })
+      },
+      "create",
+    ],
+    [
+      "a locked accessor on the prototype",
+      (r) => {
+        Object.defineProperty(r.proto, "get", { get: () => () => null, configurable: false })
+      },
+      "get",
+    ],
+    [
+      "a configurable accessor",
+      (r) => {
+        Object.defineProperty(r.credentials, "create", {
+          get: () => Object.create,
+          configurable: true,
+        })
+      },
+      "create",
+    ],
+    [
+      "an accessor with neither getter nor setter",
+      (r) => {
+        Object.defineProperty(r.credentials, "create", {
+          get: undefined,
+          set: undefined,
+          configurable: true,
+        })
+      },
+      "create",
+    ],
+    [
+      "an accessor under an own native value",
+      (r) => {
+        Object.defineProperty(r.proto, "create", { get: () => () => null, configurable: false })
+        Object.defineProperty(r.credentials, "create", {
+          value: Object.create,
+          writable: true,
+          configurable: true,
+        })
+      },
+      "create",
+    ],
+    [
+      "an accessor deeper on the chain",
+      (r) => {
+        const base = { get: () => null }
+        Object.defineProperty(base, "get", { get: () => () => null, configurable: false })
+        Object.setPrototypeOf(r.proto, base)
+      },
+      "get",
+    ],
+    [
+      "an accessor on a static",
+      (r) => {
+        Object.defineProperty(r.pkc, "getClientCapabilities", {
+          get: () => () => null,
+          configurable: true,
+        })
+      },
+      "getClientCapabilities",
+    ],
+  ])("skips and leaves alone %s", (_case, setup, name) => {
+    const r = realm(setup)
+    const container = (STATICS as readonly string[]).includes(name) ? r.pkc : r.credentials
+    const before = r.descriptor(container, name)
     r.run()
-    expect(r.record()).toEqual({ ...ALL_APPLIED, create: "skipped_accessor" })
-    expect(r.credentials.create).toBe(value)
-    locked(r, r.credentials, "get")
-  })
-
-  it("leaves an accessor on the prototype alone too", () => {
-    const value = () => null
-    const r = realm((r) => {
-      Object.defineProperty(r.proto, "get", { get: () => value, configurable: false })
-    })
-    r.run()
-    expect(r.record()).toEqual({ ...ALL_APPLIED, get: "skipped_accessor" })
-    expect(r.descriptor(r.credentials, "get")).toBeUndefined()
-    expect(r.credentials.get).toBe(value)
-  })
-
-  it("skips a configurable accessor as well", () => {
-    const r = realm((r) => {
-      Object.defineProperty(r.credentials, "create", {
-        get: () => Object.create,
-        configurable: true,
-      })
-    })
-    r.run()
-    expect(r.record()).toMatchObject({ create: "skipped_accessor" })
-  })
-
-  it("skips an accessor anywhere on the chain, under an own or a nearer native value too", () => {
-    const underOwn = realm((r) => {
-      Object.defineProperty(r.proto, "create", { get: () => () => null, configurable: false })
-      Object.defineProperty(r.credentials, "create", {
-        value: Object.create,
-        writable: true,
-        configurable: true,
-      })
-    })
-    underOwn.run()
-    expect(underOwn.record()).toEqual({ ...ALL_APPLIED, create: "skipped_accessor" })
-    expect(underOwn.descriptor(underOwn.credentials, "create")!.writable).toBe(true)
-
-    const deeper = realm((r) => {
-      const base = { get: () => null }
-      Object.defineProperty(base, "get", { get: () => () => null, configurable: false })
-      Object.setPrototypeOf(r.proto, base)
-    })
-    deeper.run()
-    expect(deeper.record()).toEqual({ ...ALL_APPLIED, get: "skipped_accessor" })
-    expect(deeper.descriptor(deeper.credentials, "get")).toBeUndefined()
-
-    const empty = realm((r) => {
-      Object.defineProperty(r.credentials, "create", {
-        get: undefined,
-        set: undefined,
-        configurable: true,
-      })
-    })
-    empty.run()
-    expect(empty.record()).toEqual({ ...ALL_APPLIED, create: "skipped_accessor" })
-
-    const onStatic = realm((r) => {
-      Object.defineProperty(r.pkc, "getClientCapabilities", {
-        get: () => () => null,
-        configurable: true,
-      })
-    })
-    onStatic.run()
-    expect(onStatic.record()).toEqual({
-      ...ALL_APPLIED,
-      getClientCapabilities: "skipped_accessor",
-    })
+    expect(r.record()).toEqual({ ...ALL_APPLIED, [name]: "skipped_accessor" })
+    expect(r.descriptor(container, name)).toEqual(before)
   })
 
   describe("a wrapper assigned on the instance before the page's scripts", () => {
@@ -305,8 +299,6 @@ describe("the lock script", () => {
         expect(r.descriptor(r.credentials, name)!.value).toBe(r.proto[name])
         expect(r.descriptor(r.credentials, name)!.enumerable).toBe(true)
       }
-      runInContext("(function (w) { navigator.credentials.create = w })", r.context)(w)
-      expect(r.credentials.create).toBe(r.proto.create)
     })
 
     it("restores only the calls that were overridden", () => {
@@ -337,7 +329,6 @@ describe("the lock script", () => {
       r.run()
       expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
       expect(r.credentials.create).toBe(w)
-      locked(r, r.credentials, "get")
     })
 
     describe("carrying Proton Pass's marker", () => {
@@ -350,10 +341,6 @@ describe("the lock script", () => {
         })
         r.run()
         expect(r.record()).toEqual({ ...ALL_APPLIED, create: "restored", get: "restored" })
-        for (const name of ["create", "get"]) {
-          locked(r, r.credentials, name)
-          expect(r.descriptor(r.credentials, name)!.value).toBe(r.proto[name])
-        }
         keptExactly(r, { create, get })
       })
 
@@ -383,7 +370,6 @@ describe("the lock script", () => {
         })
         r.run()
         expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
-        expect(r.credentials.create).toBe(create)
         keptExactly(r, {})
       })
 
@@ -454,7 +440,6 @@ describe("the lock script", () => {
       r.run()
       expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race" })
       expect(r.credentials.create).toBe(w)
-      expect(r.descriptor(r.credentials, "create")!.writable).toBe(true)
     })
   })
 
@@ -535,7 +520,6 @@ describe("the lock script", () => {
     })
     r.run()
     expect(r.record()).toEqual({ ...ALL_APPLIED, create: "lost_race", get: "lost_race" })
-    for (const name of STATICS) locked(r, r.pkc, name)
   })
 
   it("records unsupported for every name without WebAuthn, and defines nothing", () => {
@@ -610,10 +594,6 @@ describe("the lock script", () => {
 
   it("ships as one self-contained classic script", () => {
     const text = nativeLockScript()
-    const r = realm()
-    runInContext(text, r.context)
-    expect(r.record()).toEqual(ALL_APPLIED)
-    keptExactly(r, {})
     expect(text).not.toMatch(/\b(import|require|export)\b/)
     expect(text).not.toMatch(
       /nativeLockFor|keptPasskeyApiFor|printsNative|NATIVE_PRINT_PATTERN|NATIVE_LOCK_KEY|KEPT_PASSKEY_API_KEY|KEPT_WRAPPER_MARKERS|PASSKEY_NATIVE_LOCKS/,

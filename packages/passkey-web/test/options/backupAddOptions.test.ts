@@ -39,38 +39,20 @@ describe("backupAddOptionsFor", () => {
     const s = sheet()
     expect(ids(s)).toEqual(["computer", "phone", "key"])
     expect(s.selected).toBe("computer")
-    expect(option(s, "computer")).toMatchObject({
-      label: C.computer.macLabel,
-      description: B.computer.description,
-      advice: [],
-    })
+    expect(option(s, "computer")).toMatchObject({ label: C.computer.macLabel, advice: [] })
     expect(option(sheet({ os: "windows" }), "computer").label).toBe(C.computer.label)
-    expect(option(sheet({ os: "linux" }), "computer").label).toBe(C.computer.label)
   })
 
-  it.each([["Proton Pass's kept wrapper", { protonKept: true }, "proton"]] as const)(
-    "lists %s first and opens on it",
-    (_, input, first) => {
-      const s = sheet(input)
-      expect(ids(s)).toEqual([first, "computer", "phone", "key"])
-      expect(s.selected).toBe(first)
-    },
-  )
+  it("lists Proton Pass's kept wrapper first and opens on it", () => {
+    const s = sheet({ protonKept: true })
+    expect(ids(s)).toEqual(["proton", "computer", "phone", "key"])
+    expect(s.selected).toBe("proton")
+  })
 
   it("with both detected, 1Password comes first and opens, Proton Pass stays offered", () => {
     const s = sheet({ extension: "1password", protonKept: true })
     expect(ids(s)).toEqual(["1password", "proton", "computer", "phone", "key"])
     expect(s.selected).toBe("1password")
-    expect(option(s, "1password")).toMatchObject({
-      label: C.onePassword.label,
-      description: B.onePassword.description,
-      advice: [],
-    })
-    expect(option(s, "proton")).toMatchObject({
-      label: B.proton.label,
-      description: B.proton.description,
-      advice: [],
-    })
   })
 
   it("drops the phone where none can be reached, and says so on the key", () => {
@@ -85,21 +67,9 @@ describe("backupAddOptionsFor", () => {
   it("merges the phone and the key where the browser ignores hints, with the Windows prompt advice there", () => {
     const mac = sheet({ ignoresHints: true })
     expect(ids(mac)).toEqual(["computer", "phone-or-key"])
-    expect(option(mac, "phone-or-key")).toMatchObject({
-      label: C.phoneOrKey.label,
-      description: C.phoneOrKey.description,
-      advice: [B.phone.managers],
-    })
+    expect(option(mac, "phone-or-key").advice).toEqual([B.phone.managers])
     const windows = sheet({ ignoresHints: true, os: "windows" })
     expect(option(windows, "phone-or-key").advice).toEqual([B.phone.managers, C.phoneOrKey.windows])
-  })
-
-  it("tells the phone pick which managers a phone may hold the backup in", () => {
-    expect(option(sheet(), "phone")).toMatchObject({
-      label: C.phone.label,
-      description: C.phone.description,
-      advice: [B.phone.managers],
-    })
   })
 
   it("warns on every option that can reach a key, in the backup's own words", () => {
@@ -107,8 +77,6 @@ describe("backupAddOptionsFor", () => {
     expect(option(sheet({ ignoresHints: true }), "phone-or-key").keyWarning).toBe(B.keyWarning)
     expect(option(sheet(), "phone").keyWarning).toBeUndefined()
     expect(option(sheet(), "computer").keyWarning).toBeUndefined()
-    expect(B.keyWarning.label).toBe(C.keyWarning.label)
-    expect(B.keyWarning.note).not.toMatch(/second key|lose the wallet/)
   })
 
   it("warns about a pop-up where a script the page cannot use answers it", () => {

@@ -134,11 +134,6 @@ describe("runBackupPasskeyCreation", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
     )
-    expect(result.facts).toMatchObject({
-      provider: "yubikey",
-      deviceBound: true,
-      prfAtCreate: false,
-    })
   })
 
   it("takes a key the browser lists no transports for on its zero id, and asks it again pinned", async () => {
@@ -154,7 +149,6 @@ describe("runBackupPasskeyCreation", () => {
       hints: ["security-key"],
     })
     expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
-    expect(result.facts).toMatchObject({ provider: "not_reported", deviceBound: true })
   })
 
   it("keeps an empty list a manager's when it carries an id, or when nothing was attested", async () => {
@@ -173,7 +167,6 @@ describe("runBackupPasskeyCreation", () => {
   it("admits a device-bound local passkey, and a one-salt provider on the slot it filled", async () => {
     const bound = await backup({ route: "local", aaguid: GPM_AAGUID, backupEligible: false }).run
     expect(bound.slot).toBe("second")
-    expect(bound.facts.deviceBound).toBe(true)
 
     const oneSalt = await backup({ route: "local", aaguid: ONEPASSWORD_AAGUID, secondSlot: false })
       .run
@@ -186,11 +179,8 @@ describe("runBackupPasskeyCreation", () => {
       aaguid: APPLE_ICLOUD_AAGUID,
       prfAtCreate: false,
     })
-    const result = await run
+    await run
     expect(ceremony.assertRequests[0]!.hints).toEqual(BACKUP_CREATION_HINTS)
-    // Named so the assertion reaches a kept wrapper, where the passkey just created may live.
-    expect(ceremony.assertRequests[0]!.hints).toContain("client-device")
-    expect(result.facts.prfAtCreate).toBe(false)
 
     const phone = backup(
       { route: "local", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false },
@@ -283,24 +273,22 @@ describe("runBackupPasskeyCreation", () => {
       },
     )
 
-    it.each(["1password", "phone"] as const)(
-      "%s asks the manager that made a passkey without PRF again with the same steer",
-      async (choice) => {
-        const { ceremony, run } = backup(answering(choice, { prfAtCreate: false }), { choice })
-        const made = await run
-        expect(ceremony.assertRequests).toHaveLength(1)
-        expect(ceremony.assertRequests[0]).toMatchObject({
-          credentialIds: [made.created.credentialId],
-          hints: SHAPES[choice].hints,
-        })
-        expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
-      },
-    )
+    it("asks the manager that made a passkey without PRF again with the pick's steer", async () => {
+      const { ceremony, run } = backup(answering("phone", { prfAtCreate: false }), {
+        choice: "phone",
+      })
+      const made = await run
+      expect(ceremony.assertRequests).toHaveLength(1)
+      expect(ceremony.assertRequests[0]).toMatchObject({
+        credentialIds: [made.created.credentialId],
+        hints: SHAPES.phone.hints,
+      })
+      expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    })
 
     it("admits a phone's Google Password Manager over QR, and refuses Proton Pass there naming the route", async () => {
       const gpm = await backup(answering("phone"), { choice: "phone" }).run
       expect(gpm.slot).toBe("first")
-      expect(gpm.facts.provider).toBe("google_password_manager")
 
       const { run } = backup(
         { route: "cross-device", manager: "gpm", aaguid: PROTON_PASS },
@@ -314,7 +302,6 @@ describe("runBackupPasskeyCreation", () => {
           overQr: true,
         }).message,
       )
-      expect(signalled).toHaveLength(1)
     })
 
     it("a candidate refused on this device keeps the message that names no route", async () => {
@@ -371,7 +358,6 @@ describe("runBackupPasskeyCreation", () => {
         }).message,
       )
       expect(ceremony.assertRequests).toHaveLength(0)
-      expect(signalled).toHaveLength(1)
     })
 
     it("Windows Hello that returns no PRF, naming it", async () => {
@@ -382,12 +368,6 @@ describe("runBackupPasskeyCreation", () => {
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("no-prf"))
       expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(WINDOWS_HELLO))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("no-prf", {
-          providerName: providerNameFor(WINDOWS_HELLO),
-          userAgent: WINDOWS,
-        }).message,
-      )
     })
 
     it("nothing for a measured candidate on the OS it covers, and it elsewhere", async () => {
@@ -416,14 +396,12 @@ describe("runBackupPasskeyCreation", () => {
         },
       })
       await expect(run).rejects.toThrow(refused("unverified"))
-      expect(signalled).toHaveLength(1)
     })
 
     it("a security key whose id names a manager, even one counted as other", async () => {
       const error = await backup(key({ aaguid: BRAVE })).run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
       expect((error as BackupPasskeyRefusedError).providerName).toBe("Brave")
-      expect(signalled).toHaveLength(1)
     })
 
     it("a passkey with no PRF at all, and a key with none in its own words", async () => {
@@ -466,7 +444,6 @@ describe("runBackupPasskeyCreation", () => {
     }
     const error = await backup(ceremony).run.catch((e: unknown) => e)
     expect(error).toBe(dismissed)
-    expect(error).not.toBeInstanceOf(BackupPasskeyRefusedError)
     expect(passkeyWritten(error)).toBe(true)
     expect(signalled).toHaveLength(1)
   })

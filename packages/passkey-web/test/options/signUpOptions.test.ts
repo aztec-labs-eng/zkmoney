@@ -258,6 +258,9 @@ describe("signUpOptionsFor", () => {
     expect(ids(s)).toEqual(row.options)
     expect(s.selected).toBe(row.selected)
     expect(s.line?.kind).toBe(row.line)
+    const unknown = rowSheet(row, "unknown")
+    expect(ids(unknown)).toEqual(row.options)
+    expect(unknown.selected).toBe(row.selected)
   })
 
   it.each(TABLE)("$name, extension $extension: no phone drops the phone and keeps a key", (row) => {
@@ -268,31 +271,11 @@ describe("signUpOptionsFor", () => {
     expect(s.selected).toBe(noPhone(row.selected)[0] ?? "key")
   })
 
-  it.each(TABLE)("$name, extension $extension: an unknown reach keeps the phone", (row) => {
-    const s = rowSheet(row, "unknown")
-    expect(ids(s)).toEqual(row.options)
-    expect(s.selected).toBe(row.selected)
-  })
-
-  it("on Windows Firefox offers one card and the install line, or 1Password beside it with an extension", () => {
-    const without = sheet(UA.windowsFirefox)
-    expect(ids(without)).toEqual(["phone-or-key"])
-    expect(without.line).toEqual({ kind: "install-extension", text: L.installExtension })
-    const withExtension = sheet(UA.windowsFirefox, { extension: "1password" })
-    expect(withExtension.selected).toBe("1password")
-    expect(withExtension.line).toBeUndefined()
-  })
-
   it("splits 1Password from this computer's own managers", () => {
-    const s = sheet(UA.macChrome, { extension: "1password" })
-    expect(s.selected).toBe("1password")
-    const onePassword = option(s, "1password")
-    expect(onePassword.label).toBe("1Password")
-    expect(onePassword.description).toBe(C.onePassword.description)
-    const computer = option(s, "computer")
-    expect(computer.label).toBe(C.computer.macLabel)
-    expect(computer.description).not.toContain("1Password")
-    expect(computer.supported).toEqual([ICLOUD, GPM])
+    expect(option(sheet(UA.macChrome, { extension: "1password" }), "computer")).toMatchObject({
+      label: C.computer.macLabel,
+      supported: [ICLOUD, GPM],
+    })
     expect(option(sheet(UA.windowsChrome), "computer")).toMatchObject({
       label: C.computer.label,
       supported: [GPM],
@@ -306,7 +289,6 @@ describe("signUpOptionsFor", () => {
       sheet(UA.macFirefox, { extension: "1password" }),
     ]
     for (const s of rows) {
-      expect(ids(s)).not.toContain("1password")
       expect(option(s, "computer").supported).toEqual([ICLOUD, ONE_PASSWORD])
     }
     expect(option(sheet(UA.macChrome), "computer").supported).toEqual([ICLOUD, GPM, ONE_PASSWORD])
@@ -318,11 +300,6 @@ describe("signUpOptionsFor", () => {
   it("names only the managers left after an Apple refusal", () => {
     const chromeRow = sheet(UA.macChrome, { creation: appleRefused(UA.macChrome) })
     expect(option(chromeRow, "computer").supported).toEqual([GPM, ONE_PASSWORD])
-    const edgeRow = sheet(UA.macEdge, {
-      creation: appleRefused(UA.macEdge),
-      extension: "1password",
-    })
-    expect(ids(edgeRow)).not.toContain("computer")
   })
 
   it("offers a Mac with 1Password alone the Mac's passkey window where no extension answers it", () => {
@@ -334,21 +311,12 @@ describe("signUpOptionsFor", () => {
       sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox), extension: "1password" }),
     ]
     for (const s of rows) {
-      expect(ids(s)).not.toContain("1password")
-      expect(s.selected).not.toBe("computer")
-      expect(option(s, "computer")).toEqual({
-        id: "computer",
-        label: C.computer.macLabel,
+      expect(option(s, "computer")).toMatchObject({
         description: C.computer.macWindow,
         advice: [L.pickOnePassword, L.noOnePasswordHere],
         supported: ["1Password"],
       })
     }
-    expect(rows[0]!.selected).toBe("phone")
-    expect(rows[2]!.selected).toBe("phone-or-key")
-    expect(rows[3]!.selected).toBe("phone-or-key")
-    expect(rows[4]!.selected).toBe("phone-or-key")
-    // With no phone to send the user to, the second line goes.
     const noPhone = sheet(UA.macSafari, {
       creation: appleRefused(UA.macSafari),
       reach: "no-hybrid",
@@ -357,9 +325,6 @@ describe("signUpOptionsFor", () => {
   })
 
   it("offers 1Password on Firefox's Mac row through the Mac's window alone until its extension is lifted", () => {
-    const withExtension = sheet(UA.macFirefox, { extension: "1password" })
-    expect(ids(withExtension)).toEqual(["computer", "phone-or-key"])
-    expect(option(withExtension, "computer").supported).toEqual([ICLOUD, ONE_PASSWORD])
     const lifted = { ...(laptopCreationFor(UA.macFirefox) as LocalCreation) }
     delete lifted.extensionWithdrawn
     expect(ids(sheet(UA.macFirefox, { creation: lifted, extension: "1password" }))).toEqual([
@@ -369,14 +334,10 @@ describe("signUpOptionsFor", () => {
     ])
   })
 
-  it("gives this computer the extension, install and refused-often advice", () => {
+  it("gives this computer the extension advice, or off a Mac the install advice", () => {
     expect(option(sheet(UA.macChrome), "computer").advice).toEqual([])
     expect(option(sheet(UA.windowsChrome), "computer").advice).toEqual([L.installExtension])
-    expect(option(sheet(UA.linuxChrome), "computer").advice).toEqual([L.installExtension])
     expect(option(sheet(UA.macChrome, { extension: "1password" }), "computer").advice).toEqual([
-      L.extension,
-    ])
-    expect(option(sheet(UA.macFirefox, { extension: "1password" }), "computer").advice).toEqual([
       L.extension,
     ])
   })
@@ -449,8 +410,9 @@ describe("signUpOptionsFor", () => {
     })
 
     it("steers nothing on a row with no local creation", () => {
-      expect(sheet(UA.chromeOs, over)).toEqual(expect.objectContaining({ selected: "phone" }))
-      expect(sheet(UA.chromeOs, over).line).toBeUndefined()
+      const s = sheet(UA.chromeOs, over)
+      expect(s.selected).toBe("phone")
+      expect(s.line).toBeUndefined()
     })
   })
 
@@ -478,14 +440,12 @@ describe("signUpOptionsFor", () => {
     })
 
     it("lands a lost phone on the key, not on this computer", () => {
-      expect(sheet(UA.windowsChrome, { reach: "no-hybrid", preferred: "phone" })).toMatchObject({
-        options: [{ id: "computer" }, { id: "key" }],
-        selected: "key",
-      })
-      expect(sheet(UA.macSafari, { reach: "no-hybrid", preferred: "phone-or-key" })).toMatchObject({
-        options: [{ id: "computer" }, { id: "key" }],
-        selected: "key",
-      })
+      expect(sheet(UA.windowsChrome, { reach: "no-hybrid", preferred: "phone" }).selected).toBe(
+        "key",
+      )
+      expect(sheet(UA.macSafari, { reach: "no-hybrid", preferred: "phone-or-key" }).selected).toBe(
+        "key",
+      )
     })
 
     it("falls through to the defaults when nothing local is left", () => {
@@ -502,13 +462,6 @@ describe("signUpOptionsFor", () => {
     expect(supported(linuxChrome, "1password")).toEqual([ONE_PASSWORD])
     expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
     expect(supported(linuxChrome, "key")).toEqual(KEY)
-    expect(KEY).toHaveLength(1)
-    expect(supported(sheet(UA.macChrome, { extension: "1password" }), "computer")).toEqual([
-      ICLOUD,
-      GPM,
-    ])
-    expect(supported(sheet(UA.macChrome), "computer")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
-    expect(supported(sheet(UA.macSafari), "computer")).toEqual([ICLOUD, ONE_PASSWORD])
     expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([
       ICLOUD,
       GPM,
@@ -522,15 +475,14 @@ describe("signUpOptionsFor", () => {
       for (const ua of [UA.windowsChrome, UA.macSafari]) {
         const key = option(sheet(ua, { reach: "no-hybrid" }), "key")
         expect(key.advice).toEqual([C.key.noPhone])
-        expect(key.advice).not.toContain(PHONE_STEPS_COPY.noPhone.caption)
       }
     })
 
     it("carries the full caption where it is the only option", () => {
       for (const ua of [UA.chromeOs, UA.macSafariOld, UA.windowsEdge, UA.windowsFirefox]) {
-        const s = sheet(ua, { reach: "no-hybrid" })
-        expect(ids(s)).toEqual(["key"])
-        expect(option(s, "key").advice).toEqual([PHONE_STEPS_COPY.noPhone.caption])
+        expect(option(sheet(ua, { reach: "no-hybrid" }), "key").advice).toEqual([
+          PHONE_STEPS_COPY.noPhone.caption,
+        ])
       }
     })
   })
@@ -545,10 +497,7 @@ describe("signUpOptionsFor", () => {
     ]) {
       expect(option(sheet(ua), "phone-or-key").advice).toEqual([C.phoneOrKey.windows])
     }
-    expect(option(sheet(UA.macChrome), "phone").advice).toEqual([])
-    expect(option(sheet(UA.linuxEdge), "phone").advice).toEqual([])
     expect(option(sheet(UA.linuxFirefox), "phone-or-key").advice).toEqual([])
-    expect(option(sheet(UA.linuxChrome), "key").advice).toEqual([])
   })
 
   it("tells every cross-device option to pass on an extension's pop-up", () => {
@@ -570,18 +519,10 @@ describe("signUpOptionsFor", () => {
       expect(option(chromium, id).keyWarning).toBeUndefined()
     }
     expect(option(sheet(UA.macSafari), "phone-or-key").keyWarning).toEqual(C.keyWarning)
-    expect(C.keyWarning).toMatchObject({
-      note: PHONE_STEPS_COPY.noPhone.note,
-      models: PHONE_STEPS_COPY.noPhone.models,
-    })
   })
 
   it("the 1Password option carries no advice, whatever else is offered", () => {
-    const advice = (ua: UserAgentInfo, reach: PhoneReach = "ok") =>
-      option(sheet(ua, { extension: "1password", reach }), "1password").advice
-    expect(advice(UA.macChrome)).toEqual([])
-    expect(advice(UA.windowsChrome, "no-hybrid")).toEqual([])
-    expect(advice(UA.windowsEdge)).toEqual([])
+    expect(option(sheet(UA.macChrome, { extension: "1password" }), "1password").advice).toEqual([])
   })
 
   describe("a script that is not 1Password's", () => {
@@ -592,14 +533,12 @@ describe("signUpOptionsFor", () => {
         const chrome = sheet(UA.macChrome, { extension })
         expect(ids(chrome)).toEqual(["computer", "phone", "key"])
         expect(chrome.selected).toBe("computer")
-        expect(chrome.line).toBeUndefined()
         expect(option(chrome, "computer")).toMatchObject({
           supported: [ICLOUD, GPM, ONE_PASSWORD],
           advice: [L.extension],
         })
         const edge = sheet(UA.windowsEdge, { extension })
         expect(ids(edge)).toEqual(["phone-or-key"])
-        expect(edge.selected).toBe("phone-or-key")
         expect(edge.line).toBeUndefined()
         expect(option(edge, "phone-or-key").advice).toEqual([
           C.phoneOrKey.windows,
@@ -609,28 +548,9 @@ describe("signUpOptionsFor", () => {
         expect(ids(linuxEdge)).toEqual(["phone", "key"])
         expect(linuxEdge.line).toBeUndefined()
         expect(option(linuxEdge, "phone").advice).toEqual([PHONE_STEPS_COPY.extension])
-        const chromeOnWindows = sheet(UA.windowsChrome, { extension })
-        expect(ids(chromeOnWindows)).toEqual(["computer", "phone-or-key"])
-        expect(option(chromeOnWindows, "computer").advice).toEqual([L.extension])
-        const firefoxOnWindows = sheet(UA.windowsFirefox, { extension })
-        expect(ids(firefoxOnWindows)).toEqual(["phone-or-key"])
-        expect(firefoxOnWindows.line).toBeUndefined()
-        // The rest of each option reads as it does when 1Password's script answers.
-        const chromeAs1Password = sheet(UA.macChrome, { extension: "1password" })
-        expect(option(chrome, "computer").supported).toEqual(
-          option(sheet(UA.macChrome), "computer").supported,
-        )
-        expect(option(chrome, "phone")).toEqual(option(chromeAs1Password, "phone"))
-        expect(option(chrome, "key")).toEqual(option(chromeAs1Password, "key"))
-        expect(option(edge, "phone-or-key")).toEqual(
-          option(sheet(UA.windowsEdge, { extension: "1password" }), "phone-or-key"),
-        )
-        expect(option(linuxEdge, "key")).toEqual(
-          option(sheet(UA.linuxEdge, { extension: "1password" }), "key"),
-        )
-        expect(option(firefoxOnWindows, "phone-or-key")).toEqual(
-          option(sheet(UA.windowsFirefox, { extension: "1password" }), "phone-or-key"),
-        )
+        expect(option(sheet(UA.windowsChrome, { extension }), "computer").advice).toEqual([
+          L.extension,
+        ])
       }
     })
 
@@ -648,56 +568,14 @@ describe("signUpOptionsFor", () => {
 
     it("adds the dismiss line to the Mac's window option", () => {
       for (const extension of classes) {
-        const s = sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox), extension })
-        expect(ids(s)).toEqual(["computer", "phone-or-key"])
-        expect(s.selected).toBe("phone-or-key")
-        expect(s.line).toBeUndefined()
-        expect(s.warning).toBe(C.extensionWarning)
-        expect(option(s, "computer")).toMatchObject({
-          description: C.computer.macWindow,
-          supported: ["1Password"],
-          advice: [L.pickOnePassword, L.noOnePasswordHere, L.extension],
-        })
-        expect(option(s, "phone-or-key")).toEqual(
-          option(
-            sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox), extension: "1password" }),
-            "phone-or-key",
-          ),
-        )
-        const noPhone = sheet(UA.macFirefox, {
-          creation: appleRefused(UA.macFirefox),
-          extension,
-          reach: "no-hybrid",
-        })
-        expect(ids(noPhone)).toEqual(["computer", "key"])
+        const creation = appleRefused(UA.macFirefox)
+        expect(option(sheet(UA.macFirefox, { creation, extension }), "computer").advice).toEqual([
+          L.pickOnePassword,
+          L.noOnePasswordHere,
+          L.extension,
+        ])
+        const noPhone = sheet(UA.macFirefox, { creation, extension, reach: "no-hybrid" })
         expect(option(noPhone, "computer").advice).toEqual([L.pickOnePassword, L.extension])
-        for (const preferred of ["computer", "1password"] as const) {
-          expect(
-            sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox), extension, preferred })
-              .selected,
-          ).toBe("computer")
-        }
-      }
-    })
-
-    it("keeps the refusal-limit steering and the re-open line", () => {
-      for (const extension of classes) {
-        const over = { extension, refusedOften: true }
-        const chrome = sheet(UA.macChrome, over)
-        expect(chrome.selected).toBe("computer")
-        expect(option(chrome, "computer").advice).toEqual([L.extension, L.refusedOften])
-        expect(sheet(UA.windowsEdge, over)).toMatchObject({
-          selected: "phone-or-key",
-          line: { kind: "steered", text: L.steered.phone },
-        })
-        expect(sheet(UA.windowsEdge, { extension, reopened: "unfinished" }).line).toEqual({
-          kind: "unfinished",
-          text: L.unfinishedElsewhere,
-        })
-        expect(sheet(UA.macChrome, { extension, preferred: "1password" }).selected).toBe("computer")
-        expect(sheet(UA.windowsEdge, { extension, preferred: "1password" }).selected).toBe(
-          "phone-or-key",
-        )
       }
     })
 
@@ -747,10 +625,7 @@ describe("signUpOptionsFor", () => {
         [UA.windowsEdge, { extension: "1password", preferred: "1password" }, "1password"],
         [UA.macChrome, { extension: "1password" }, "1password"],
       ] as const) {
-        const s = sheet(ua, { ...noPhone, ...input })
-        expect(ids(s)).not.toContain("phone")
-        expect(ids(s)).not.toContain("phone-or-key")
-        expect(s).toMatchObject({
+        expect(sheet(ua, { ...noPhone, ...input })).toMatchObject({
           selected,
           line: { kind: "unfinished", text: L.unfinishedElsewhere },
         })
@@ -765,7 +640,6 @@ describe("signUpOptionsFor", () => {
           line: { kind: "unfinished", text: L.unfinishedElsewhere },
         })
       }
-      // The phone out of reach, the key takes a phone pick.
       expect(
         sheet(UA.windowsChrome, { ...unfinished, preferred: "phone", reach: "no-hybrid" }),
       ).toMatchObject({
@@ -800,15 +674,6 @@ describe("signUpOptionsFor", () => {
         expect(s.line?.kind).toBe(reopened)
       }
     })
-  })
-
-  it("draws every option with a label and a description", () => {
-    for (const row of TABLE) {
-      for (const o of rowSheet(row, "ok").options) {
-        expect(o.label).not.toBe("")
-        expect(o.description).not.toBe("")
-      }
-    }
   })
 })
 

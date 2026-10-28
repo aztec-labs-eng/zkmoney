@@ -29,54 +29,30 @@ describe("parseAaguid", () => {
     expect(parseAaguid(registration(ICLOUD.replace(/-/g, ""), 0x1d))).toBeUndefined()
     expect(parseAaguid(registration("0".repeat(32)))).toBeUndefined()
     expect(parseAaguid(authData(0x5d, 37))).toBeUndefined()
-    expect(parseAaguid(new Uint8Array(20))).toBeUndefined()
   })
 })
 
 describe("parseAttestedAaguid", () => {
   it("keeps an all-zero id, which a response with no attested data never has", () => {
     expect(parseAttestedAaguid(registration("0".repeat(32)))).toBe(ZERO_AAGUID)
-    expect(parseAttestedAaguid(registration(ICLOUD.replace(/-/g, "")))).toBe(ICLOUD)
-  })
-
-  it("is undefined without attested data or on a short buffer", () => {
-    expect(parseAttestedAaguid(registration("0".repeat(32), 0x1d))).toBeUndefined()
-    expect(parseAttestedAaguid(authData(0x5d, 37))).toBeUndefined()
-    expect(parseAttestedAaguid(new Uint8Array(20))).toBeUndefined()
   })
 })
 
 describe("parseAuthenticatorDataFlags", () => {
-  it("reads BE and BS from a minimal buffer", () => {
-    // UP | UV | BE | BS
-    const flags = parseAuthenticatorDataFlags(authData(0x1d))
-    expect(flags).toEqual({
-      userVerified: true,
-      backupEligible: true,
-      backupState: true,
-      attestedCredentialData: false,
+  // Bits: UP 0x01, UV 0x04, BE 0x08, BS 0x10, AT 0x40.
+  it.each([
+    [0x1d, true, true, true, false],
+    [0x05, true, false, false, false],
+    [0x09, false, true, false, false],
+    [0x0d, true, true, false, false],
+    [0x5d, true, true, true, true],
+  ])("reads flags byte %i", (flags, userVerified, backupEligible, backupState, attested) => {
+    expect(parseAuthenticatorDataFlags(authData(flags))).toEqual({
+      userVerified,
+      backupEligible,
+      backupState,
+      attestedCredentialData: attested,
     })
-  })
-
-  it("reads UV apart from user presence", () => {
-    expect(parseAuthenticatorDataFlags(authData(0x05)).userVerified).toBe(true)
-    // UP | BE, no UV
-    expect(parseAuthenticatorDataFlags(authData(0x09)).userVerified).toBe(false)
-  })
-
-  it("distinguishes eligible-but-not-yet-backed-up from backed-up", () => {
-    expect(parseAuthenticatorDataFlags(authData(0x0d))).toMatchObject({
-      backupEligible: true,
-      backupState: false,
-    })
-    expect(parseAuthenticatorDataFlags(authData(0x05))).toMatchObject({
-      backupEligible: false,
-      backupState: false,
-    })
-  })
-
-  it("reports attested credential data on a registration response", () => {
-    expect(parseAuthenticatorDataFlags(authData(0x5d, 80)).attestedCredentialData).toBe(true)
   })
 
   it("throws on a buffer that cannot carry the flags", () => {

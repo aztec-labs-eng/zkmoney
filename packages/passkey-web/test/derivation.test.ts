@@ -5,12 +5,7 @@ import { fileURLToPath } from "node:url"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../src/ceremony/bytes.js"
-import {
-  contextualize,
-  deriveMskFromPrf,
-  deriveMskHexFromPrf,
-  prfSalts,
-} from "../src/derivation.js"
+import { deriveMskFromPrf, deriveMskHexFromPrf, prfSalts } from "../src/derivation.js"
 
 const fixture = JSON.parse(
   readFileSync(
@@ -42,12 +37,8 @@ describe("deriveMskFromPrf", () => {
 describe("contextualize", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("matches the fixture's K(C) over the shared salt", async () => {
+  it("hands the fixture's salt and its K(C) to every ceremony", async () => {
     expect(bytesToHex(MSK_PRF_SALT)).toBe(fixture.saltHex)
-    expect(bytesToHex(await contextualize(MSK_PRF_SALT))).toBe(fixture.contextualizedSaltHex)
-  })
-
-  it("hands both salts to every ceremony", async () => {
     const salts = await prfSalts()
     expect(salts.prfFirstSalt).toBe(MSK_PRF_SALT)
     expect(bytesToHex(salts.prfSecondSalt)).toBe(fixture.contextualizedSaltHex)

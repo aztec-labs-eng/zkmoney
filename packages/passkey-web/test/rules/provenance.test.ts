@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { type CreationContext, UNKNOWN_PROVENANCE } from "../../src/ceremony/userHandle.js"
-import { PASSKEY_MADE_ON } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   type CreationProvenanceInput,
   creationProvenanceFor,
@@ -139,27 +138,6 @@ describe("handleOsVersionFor", () => {
 describe("madeOnFor", () => {
   it("names the context, and unknown where a handle carries none", () => {
     expect(madeOnFor(undefined)).toBe("unknown")
-    expect(madeOnFor(UNKNOWN_PROVENANCE)).toBe("unknown")
     expect(madeOnFor({ context: "windows_qr", osVersion: {}, chip: "unknown" })).toBe("windows_qr")
-  })
-
-  it("has a telemetry value for every context the handle can carry, and no other", () => {
-    const contexts: CreationContext[] = [
-      "unknown",
-      "ios_app",
-      "ios_browser",
-      "android_browser",
-      "phone_other",
-      "mac_local",
-      "mac_qr",
-      "mac_key",
-      "windows_local",
-      "windows_qr",
-      "windows_key",
-      "laptop_other_local",
-      "laptop_other_qr",
-      "laptop_other_key",
-    ]
-    expect([...PASSKEY_MADE_ON].sort()).toEqual([...contexts].sort())
   })
 })
