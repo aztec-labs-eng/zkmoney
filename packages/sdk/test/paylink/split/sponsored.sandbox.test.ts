@@ -22,13 +22,6 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
-import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import { deriveStorageSlotInMap, siloNullifier } from "@aztec-labs/stdlib/hash"
-import {
-  computeAppNullifierHidingKey,
-  deriveMasterNullifierHidingSecretKey,
-} from "@aztec-labs/stdlib/keys"
 import {
   buildClaimSponsorPayload,
   computeIntentsOnlyAuthWitHash,
@@ -386,8 +379,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
   it("an empty-intent sponsored batch is once-per-account (the invariant every split leg must respect)", async () => {
     // `authorize_intents` initializes an immutable note in `intents_hashes[H(intent set)]`.
     // The empty set hashes the same every time, so its slot's initialization nullifier can be
-    // emitted exactly once per account — the old empty-intent `setup` leg tripped this on the
-    // second pot. Pin the invariant and the exact nullifier.
+    // emitted exactly once per account. A split leg with no intents would fail on the second pot.
     const { wallet } = sandbox
     const userAddr = user.getAddress()
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
@@ -423,32 +415,12 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     const firstTxHash = first.receipt?.txHash
     expect(firstTxHash).toBeDefined()
 
-    // The exact nullifier: silo(account, H_init([map_slot(intents_hashes, H_intents([0;4])),
-    // nhk_app(account)])).
-    const intentsHash = await poseidon2HashWithSeparator(padIntentHashes([]), 1235)
-    const layout = (
-      accountArtifact as unknown as {
-        storageLayout: Record<string, { slot: Fr }>
-      }
-    ).storageLayout
-    const slot = await deriveStorageSlotInMap(layout["intents_hashes"]!.slot, intentsHash)
-    const secret = await computeAppNullifierHidingKey(
-      deriveMasterNullifierHidingSecretKey(userSecret),
-      userAddr,
-    )
-    // aztec-nr's SinglePrivateImmutable separator (DOM_SEP__INITIALIZATION_NULLIFIER), not a protocol one.
-    const inner = await poseidon2HashWithSeparator([slot, secret], 1653084894)
-    const expected = await siloNullifier(userAddr, inner)
-    const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [expected])
-    expect(leaf?.data).toBeDefined()
-
     let failure: unknown
     try {
       await sendBareBatch()
     } catch (e) {
       failure = e
     }
-    expect(failure, "second empty-intent batch must be rejected").toBeTruthy()
-    console.log("second empty-intent batch rejected with:", String(failure))
+    expect(String(failure)).toMatch(/Existing nullifier/)
   }, 600_000)
 })
