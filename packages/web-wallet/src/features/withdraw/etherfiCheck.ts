@@ -38,36 +38,6 @@ export interface EtherfiCheckDeps {
 
 const DEBOUNCE_MS = 300
 
-export const ETHERFI_VERDICT_COPY: Record<
-  Exclude<EtherfiAddressVerdict["kind"], "idle" | "checking">,
-  { title: string; body: string; tone: "success" | "warning" | "error" }
-> = {
-  confirmed: {
-    title: "ether.fi Cash address confirmed",
-    body: "ether.fi's deposit factory on Ethereum deployed this address.",
-    tone: "success",
-  },
-  account: {
-    title: "Confirm this ether.fi Cash address",
-    body:
-      "ether.fi created this Cash account, but it hasn't received funds on Ethereum before. Check " +
-      "it matches the address in your ether.fi app before you continue.",
-    tone: "warning",
-  },
-  rejected: {
-    title: "This isn't an ether.fi Cash address",
-    body:
-      "ether.fi has no record of it on Ethereum or Optimism. Funds sent here would not reach a " +
-      "Cash balance. Copy the address from ether.fi's share-address page.",
-    tone: "error",
-  },
-  unknown: {
-    title: "Couldn't confirm this is an ether.fi address",
-    body: "The check did not finish. Make sure the address came from ether.fi before you continue.",
-    tone: "warning",
-  },
-}
-
 export async function checkEtherfiAddress(
   address: Address,
   deps: EtherfiCheckDeps,
