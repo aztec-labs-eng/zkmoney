@@ -254,6 +254,8 @@ async function pin(names) {
   }
   const sorted = Object.fromEntries(Object.entries(pins).sort(([a], [b]) => a.localeCompare(b)))
   writeFileSync(PINS, `${JSON.stringify(sorted, null, 2)}\n`)
+  // codegen reads target/, so an upstream re-pin refreshes it.
+  if (compiled.length < selected.length) extract()
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
