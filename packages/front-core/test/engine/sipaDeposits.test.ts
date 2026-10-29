@@ -256,6 +256,54 @@ describe("createSipaDeposits slot migration", () => {
     })
   })
 
+  it("never hands out again an address an older build showed: only its saved pool stays the pool", async () => {
+    const backend = memoryBackend()
+    const D = "0x00000000000000000000000000000000000000d4"
+    const held = Object.fromEntries(
+      [A, B, C, D].map((sipaAddress) => [sipaAddress.toLowerCase(), fields({ sipaAddress })]),
+    )
+    backend.entries.set(`acct.${KEY_SIPA_DEPOSITS}`, JSON.stringify(held))
+    const deployment = "1:0xp"
+    const landed = (address: string, over: Record<string, unknown> = {}) => ({
+      address: address.toLowerCase(),
+      kind: "pool",
+      scope: "acct",
+      source: { type: "slot", cacheKey: "k", day: 20_000, nonce: 90, deployment },
+      createdAt: 7,
+      state: "landed",
+      failures: 0,
+      ...over,
+    })
+    // A was taken from the pool and is the view's address; B the pool still holds; C was taken
+    // and since replaced; D was shown while its broadcast still proved.
+    backend.entries.set(
+      BROADCASTS_STORAGE_KEY,
+      JSON.stringify({
+        a: landed(A),
+        b: landed(B),
+        c: landed(C),
+        d: landed(D, { kind: "deposit", shownAt: 3 }),
+      }),
+    )
+    backend.entries.set(`${SLOTS}n.t.acct.alice`, JSON.stringify(slot(A, { published: true })))
+    backend.entries.set(
+      `${SLOTS}n.t.acct.alice.pool`,
+      JSON.stringify([slot(B, { published: true, deployment })]),
+    )
+    const store = openAt(backend)
+
+    for (const address of [A, C]) {
+      expect((await store.get(address))?.broadcast).toMatchObject({
+        kind: "deposit",
+        state: "landed",
+      })
+      expect((await store.get(address))?.broadcast?.shownAt).toBeTypeOf("number")
+    }
+    expect((await store.get(D))?.broadcast).toMatchObject({ kind: "deposit", shownAt: 3 })
+    expect((await store.handOut([A, C, D, B], 9))?.sipaAddress.toLowerCase()).toBe(B.toLowerCase())
+    expect(await store.handOut([A, C, D, B], 10)).toBeUndefined()
+  })
+
   it("keeps a published view slot's record without a broadcast to owe", async () => {
     const backend = memoryBackend()
     backend.entries.set(`acct.${KEY_SIPA_DEPOSITS}`, JSON.stringify({ [A]: fields() }))

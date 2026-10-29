@@ -627,11 +627,20 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
       if (moved && moved !== record) save(moved)
     }
     const slots = deps.legacy?.slots
-    if (!slots) return
+    const legacySlots = slots ? decodeSlots((await slots.range("")).map(([, value]) => value)) : []
     const at = Date.now()
-    for (const legacy of decodeSlots((await slots.range("")).map(([, value]) => value))) {
+    for (const legacy of legacySlots) {
       const record = await read(sipaDepositId(legacy.address))
       if (record) save(adoptSlot(record, legacy, at))
+    }
+    // Older builds left a landed pool broadcast as it was when its address was handed out: only
+    // the saved pool still holds unshown addresses.
+    const pooled = new Set(legacySlots.flatMap((s) => (s.pooled ? [sipaDepositId(s.address)] : [])))
+    for (const id of held) {
+      const record = await read(id)
+      const job = record?.broadcast
+      if (record && job?.kind === "pool" && job.state === "landed" && !pooled.has(id))
+        save({ ...record, broadcast: { ...job, kind: "deposit", shownAt: job.shownAt ?? at } })
     }
   }
   const store = persistentStore<SipaDeposit, "recipient">(db, {
