@@ -612,9 +612,15 @@ describe("BootHold", () => {
     )
   })
 
+  // The splash's fade timer must not outlive the jsdom environment.
+  afterEach(async () => {
+    await vi.waitFor(() => expect(document.body.dataset.booting).toBeUndefined())
+  })
+
   /** Each mount is a new page: the boot runs once per page. */
   async function mountBoot(bootNode: AztecNode): Promise<HTMLElement> {
     await resetModulesAsActiveTab()
+    container.id = "root"
     const { PxeBootProvider } = await import("../../../src/ui/PxeBoot")
     const { BootHold } = await import("../../../src/App")
     const { startPageWallet } = await import("../../../src/platform/wallet")
