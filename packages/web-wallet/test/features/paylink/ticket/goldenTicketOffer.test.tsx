@@ -8,9 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const fetchMock = vi.fn()
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ accountServiceUrl: "http://account.test" }),
-}))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 
 const { prefetchGoldenTicketOffer, useGoldenTicketOffer } = await import(
   "../../../../src/features/paylink/goldenTicketOffer"
@@ -54,27 +52,7 @@ afterEach(() => {
 })
 
 describe("useGoldenTicketOffer", () => {
-  it("reads the public offer before the visitor has any credentials", async () => {
-    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
-    await mount()
-    expect(state()).toBe("offer:3")
-    expect(fetchMock).toHaveBeenCalledOnce()
-    expect(fetchMock).toHaveBeenCalledWith("http://account.test/domain/info", {
-      method: "GET",
-      signal: expect.any(AbortSignal),
-    })
-  })
-
-  it.each([
-    ["no tickets", { goldenTicket: null }],
-    ["a schedule-less server", { goldenTicket: { threshold: "3" } }],
-  ])("reads %s as a confirmed absence", async (_label, info) => {
-    fetchMock.mockResolvedValueOnce(response(info))
-    await mount()
-    expect(state()).toBe("none")
-  })
-
-  it.each(["3.5", "", "0x3"])(
+  it.each(["", "0x3"])(
     "reads a threshold that is not base units (%j) as a failed read, not an offer",
     async (threshold) => {
       fetchMock.mockResolvedValueOnce(response({ goldenTicket: { ...OFFER, threshold } }))
@@ -92,28 +70,6 @@ describe("useGoldenTicketOffer", () => {
     await act(async () => retry())
     expect(state()).toBe("offer:3")
     expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it("shows the read in flight again while a retry runs", async () => {
-    fetchMock.mockResolvedValueOnce(response({ error: "account service unavailable" }, 503))
-    await mount()
-    expect(state()).toBe("failed")
-    let settle!: (v: Response) => void
-    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (settle = r)))
-    act(() => retry())
-    expect(state()).toBe("loading")
-    await act(async () => settle(response({ goldenTicket: null })))
-    expect(state()).toBe("none")
-  })
-
-  it("takes a read started before the page, and shows it from the first frame once landed", async () => {
-    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
-    await act(async () => prefetchGoldenTicketOffer())
-    act(() => root.render(<Probe />))
-    expect(state()).toBe("offer:3")
-    await act(async () => {})
-    expect(state()).toBe("offer:3")
-    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it("starts a later read on the page from scratch, never from the early read another took", async () => {

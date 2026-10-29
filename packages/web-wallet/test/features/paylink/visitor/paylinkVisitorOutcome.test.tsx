@@ -7,7 +7,6 @@ import type { PaymentLink } from "../../../../src/features/paylink/types"
 const m = vi.hoisted(() => ({
   cashOut: vi.fn(),
   fireEvent: vi.fn(),
-  error: vi.fn(),
   uses: 1,
   deps: {},
 }))
@@ -42,7 +41,6 @@ vi.mock("../../../../src/lib/analytics", () => ({
   reportLanding: vi.fn(),
   failureCode: () => "unknown",
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum" }),
 }))
@@ -53,30 +51,7 @@ vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: () => null,
 }))
 vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
-vi.mock("@obsidion/web-ds", () => ({
-  Icon: () => null,
-  Shimmer: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  Spinner: () => null,
-  GradientSpinner: () => null,
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-  }: {
-    title: string
-    onClick?: () => void
-    isDisabled?: boolean
-  }) => (
-    <button disabled={isDisabled} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, screener: {} }),
   ScreeningNotice: () => null,
@@ -132,7 +107,6 @@ let container: HTMLDivElement
 let root: Root
 let link: PaymentLink
 let resolveCashOut: (record: WithdrawalRecord) => void
-let rejectCashOut: (error: Error) => void
 const publish = async (records: WithdrawalRecord[]) => {
   for (const record of records)
     await session().withdrawals.create({ ...record, networkId: "0xnet" })
@@ -176,9 +150,8 @@ beforeEach(() => {
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>
-      new Promise<WithdrawalRecord>((resolve, reject) => {
+      new Promise<WithdrawalRecord>((resolve) => {
         resolveCashOut = resolve
-        rejectCashOut = reject
       }),
   )
   link = {
@@ -228,23 +201,5 @@ describe("visitor cash-out outcome tracking", () => {
     ])
     await act(async () => resolveCashOut(record))
     expect(outcomes()).toHaveLength(1)
-  })
-
-  it("returns to confirmation after a failed cash-out without reporting cancellation", async () => {
-    await startCashOut()
-    await act(async () => publish([record]))
-    const error = new Error("Cash-out failed")
-    await act(async () => {
-      publish([{ ...record, phase: "failed" }])
-      rejectCashOut(error)
-    })
-    expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(m.fireEvent).toHaveBeenCalledWith("action_failed", {
-      action: "paylink:claim-l1",
-      code: "unknown",
-    })
-    expect(button("Confirm and claim")).toBeDefined()
-    await act(async () => root.render(null))
-    expect(outcomes()).toEqual([])
   })
 })

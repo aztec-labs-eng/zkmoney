@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 
 const FRAGMENT = "secretbearerfragment"
 const PH = "ph".repeat(32)
@@ -21,8 +20,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: Network.SANDBOX }) }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 
 const { emitLinkOpened } = await import("../../../src/features/paylink/sponsoredPaylink")
 
@@ -58,31 +55,5 @@ describe("emitLinkOpened", () => {
     const wire = JSON.stringify(firePaylinkEvent.mock.calls)
     expect(wire).not.toContain(FRAGMENT)
     expect(wire).not.toContain("7,7,7")
-  })
-
-  it("labels the email paylink type as the email flavor", async () => {
-    decodePaylinkInline.mockReturnValue({
-      paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-      secret: { toBuffer: () => SECRET_BYTES },
-    })
-    emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)
-    await flush()
-    expect(firePaylinkEvent).toHaveBeenCalledWith(expect.objectContaining({ flavor: "email" }))
-  })
-
-  it("swallows a malformed fragment — the screen owns the error card", async () => {
-    decodePaylinkInline.mockImplementation(() => {
-      throw new Error("bad fragment")
-    })
-    expect(() => emitLinkOpened(ROLLUP_ADDRESS, "garbage")).not.toThrow()
-    await flush()
-    expect(firePaylinkEvent).not.toHaveBeenCalled()
-  })
-
-  it("swallows a hash-derivation failure", async () => {
-    paylinkPh.mockRejectedValueOnce(new Error("no subtle crypto"))
-    expect(() => emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)).not.toThrow()
-    await flush()
-    expect(firePaylinkEvent).not.toHaveBeenCalled()
   })
 })

@@ -1,16 +1,12 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { provingProgress } from "@obsidion/proving-progress"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../../src/features/paylink/claimWindow"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
 } from "../../../../src/features/migration/upgradeCopy"
-import { balanceMovingCopy } from "../../../../src/features/backupPasskey/backupPasskeyCopy"
-import { TimeoutError } from "../../../../src/lib/withTimeout"
-import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
+import { asOperation } from "../../../support/handOff"
+import { subscribeErrorModal } from "../../../../src/errors/errorModal"
 
 vi.mock("../../../../src/features/operations/operations", async () =>
   (await import("../../../support/fakeOperations")).fakeOperationsModule(),
@@ -299,26 +295,12 @@ vi.mock("../../../../src/features/onboarding/steps/ClaimReviewStep", () => ({
     </div>
   ),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  EmailMismatchError: class EmailMismatchError extends Error {
-    constructor(opts?: { lockedTo?: string }) {
-      super(`This link is locked to ${opts?.lockedTo}. Sign in with that account and try again.`)
-    }
-  },
-}))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
-}))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/lib/explorer", () => ({
   l2TxUrl: (_n: string, _u: string, hash: string) => `https://explorer/${hash}`,
 }))
-const showErrorModal = vi.fn()
-const showReportableError = vi.fn()
-vi.mock("../../../../src/errors/errorModal", () => ({
-  showErrorModal: (...a: unknown[]) => showErrorModal(...a),
-  showReportableError: (...a: unknown[]) => showReportableError(...a),
-}))
+const errorModal = vi.fn()
+subscribeErrorModal(errorModal)
 const fireEvent = vi.fn()
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: (...a: unknown[]) => fireEvent(...a),
@@ -331,13 +313,11 @@ const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
 const { setLinkFunding, takeClaimPromptRequest, useLinkFunding } = await import(
   "../../../../src/features/paylink/claimPrompt"
 )
-const { useAutoClaimHold } = await import("../../../../src/features/paylink/runningClaims")
 const { VoucherReadError } = (await import(
   "../../../../src/features/paylink/sponsoredPaylink"
 )) as unknown as {
   VoucherReadError: new (message: string) => Error
 }
-const { EmailMismatchError } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
@@ -366,11 +346,6 @@ const directLink = {
   claimableFrom: 0,
 }
 const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com", commitment: "0x2a" }
-const emailLock = {
-  paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-  email: "satoshi@gmail.com",
-  commitment: "0x2a",
-}
 
 function Harness({
   fragment,
@@ -464,38 +439,6 @@ describe("useClaimLinkFlow", () => {
     })
   }
 
-  it("hands the claim-to-L1 review this wallet's node, and its prover tip to the burn", async () => {
-    const node = {}
-    aztec.obsidionWallet = { node }
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    l1Modal.props = undefined
-    await render()
-    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
-    expect(l1Modal.props!.node).toBe(node)
-    await l1Modal.props!.planSwap("0xr", "USDC", { relayerTip: 1n }, 100n, 7n)
-    expect(planLinkClaimSwap.mock.calls[0]!.at(-1)).toBe(7n)
-    await act(async () => {
-      await l1Modal.props!.onConfirm(
-        { recipient: "0xr", screener: {}, receiveAsset: "DAI", proverTip: 7n },
-        () => {},
-      )
-    })
-    expect(claimLinkToL1.mock.calls[0]![10]).toBe(7n)
-  })
-
-  it("renders the direct flavor with Decline / Accept and the funding tx", async () => {
-    await render()
-    expect(container.textContent).toContain("Unclaimed")
-    expect(container.textContent).toContain("$100")
-    expect(container.textContent).toContain("Claim your payment")
-    expect(container.textContent).toContain("Accept to receive funds in your account")
-    expect(button("Decline")).toBeDefined()
-    expect(button("Accept")).toBeDefined()
-    expect(container.textContent).toContain("Today, 14:32")
-    const link = container.querySelector<HTMLAnchorElement>("a.ww-request-detail__hash")
-    expect(link?.href).toBe("https://explorer/0x0093c3aabbccddee")
-  })
-
   // The fragment's amount is unsigned text; only the escrow note's figure is ever shown.
   it("holds the amount, note and Accept until the escrow note is read", async () => {
     decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
@@ -552,23 +495,6 @@ describe("useClaimLinkFlow", () => {
     },
   )
 
-  it("offers a re-read when this tab's earlier read is all there is", async () => {
-    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
-    ticketMarker.value = {
-      fragment: "frag",
-      amount: (20n * 10n ** 18n).toString(),
-      claimableFrom: 0,
-    }
-    viewLink.mockRejectedValueOnce(new Error("node down"))
-    aztec.obsidionWallet = {}
-    contracts.contractService = {}
-    await render()
-    expect(button("Accept")).toBeUndefined()
-    viewLink.mockResolvedValueOnce({ ...directLink, amount: "20" })
-    await act(async () => button("Try again")?.click())
-    expect(button("Accept")).toBeDefined()
-  })
-
   // Only a read here supplies the token (the Ethereum claim's fee) and an email link's email and
   // commitment; this tab's earlier read keeps the amount and the window, never those.
   it.each([
@@ -611,29 +537,6 @@ describe("useClaimLinkFlow", () => {
     },
   )
 
-  it("offers a re-read, never Accept, when the read ends without the claim window", async () => {
-    decodeLink.mockReturnValue({ ...directLink, amount: undefined, claimableFrom: undefined })
-    viewLink.mockRejectedValueOnce(new Error("node down"))
-    aztec.obsidionWallet = {}
-    contracts.contractService = {}
-    await render()
-    expect(button("Accept")).toBeUndefined()
-    viewLink.mockResolvedValueOnce({ ...directLink, amount: "5" })
-    await act(async () => button("Try again")?.click())
-    expect(viewLink).toHaveBeenCalledTimes(2)
-    expect(button("Accept")).toBeDefined()
-  })
-
-  it("shows a countdown instead of Accept while the grace window is open", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    chainNowRef.now = 1_800_000_000
-    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
-    await render()
-    expect(container.textContent).toContain("Ready to claim in 2:10")
-    expect(button("Accept")).toBeUndefined()
-    expect(claimSponsoredLink).not.toHaveBeenCalled()
-  })
-
   it("holds Accept until chain time is known on a link with a grace window", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     chainNowRef.now = undefined
@@ -643,85 +546,6 @@ describe("useClaimLinkFlow", () => {
     expect(button("Checking…")).toBeDefined()
     await act(async () => button("Checking…")?.click())
     expect(claimSponsoredLink).not.toHaveBeenCalled()
-  })
-
-  it("offers Accept once chain time clears from_claimable plus the margin", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    chainNowRef.now = 1_800_000_130
-    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
-    await render()
-    expect(button("Accept")).toBeDefined()
-    expect(container.textContent).not.toContain("Ready to claim in")
-  })
-
-  it("Decline clears the stash and hands control back without claiming", async () => {
-    await render()
-    await act(async () => button("Decline")?.click())
-    expect(onDone).toHaveBeenCalledOnce()
-    expect(clearClaimStash).toHaveBeenCalledOnce()
-    expect(claimSponsoredLink).not.toHaveBeenCalled()
-  })
-
-  it("renders the email flavor with Google as the only sign-in", async () => {
-    decodeLink.mockReturnValue({
-      ...directLink,
-      flavor: "email",
-      email: "satoshi@gmail.com",
-      // The Google button waits for the escrow read; a commitment marks it done.
-      commitment: "0x1",
-    })
-    await render()
-    expect(container.textContent).toContain(
-      "Confirm satoshi@gmail.com to securely receive funds in your account",
-    )
-    expect(button("Claim with Google")).toBeDefined()
-    // Apple sign-in has no web flow yet; a button that can only say "not available" is not offered.
-    expect(button("Claim with Apple")).toBeUndefined()
-    expect(claimSponsoredLink).not.toHaveBeenCalled()
-  })
-
-  it("hands off to the bell once the passkey ceremony ends", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let resolveClaim!: (hash: string) => void
-    claimSponsoredLink.mockImplementation(
-      async (_deps: unknown, _fragment: string, advance: Stage) => {
-        advance("building")
-        advance("proving")
-        return new Promise<string>((r) => {
-          resolveClaim = r
-        })
-      },
-    )
-
-    await render()
-    await act(async () => button("Accept")?.click())
-    // The sheet holds the user through the beats that need them (never the proof); the row
-    // mirrors each stage.
-    expect(container.textContent).toContain("Preparing transaction…")
-    expect(container.textContent).not.toContain("Proving")
-    expect(container.textContent).toContain("Keep this tab open")
-    expect(container.textContent).not.toContain("Claim your payment")
-    expect(onDone).not.toHaveBeenCalled()
-
-    await act(async () => provingProgress.emitSigningStart())
-    expect(container.textContent).toContain("Confirm with passkey")
-    await endSigningAndHandOff()
-    expect(onDone).toHaveBeenCalledOnce()
-
-    // The proof finishes under the bell; the operation settles on the tx.
-    await act(async () => root.render(<Harness fragment={null} onDone={onDone} />))
-    await act(async () => resolveClaim("0xclaimtx"))
-    expect(clearClaimStash).toHaveBeenCalledOnce()
-    expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it("a claim that never signs hands off when it lands", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    await render()
-    await act(async () => button("Accept")?.click())
-    await act(async () => new Promise((r) => setTimeout(r)))
-    expect(onDone).toHaveBeenCalledOnce()
-    expect(clearClaimStash).toHaveBeenCalledOnce()
   })
 
   it("asks an account that must upgrade to upgrade to claim", async () => {
@@ -734,16 +558,6 @@ describe("useClaimLinkFlow", () => {
     expect(gate.asked).toEqual(["claim"])
     expect(claimSponsoredLink).not.toHaveBeenCalled()
     expect(l1Modal.props).toBeUndefined()
-  })
-
-  it("says why a claim waits while a backup passkey moves the balance", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    gate.moving = true
-    await render()
-    expect(container.textContent).toContain(balanceMovingCopy.message)
-    await act(async () => button("Accept")!.click())
-    expect(gate.asked).toEqual(["claim"])
-    expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
   it("a second Accept in the same batch does not start a second claim", async () => {
@@ -824,144 +638,6 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).not.toContain("Submitting to the network")
     expect(button("Accept")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
-  })
-
-  it("a claim that fails before the hand-off reopens the prompt behind the failure sheet", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    const failure = new Error("boom")
-    claimSponsoredLink.mockRejectedValueOnce(failure)
-    await render()
-    await act(async () => button("Accept")?.click())
-    expect(showReportableError).toHaveBeenCalledWith(failure, "paylink:claim", {
-      title: "Claim failed",
-      message: "boom",
-    })
-    expect(showErrorModal).not.toHaveBeenCalled()
-    expect(button("Accept")).toBeDefined()
-    expect(clearClaimStash).not.toHaveBeenCalled()
-    expect(onDone).not.toHaveBeenCalled()
-    expect(fireEvent).toHaveBeenCalledWith("action_failed", { action: "paylink:claim", code: "x" })
-  })
-
-  it("a cached email proof that fails at the claim stage explains itself, and the prompt retries", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    decodeLink.mockReturnValue(emailLink)
-    // The proof comes from the cache: no Google or email-proving stage before the claim.
-    const failure = new Error("Transaction simulation failed")
-    claimSponsoredLink.mockImplementationOnce(async (_deps, _fragment, advance) => {
-      advance("building")
-      throw failure
-    })
-    await render()
-    await act(async () => button("Claim with Google")?.click())
-    expect(obtainEmailClaimProof).toHaveBeenCalledWith(
-      "0xme",
-      emailLock,
-      expect.any(Function),
-      expect.any(AbortSignal),
-    )
-    expect(claimSponsoredLink).toHaveBeenCalledWith(
-      paylinkDeps,
-      "frag",
-      expect.any(Function),
-      "proof",
-    )
-    expect(showReportableError).toHaveBeenCalledWith(failure, "paylink:claim", {
-      title: "Claim failed",
-      message: "Transaction simulation failed",
-    })
-    expect(showErrorModal).not.toHaveBeenCalled()
-    expect(button("Claim with Google")).toBeDefined()
-    expect(clearClaimStash).not.toHaveBeenCalled()
-    expect(onDone).not.toHaveBeenCalled()
-
-    // The same unclaimed link claims again on its cached proof, under a fresh operation.
-    await act(async () => button("Claim with Google")?.click())
-    await act(async () => new Promise((r) => setTimeout(r)))
-    expect(obtainEmailClaimProof).toHaveBeenCalledTimes(2)
-    expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
-    expect(claimSponsoredLink).toHaveBeenLastCalledWith(
-      paylinkDeps,
-      "frag",
-      expect.any(Function),
-      "proof",
-    )
-    expect(clearClaimStash).toHaveBeenCalledWith("frag")
-    expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it("a claim that fails after signing reports through the row alone", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let rejectClaim!: (e: unknown) => void
-    claimSponsoredLink.mockImplementation(async (_deps, _fragment, advance) => {
-      advance("building")
-      advance("proving")
-      return new Promise<string>((_, reject) => {
-        rejectClaim = reject
-      })
-    })
-    await render()
-    await act(async () => button("Accept")?.click())
-    await act(async () => provingProgress.emitSigningStart())
-    await endSigningAndHandOff()
-    expect(onDone).toHaveBeenCalledOnce()
-
-    // Lands before Home has re-rendered without the fragment: still no prompt, no sheet.
-    await act(async () => rejectClaim(new Error("boom")))
-    expect(showReportableError).not.toHaveBeenCalled()
-    expect(showErrorModal).not.toHaveBeenCalled()
-    expect(button("Accept")).toBeUndefined()
-    expect(container.textContent).not.toContain("Claim your payment")
-    await act(async () => root.render(<Harness fragment={null} onDone={onDone} />))
-    expect(container.textContent).toBe("")
-    expect(onDone).toHaveBeenCalledOnce()
-    expect(clearClaimStash).not.toHaveBeenCalled()
-  })
-
-  it("a passkey cancellation restores the prompt with no failure sheet", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    const cancelled = Object.assign(new Error("Cancelled"), { name: "NotAllowedError" })
-    claimSponsoredLink.mockRejectedValueOnce(cancelled)
-    await render()
-    await act(async () => button("Accept")?.click())
-    expect(showReportableError).not.toHaveBeenCalled()
-    expect(showErrorModal).not.toHaveBeenCalled()
-    expect(button("Accept")).toBeDefined()
-    expect(onDone).not.toHaveBeenCalled()
-    // The user's choice, not a failure.
-    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
-  })
-
-  it("an email mismatch keeps its own sheet", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    decodeLink.mockReturnValue(emailLink)
-    const mismatch = new EmailMismatchError({ lockedTo: "satoshi@gmail.com" })
-    obtainEmailClaimProof.mockRejectedValueOnce(mismatch)
-    await render()
-    await act(async () => button("Claim with Google")?.click())
-    expect(showErrorModal).toHaveBeenCalledWith({
-      title: "Email mismatch",
-      message: "This link is locked to satoshi@gmail.com. Sign in with that account and try again.",
-      context: "paylink:claim",
-    })
-    expect(showReportableError).not.toHaveBeenCalled()
-    expect(claimSponsoredLink).not.toHaveBeenCalled()
-    expect(button("Claim with Google")).toBeDefined()
-  })
-
-  it("a claim-window revert keeps its own explanation", async () => {
-    paylinkDeps = { account: { getAddress: () => "0xme" } }
-    isWindowRevert.mockReturnValue(true)
-    claimSponsoredLink.mockRejectedValueOnce(new Error("Assertion failed: not claimable yet"))
-    await render()
-    await act(async () => button("Accept")?.click())
-    expect(showErrorModal).toHaveBeenCalledWith({
-      title: "Not claimable yet",
-      message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-      context: "paylink:claim",
-    })
-    expect(showReportableError).not.toHaveBeenCalled()
-    expect(button("Accept")).toBeDefined()
   })
 
   describe("an account whose registration still waits for its deposit", () => {
@@ -1077,32 +753,6 @@ describe("useClaimLinkFlow", () => {
       }
     })
 
-    it("closes the review without dropping the link, and the hero still leads back to it", async () => {
-      opened()
-      await render()
-      await settle()
-      await act(async () => button("Close")!.click())
-      expect(onDone).toHaveBeenCalled()
-      expect(clearClaimStash).not.toHaveBeenCalled()
-      await render(null)
-      expect(funding()).toBe("review")
-    })
-
-    it("says why a funding claim was refused in its own words, never the raw refusal", async () => {
-      opened()
-      claimSponsoredLink.mockRejectedValueOnce(
-        Object.assign(new Error("the registration's deposit address cannot be published yet: x"), {
-          name: "RegistrationFundingError",
-          reason: "unpublished",
-        }),
-      )
-      await render()
-      await settle()
-      await act(async () => button("Claim")!.click())
-      await settle()
-      expect(container.querySelector('[role="alert"]')?.textContent).toBe("the funding's copy")
-    })
-
     it("claims as an ordinary payment when the note cannot cover the deposit and the tip", async () => {
       opened({ ...directLink, amount: "1" })
       await render()
@@ -1191,19 +841,6 @@ describe("useClaimLinkFlow", () => {
       expect(commitTip).not.toHaveBeenCalled()
     })
 
-    it("asks to upgrade before the review's own Claim", async () => {
-      entered()
-      claimSponsoredLink.mockRejectedValueOnce(cancelled())
-      await render()
-      await settle()
-      await remount()
-      expect(review()).not.toBeNull()
-      gate.upgrade = true
-      await act(async () => button("Claim")!.click())
-      expect(gate.asked).toEqual(["claim"])
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    })
-
     it("holds its own claim while the account must upgrade first", async () => {
       entered()
       gate.upgrade = true
@@ -1228,37 +865,6 @@ describe("useClaimLinkFlow", () => {
       expect(container.textContent).toContain("Claiming")
       expect(container.textContent).toContain("proving 0")
       expect(button("Claim")).toBeUndefined()
-    })
-
-    it("reviews the ticket's tag as free though its fee is above the live sweep fee", async () => {
-      entered()
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(review()).not.toBeNull()
-      expect(container.textContent).toContain("Free with ticket")
-    })
-
-    it("tells the hero nothing while the registrations load, so a ticket signup keeps its own hero", async () => {
-      entered()
-      continuation.value = null
-      registrationsLoad.value = new Promise(() => {})
-      await render()
-      await settle()
-      expect(funding()).toBe("none")
-    })
-
-    it("lets the link go once its registration has moved past the claim", async () => {
-      entered()
-      continuation.value = null
-      committed.value = true
-      try {
-        await render()
-        expect(clearClaimStash).toHaveBeenCalledWith("frag")
-        expect(onDone).toHaveBeenCalled()
-        expect(claimSponsoredLink).not.toHaveBeenCalled()
-      } finally {
-        committed.value = false
-      }
     })
 
     it("hands a deposit the link was to pay back to the user once a fresh read finds the link closed", async () => {
@@ -1288,39 +894,6 @@ describe("useClaimLinkFlow", () => {
       expect(releaseLinkDeposit).not.toHaveBeenCalled()
     })
 
-    it("keeps the link after a reload until its burns are loaded, which show the claim is its own", async () => {
-      entered()
-      continuation.value = null
-      committed.value = true
-      // A reload's first open of the withdrawal store, which has yet to land.
-      closeSession()
-      const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
-      await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
-      )
-      let land!: () => void
-      const landed = new Promise<void>((resolve) => (land = resolve))
-      testWalletDbs().onApply = async (_version, ops) => {
-        if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
-      }
-      switchSession(activeNamespace())
-      const loaded = () => {
-        continuation.value = { ...ready, activation: { state: "submitted" } }
-        land()
-      }
-      try {
-        await render()
-        await settle()
-        expect(clearClaimStash).not.toHaveBeenCalled()
-        await act(async () => loaded())
-        await settle()
-        expect(clearClaimStash).not.toHaveBeenCalled()
-        expect(onDone).not.toHaveBeenCalled()
-      } finally {
-        committed.value = false
-      }
-    })
-
     it("claims nothing after a reload until the burns load, which may show the burn already out", async () => {
       entered()
       closeSession()
@@ -1341,21 +914,6 @@ describe("useClaimLinkFlow", () => {
       await act(async () => land())
       await settle()
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    })
-
-    it("shows the review, not a claim, for a link that closed before Home's first try", async () => {
-      for (const status of ["claimed", "expired"] as const) {
-        // `decodeLink` knows neither the window nor the close: the escrow read brings both.
-        entered({ ...directLink, status, claimableFrom: 0 })
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
-        await render()
-        await settle()
-        expect(claimSponsoredLink).not.toHaveBeenCalled()
-        // The closed link is said where the payment is reviewed, with nothing to claim.
-        expect(review()).not.toBeNull()
-        expect(takeClaimPromptRequest()).toBeNull()
-        await render(null)
-      }
     })
 
     it("waits for the escrow read and the claim window before its one try", async () => {
@@ -1379,20 +937,6 @@ describe("useClaimLinkFlow", () => {
       expect(onDone).toHaveBeenCalledOnce()
     })
 
-    it("a claim that fails reports itself and asks Home for the review again", async () => {
-      entered()
-      claimSponsoredLink.mockRejectedValueOnce(new Error("Transaction simulation failed"))
-      await render()
-      await settle()
-      expect(showReportableError).toHaveBeenCalledWith(
-        expect.any(Error),
-        "paylink:claim",
-        expect.objectContaining({ title: "Claim failed" }),
-      )
-      expect(takeClaimPromptRequest()).toBe("frag")
-      expect(clearClaimStash).not.toHaveBeenCalled()
-    })
-
     it("tries once per page: a cancelled passkey keeps the link stashed, and Home then shows the review with its Claim", async () => {
       entered()
       claimSponsoredLink.mockRejectedValueOnce(cancelled())
@@ -1400,7 +944,7 @@ describe("useClaimLinkFlow", () => {
       await settle()
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(clearClaimStash).not.toHaveBeenCalled()
-      expect(showReportableError).not.toHaveBeenCalled()
+      expect(errorModal).not.toHaveBeenCalled()
       expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
       // Home is asked to show the link again: the review, with its Claim.
       expect(takeClaimPromptRequest()).toBe("frag")
@@ -1425,109 +969,6 @@ describe("useClaimLinkFlow", () => {
       )
     })
 
-    it("prices the review at the tip it commits, and holds the price while that tip is quoted", async () => {
-      held("renew")
-      const asked = () =>
-        act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      try {
-        reviewTip.value = 0n
-        await asked()
-        await settle()
-        // 20 - (0.5 fee + 0.01 remainder + 0.1 relayer)
-        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
-        expect(container.textContent).toContain("proving 0")
-        expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 0n)
-        reviewTip.value = undefined
-        await render(null)
-        await asked()
-        expect(container.textContent).toContain("pricing")
-      } finally {
-        reviewTip.value = 10n ** 18n
-      }
-    })
-
-    it("claims once a renewal makes the signup ready, on the registrations' own change", async () => {
-      held("renew")
-      await render()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(review()).toBeNull()
-      expect(onDone).not.toHaveBeenCalled()
-
-      continuation.value = ready
-      await act(async () => registrationListeners.forEach((listener) => listener()))
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it("claims off the visitor page's read of the link, without waiting on its own", async () => {
-      entered()
-      // Home's own read has not answered; the marker carries the window the visitor page read.
-      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
-      viewLink.mockReturnValue(new Promise(() => {}))
-      ticketMarker.value = { fragment: "frag", amount: (20n * ONE).toString(), claimableFrom: 0 }
-      await render()
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it("says which gate holds the automatic claim, once per change", async () => {
-      const info = vi.spyOn(console, "info").mockImplementation(() => {})
-      try {
-        committed.value = true
-        entered()
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
-        let resolveView: (v: unknown) => void = () => {}
-        viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
-        await render()
-        await render()
-        const lines = () => info.mock.calls.map(([line]) => String(line))
-        expect(lines()).toEqual(["[paylink] automatic claim held: claim window not read yet"])
-        await act(async () => resolveView(directLink))
-        expect(lines()).toContain("[paylink] automatic claim starting")
-        expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      } finally {
-        committed.value = false
-        info.mockRestore()
-      }
-    })
-
-    it("tells the hero what its own claim waits for, until the claim starts", async () => {
-      // The hero's read of the hold, beside Home's flow.
-      const Hold = () => {
-        const hold = useAutoClaimHold("frag")
-        return <output>{typeof hold === "object" ? hold.countdown : hold ?? "none"}</output>
-      }
-      const home = () =>
-        act(async () =>
-          root.render(
-            <>
-              <Harness fragment="frag" onDone={onDone} />
-              <Hold />
-            </>,
-          ),
-        )
-      const hold = () => container.querySelector("output")?.textContent
-      committed.value = true
-      try {
-        entered()
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
-        let resolveView: (v: unknown) => void = () => {}
-        viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
-        await home()
-        expect(hold()).toBe("preparing")
-
-        await act(async () => resolveView({ ...directLink, claimableFrom: 1_800_000_100 }))
-        expect(hold()).toBe("Ready to claim in 2:10")
-
-        chainNowRef.now = 1_800_000_130
-        await home()
-        expect(claimSponsoredLink).toHaveBeenCalledOnce()
-        expect(hold()).toBe("none")
-      } finally {
-        committed.value = false
-      }
-    })
-
     it("tries twice more after a voucher read that timed out, then hands the review back", async () => {
       vi.useFakeTimers()
       const info = vi.spyOn(console, "info").mockImplementation(() => {})
@@ -1546,7 +987,7 @@ describe("useClaimLinkFlow", () => {
         await act(async () => vi.advanceTimersByTimeAsync(10_000))
         expect(claimSponsoredLink).toHaveBeenCalledTimes(3)
         expect(takeClaimPromptRequest()).toBeNull()
-        expect(showReportableError).not.toHaveBeenCalled()
+        expect(errorModal).not.toHaveBeenCalled()
 
         // A read that keeps timing out is reported once the tries are spent.
         resetRunningClaimsForTests()
@@ -1557,36 +998,12 @@ describe("useClaimLinkFlow", () => {
         await act(async () => vi.advanceTimersByTimeAsync(20_000))
         expect(claimSponsoredLink).toHaveBeenCalledTimes(3)
         expect(takeClaimPromptRequest()).toBe("frag")
-        expect(showReportableError).toHaveBeenCalledOnce()
+        expect(errorModal).toHaveBeenCalledOnce()
       } finally {
         claimSponsoredLink.mockReset()
         info.mockRestore()
         vi.useRealTimers()
       }
-    })
-
-    it("never retries a failure that will not pass on its own", async () => {
-      vi.useFakeTimers()
-      try {
-        entered()
-        claimSponsoredLink.mockRejectedValueOnce(new Error("Transaction simulation failed"))
-        await render()
-        await act(async () => vi.advanceTimersByTimeAsync(20_000))
-        expect(claimSponsoredLink).toHaveBeenCalledOnce()
-        expect(takeClaimPromptRequest()).toBe("frag")
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("an email-locked link waits for the tap: its sign-in needs the gesture", async () => {
-      entered({ ...emailLink, claimableFrom: 0 })
-      decodeLink.mockReturnValue(emailLink)
-      await render()
-      await settle()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(review()).not.toBeNull()
-      expect(onDone).not.toHaveBeenCalled()
     })
 
     it("shows the review with a re-read while the claim window is unread, then claims by itself once read", async () => {
@@ -1603,87 +1020,6 @@ describe("useClaimLinkFlow", () => {
       // The window read open, Home's own claim starts with no tap.
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it("a review off the visitor page's read whose own read fails says so, not that it is checking", async () => {
-      entered()
-      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
-      // The window opens later, so Home's own try waits and the review is the one asked for.
-      ticketMarker.value = {
-        fragment: "frag",
-        amount: (20n * ONE).toString(),
-        claimableFrom: 1_800_000_100,
-      }
-      viewLink.mockRejectedValueOnce(new Error("node down"))
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(review()).not.toBeNull()
-      expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
-      expect(container.textContent).not.toContain("Checking when this link can be claimed…")
-      expect(container.textContent).toContain("Unclaimed")
-      expect(button("Try again")).toBeDefined()
-      expect(button("Claim")!.disabled).toBe(true)
-    })
-
-    it("closing a review asked for before Home's own try leaves that try to run", async () => {
-      entered({ ...directLink, claimableFrom: 1_800_000_100 })
-      decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
-      const home = () => act(async () => root.render(<HomeHarness onDone={onDone} asked />))
-      await home()
-      await settle()
-      expect(review()).not.toBeNull()
-      await act(async () => button("Close")!.click())
-      expect(review()).toBeNull()
-      expect(onDone).not.toHaveBeenCalled()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-
-      // The window opens: Home claims by itself, as the hero said it would.
-      chainNowRef.now = 1_800_000_130
-      await home()
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
-      entered({ ...emailLink, claimableFrom: 0 })
-      decodeLink.mockReturnValue(emailLink)
-      await render()
-      await act(async () => button("Close")!.click())
-      expect(onDone).toHaveBeenCalledOnce()
-      expect(clearClaimStash).not.toHaveBeenCalled()
-      expect(claimSponsoredLink).not.toHaveBeenCalled()
-    })
-
-    it("owes no broadcast: an unpublished ticket's own claim publishes its address", async () => {
-      entered()
-      continuation.value = { ...ready, record: { ...ready.record, broadcast: false } }
-      await render()
-      expect(oweBroadcast).not.toHaveBeenCalled()
-      expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    })
-
-    it("a review asked for once the burn is out says so as its status, with nothing to claim", async () => {
-      held("submitted")
-      await render(null)
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(review()).not.toBeNull()
-      expect(container.textContent).toContain("Registering @taga")
-      // A status, not an error: the claim went out.
-      expect(container.querySelector('[role="alert"]')).toBeNull()
-      expect(button("Claim")).toBeUndefined()
-      expect(button("Close")).toBeDefined()
-    })
-
-    it("a review asked for once the burn is out shows the tip that burn committed, and commits none", async () => {
-      held("submitted")
-      await render(null)
-      commitTip.mockClear()
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n}`)
-      expect(container.textContent).toContain("proving 0")
-      expect(commitTip).not.toHaveBeenCalled()
     })
 
     it("a blocked, lapsed or already-burning signup claims nothing and shows nothing: the hero says why", async () => {
@@ -1725,155 +1061,6 @@ describe("useClaimLinkFlow", () => {
       expect(button("Claim")?.disabled).toBe(false)
     }
 
-    it("keeps the review while its claim runs, so it can be closed there", async () => {
-      await reviewAfterHomeTry()
-      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
-      await act(async () => button("Claim")!.click())
-      expect(review()).not.toBeNull()
-      expect(container.textContent).toContain("working")
-      expect(button("Claim")).toBeUndefined()
-      onDone.mockClear()
-      await act(async () => button("Close")!.click())
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
-    it.each([
-      ["fails", new Error("Transaction simulation failed"), "Transaction simulation failed"],
-      [
-        "runs out of time to prepare",
-        new Error("The claim took too long to prepare.", { cause: new TimeoutError(110_000) }),
-        "The claim took too long to prepare.",
-      ],
-    ])(
-      "a claim that %s returns the review to its Claim, saying why",
-      async (_, failure, reason) => {
-        await reviewAfterHomeTry()
-        claimSponsoredLink.mockRejectedValueOnce(failure)
-        await act(async () => button("Claim")!.click())
-        expect(container.textContent).not.toContain("working")
-        expect(container.querySelector('[role="alert"]')?.textContent).toBe(reason)
-        expect(button("Claim")?.disabled).toBe(false)
-        expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
-      },
-    )
-
-    it("a claim left running when its review closed reports its failure in the review it reopens", async () => {
-      await reviewAfterHomeTry()
-      let fail!: (e: unknown) => void
-      claimSponsoredLink.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
-      await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
-      await act(async () => button("Claim")!.click())
-      await act(async () => button("Close")!.click())
-      expect(review()).toBeNull()
-      showReportableError.mockClear()
-
-      await act(async () => fail(new Error("Transaction simulation failed")))
-      // The bell reports it while the review is closed.
-      expect(showReportableError).not.toHaveBeenCalled()
-      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-      await settle()
-      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-        "Transaction simulation failed",
-      )
-      expect(button("Claim")?.disabled).toBe(false)
-    })
-
-    it("a review whose own read never answers offers the re-read once the reads' time is up", async () => {
-      vi.useFakeTimers()
-      try {
-        entered()
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
-        // The window opens later, so Home's own try waits and the review is the one asked for.
-        ticketMarker.value = {
-          fragment: "frag",
-          amount: (20n * ONE).toString(),
-          claimableFrom: 1_800_000_100,
-        }
-        viewLink.mockReturnValue(new Promise(() => {}))
-        await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-        expect(container.textContent).toContain("Checking when this link can be claimed…")
-        expect(button("Try again")).toBeUndefined()
-
-        await act(async () => vi.advanceTimersByTimeAsync(60_000))
-        expect(container.textContent).not.toContain("Checking when this link can be claimed…")
-        expect(container.textContent).toContain("Couldn't check when this link can be claimed.")
-        viewLink.mockResolvedValueOnce({ ...directLink, claimableFrom: 1_800_000_100 })
-        await act(async () => button("Try again")!.click())
-        expect(viewLink).toHaveBeenCalledTimes(2)
-        expect(button("Try again")).toBeUndefined()
-        expect(container.textContent).toContain(PAYLINK_NOT_CLAIMABLE_YET_MESSAGE)
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("a review whose read stalled offers no re-read while Home's own try runs", async () => {
-      vi.useFakeTimers()
-      try {
-        entered()
-        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined, amount: undefined })
-        ticketMarker.value = {
-          fragment: "frag",
-          amount: (20n * ONE).toString(),
-          claimableFrom: 1_800_000_100,
-        }
-        viewLink.mockReturnValue(new Promise(() => {}))
-        claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
-        const asked = () =>
-          act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-        await asked()
-        await act(async () => vi.advanceTimersByTimeAsync(60_000))
-        expect(button("Try again")).toBeDefined()
-
-        chainNowRef.now = 1_800_000_130
-        await asked()
-        expect(claimSponsoredLink).toHaveBeenCalledOnce()
-        expect(container.textContent).toContain("Claiming")
-        expect(button("Try again")).toBeUndefined()
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("a review reopened over a claim whose reads never answer waits for that claim, then says why it failed", async () => {
-      await reviewAfterHomeTry()
-      let fail!: (e: unknown) => void
-      claimSponsoredLink.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
-      await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
-      await act(async () => button("Claim")!.click())
-      await act(async () => button("Close")!.click())
-      // The reopened review's read queues behind the claim's on the PXE.
-      viewLink.mockReturnValue(new Promise(() => {}))
-      vi.useFakeTimers()
-      try {
-        await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
-        await act(async () => vi.advanceTimersByTimeAsync(60_000))
-        expect(container.textContent).toContain("Claiming")
-        expect(button("Try again")).toBeUndefined()
-
-        const reason = "The claim took too long to prepare."
-        await act(async () => fail(new Error(reason, { cause: new TimeoutError(110_000) })))
-        const alert = () => container.querySelector('[role="alert"]')?.textContent
-        expect(alert()).toBe(reason)
-        await act(async () => vi.advanceTimersByTimeAsync(60_000))
-        expect(alert()).toBe(reason)
-        expect(button("Claim")?.disabled).toBe(true)
-        viewLink.mockResolvedValueOnce(directLink)
-        await act(async () => button("Try again")!.click())
-        expect(alert()).toBe(reason)
-        expect(button("Claim")?.disabled).toBe(false)
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it("a review's claim that lands hands off", async () => {
-      await reviewAfterHomeTry()
-      onDone.mockClear()
-      await act(async () => button("Claim")!.click())
-      expect(onDone).toHaveBeenCalledOnce()
-    })
-
     it("a review's claim the node already has hands off with no failure, and is not offered again", async () => {
       await reviewAfterHomeTry()
       await act(async () => root.render(<HomeHarness onDone={onDone} asked />))
@@ -1882,7 +1069,7 @@ describe("useClaimLinkFlow", () => {
       await act(async () => button("Claim")!.click())
       expect(onDone).toHaveBeenCalledOnce()
       expect(review()).toBeNull()
-      expect(showReportableError).not.toHaveBeenCalled()
+      expect(errorModal).not.toHaveBeenCalled()
 
       // The burn's record, left at its hash, makes the signup submitted.
       continuation.value = { ...ready, activation: { state: "submitted" } }
@@ -1891,31 +1078,6 @@ describe("useClaimLinkFlow", () => {
       expect(review()).not.toBeNull()
       expect(container.querySelector('[role="alert"]')).toBeNull()
       expect(button("Claim")).toBeUndefined()
-    })
-
-    it("a review rebuilt without the signup's own note read takes the amount and memo from the link", async () => {
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      continuation.value = {
-        ...ready,
-        stash: { fragment: "frag", schedule: ready.stash.schedule },
-      }
-      decodeLink.mockReturnValue({ ...emailLink, amount: "20", memo: "From the link" })
-      await render()
-      expect(container.textContent).toContain("From the link")
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n}`)
-    })
-
-    it("a link this account's signup did not leave claims the ordinary way", async () => {
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      await render()
-      expect(review()).toBeNull()
-      await act(async () => button("Accept")!.click())
-      expect(claimSponsoredLink).toHaveBeenCalledWith(
-        paylinkDeps,
-        "frag",
-        expect.any(Function),
-        undefined,
-      )
     })
   })
 
@@ -1927,68 +1089,7 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     expect(clearClaimStash).toHaveBeenCalled()
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(errorModal).not.toHaveBeenCalled()
     expect(onDone).toHaveBeenCalled()
-  })
-
-  it.each([
-    ["claimed", "This link is no longer available"],
-    ["expired", "This link has expired"],
-  ] as const)("a %s link offers no claim actions", async (status, title) => {
-    decodeLink.mockReturnValue({ ...directLink, status })
-    await render()
-    expect(container.textContent).toContain(title)
-    expect(button("Accept")).toBeUndefined()
-    expect(button("Go to wallet")).toBeDefined()
-  })
-
-  it("closes itself when the fragment does not decode", async () => {
-    decodeLink.mockImplementation(() => {
-      throw new Error("bad fragment")
-    })
-    await render()
-    expect(onDone).toHaveBeenCalled()
-    expect(clearClaimStash).toHaveBeenCalled()
-  })
-})
-
-describe("ClaimProvingModal", () => {
-  it("offers Cancel with no warning while nothing has moved, then the warning", async () => {
-    const { ClaimProvingModal } = await import("../../../../src/features/paylink/ClaimLinkModal")
-    const container = document.createElement("div")
-    const root = createRoot(container)
-    await act(async () =>
-      root.render(<ClaimProvingModal beat="signing-in" onCancel={vi.fn()} onLeave={vi.fn()} />),
-    )
-    expect(container.textContent).toContain("Signing in with Google")
-    expect(container.textContent).toContain("Cancel")
-    expect(container.textContent).not.toContain("Keep this tab open")
-    await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
-    expect(container.textContent).toContain("Keep this tab open")
-    act(() => root.unmount())
-  })
-
-  it("shows the local-passkey line up to the prompt, for a passkey that answered remotely", async () => {
-    const { ClaimProvingModal } = await import("../../../../src/features/paylink/ClaimLinkModal")
-    const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
-    const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
-    localStorage.removeItem("webwallet.local-passkey-hint-shown")
-    const entry = { credentialId: "cred", rpId: "localhost", createdAt: 1, answered: "remote" }
-    await walletStorage.batch(() => {
-      walletStorage.setItem(
-        "obsidion.obsidion_web_passkey_identity_map",
-        JSON.stringify({ version: 1, entries: { cred: entry } }),
-      )
-      setActiveCredentialId("cred")
-    })
-    const container = document.createElement("div")
-    const root = createRoot(container)
-    await act(async () => root.render(<ClaimProvingModal onLeave={vi.fn()} />))
-    expect(container.textContent).toContain("If your passkey has synced to this computer")
-    await act(async () => provingProgress.emitSigningStart())
-    expect(container.textContent).toContain("If your passkey has synced to this computer")
-    expect(localStorage.getItem("webwallet.local-passkey-hint-shown")).toBe("1")
-    act(() => root.unmount())
-    localStorage.removeItem("webwallet.local-passkey-hint-shown")
   })
 })

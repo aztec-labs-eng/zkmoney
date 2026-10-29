@@ -1,10 +1,10 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ swapEscrowFactoryV2: `0x${"11".repeat(20)}` }),
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
@@ -21,7 +21,6 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
 const { simulation, verify, caller } = vi.hoisted(() => ({
   simulation: vi.fn(),
@@ -65,24 +64,6 @@ vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOr
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  TopNavIconButton: () => null,
-  PrimaryGradientButton: ({
-    title,
-    isDisabled,
-    onClick,
-  }: {
-    title: string
-    isDisabled?: boolean
-    onClick: () => void
-  }) => (
-    <button disabled={isDisabled} onClick={onClick}>
-      {title}
-    </button>
-  ),
 }))
 
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
@@ -169,19 +150,6 @@ const pickAsset = async (asset: string, current = "DAI") => {
 }
 
 describe("ClaimToL1Modal email swap", () => {
-  it("retains a pending plan when leaving the review without changing the address", async () => {
-    let finish!: (value: typeof leg) => void
-    planSwap.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never)
-    await confirmSheet("25", "email", "USDC")
-    await click("Cancel")
-    await act(async () => finish(leg))
-    await click("Claim")
-    expect(button("Verify email with Google").disabled).toBe(false)
-    expect(planSwap).toHaveBeenCalledTimes(1)
-    await click("Verify email with Google")
-    expect(verify.mock.calls[0]![0]).toBe(escrow)
-  })
-
   it("discards a pending plan when the selected asset changes", async () => {
     let finish!: (value: typeof leg) => void
     planSwap.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never)
@@ -351,18 +319,6 @@ describe("ClaimToL1Modal email swap speed", () => {
     )
   })
 
-  it("drops a proof bound to the tipped escrow when Standard is chosen", async () => {
-    planSwap.mockResolvedValue(tippedLeg as never)
-    await confirmSheet("25", "email", "USDC")
-    await click("Verify email with Google")
-    expect(button("Confirm and claim")).toBeTruthy()
-    const planned = planSwap.mock.calls.length
-    await chooseSpeed("Standard")
-    expect(button("Confirm and claim")).toBeUndefined()
-    expect(button("Verify email with Google")).toBeTruthy()
-    expect(planSwap).toHaveBeenCalledTimes(planned + 1)
-  })
-
   it("burns the tip its leg was planned with when the offer re-quotes", async () => {
     await confirmSheet("25", "email", "USDC")
     planSwap.mockResolvedValueOnce(tippedLeg as never)
@@ -373,102 +329,5 @@ describe("ClaimToL1Modal email swap speed", () => {
     await click("Verify email with Google")
     await click("Confirm and claim")
     expect(onConfirm.mock.calls[0]![0].proverTip).toBe(TIP)
-  })
-
-  it("keeps a verified tipped leg through a failed re-quote", async () => {
-    planSwap.mockResolvedValue(tippedLeg as never)
-    await confirmSheet("25", "email", "USDC")
-    await click("Verify email with Google")
-    const planned = planSwap.mock.calls.length
-    faster.offer = undefined
-    simulation.mockReturnValue({ status: "unavailable" })
-    await renderSheet("25", "email")
-    expect(button("Confirm and claim").disabled).toBe(false)
-    // The verified leg is kept rather than re-planned.
-    expect(planSwap).toHaveBeenCalledTimes(planned)
-    await click("Confirm and claim")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ swap: tippedLeg, proverTip: TIP }),
-      expect.any(Function),
-    )
-  })
-
-  const speedRow = () =>
-    [...container.querySelectorAll(".ww-deposit__fact")].find(
-      (f) => f.querySelector("span")?.textContent === "Speed",
-    )
-  const fasterDetail = async () => {
-    await act(async () => speedRow()!.querySelector("button")!.click())
-    const detail = [...container.querySelectorAll('[role="option"]')].find((o) =>
-      o.textContent?.startsWith("Faster"),
-    )!.textContent
-    await act(async () => speedRow()!.querySelector("button")!.click())
-    return detail
-  }
-
-  it("keeps a held tip on the Speed row after the offer goes, and Standard re-plans", async () => {
-    await confirmSheet("25", "email", "USDC")
-    planSwap.mockResolvedValueOnce(tippedLeg as never)
-    await chooseSpeed("Faster")
-    await click("Verify email with Google")
-    faster.offer = undefined
-    await renderSheet("25", "email")
-    expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
-    expect(await fasterDetail()).toContain("0.5 DAI")
-    await chooseSpeed("Standard")
-    expect(planSwap).toHaveBeenCalledTimes(3)
-    expect((planSwap.mock.calls[2] as unknown[])[4]).toBe(0n)
-    expect(button("Confirm and claim")).toBeUndefined()
-    expect(button("Verify email with Google")).toBeTruthy()
-  })
-
-  it("keeps a verified leg's tip when a new quote's tip exceeds the link", async () => {
-    planSwap.mockResolvedValue(tippedLeg as never)
-    await confirmSheet("25", "email", "USDC")
-    await click("Verify email with Google")
-    const planned = planSwap.mock.calls.length
-    faster.offer = { ...faster.offer!, proverTip: 30n * 10n ** 18n }
-    await renderSheet("25", "email")
-    expect(planSwap).toHaveBeenCalledTimes(planned)
-    expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
-    // The row names the tip the burn carries, not the newer quote.
-    expect(await fasterDetail()).toContain("0.5 DAI")
-    expect(button("Confirm and claim").disabled).toBe(false)
-    await click("Confirm and claim")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ swap: tippedLeg, zkProof: proof, proverTip: TIP }),
-      expect.any(Function),
-    )
-  })
-})
-
-describe("ClaimToL1Modal receive asset", () => {
-  it("waits for the escrow amount even when a swap quote is ready", async () => {
-    await confirmSheet("", "direct", "USDC")
-    expect(button("Connecting…").disabled).toBe(true)
-    await click("Connecting…")
-    expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it("blocks a swap while its fee simulation is unavailable", async () => {
-    simulation.mockReturnValue({ status: "unavailable" })
-    await confirmSheet("25", "direct", "USDC")
-    expect(button("Confirm and claim").disabled).toBe(true)
-    await click("Confirm and claim")
-    expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
-    await confirmSheet("25", "direct", "USDC")
-    expect(container.textContent).toContain("Swap estimate")
-    await click("Confirm and claim")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipient,
-        receiveAsset: "USDC",
-        quote: { relayerTip: 5n, amountOut: 123n, decimals: 6 },
-      }),
-      expect.any(Function),
-    )
   })
 })

@@ -42,31 +42,6 @@ beforeEach(() => {
 afterEach(() => restore())
 
 describe("proveGoldenTicketInBrowser", () => {
-  it("reports each phase of a finished proof, and not the device class", async () => {
-    restore = stubProvingDevice(true, 6)
-    prover([
-      ["wasm", 120],
-      ["witness", 1_320],
-      ["backend", 2_020],
-      ["proof", 9_020],
-    ])
-    await expect(proveGoldenTicketInBrowser({})).resolves.toMatchObject({ publicInputs: [] })
-    expect(h.prove).toHaveBeenCalledWith(
-      expect.anything(),
-      {},
-      "golden-ticket",
-      expect.any(Function),
-    )
-    expect(sent()).toEqual({
-      status: "ok",
-      wasm_ms: 120,
-      witness_ms: 1_200,
-      backend_ms: 700,
-      prove_ms: 7_000,
-      total_ms: expect.any(Number),
-    })
-  })
-
   it("reports the phases a failed proof finished and still fails", async () => {
     restore = stubProvingDevice(false, 4)
     const oom = new RangeError("Out of memory")

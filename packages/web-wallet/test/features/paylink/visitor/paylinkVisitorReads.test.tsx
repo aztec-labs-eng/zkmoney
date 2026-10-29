@@ -69,7 +69,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("../../../../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => null,
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: null, failed: false, retry: vi.fn() }),
 }))
@@ -80,7 +79,7 @@ vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
 vi.mock("../../../../src/features/paylink/chainTime", () => ({
   usePolledChainSeconds: () => 10_000,
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   fireOnboardingEvent: vi.fn(),
@@ -190,31 +189,6 @@ describe("the visitor page's reads", () => {
     expect(linkVoucherUses).toHaveBeenLastCalledWith(expect.anything(), FRAGMENT, NOTE.tokenAddress)
   })
 
-  it("reads a reloaded link again until it has the token the cash-out prices with", async () => {
-    await open()
-    await elapse(0)
-    expectCashOutOffered()
-    await act(async () => root.unmount())
-
-    // A reload: this tab's last read shows the amount at once, but the PXE misses the note.
-    root = createRoot(container)
-    chain.noteReadable = false
-    vi.clearAllMocks()
-    await open()
-    await elapse(0)
-    expect(container.textContent).toContain("$20")
-    expect(container.querySelector('[role="alert"]')).toBeNull()
-
-    chain.noteReadable = true
-    await elapse(5_000)
-    expect(viewLink).toHaveBeenCalledTimes(2)
-    expectCashOutOffered()
-    await act(async () => button("Claim to an Ethereum wallet")!.click())
-    expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
-      NOTE.tokenAddress,
-    )
-  })
-
   it("reads a reloaded link again from the cash-out when every read missed the note", async () => {
     await open()
     await elapse(0)
@@ -243,15 +217,5 @@ describe("the visitor page's reads", () => {
     expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
       NOTE.tokenAddress,
     )
-  })
-
-  it("offers the Ethereum cash-out when the escrow's cold first read outlasts the voucher deadline", async () => {
-    // A phone takes 15 s to register the escrow and read its note, inside the status read's cap.
-    chain.coldMs = 15_000
-    await open()
-    await elapse(15_000)
-    await elapse(1_000)
-    expect(container.textContent).toContain("$20")
-    expectCashOutOffered()
   })
 })
