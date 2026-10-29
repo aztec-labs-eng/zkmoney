@@ -17,7 +17,7 @@ import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 import { openTestSession } from "../../support/session"
 
-const submit = vi.fn()
+const submit = vi.hoisted(() => vi.fn())
 // The direct route's fee: the withdrawal relayer tip.
 const FEE = "0.10"
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }

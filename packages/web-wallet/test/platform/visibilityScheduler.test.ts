@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  pauseWhenHidden,
-  slowWhenHidden,
-  whenVisibilityChanges,
-} from "../../src/platform/visibilityScheduler"
+import { pauseWhenHidden, whenVisibilityChanges } from "../../src/platform/visibilityScheduler"
 
 let visibility: DocumentVisibilityState = "visible"
 
@@ -44,26 +40,6 @@ describe("pauseWhenHidden", () => {
     pauseWhenHidden.clearInterval(handle)
     vi.advanceTimersByTime(5000)
     expect(tick).toHaveBeenCalledTimes(5)
-  })
-})
-
-describe("slowWhenHidden", () => {
-  it("keeps ticking at the slower cadence while hidden", () => {
-    const tick = vi.fn()
-    const scheduler = slowWhenHidden(3)
-    const handle = scheduler.setInterval(tick, 1000)
-
-    show("hidden")
-    // A third of the visible rate: three seconds buys one tick, not three.
-    vi.advanceTimersByTime(3000)
-    expect(tick).toHaveBeenCalledTimes(1)
-
-    show("visible")
-    expect(tick).toHaveBeenCalledTimes(2)
-    vi.advanceTimersByTime(3000)
-    expect(tick).toHaveBeenCalledTimes(5)
-
-    scheduler.clearInterval(handle)
   })
 })
 

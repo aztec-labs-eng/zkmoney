@@ -7,7 +7,7 @@ import {
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
 import { BOOT_WAIT_MS } from "./milestones"
-import { within, type TaskCtx, type TaskDef } from "./runtime"
+import { task, within, type RunBase, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
 /** How long a failed Savings lookup waits before it tries again. */
@@ -22,17 +22,17 @@ export interface BalanceReader {
  * backing off to a minute while passes fail. A wake runs a full pass.
  */
 export function transferScanTask(
-  pass: (opts: TransferScanPass, ctx: TaskCtx) => Promise<boolean>,
-): TaskDef {
-  return {
-    id: "transferScan",
-    cadence: TRANSFER_SCAN_POLL_INTERVAL_MS,
+  pass: (opts: TransferScanPass, ctx: RunBase) => Promise<boolean>,
+): Task {
+  return task("transferScan", {
+    needs: {},
+    every: TRANSFER_SCAN_POLL_INTERVAL_MS,
     backoff: { baseMs: 2 * TRANSFER_SCAN_POLL_INTERVAL_MS, maxMs: 60_000 },
     async run(ctx) {
       if (!(await pass({ full: ctx.woken, signal: ctx.signal }, ctx)))
         throw new WalletError("scan.incomplete")
     },
-  }
+  })
 }
 
 type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach">
@@ -50,7 +50,7 @@ export interface TransferScanDeps {
 }
 
 export interface TransferScan {
-  readonly task: TaskDef
+  readonly task: Task
   /** Reads `reader` beside Main's balance at every synced anchor. */
   alsoRead(address: string, reader: BalanceReader): void
   dispose(): void
@@ -63,7 +63,7 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
   let detach: (() => void) | undefined
   let disposed = false
 
-  const build = async (ctx: TaskCtx) => {
+  const build = async (ctx: RunBase) => {
     const token = await within(deps.token(), "token", { signal: ctx.signal })
     const built = deps.coordinator(token, async () => {
       const balances: WalletBalances = {}
@@ -83,18 +83,19 @@ export function createTransferScan(deps: TransferScanDeps): TransferScan {
     })
     if (!disposed)
       detach = built.attach({
-        wake: () => ctx.wake("transferScan"),
+        wake: () => ctx.wake(scan),
         live: () => !disposed && (deps.visible?.get() ?? true),
       })
     return built
   }
 
+  const scan = transferScanTask(async (opts, ctx) => {
+    coordinator ??= await build(ctx)
+    return coordinator.pass(deps.context, opts)
+  })
   return {
     alsoRead: (address, reader) => others.set(address, reader),
-    task: transferScanTask(async (opts, ctx) => {
-      coordinator ??= await build(ctx)
-      return coordinator.pass(deps.context, opts)
-    }),
+    task: scan,
     dispose() {
       disposed = true
       detach?.()
@@ -107,11 +108,11 @@ export function createSavingsLookup(deps: {
   lookup(): Promise<(BalanceReader & { tokenAddress: { toString(): string } }) | undefined>
   scan: Pick<TransferScan, "alsoRead">
   refreshBalance(): Promise<void>
-}): TaskDef {
-  return {
-    id: "savingsLookup",
+}): Task {
+  return task("savingsLookup", {
+    needs: {},
     after: { firstBalance: BOOT_WAIT_MS },
-    cadence: "once",
+    every: "once",
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ signal }) {
       const savings = await within(deps.lookup(), "savingsLookup", { signal })
@@ -119,5 +120,5 @@ export function createSavingsLookup(deps: {
       deps.scan.alsoRead(savings.tokenAddress.toString(), savings)
       await within(deps.refreshBalance(), "refreshBalance", { signal })
     },
-  }
+  })
 }

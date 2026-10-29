@@ -74,6 +74,8 @@ describe("capture service boundary contracts", () => {
     ContactStorage.get(adapter)
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
+    // No document here: the page is always visible.
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} })
     switchSession(activeNamespace())
   })
 

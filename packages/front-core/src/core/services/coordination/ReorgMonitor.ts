@@ -51,8 +51,8 @@ export interface ReorgMonitorDeps {
   transactionStorage?: ReorgTransactionStore
   withdrawalStorage?: ReorgWithdrawalStore
   sipaDepositStore?: ReorgSipaStore
-  /** Cold-start re-arm of the withdrawal phase watcher. Runs on side-effect passes only. */
-  rerunWithdrawalFinalization?: () => Promise<void>
+  /** Starts a withdrawal re-check the pass does not wait for. Runs on side-effect passes only. */
+  rerunWithdrawalFinalization?: () => void
   /** Invoked once after all record writes, on side-effect passes only. */
   kickPxeSync?: () => Promise<void>
   /** Records with a differing stamped networkId are skipped; unset, every record is checked. */
@@ -249,8 +249,8 @@ export class ReorgMonitor {
       })
 
     // Withdrawals: post-mine phases re-verify the burn receipt, and a dropped-burn failure stays
-    // in the walk so its burn showing up revives it. Phase advancement stays owned by
-    // WithdrawalTrackingService.
+    // in the walk so its burn showing up revives it. Phase advancement stays owned by the
+    // withdrawal tracker.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
       const rows = (await withdrawalStore.all()).filter(
@@ -284,13 +284,7 @@ export class ReorgMonitor {
 
     await Promise.all(jobs)
 
-    if (sideEffects && this.deps.rerunWithdrawalFinalization) {
-      try {
-        await this.deps.rerunWithdrawalFinalization()
-      } catch (err) {
-        console.warn("[ReorgMonitor] withdrawal re-check failed:", err)
-      }
-    }
+    if (sideEffects) this.deps.rerunWithdrawalFinalization?.()
 
     // Records are settled; now let note state catch up.
     if (sideEffects) {

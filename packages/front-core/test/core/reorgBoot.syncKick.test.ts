@@ -41,6 +41,7 @@ function setup() {
       activity: emptyActivity(),
       withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
       milestones,
+      rerunWithdrawalFinalization: () => {},
       onOutcome: () => {},
     }),
     sync,

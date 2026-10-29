@@ -132,10 +132,12 @@ const demanded = memoryStore(false)
 /** A screen asked for the wallet. */
 export const walletDemanded: ReadonlyStore<boolean> = demanded.readonly
 
-/** Stands in on a page whose tab opened no store: demo mode boots no wallet. */
-const NO_WALLET = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () => {
-  return undefined as ObsidionWallet | undefined
-})
+/** Stands in on a page whose tab opened no store: demo mode boots no wallet, so it stays pending. */
+const NO_WALLET = resource(
+  "wallet",
+  { from: [], lazy: true, backoff: "manual" },
+  () => new Promise<ObsidionWallet>(() => {}),
+)
 let page: Resource<ObsidionWallet> | undefined
 
 /** Builds the page's wallet over the active tab's store; the first call wins. */

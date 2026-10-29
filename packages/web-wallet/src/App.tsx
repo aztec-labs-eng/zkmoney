@@ -119,7 +119,6 @@ import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
-import { OperationsMount } from "./features/operations/OperationsMount"
 import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 import { setActiveTabSince } from "./platform/activeTabSince"
 import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
@@ -437,7 +436,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                   </Suspense>
                 )}
                 <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
-                  <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BroadcastsMount />
                   <AppRouter>
                     <BootDemand />

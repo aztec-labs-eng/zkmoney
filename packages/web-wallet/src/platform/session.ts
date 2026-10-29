@@ -1,7 +1,7 @@
 /**
- * The account's stores and resources, built once per page and handed down by `useSession`. A page
- * serves one account: another account's sign-in reloads the page (`reloadIfSessionSwitched`), so
- * nothing here follows an account change. A page with no account, such as a link's visitor, runs on
+ * The account's stores, resources and tasks, built once per page and handed down by `useSession`. A
+ * page serves one account: another account's sign-in reloads the page (`reloadIfSessionSwitched`),
+ * so nothing here follows an account change. A page with no account, such as a link's visitor, runs on
  * the anonymous namespace until its first sign-in replaces it; its views and their watchers start
  * only once something reads them.
  */
@@ -16,11 +16,13 @@ import {
   createWithdrawals,
   derived,
   memoryStore,
+  startRuntime,
   teeSignerResource,
   tokenResource,
   useStore,
   watchNotifications,
   watchPayerApprovals,
+  withdrawalTracker,
   type AccountResource,
   type AccountStorage,
   type Activity,
@@ -31,11 +33,14 @@ import {
   type Database,
   type Milestones,
   type Notifications,
+  type OperationStore,
   type ReadonlyStore,
   type Resource,
   type SipaProcessingObserver,
+  type Task,
   type TeeSignerSource,
   type TokenStorage,
+  type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
 import type {
@@ -49,6 +54,7 @@ import type {
 import { useEffect } from "react"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
+import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -94,9 +100,14 @@ export interface SessionDeps {
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
+  visible: ReadonlyStore<boolean>
   network: Network
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
+  operations: OperationStore
+  /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
+  readonly activeSince: number
+  withdrawalRails(): Promise<TrackerRails | null>
   sipaObserver?: SipaProcessingObserver
   /** An account's session only. */
   signIn?: SignInDeps
@@ -173,6 +184,30 @@ export function openSession(deps: SessionDeps) {
     signIn && account
       ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
       : null
+  const tasks = {
+    withdrawalTracker: withdrawalTracker({
+      wallet,
+      store: withdrawals,
+      rails: deps.withdrawalRails,
+    }),
+  }
+  const { operations } = deps
+  // They need the page's wallet: demo mode has none, so they never run.
+  const runtime = startRuntime(
+    [
+      tasks.withdrawalTracker,
+      operationsSettle({ wallet, operations }),
+      interruptedSweep({
+        wallet,
+        db,
+        activity,
+        withdrawals,
+        operations,
+        activeSince: () => deps.activeSince,
+      }),
+    ],
+    { db, milestones, visible: deps.visible },
+  )
   let balances: Balances | undefined
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
@@ -207,6 +242,9 @@ export function openSession(deps: SessionDeps) {
     milestones,
     wallet,
     contractService,
+    /** The chain tasks every session runs, a visitor's too. */
+    tasks,
+    wake: (task: Task) => runtime.wake(task),
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -261,8 +299,9 @@ export function openSession(deps: SessionDeps) {
     get bell() {
       return open().bell
     },
-    /** Stops the session's watchers and resources; its namespace stops hearing commits. */
+    /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
     close: () => {
+      runtime.stop()
       milestones.stop()
       for (const stop of stops) stop()
       token?.close()

@@ -7,12 +7,7 @@
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
-import {
-  ReorgMonitor,
-  SIPADepositStore,
-  WithdrawalTrackingService,
-  type ConfirmationListener,
-} from "./services"
+import { ReorgMonitor, SIPADepositStore, type ConfirmationListener } from "./services"
 import type { ReorgNodeLike } from "./services/chain/receiptTypes"
 import type { Activity } from "../engine/activity"
 import type { Withdrawals } from "../engine/withdrawals"
@@ -24,6 +19,8 @@ export interface CreateReorgMonitorOptions {
   activity: Activity
   withdrawals: Withdrawals
   milestones: Pick<Milestones, "reached">
+  /** Wakes the withdrawal tracker: it re-reads the burn receipt and `$isWithdrawalSpent`. */
+  rerunWithdrawalFinalization: () => void
   onOutcome: ConfirmationListener
 }
 
@@ -33,6 +30,7 @@ export function createReorgMonitor({
   activity,
   withdrawals,
   milestones,
+  rerunWithdrawalFinalization,
   onOutcome,
 }: CreateReorgMonitorOptions): ReorgMonitor {
   // Structural adapter: status/executionResult pass through as the @aztec enums; only branded
@@ -55,10 +53,7 @@ export function createReorgMonitor({
     withdrawalStorage: withdrawals,
     sipaDepositStore: SIPADepositStore.get(storage),
     networkId: wallet.networkId,
-    // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
-    // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
-    // guarded catch.
-    rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
+    rerunWithdrawalFinalization,
     // Until the first balance, the balance read's own sync brings note state up, and a sync here
     // would move the anchor that read checks.
     kickPxeSync: async () => {

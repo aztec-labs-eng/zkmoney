@@ -20,7 +20,7 @@ import {
   tabBoundOperation,
 } from "../../../src/features/operations/operations"
 import { userFlowActive } from "../../../src/features/provingGate"
-import { recoverInterrupted } from "../../../src/features/operations/OperationsMount"
+import { recoverInterrupted } from "../../../src/features/operations/operationsTasks"
 import { operationText } from "../../../src/features/operations/operationEntries"
 
 const hash = `0x${"ab".repeat(32)}`
@@ -37,6 +37,10 @@ afterEach(() => {
 
 const opened = () => switchSession(activeNamespace())
 const activity = () => opened().activity
+const sweepStores = () => {
+  const { db, activity, withdrawals } = opened()
+  return { db, activity, withdrawals, operations: getOperationStore() }
+}
 
 describe("runOperation", () => {
   it("returns the flow's result even when the settle write fails, and stays unsettled", async () => {
@@ -289,7 +293,7 @@ describe("runBackgroundOperation", () => {
     await store.begin({ ...step, scope: null, background: true }, 9_000)
     await store.markProving("op-step")
     store.release("op-step")
-    await recoverInterrupted(opened(), 10_000, 20_000)
+    await recoverInterrupted(sweepStores(), 10_000, 20_000)
     expect(store.get("op-step")).toMatchObject({ state: "failed", cause: "interrupted" })
   })
 })
@@ -371,7 +375,7 @@ describe("recoverInterrupted", () => {
       } as Parameters<typeof withdrawals.create>[0])
     await seed("cut-off")
     await seed("sent", hash)
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect((await withdrawals.get("cut-off"))?.phase).toBe("failed")
     expect((await withdrawals.get("sent"))?.phase).toBe("submitting")
   })
@@ -400,7 +404,7 @@ describe("recoverInterrupted", () => {
       activeSince + 1,
     )
     const row = await sendRow("old")
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(ops.get("old")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(ops.get("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(ops.get("never-proved")).toBeNull()
@@ -426,7 +430,7 @@ describe("recoverInterrupted", () => {
       phase: "submitting",
       startTime: activeSince - 5_000,
     } as Parameters<typeof withdrawals.create>[0])
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(await row()).toMatchObject({ status: "pending", txHash: hash })
     expect(await withdrawals.get("rep-burn")).toMatchObject({ phase: "submitting", l2TxHash: hash })
     expect(ops.get("rep")?.state).toBe("sent")
@@ -454,7 +458,7 @@ describe("recoverInterrupted", () => {
       if (written.some(([key]) => key.includes("acct/withdrawals/pair-burn")))
         throw new Error("disk full")
     }
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     testWalletDbs().onApply = undefined
     expect((await row())?.txHash).toBe("")
     expect((await withdrawals.get("pair-burn"))?.l2TxHash).toBeUndefined()
@@ -466,7 +470,7 @@ describe("recoverInterrupted", () => {
     await ops.markProving("rep2")
     ops.release("rep2")
     const row = await sendRow("rep2", hash)
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(ops.get("rep2")).toMatchObject({ state: "sent", txHash: hash })
     expect((await row())?.status).toBe("pending")
   })
@@ -493,12 +497,12 @@ describe("recoverInterrupted", () => {
     await ops.begin({ operationId: "imported", flow: "send", summary: "$1", scope: null }, 1)
     await ops.markProving("imported")
     ops.release("imported")
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(failed).toBe(true)
     // A store that did not open is not empty: nothing is failed until a later page reads it.
     expect(ops.get("imported")).toMatchObject({ state: "local" })
     closeSession()
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(ops.get("imported")).toMatchObject({ state: "sent", txHash: hash })
   })
 
@@ -508,7 +512,7 @@ describe("recoverInterrupted", () => {
     await ops.markProving("edge")
     ops.release("edge")
     await sendRow("edge", hash)
-    await recoverInterrupted(opened(), activeSince, now)
+    await recoverInterrupted(sweepStores(), activeSince, now)
     expect(ops.get("edge")).toMatchObject({ state: "sent", txHash: hash })
   })
 })

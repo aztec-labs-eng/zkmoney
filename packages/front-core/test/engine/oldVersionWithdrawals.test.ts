@@ -48,7 +48,7 @@ describe("oldVersionWithdrawals task", () => {
     const task = oldVersionWithdrawalTask({ records: records.readonly, settle })
     const runtime = startRuntime([task], {
       db: openDatabase(memoryBackend()),
-      milestones: { after: async () => (await opts.stage, true) },
+      milestones: { after: async () => (await opts.stage, true), reached: () => false },
       visible: visible.readonly,
     })
     runtimes.push(runtime)

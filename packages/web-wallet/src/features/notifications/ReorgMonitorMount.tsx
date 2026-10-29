@@ -10,8 +10,9 @@ import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { recordReorgOutcome } from "./notifications"
 
 export function ReorgMonitorMount(): null {
-  const obsidionWallet = useResource(useSession().wallet)
-  const { activity, withdrawals, notifications, milestones } = useSession()
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const { activity, withdrawals, notifications, milestones } = session
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -21,6 +22,7 @@ export function ReorgMonitorMount(): null {
       activity,
       withdrawals,
       milestones,
+      rerunWithdrawalFinalization: () => void session.wake(session.tasks.withdrawalTracker),
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     })
@@ -37,7 +39,7 @@ export function ReorgMonitorMount(): null {
       unwatch()
       monitor.stop()
     }
-  }, [obsidionWallet, activity, withdrawals, notifications, milestones])
+  }, [obsidionWallet, session, activity, withdrawals, notifications, milestones])
 
   return null
 }

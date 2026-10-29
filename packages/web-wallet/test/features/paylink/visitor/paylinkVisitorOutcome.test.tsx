@@ -16,9 +16,6 @@ vi.mock("../../../../src/features/paylink/usePaylinkDeps", async (importOriginal
   ...(await importOriginal<typeof import("../../../../src/features/paylink/usePaylinkDeps")>()),
   useLinkVoucher: () => ({ uses: m.uses, deps: m.deps }),
 }))
-vi.mock("../../../../src/features/withdraw/withdrawGateway", () => ({
-  ensureWithdrawalTracker: vi.fn(),
-}))
 vi.mock("../../../../src/features/withdraw/withdrawFunnel", () => ({
   reportWithdrawFunnel: vi.fn(),
 }))

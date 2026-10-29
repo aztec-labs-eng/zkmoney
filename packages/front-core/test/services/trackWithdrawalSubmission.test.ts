@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
-import { trackWithdrawalSubmission } from "../../src/core/services/bridge/WithdrawalTrackingService"
+import { trackWithdrawalSubmission } from "../../src/engine/withdrawalTracker"
 
 const hash = `0x${"11".repeat(32)}` as const
 let store: Withdrawals
