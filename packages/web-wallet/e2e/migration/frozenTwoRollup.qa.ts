@@ -295,18 +295,25 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
       .toEqual(["done", "done"])
     expect((await assertionCount(stuckAuthenticator)) - stuckPromptsBefore).toBe(2)
-    // The run refunded the deposit at its inbox index.
-    expect(Object.values(await walletEntries(stuckPage)).join("\n")).toContain(
-      `"messageLeafIndex":"${stuckDeposit!.args.index}"`,
-    )
+    // A frozen-deposit refund names the deposit by a private nullifier, not its inbox index: the
+    // one the run selected for this account's only deposit.
+    const stuckSelection = Object.values(await walletEntries(stuckPage)).flatMap((raw) => {
+      try {
+        const batch = JSON.parse(raw)
+        return batch?.sourceKind === "frozen-deposit" ? (batch.sourceSelection as string[]) : []
+      } catch {
+        return []
+      }
+    })
     const stuckRefunds = await l1.getLogs({
       address: portalA,
       event: REFUND_EVENT,
       fromBlock: stuckFrom,
     })
-    expect(stuckRefunds.map((log) => [log.args.flow, log.args.executionAmount])).toEqual([
-      [FROZEN_DEPOSIT_REFUND, stuckAmount],
-    ])
+    expect(
+      stuckRefunds.map((log) => [log.args.flow, log.args.nullifier, log.args.executionAmount]),
+    ).toEqual([[FROZEN_DEPOSIT_REFUND, stuckSelection[0], stuckAmount]])
+    expect(stuckSelection).toHaveLength(1)
     const stuckRefundTx = stuckRefunds[0]!.transactionHash
     const stuckMigrated = await l1.getLogs({
       address: stuckRefunds[0]!.args.executor,
