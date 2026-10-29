@@ -10,7 +10,6 @@ export default {
     unknownSender: "Unknown sender",
     tag: "@{tag}",
     backupPasskey: "Backup passkey",
-    previousAccount: "Previous account",
   },
   badge: {
     leftOldVersion: "Left old version",
@@ -25,7 +24,6 @@ export default {
     arrivedOf: "{arrived} of {total} arrived",
     funding: "Funding",
     oldVersion: "Old version",
-    moved: "Moved",
   },
   status: {
     pending: "Pending",

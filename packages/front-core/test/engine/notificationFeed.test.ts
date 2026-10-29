@@ -363,6 +363,15 @@ describe("row entries", () => {
     expect(select(s).find((e) => e.id === "paylink:claimed:0xp1")?.timestampMs).toBe(NOW - 1000)
   })
 
+  it("leaves out a transfer from a rotated wallet's previous account", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [receive({ from: previous }), receive({ id: "0xr2", txHash: "0xR2" })]
+    expect(ids(sources({ rows, previousAccount: `0x${"0D".repeat(32)}` }))).toEqual([
+      "transfer:receive:0xr2",
+    ])
+    expect(ids(sources({ rows }))).toEqual(["transfer:receive:0xr1", "transfer:receive:0xr2"])
+  })
+
   it("leaves out the creator's own claim, and counts a claim without a claimer as the chain's", () => {
     const claimed = (claimedBy?: "self" | "chain") =>
       ids(sources({ rows: [paylink({ isClaimed: true, claimedBy } as never)] }))

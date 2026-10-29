@@ -57,6 +57,7 @@ import { singleKeyAccount } from "../onboarding/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
+import { previousAccountAddress } from "./previousAccountAddress"
 
 /** How often an open watch runs the previous account's claims pass. */
 export const PREVIOUS_PASS_MS = 5 * 60_000
@@ -510,6 +511,7 @@ export class PreviousAccountWatcher {
 
   private set(state: PreviousAccountState): void {
     this.state = state
+    previousAccountAddress.set(state.address)
     for (const listener of this.listeners) listener()
   }
 }

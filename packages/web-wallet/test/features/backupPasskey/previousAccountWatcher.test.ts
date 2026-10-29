@@ -22,6 +22,7 @@ import {
   type AlphaAuthProvider,
   type TxHashCallback,
 } from "@obsidion/sdk"
+import { previousAccountAddress } from "../../../src/features/backupPasskey/previousAccountAddress"
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
@@ -429,18 +430,20 @@ describe("finding and registering the previous account", () => {
     for (const state of seen) expect(state).toMatchObject({ address: PREVIOUS_KEY, amount: ONE })
   })
 
-  it("clears the line when the new session has no previous account", async () => {
+  it("clears the line and the bell's address when the new session has no previous account", async () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
     watcher.start(pxe.wallet)
     await vi.waitFor(() => expect(watcher.getSnapshot().address).toBe(PREVIOUS_KEY))
+    expect(previousAccountAddress.get()).toBe(PREVIOUS_KEY)
 
     signIn(ROOT, rootRecord({ passkeySet: undefined }))
     await watcher.tick()
     await vi.waitFor(() =>
       expect(watcher.getSnapshot()).toEqual({ signs: false, open: false, moving: false }),
     )
+    expect(previousAccountAddress.get()).toBeUndefined()
   })
 
   it("warns once when the deposit bridge is not the fee token's", async () => {

@@ -479,28 +479,20 @@ describe("selectFeed", () => {
     ).toBe(0n)
   })
 
-  describe("a rotated wallet's previous account", () => {
+  it("leaves out a transfer from a rotated wallet's previous account, whatever its tag", () => {
     const previous = `0x${"0d".repeat(32)}`
-    const ctx = { previousAccount: `0x${"0D".repeat(32)}` }
-    const byId = (items: readonly FeedItem[], id: string) => items.find((i) => i.id === id)
-
-    it("names a transfer from it as a move, whatever tag the transfer carried", () => {
-      const rows = [
-        tx({ action: "receive", txHash: "0xm", from: previous }),
-        tx({ action: "receive", txHash: "0xt", from: "ada", senderL2Address: previous }),
-        tx({ action: "receive", txHash: "0xo", from: "ada", senderL2Address: addr("0a") }),
-      ]
-      const { items } = feedOf({ rows }, ctx)
-      expect(byId(items, "0xm")).toMatchObject({ kind: "tx", fromPrevious: true })
-      expect(byId(items, "0xt")).toMatchObject({
-        fromPrevious: true,
-        contact: undefined,
-        counterpartyTag: undefined,
-      })
-      expect(byId(items, "0xo")).toMatchObject({ contact: ada })
-      expect(byId(items, "0xo")).not.toHaveProperty("fromPrevious")
-      expect(byId(feedOf({ rows }).items, "0xm")).not.toHaveProperty("fromPrevious")
-    })
+    const rows = [
+      tx({ action: "receive", txHash: "0xm", from: previous }),
+      tx({ action: "receive", txHash: "0xt", from: "ada", senderL2Address: previous }),
+      tx({ action: "receive", txHash: "0xo", from: "ada", senderL2Address: addr("0a") }),
+      tx({ action: "send", txHash: "0xs", to: previous }),
+    ]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ rows }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: `0x${"0D".repeat(32)}` })).toEqual(["0xo", "0xs"])
+    expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
   })
 
   it("holds the skeleton while a chain scan rebuilds history", () => {

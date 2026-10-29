@@ -200,8 +200,6 @@ export function txRowView(item: TxItem): ActivityRowView {
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
     ? sendLabel(tx as TokenTransaction, item.contact)
-    : item.fromPrevious
-    ? copy.counterparty.previousAccount
     : receiveLabel((tx as TokenTransaction).from, item.contact)
   const statusLabel: StatusLabel | undefined = link
     ? link.statusLabel
@@ -211,8 +209,6 @@ export function txRowView(item: TxItem): ActivityRowView {
     ? copy.status.failed
     : undefined
   const memo = (tx as TokenTransaction).memo
-  // A move between the wallet's own accounts is no credit: its funds counted when they arrived.
-  const sign = item.fromPrevious ? "" : item.direction === "out" ? "-" : "+"
   return {
     id: item.id,
     counterparty,
@@ -221,7 +217,7 @@ export function txRowView(item: TxItem): ActivityRowView {
     avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,
-    amount: `${sign}${usdCents(item.amount)}`,
+    amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,
     statusLabel,
     status: tx.status,
     error: failureReason(tx),

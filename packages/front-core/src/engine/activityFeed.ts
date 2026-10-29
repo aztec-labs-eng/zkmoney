@@ -61,6 +61,7 @@ import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   bridgeItemTime,
   depositExitOffer,
+  isMoveFromPrevious,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -132,8 +133,8 @@ export interface FeedContext {
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
   /**
-   * A rotated wallet's previous account. Transfers from it are the wallet's own moves; deposits
-   * still waiting there show on its own Home line.
+   * A rotated wallet's previous account. Transfers from it leave the feed; deposits still waiting
+   * there show on its own Home line.
    */
   previousAccount?: string
 }
@@ -171,8 +172,6 @@ export type FeedItem = Base &
         paylinkStatus?: PaylinkStatusKind
         refundStatus?: Transaction["status"]
         creatorAction?: CreatorLinkAction
-        /** Sent by this wallet's previous account: a move of what it held. */
-        fromPrevious?: boolean
       }
     | { kind: "upgrade"; run: UpgradeRun }
     | {
@@ -242,9 +241,6 @@ export interface Feed {
 }
 
 const lower = (value: string) => value.toLowerCase()
-
-const isPrevious = (ctx: Pick<FeedContext, "previousAccount">, address: string | undefined) =>
-  !!ctx.previousAccount && !!address && lower(address) === lower(ctx.previousAccount)
 
 /** A request's amount. Rows from before `amountAtomic` carry only the dollar figure. */
 export function requestMoney(request: PaymentRequest): Money {
@@ -353,6 +349,7 @@ function txItems(
   return rows
     .filter(isVisible)
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
+    .filter((tx) => !isMoveFromPrevious(tx, ctx.previousAccount))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       const create = tx.action === PaylinkActionEnum.PAY
@@ -379,17 +376,11 @@ function txItems(
         : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
-      const received = tx as TokenTransaction
-      // The wallet's own previous account is no contact, whatever tag its transfer carried.
-      const fromPrevious =
-        !view &&
-        tx.action === "receive" &&
-        (isPrevious(ctx, received.senderL2Address) || isPrevious(ctx, received.from))
       if (!view && tx.action === "send") {
         const to = (tx as TokenTransaction).to
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
         counterpartyTag = (tx as TokenTransaction).toTag
-      } else if (!view && tx.action !== "faucet" && !fromPrevious) {
+      } else if (!view && tx.action !== "faucet") {
         const { from, senderL2Address } = tx as TokenTransaction
         contact =
           from || senderL2Address
@@ -415,7 +406,6 @@ function txItems(
         paylinkStatus,
         refundStatus,
         creatorAction: view?.recovery ?? undefined,
-        ...(fromPrevious ? { fromPrevious } : {}),
       }
     })
 }

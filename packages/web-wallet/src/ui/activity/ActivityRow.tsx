@@ -147,7 +147,6 @@ function TxRow({ item }: { item: Of<"tx"> }) {
   return (
     <ActivityListRow
       counterparty={row.counterparty}
-      counterpartyBadge={item.fromPrevious ? copy.badge.moved : undefined}
       timestamp={row.timestamp}
       amount={row.amount}
       statusLabel={row.statusLabel}
