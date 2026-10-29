@@ -79,7 +79,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { WithdrawToWalletModal } = await import(
-  "../../../src/features/withdraw/WithdrawToWalletModal"
+  "../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
 )
 
 declare global {

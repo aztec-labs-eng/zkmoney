@@ -30,7 +30,7 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { waitedLabel } from "../deposit/DepositExitModal"
+import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import {

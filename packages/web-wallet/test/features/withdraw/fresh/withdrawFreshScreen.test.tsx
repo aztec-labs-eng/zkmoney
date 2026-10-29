@@ -30,7 +30,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: null, cleared: h.cleared, rescreen: vi.fn() }),
 }))
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: h.fireEvent }))
-vi.mock("../../../../src/features/withdraw/WithdrawFreshModal", () => ({
+vi.mock("../../../../src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal", () => ({
   WithdrawFreshModal: (props: ModalProps) => {
     h.modal(props)
     return <div data-modal />

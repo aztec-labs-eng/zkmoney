@@ -253,7 +253,7 @@ const residualsWrites = () =>
     (id) => id === "migration:residuals",
   )
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS } = await import(
-  "../../../src/features/migration/MigrationDetectionMount"
+  "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../../../src/features/migration/migrationDialog"

@@ -42,7 +42,7 @@ vi.mock("../../../src/ui/detailRows", async (importOriginal) => ({
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
-vi.mock("../../../src/features/deposit/DepositExitModal", () => ({
+vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () => ({
   DepositExitModal: ({
     stranded,
     onRecovered,

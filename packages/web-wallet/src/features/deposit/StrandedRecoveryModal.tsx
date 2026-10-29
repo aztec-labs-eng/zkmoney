@@ -4,7 +4,7 @@ import { GradientText, PrimaryGradientButton, TextField } from "@obsidion/web-ds
 import { useResource } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
-import { DepositExitModal } from "./DepositExitModal"
+import { DepositExitModal } from "./DepositExitModal/DepositExitModal"
 import { readStrandedToken } from "./sipaRecovery"
 
 /**

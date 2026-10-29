@@ -56,7 +56,7 @@ import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMo
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
-import { DepositExitModal } from "../../../features/deposit/DepositExitModal"
+import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/deposit/loadDepositFacts"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"

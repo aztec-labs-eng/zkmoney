@@ -120,7 +120,12 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 
 const { recordBurnDuration } = await import("../../../../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../../../../src/features/withdraw/withdrawQuote")
-const sheet = await import("../../../../src/features/withdraw/WithdrawFreshModal")
+const { default: freshCopy } = await import(
+  "../../../../src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal.copy"
+)
+const sheet = await import(
+  "../../../../src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal"
+)
 const speedCopy = await import("../../../../src/features/withdraw/speedChoice")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
@@ -304,7 +309,7 @@ describe("WithdrawFreshModal", () => {
 
   it.each([
     ["sandbox", FEE_UNAVAILABLE_COPY],
-    ["testnet", sheet.NO_SWAP_STACK_COPY],
+    ["testnet", freshCopy.noSwapStack],
   ])("closes Review and says why when the route cannot be priced on %s", async (network, copy) => {
     cfg.network = network
     routes.USDC.status = "unavailable"

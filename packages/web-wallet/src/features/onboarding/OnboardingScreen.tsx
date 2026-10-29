@@ -211,8 +211,8 @@ import {
   registrationNeedsRefund,
   useRegistrationRefunded,
 } from "./registrationQuoteRecovery"
-import { RegistrationRefundAction } from "./RegistrationRefundAction"
-import { ManualSweepAction } from "./RegistrationDepositDetailModal"
+import { RegistrationRefundAction } from "./RegistrationRefundAction/RegistrationRefundAction"
+import { ManualSweepAction } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"

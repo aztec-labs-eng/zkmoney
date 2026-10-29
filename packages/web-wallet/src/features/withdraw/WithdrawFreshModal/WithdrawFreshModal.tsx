@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -19,9 +19,9 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { chargedAmount } from "../deposit/DepositFromWalletModal"
-import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { showReportableError } from "../../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -30,16 +30,16 @@ import {
   tokenAmount,
   usdFigure,
   shortL1Addr,
-} from "../../ui/format"
-import { useProvingOutcome } from "../../ui/hooks"
-import { DepositFact } from "../../ui/screens/DepositFact"
-import { useUserFlowActive } from "../provingGate"
-import { useBusyLabel } from "../operations/operations"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { Warning } from "../../ui/Warning"
-import { getConfig } from "../../config/env"
+} from "../../../ui/format"
+import { useProvingOutcome } from "../../../ui/hooks"
+import { DepositFact } from "../../../ui/screens/DepositFact"
+import { useUserFlowActive } from "../../provingGate"
+import { useBusyLabel } from "../../operations/operations"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { Warning } from "../../../ui/Warning"
+import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   ExecutorFeeNote,
@@ -47,42 +47,40 @@ import {
   settledFloor,
   useSwapSimulation,
   type SwapEstimate,
-} from "./withdrawQuote"
-import { networkHasSwapStack } from "./freshAddressAvailability"
+} from "../withdrawQuote"
+import { networkHasSwapStack } from "../freshAddressAvailability"
 import {
   freshBurnAmount,
   freshDaiForGas,
   submitFreshAddressWithdrawal,
   type FreshQuote,
-} from "./freshAddressGateway"
-import { AssetPicker } from "./WithdrawalAssetPicker"
-import { estimateText, WithdrawReview } from "./WithdrawReview"
-import { recordBurnDuration } from "./burnTiming"
+} from "../freshAddressGateway"
+import { AssetPicker } from "../WithdrawalAssetPicker"
+import { estimateText, WithdrawReview } from "../WithdrawReview"
+import { recordBurnDuration } from "../burnTiming"
 import {
   BALANCE_TIP_BLOCKED_COPY,
   LIMIT_TIP_BLOCKED_COPY,
   SpeedRow,
   useSpeedChoice,
   useSpeedOutcome,
-} from "./speedChoice"
+} from "../speedChoice"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
-} from "./withdrawAssets"
-import { LimitLine, LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
-import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
-import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
-import { useTxAmountCap } from "../token/useTxAmountCap"
-import { useSession } from "../../platform/session"
+} from "../withdrawAssets"
+import { LimitLine, LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
+import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
+import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
+import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { useSession } from "../../../platform/session"
+import copy from "./WithdrawFreshModal.copy"
+import { fmt } from "../../../lib/fmt"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
 export const GAS_CHIPS = [0, 1, 5, 10, 15]
 const DEFAULT_GAS = 5
-
-/** A network without a swap stack cannot price the escrow, so the sheet stops at the amount step. */
-export const NO_SWAP_STACK_COPY =
-  "Swap routes are not available on this network, so this withdrawal cannot be priced here."
 
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
@@ -211,9 +209,10 @@ export function WithdrawFreshModal({
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
     wallet.live && untippedFee !== undefined && wallet.main !== null && room < minimum
-      ? `Your balance can't cover ${gas > 0 ? "the gas share and fees" : "the fees"} (${dollars(
-          gasAtomic + untippedFee,
-        )}) plus the $1 minimum.`
+      ? fmt(copy.short, {
+          what: gas > 0 ? copy.shortGasAndFees : copy.shortFees,
+          amount: dollars(gasAtomic + untippedFee),
+        })
       : undefined
   const max = wallet.main
     ? withdrawalMaxNet({
@@ -321,27 +320,32 @@ export function WithdrawFreshModal({
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
-    <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={dismiss}>
+    <Modal
+      variant="bare"
+      label={copy.title}
+      className="ww-deposit-warning ww-fund"
+      onClose={dismiss}
+    >
       {phase !== "working" && (
         <>
           {phase === "confirm" && (
             <div className="ww-deposit-warning__back">
               <TopNavIconButton
                 icon="chevron-left"
-                ariaLabel="Back"
+                ariaLabel={copy.back}
                 onClick={() => setPhase("amount")}
               />
             </div>
           )}
           <div className="ww-deposit-warning__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
           </div>
           <span className="ww-deposit__connect-icon">
             <Icon name="tray-withdraw" size={24} color="#fff" />
           </span>
           <div>
             <GradientText size={24} weight={700}>
-              Withdraw
+              {copy.title}
             </GradientText>
             <div className="ww-fund__addr">{destination}</div>
           </div>
@@ -353,17 +357,17 @@ export function WithdrawFreshModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
-                Available: <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
+                {copy.available} <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount"
+                  aria-label={copy.amount}
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder="Minimum $1"
+                  placeholder={copy.minimum}
                   value={amount}
                   onChange={(e) => {
                     setMaxed(false)
@@ -378,7 +382,7 @@ export function WithdrawFreshModal({
                   className="zkm-btn-reset ww-withdraw__paste"
                   onClick={() => setMaxed(true)}
                 >
-                  MAX
+                  {copy.max}
                 </button>
               </span>
             </label>
@@ -389,7 +393,7 @@ export function WithdrawFreshModal({
               info={
                 <LimitsInfoButton
                   topic="limit"
-                  label="About the withdrawal limit"
+                  label={copy.limitInfo}
                   capacity={{ kind: "active" }}
                 />
               }
@@ -408,18 +412,15 @@ export function WithdrawFreshModal({
                 onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
               />
             ) : (
-              overspent && <span className="ww-pay__error">Balance not enough</span>
+              overspent && <span className="ww-pay__error">{copy.overspent}</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             <div className="ww-sheet__facts">
               <div className="ww-sheet__fact">
-                <b>Gas for the address</b>
-                <span className="ww-withdraw__tag ww-withdraw__tag--private">Fresh mode</span>
+                <b>{copy.gas.title}</b>
+                <span className="ww-withdraw__tag ww-withdraw__tag--private">{copy.gas.mode}</span>
               </div>
-              <p className="ww-sheet__note">
-                A share can arrive as ETH with the funds, so the address can spend without anyone
-                funding it with gas.
-              </p>
+              <p className="ww-sheet__note">{copy.gas.body}</p>
               <AmountChipRow
                 values={GAS_CHIPS}
                 glass={false}
@@ -428,10 +429,10 @@ export function WithdrawFreshModal({
               />
               <small>
                 {gas > 0
-                  ? `About ${usdFigure(String(gas))} of ETH lands with the funds.`
+                  ? fmt(copy.gas.share, { amount: usdFigure(String(gas)) })
                   : fundsAsset === "ETH"
-                  ? "No gas share. The funds arrive as ETH, so the address can spend them."
-                  : "No gas share. The address needs ETH from elsewhere before it can spend."}
+                  ? copy.gas.noneEth
+                  : copy.gas.none}
               </small>
             </div>
             <div className="ww-deposit__facts">
@@ -440,7 +441,7 @@ export function WithdrawFreshModal({
                 options={WITHDRAWAL_RECEIVE_ASSETS}
                 onChange={setFundsAsset}
               />
-              <DepositFact label="Withdrawal fee">
+              <DepositFact label={copy.fee}>
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
               <ExecutorFeeNote state={quote} />
@@ -449,22 +450,22 @@ export function WithdrawFreshModal({
               {!direct && feeAtomic !== undefined && <SwapFeeNote state={quote} />}
               {quote.status === "unavailable" && (
                 <Warning
-                  title={networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
+                  title={networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : copy.noSwapStack}
                 />
               )}
             </div>
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
+                checkingCopy={copy.screening.checking}
+                blockedFallback={copy.screening.blocked}
+                errorCopy={copy.screening.error}
                 onRetry={rescreen}
               />
             )}
           </div>
           <PrimaryGradientButton
-            title="Review"
+            title={copy.review}
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -488,14 +489,14 @@ export function WithdrawFreshModal({
             {/* Reachable when the balance lands or a fee moves after review — the CTA is dead
                 without these. */}
             {overspent ? (
-              <span className="ww-pay__error">Balance not enough</span>
+              <span className="ww-pay__error">{copy.overspent}</span>
             ) : (
               problem && <LimitNotice operation="withdrawal" problem={problem} />
             )}
           </div>
           <LocalPasskeyHint />
           <PrimaryGradientButton
-            title={busy ? busyLabel : ready ? "Withdraw privately" : "Connecting…"}
+            title={busy ? busyLabel : ready ? copy.confirm : copy.connecting}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
@@ -532,8 +533,10 @@ function gasText(
   estimate: SwapEstimate | undefined,
 ): string | undefined {
   if (gas === 0) return undefined
-  if (asset === "ETH") return `${usdFigure(String(gas))}, in the ETH above`
+  if (asset === "ETH") return fmt(copy.gas.inEth, { amount: usdFigure(String(gas)) })
   const eth =
-    estimate?.gasOut === undefined ? "…" : `${tokenAmount(formatUnits(estimate.gasOut, 18))} ETH`
+    estimate?.gasOut === undefined
+      ? "…"
+      : fmt(copy.gas.eth, { amount: tokenAmount(formatUnits(estimate.gasOut, 18)) })
   return `${usdFigure(String(gas))} ≈ ${eth}`
 }

@@ -1,5 +1,5 @@
-import { Modal } from "../../ui/Modal"
-import { shortL1Addr } from "../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { shortL1Addr } from "../../../ui/format"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
@@ -28,98 +28,77 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../config/env"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { useCopy } from "../../ui/hooks"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
-import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { getConfig, l1ChainFor } from "../../../config/env"
+import { showErrorModal, showReportableError } from "../../../errors/errorModal"
+import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { HashRow, l1TxUrl, whenLabel } from "../../../ui/detailRows"
+import { useCopy } from "../../../ui/hooks"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
 } from "@obsidion/passkey-web"
-import { GateStep } from "../identity/PhoneSteps"
-import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
-import { reloadIfSessionSwitched } from "../onboarding/sessionReload"
+import { GateStep } from "../../identity/PhoneSteps"
+import { reusePasskeyAccount } from "../../onboarding/oxideOnboarding"
+import { reloadIfSessionSwitched } from "../../onboarding/sessionReload"
 import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
-import { manualRegistrationSweep } from "../onboarding/registrationSweep"
-import { registrationRecordForSipa } from "../onboarding/webRegistration"
-import { isWalletRejection, useL1Wallet } from "./l1Wallet"
-import { recoverDeposit, type L1ExitStage } from "./sipaRecovery"
-import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
-import { unsweepableCopy } from "./unsweepableCopy"
+import { manualRegistrationSweep } from "../../onboarding/registrationSweep"
+import { registrationRecordForSipa } from "../../onboarding/webRegistration"
+import { isWalletRejection, useL1Wallet } from "../l1Wallet"
+import { recoverDeposit, type L1ExitStage } from "../sipaRecovery"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "../sipaSweep"
+import { unsweepableCopy } from "../unsweepableCopy"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "./walletPrompt"
-import { DepositProcessingNotice } from "./DepositProcessingNotice"
-import { useSipaProcessing } from "./sipaProcessing"
-import { heldDepositLine } from "./processingCopy"
-import { PendingLimitsLink } from "../limits/AboutLimitsSheet"
+} from "../walletPrompt"
+import { DepositProcessingNotice } from "../DepositProcessingNotice"
+import { useSipaProcessing } from "../sipaProcessing"
+import { heldDepositLine } from "../processingCopy"
+import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import {
   settlementDecimals,
   settlementSymbol,
   settlementToken,
   useDepositTokens,
-} from "./loadDepositFacts"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import { useSession } from "../../platform/session"
+} from "../loadDepositFacts"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useSession } from "../../../platform/session"
+import styles from "./DepositExitModal.module.css"
+import copy from "./DepositExitModal.copy"
+import { fmt } from "../../../lib/fmt"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
-    "signing": "Approve the sweep in your wallet",
-    "awaiting-browser": "Approve the sweep in your browser",
-    "confirming": "Waiting for Ethereum confirmation",
+    "signing": copy.stage.sweep.signing,
+    "awaiting-browser": copy.stage.sweep.browser,
+    "confirming": copy.stage.confirming,
   },
   recover: {
-    "signing": "Approve the recovery in your wallet",
-    "awaiting-browser": "Approve the recovery in your browser",
-    "confirming": "Waiting for Ethereum confirmation",
+    "signing": copy.stage.recover.signing,
+    "awaiting-browser": copy.stage.recover.browser,
+    "confirming": copy.stage.confirming,
   },
 }
-
-const STUCK_COPY =
-  "This deposit still looks sweepable, so a relayer may yet land it in your balance. Recovering races that sweep. If the sweep wins, the recovery stops before signing and nothing is lost."
-
-const SWEEP_SUMMARY = "No relayer has picked this deposit up."
-
-export const SELF_SWEEP_PRIVACY =
-  "Sweeping it yourself is less private: it publicly links your Ethereum wallet to this deposit."
-
-const SWEEP_GAS =
-  "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
-
-const SWEEP_SHARED =
-  "It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
-
-const SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
-
-const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
-
-const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
-
-const STRANDED_COPY =
-  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
-
-const UNSWEEPABLE_RECOVER_COPY =
-  "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
 
 /** How long the deposit has been waiting: "12m" under the hour, "3h 05m" over it. */
 export function waitedLabel(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000))
   const hours = Math.floor(minutes / 60)
-  return hours ? `${hours}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`
+  return hours
+    ? fmt(copy.waited.hours, { hours, minutes: String(minutes % 60).padStart(2, "0") })
+    : fmt(copy.waited.minutes, { minutes })
 }
 
 export function DepositExitModal({
@@ -151,7 +130,7 @@ export function DepositExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const obsidionWallet = useResource(useSession().wallet)
-  const { copied, copy } = useCopy()
+  const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
   const registration = registrationRecordForSipa(record.sipaAddress)
 
@@ -219,7 +198,7 @@ export function DepositExitModal({
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
   const heldClass = needsWallet ? "zkm-primary-btn--disabled" : undefined
   const press = (next: ExitAction) => (needsWallet ? setNudged(true) : void submit(next))
-  const paidLabel = canSweep ? "Network tip to" : "Recovered to"
+  const paidLabel = canSweep ? copy.paid.tip : copy.paid.recovered
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
   // The notice says no sweep can move it; the stuck copy says one may yet land.
@@ -230,10 +209,10 @@ export function DepositExitModal({
   // Names the buttons a missing or mis-chained wallet holds disabled.
   const heldExits =
     canSweep && reason
-      ? '"Sweep now" and "Recover to an Ethereum address" are'
+      ? copy.heldExits.both
       : canSweep
-      ? '"Sweep now" is'
-      : '"Recover" is'
+      ? copy.heldExits.sweep
+      : copy.heldExits.recover
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
@@ -320,7 +299,10 @@ export function DepositExitModal({
       }
       if (e instanceof AlreadySweptError) {
         onClose()
-        showErrorModal({ title: "Deposit already swept", message: e.message })
+        showErrorModal({
+          title: copy.errors.alreadySwept,
+          message: e.message, // slice-check-ignore: the error's own words, as before; only the title moved
+        })
         return
       }
       showReportableError(
@@ -331,7 +313,7 @@ export function DepositExitModal({
             : "deposit:sweep"
           : "deposit:recovery",
         {
-          title: next === "sweep" ? "Sweep failed" : "Recovery failed",
+          title: next === "sweep" ? copy.errors.sweep : copy.errors.recovery,
         },
       )
     } finally {
@@ -342,20 +324,16 @@ export function DepositExitModal({
   const title =
     phase === "done"
       ? action === "sweep"
-        ? "Deposit on its way"
-        : "Deposit recovered"
+        ? copy.title.onItsWay
+        : copy.title.recovered
       : canSweep
-      ? "Deposit taking too long"
+      ? copy.title.tooLong
       : stranded
-      ? `Recover ${stranded.token.symbol}`
-      : "Recover deposit"
+      ? fmt(copy.title.recoverToken, { symbol: stranded.token.symbol })
+      : copy.title.recover
 
   return (
-    <Modal
-      variant="bare"
-      label="Deposit recovery"
-      onClose={phase === "working" ? undefined : onClose}
-    >
+    <Modal variant="bare" label={copy.label} onClose={phase === "working" ? undefined : onClose}>
       <div
         style={{
           display: "flex",
@@ -367,7 +345,9 @@ export function DepositExitModal({
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
           {title}
         </span>
-        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+        {phase !== "working" && (
+          <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        )}
       </div>
 
       {phase === "form" && (
@@ -398,10 +378,13 @@ export function DepositExitModal({
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
             {canSweep
               ? sweepBlocked
-                ? SWEEP_SUMMARY
-                : `${SWEEP_SUMMARY} You can sweep it yourself. ${SELF_SWEEP_PRIVACY}`
+                ? copy.sweepSummary
+                : fmt(copy.sweepYourself, {
+                    summary: copy.sweepSummary,
+                    privacy: copy.selfSweepPrivacy,
+                  })
               : reason === "registration-quote"
-              ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
+              ? copy.registrationQuote
               : reason === "unsweepable"
               ? unsweepableCopy(
                   record,
@@ -409,41 +392,41 @@ export function DepositExitModal({
                   settlementDecimals(depositTokens, record.tokenAddress),
                 )
               : stranded
-              ? STRANDED_COPY
+              ? copy.stranded
               : permanent
-              ? UNSWEEPABLE_RECOVER_COPY
-              : STUCK_COPY}
+              ? copy.unsweepableRecover
+              : copy.stuck}
           </p>
           {canSweep && (
-            <details className="ww-exit-more" data-testid="sweep-details">
-              <summary>How "Sweep now" works</summary>
-              <p>{registration ? REGISTRATION_SWEEP_DETAIL : SWEEP_DETAIL}</p>
+            <details className={styles.exitMore} data-testid="sweep-details">
+              <summary>{copy.howSweepWorks}</summary>
+              <p>
+                {fmt(registration ? copy.registrationSweepDetail : copy.sweepDetail, {
+                  shared: copy.sweepShared,
+                })}
+              </p>
             </details>
           )}
 
           {bridgeMode ? (
             <>
               <TextField
-                label="Ethereum address"
-                placeholder="0x…"
+                label={copy.address.label}
+                placeholder={copy.address.placeholder}
                 autoFocus
                 className="ww-autofocus"
                 value={destination}
                 onChange={setDestination}
-                error={
-                  destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
-                }
+                error={destination && !typedValid ? copy.address.invalid : undefined}
               />
               <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-                {canSweep
-                  ? "This address receives the network tip, and the funds themselves if you recover instead. Anyone can submit the transaction, but only this address is paid, so check it carefully."
-                  : "The funds will be sent to this address. Anyone can submit the transaction, but only this address receives the deposit, so check it carefully."}
+                {canSweep ? copy.address.tipNote : copy.address.fundsNote}
               </span>
             </>
           ) : !l1.account ? (
             <>
               <PrimaryGradientButton
-                title={l1.connecting ? "Connecting…" : "Connect wallet"}
+                title={l1.connecting ? copy.connecting : copy.connect}
                 isLoading={l1.connecting}
                 onClick={l1.connect}
               />
@@ -451,13 +434,17 @@ export function DepositExitModal({
                 style={{ color: "var(--text-secondary)", fontSize: 12 }}
                 data-testid="exit-needs-wallet"
               >
-                {heldExits} off until you connect an Ethereum wallet.
+                {fmt(copy.needsConnect, { exits: heldExits })}
               </span>
             </>
           ) : l1.wrongChain ? (
             <>
               <PrimaryGradientButton
-                title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
+                title={
+                  l1.connecting
+                    ? copy.switching
+                    : fmt(copy.switchTo, { chain: config.l1Chain.name })
+                }
                 buttonStyle="dark"
                 isLoading={l1.connecting}
                 onClick={l1.switchNetwork}
@@ -466,7 +453,7 @@ export function DepositExitModal({
                 style={{ color: "var(--text-secondary)", fontSize: 12 }}
                 data-testid="exit-needs-wallet"
               >
-                {heldExits} off until you switch your wallet to {config.l1Chain.name}.
+                {fmt(copy.needsSwitch, { exits: heldExits, chain: config.l1Chain.name })}
               </span>
             </>
           ) : null}
@@ -474,37 +461,39 @@ export function DepositExitModal({
           {target && !cleared && (
             <ScreeningNotice
               verdict={verdict}
-              checkingCopy="Checking address…"
-              blockedFallback="This address can't be used here. Use a different one."
-              errorCopy={
-                bridgeMode
-                  ? "Couldn't verify this address. Check your internet connection or try another address."
-                  : "Couldn't verify this address. Check your internet connection or try another wallet."
-              }
+              checkingCopy={copy.screening.checking}
+              blockedFallback={copy.screening.blocked}
+              errorCopy={bridgeMode ? copy.screening.errorAddress : copy.screening.errorWallet}
               onRetry={rescreen}
             />
           )}
 
           <div>
-            <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            <ConfirmationSheetDetailRow label={copy.rows.amount} value={amount} />
             {waiting && (
               <>
-                <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
                 <ConfirmationSheetDetailRow
-                  label="Waiting"
+                  label={copy.rows.started}
+                  value={whenLabel(record.startTime)}
+                />
+                <ConfirmationSheetDetailRow
+                  label={copy.rows.waiting}
                   value={waitedLabel(Date.now() - record.startTime)}
                 />
               </>
             )}
             <ConfirmationSheetDetailRow
-              label="Deposit address"
+              label={copy.rows.address}
               value={shortL1Addr(record.sipaAddress)}
             />
             <ConfirmationSheetDetailRow
               label={paidLabel}
               value={target ? shortL1Addr(target) : "—"}
             />
-            <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
+            <ConfirmationSheetDetailRow
+              label={copy.rows.network}
+              value={l1ChainFor(config.l1ChainId).name}
+            />
           </div>
 
           {nudged && needsWallet && (
@@ -515,8 +504,8 @@ export function DepositExitModal({
               data-testid="exit-connect-first"
             >
               {l1.account
-                ? `Switch your wallet to ${config.l1Chain.name} first.`
-                : "Connect wallet first."}
+                ? fmt(copy.switchFirst, { chain: config.l1Chain.name })
+                : copy.connectFirst}
             </p>
           )}
           {refused && (
@@ -527,18 +516,18 @@ export function DepositExitModal({
           {canSweep && !refusal && (
             <>
               <PrimaryGradientButton
-                title="Sweep now"
+                title={copy.sweepNow}
                 isDisabled={(!ready && !needsWallet) || sweepBlocked}
                 className={heldClass}
                 onClick={() => press("sweep")}
               />
               {sweepBlocked && (
-                <p className="ww-exit-held" data-testid="sweep-held">
+                <p className={styles.exitHeld} data-testid="sweep-held">
                   {heldDepositLine(processingState)}
                 </p>
               )}
-              <p className="ww-exit-gas" data-testid="sweep-gas">
-                {SWEEP_GAS}
+              <p className={styles.exitGas} data-testid="sweep-gas">
+                {copy.sweepGas}
               </p>
             </>
           )}
@@ -553,16 +542,16 @@ export function DepositExitModal({
                     margin: 0,
                   }}
                 >
-                  {RECOVER_SECONDARY_COPY}
+                  {copy.recoverSecondary}
                 </p>
               )}
               <PrimaryGradientButton
                 title={
                   canSweep
-                    ? "Recover to an Ethereum address"
+                    ? copy.recoverToAddress
                     : target
-                    ? `Recover to ${shortL1Addr(target)}`
-                    : "Recover"
+                    ? fmt(copy.recoverTo, { address: shortL1Addr(target) })
+                    : copy.recover
                 }
                 buttonStyle={canSweep ? "dark" : undefined}
                 isDisabled={!ready && !needsWallet}
@@ -588,7 +577,7 @@ export function DepositExitModal({
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Spinner size={20} />
             <span style={{ fontSize: 15 }}>
-              {stage ? STAGE_LABEL[action][stage] : notice ?? "Preparing…"}
+              {stage ? STAGE_LABEL[action][stage] : notice ?? copy.preparing}
             </span>
           </div>
           {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
@@ -601,16 +590,16 @@ export function DepositExitModal({
                 margin: "12px 0 0 32px",
               }}
             >
-              A page opened in your regular browser at{" "}
-              <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
+              {copy.browser.opened} <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>
+              {copy.browser.missing}{" "}
               <span
                 role="button"
-                onClick={() => copy(submitUrl)}
+                onClick={() => copyLink(submitUrl)}
                 style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
               >
-                {copied ? "copied" : "copy link"}
+                {copied ? copy.browser.copied : copy.browser.copy}
               </span>{" "}
-              and open it there yourself.
+              {copy.browser.openThere}
             </p>
           )}
         </div>
@@ -630,13 +619,16 @@ export function DepositExitModal({
             >
               {action === "sweep"
                 ? registration
-                  ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
-                  : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
-                : `${amount} sent to ${target ? shortL1Addr(target) : "your wallet"}.`}
+                  ? fmt(copy.done.registration, { amount })
+                  : fmt(copy.done.sweep, { amount })
+                : fmt(copy.done.recovered, {
+                    amount,
+                    target: target ? shortL1Addr(target) : copy.done.yourWallet,
+                  })}
             </p>
           </div>
-          {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
-          <PrimaryGradientButton title="Done" onClick={onClose} />
+          {txHash && <HashRow label={copy.done.tx} hash={txHash} url={l1TxUrl(txHash)} />}
+          <PrimaryGradientButton title={copy.done.action} onClick={onClose} />
         </div>
       )}
     </Modal>

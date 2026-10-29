@@ -1121,36 +1121,6 @@
   border-radius: 50%;
   background: var(--gradient-brand);
 }
-.ww-pick-tag__option > span:nth-child(2) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.ww-pick-tag__option small {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.zkm-btn-reset.ww-pick-tag__option {
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-.zkm-btn-reset.ww-pick-tag__option[aria-checked="true"] {
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1.5px var(--purple-500);
-}
-.ww-pick-tag__option > b {
-  padding: 2px 10px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 12px;
-}
-.ww-pick-tag__option[aria-checked="true"] > b {
-  background: var(--gradient-brand);
-}
 .ww-pick-tag__price {
   flex: none;
   margin-left: 8px;
@@ -1913,17 +1883,6 @@
   overflow: hidden;
   border-right: 1px solid var(--border-hairline);
 }
-.ww-onboard__brand-inner {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-32);
-  padding: 64px;
-  box-sizing: border-box;
-  max-width: 560px;
-}
 .ww-onboard__brand-row {
   display: flex;
   align-items: center;
@@ -1962,22 +1921,6 @@
 @media (max-width: 960px) {
   .ww-onboard__brand {
     display: none;
-  }
-  /* Request-link variant: the left panel is the payment surface, not decoration —
-     stack it above the card instead of hiding it. */
-  .ww-onboard--request {
-    flex-direction: column;
-  }
-  .ww-onboard--request .ww-onboard__brand {
-    display: block;
-    border-right: none;
-    border-bottom: 1px solid var(--border-hairline);
-  }
-  .ww-onboard--request .ww-onboard__brand-inner {
-    padding: 24px;
-  }
-  .ww-onboard--request .ww-onboard-card {
-    min-height: 0;
   }
   .ww-onboard__pane {
     overflow: visible;
@@ -2861,18 +2804,6 @@
   padding: 4px 0;
   color: var(--text-primary);
   font-size: 14px;
-}
-.ww-deposit-panel__lead {
-  margin: 0;
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.5;
-}
-.ww-deposit-panel__lead strong {
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 700;
 }
 .ww-copy-value {
   display: inline-flex;
@@ -4138,48 +4069,6 @@
   box-shadow: inset 0 0 0 5px var(--purple-500);
   transition: box-shadow 0.15s;
 }
-.ww-choose-name__steps {
-  display: flex;
-  flex-direction: column;
-  flex-basis: 100%;
-  gap: 10px;
-  padding-left: 30px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.ww-choose-name__steps > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ww-choose-name__steps > span > :first-child {
-  flex: none;
-}
-.zkm-btn-reset.ww-choose-name__connect {
-  flex: none;
-  margin-left: auto;
-  white-space: nowrap;
-  padding: 6px 8px 6px 12px;
-  font-size: 13px;
-}
-.ww-choose-name__connect:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.ww-choose-name__pending {
-  width: 16px;
-  height: 16px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--text-secondary);
-  opacity: 0.6;
-}
-.ww-choose-name__steps small {
-  color: var(--text-secondary);
-}
-.ww-choose-name__steps [role="alert"] {
-  color: var(--accent-pink);
-}
 .ww-deposit__network {
   display: flex;
   align-items: center;
@@ -5133,40 +5022,6 @@
 }
 .ww-pending-reason b {
   color: var(--text-primary);
-}
-/* A deposit exit's longer explanation, opened on request. */
-.ww-exit-more {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.ww-exit-more summary {
-  cursor: pointer;
-  color: var(--accent-green);
-  font-weight: 600;
-}
-.ww-exit-more summary:focus-visible {
-  outline: 2px solid var(--accent-green);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.ww-exit-more p {
-  margin: 8px 0 0;
-}
-/* Why Sweep now is held, and the ETH cost it incurs, said beside it. */
-.ww-exit-held {
-  margin: -8px 0 0;
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
-}
-.ww-exit-gas {
-  margin: -8px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
 }
 /* The headline and its info button share these metrics. */
 .ww-pending-reason__head {
@@ -8346,36 +8201,6 @@ details[open] .ww-withdraw__warning-chevron {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
-}
-
-/* The Move sheet's direction strip. */
-.ww-move__route {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-}
-.ww-move__route > span {
-  flex: 1;
-  display: grid;
-  gap: 2px;
-  font-size: 15px;
-  color: var(--text-primary);
-}
-.ww-move__route small {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-shell .ww-move__swap {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
 }
 
 @media (max-width: 640px) {

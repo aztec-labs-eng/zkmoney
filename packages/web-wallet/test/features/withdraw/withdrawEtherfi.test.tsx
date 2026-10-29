@@ -42,7 +42,7 @@ vi.mock("../../../src/features/withdraw/etherfiCheck", async (importOriginal) =>
     kind: address ? factory.kind : "idle",
   }),
 }))
-vi.mock("../../../src/features/withdraw/WithdrawToWalletModal", () => ({
+vi.mock("../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: (props: object) => {
     modal(props)
     return <p data-modal />
