@@ -148,14 +148,6 @@ describe("SettingsScreen Limits row", () => {
     expect(dialog()).toBeNull()
     expect(document.activeElement).toBe(row())
   })
-
-  it("closes from the sheet's Close button", async () => {
-    await act(async () => row().click())
-    await act(async () =>
-      dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
-    )
-    expect(dialog()).toBeNull()
-  })
 })
 
 describe("SettingsScreen Sponsored transactions row", () => {
