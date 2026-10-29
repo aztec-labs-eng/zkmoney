@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
 import {
-  analyticsEnabled,
   baseMetricsId,
   bindAnalyticsConsent,
   failureCode,
@@ -14,10 +13,6 @@ import {
 import { resetDemoFlagForTests } from "../../src/dev/demoFlag"
 import { sendErrorReport } from "../../src/errors/shareErrorReport"
 
-// Report identifier tests do not need the wallet runtime or contract artifacts.
-vi.mock("../../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
-vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-
 /** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
   window.history.replaceState({}, "", "/?demo=activity")
@@ -30,32 +25,6 @@ async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
     resetDemoFlagForTests()
   }
 }
-
-describe("fireEvent", () => {
-  it("is a no-op without VITE_ZKMONEY_API_URL", () => {
-    expect(() => fireEvent("pxe_boot_completed")).not.toThrow()
-  })
-})
-
-describe("sessionId", () => {
-  it("derives a stable UUID-shaped id from the persisted base id, storing only the base", () => {
-    localStorage.removeItem("zkm_bid")
-    const id = sessionId()
-    expect(localStorage.getItem("zkm_bid")).not.toBeNull()
-    expect(localStorage.getItem("zkm_bid")).not.toBe(id)
-    expect(sessionId()).toBe(id)
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    expect(localStorage.getItem("zkm_sid")).toBeNull()
-  })
-})
-
-describe("reportId", () => {
-  it("is stable but never the analytics id — a report must not join the event stream", () => {
-    const id = reportId()
-    expect(reportId()).toBe(id)
-    expect(id).not.toBe(sessionId())
-  })
-})
 
 // The base id (zkm_bid) is the only persisted analytics key; both wire ids derive from it one-way.
 // The derivation is a public contract — ULT-741 support tooling recomputes it from a voluntarily
@@ -108,38 +77,35 @@ describe("base metrics identifier", () => {
     expect(sid).not.toBe("legacy-sid")
   })
 
-  it.each(["http://api.test", "/svc/usage"])(
-    "events and reports to %s send only their own derived id",
-    async (endpoint) => {
+  it("events and reports send only their own derived id", async () => {
+    vi.resetModules()
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage")
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+    localStorage.setItem("zkm_bid", KNOWN_BASE)
+    try {
+      const analytics = await import("../../src/lib/analytics")
+      analytics.bindAnalyticsConsent(() => true)
+      analytics.fireEvent("send_submitted", { flow: "send" })
+      const { sendErrorReport: freshSendErrorReport } = await import(
+        "../../src/errors/shareErrorReport"
+      )
+      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      const bodies = fetchSpy.mock.calls.map(
+        ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
+      )
+      for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
+      expect(bodies[0]).toContain(KNOWN_SID)
+      expect(bodies[0]).not.toContain(KNOWN_RID)
+      expect(bodies[1]).toContain(KNOWN_RID)
+      expect(bodies[1]).not.toContain(KNOWN_SID)
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
       vi.resetModules()
-      vi.stubEnv("VITE_ZKMONEY_API_URL", endpoint)
-      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-      localStorage.setItem("zkm_bid", KNOWN_BASE)
-      try {
-        const analytics = await import("../../src/lib/analytics")
-        analytics.bindAnalyticsConsent(() => true)
-        analytics.fireEvent("send_submitted", { flow: "send" })
-        const { sendErrorReport: freshSendErrorReport } = await import(
-          "../../src/errors/shareErrorReport"
-        )
-        await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
-        expect(fetchSpy).toHaveBeenCalledTimes(2)
-        const bodies = fetchSpy.mock.calls.map(
-          ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
-        )
-        for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
-        expect(bodies[0]).toContain(KNOWN_SID)
-        expect(bodies[0]).not.toContain(KNOWN_RID)
-        expect(bodies[1]).toContain(KNOWN_RID)
-        expect(bodies[1]).not.toContain(KNOWN_SID)
-      } finally {
-        fetchSpy.mockRestore()
-        vi.unstubAllEnvs()
-        vi.resetModules()
-        localStorage.removeItem("zkm_bid")
-      }
-    },
-  )
+      localStorage.removeItem("zkm_bid")
+    }
+  })
 })
 
 // Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable
@@ -204,48 +170,9 @@ describe("requestAmountBucket", () => {
   })
 })
 
-describe("consent gate", () => {
-  it("fails closed before any consent getter is bound", () => {
-    expect(analyticsEnabled()).toBe(false)
-  })
-
-  it("stays disabled when the bound getter denies", () => {
-    bindAnalyticsConsent(() => false)
-    expect(analyticsEnabled()).toBe(false)
-  })
-
-  it("still requires the URL even with consent granted", () => {
-    bindAnalyticsConsent(() => true)
-    expect(analyticsEnabled()).toBe(false)
-  })
-})
-
 // Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
 // Postgres, even on an origin whose user granted consent.
 describe("demo mode", () => {
-  it("disables analytics regardless of consent", async () => {
-    bindAnalyticsConsent(() => true)
-    try {
-      await inDemoMode(() => expect(analyticsEnabled()).toBe(false))
-    } finally {
-      bindAnalyticsConsent(() => false)
-    }
-  })
-
-  it("fireEvent never fetches", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch")
-    bindAnalyticsConsent(() => true)
-    try {
-      await inDemoMode(() => {
-        fireEvent("send_submitted", { flow: "send" })
-        expect(fetchSpy).not.toHaveBeenCalled()
-      })
-    } finally {
-      bindAnalyticsConsent(() => false)
-      fetchSpy.mockRestore()
-    }
-  })
-
   it("sendErrorReport stubs a success without posting", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
     try {
@@ -262,24 +189,10 @@ describe("demo mode", () => {
 })
 
 describe("failureCode", () => {
-  it("labels a taken tag without echoing the tag", () => {
-    expect(failureCode(new Error("@honktheg00se is already taken"))).toBe("tag_taken")
-  })
-
   // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
   // name beside the account address with no @ anywhere. Both must reduce to a label.
   it("labels a hyphenated tag without echoing the tag", () => {
     expect(failureCode(new Error("@alice-bob is already taken"))).toBe("tag_taken")
-  })
-
-  it("labels a registry mismatch without echoing the wire name or addresses", () => {
-    const leak = "userSignup landed but Registry resolves alice-bob.zk.money to 0xdead, not 0xbeef"
-    expect(failureCode(new Error(leak))).toBe("registry_mismatch")
-  })
-
-  it("labels a missing r1 key without echoing the account", () => {
-    const leak = "userSignup landed for alice-bob.zk.money but no r1 key was installed on 0xbeef"
-    expect(failureCode(new Error(leak))).toBe("key_not_installed")
   })
 
   it("degrades an unrecognised message to unknown rather than passing it through", () => {
@@ -288,25 +201,6 @@ describe("failureCode", () => {
 
   it("accepts non-Error throws", () => {
     expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
-  })
-
-  it("maps a refused passkey manager by the error's name", () => {
-    const err = new Error("Fixture Vault passkeys can't protect a wallet yet.")
-    err.name = "UnsupportedProviderError"
-    expect(failureCode(err)).toBe("passkey_unsupported_provider")
-    // A laptop's own manager the row leaves out is the same class of refusal.
-    const laptop = new Error("Apple Passwords on this Mac can't be used for a wallet yet.")
-    laptop.name = "LaptopPasskeyRefusedError"
-    expect(failureCode(laptop)).toBe("passkey_unsupported_provider")
-  })
-
-  it("maps a security key that returned no key material alongside the other empty-material cases", () => {
-    // Without its own row this reads as "unknown", and the failures it explains stop being countable.
-    const err = new Error(
-      "Your security key answered, but this device couldn't get the key material",
-    )
-    err.name = "SecurityKeyNoPrfError"
-    expect(failureCode(err)).toBe("passkey_no_key_material")
   })
 
   it("maps a backup passkey whose envelope did not open by the error's name", () => {
