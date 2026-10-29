@@ -17,7 +17,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   reconcileSipaRequestFulfillments: async () => undefined,
   useCachedRecords: () => ({ records: [] }),
 }))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({
+  webStorage: { getItemNow: () => null },
+}))
 vi.mock("../../../../src/platform/visibilityScheduler", () => ({
   whenVisibilityChanges: () => () => {},
 }))
