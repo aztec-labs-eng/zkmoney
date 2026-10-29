@@ -10,9 +10,9 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 `pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
 
-Oxide pins its own packages in one archive, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, with a manifest of each file's sha256 in `pinned-noir-artifacts.json` (its `noir-projects/pin.sh`). Its CI checks that pin against its source. The two Oxide contracts the wallet bundles, the token and the broadcaster, are `upstream` entries in `pins.json`: they name the Oxide package and record only each artifact's sha256 and class id, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` reads the archive, checks each file against Oxide's manifest, and copies the other Oxide pins into the vendor tree's `target/`, where Oxide's build reads them: `build-oxide-tee.mjs` extracts the three refund circuits, and `sandbox-up.sh` and CI extract the passkey and name-notification test contracts.
+The Oxide token and broadcaster are `upstream` entries. They record the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and two test contracts, into the vendor tree without a check.
 
-A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches any unpinned package a branch adds, and the CI contract job installs the Aztec toolchain only when it has something to compile.
+A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches an unpinned package that a branch adds.
 
 ## What is checked
 
@@ -22,7 +22,7 @@ Each `pins.json` entry records:
 - `aztecVersion` and `deps`: the Aztec version and git dependency tags it was built with.
 - `sha256` and `classId` of each artifact.
 
-Every extract checks `source` and `sha256`, so a build fails when a pinned package's own sources moved without a re-pin. An `upstream` entry has no `source`, `aztecVersion` or `deps`. A `vendor/oxide` bump in which Oxide re-pinned the package fails its `sha256` check. When the tree names a newer Aztec version or dependency tag than a pin was built with, the extract prints a notice and keeps the pinned artifact. The canonical `@obsidion/contracts` test and the deploy workflows also recompute every class id (`pinned-contracts.mjs verify`).
+Every extract checks `source` and `sha256`. A newer Aztec version or dependency tag only prints a notice. `pinned-contracts.mjs verify` recomputes every class id. The package test and the deploy workflows run it.
 
 ## When a re-pin is needed
 
@@ -30,11 +30,11 @@ A build never re-pins by itself. It fails and names the fix:
 
 - **"`<package>`: `<dir>` differs from the source it was pinned from".** You edited a pinned package's source, a local dependency of it or its compile flags. Revert the edit, or re-pin.
 - **`pinnedContracts.test.ts` fails.** You added a Noir package. Pin it.
+- **"`<package>/<file>`: Oxide re-pinned it".** A `vendor/oxide` bump brought a new Oxide pin. See [Oxide re-pins](#oxide-re-pins).
+- **"vendor/oxide/noir-projects has no pinned-noir-artifacts.tar.gz and .json".** The submodule is at the wrong commit. Run `git submodule update vendor/oxide`. Do not re-pin.
 - **"bytes differ from pins.json".** A committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin.
 
-- **Oxide re-pinned the token or the broadcaster**, and you bumped `vendor/oxide` past that re-pin. The build fails with "`<package>/<file>`: Oxide re-pinned it". See [Oxide re-pins](#oxide-re-pins).
-
-A failure that says "bytes differ from pins.json" means a committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin to make it pass.
+A dependency change, such as an aztec-nr fix, reaches a deployed artifact only after a re-pin.
 
 ## Re-pin
 
@@ -44,18 +44,17 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 2. Run `pnpm --filter @obsidion/contracts pin:contracts <package...>`. It compiles only those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. For `golden_ticket` and `eligibility` it also rewrites the key in `@obsidion/core/constants`.
 3. Review the class ids it prints. Commit `packages/contracts/pinned/` and any changed constants.
 
-For an `upstream` entry, the same command compiles nothing: it records the sha256 and class id of Oxide's pin after a `vendor/oxide` bump. Run `pnpm codegen` afterwards to regenerate its TS wrapper.
+For an `upstream` entry, the command compiles nothing and records Oxide's new pin. Run `pnpm codegen` afterwards.
 
-Re-pinning unchanged output gives identical bytes, so a re-pin with no source change produces no diff.
+Re-pinning unchanged output gives identical bytes.
 
 ## Oxide re-pins
 
-Oxide re-pins a package when its build output changes, with `noir-projects/pin.sh`. A `vendor/oxide` bump then brings the new pin into this repository:
+Oxide re-pins with its `noir-projects/pin.sh`, and a `vendor/oxide` bump brings the new pin here.
 
-- **Token or broadcaster.** The build fails with "Oxide re-pinned it". The new artifact is a new class, so agree with Oxide whether to deploy it first. Then run `pnpm --filter @obsidion/contracts pin:contracts <package>` and `pnpm codegen`, and commit `pins.json`.
-- **Refund circuits and the two test contracts.** This repository records no sha256 for them and extracts whatever Oxide pins, so nothing fails here. A refund circuit whose verification key changed no longer matches the verifier of a portal already deployed, so ask Oxide before you bump past such a re-pin.
-
-A failure that says "vendor/oxide/noir-projects has no pinned-noir-artifacts.tar.gz and .json" means the vendor tree has no pin at all, for example a submodule at the wrong commit. Run `git submodule update vendor/oxide`. Do not re-pin.
+- **Token or broadcaster.** The new artifact is a new class. Agree with Oxide whether to deploy it, then re-pin the entry and run `pnpm codegen`.
+- **Refund circuit.** It is extracted without a check. A new verification key no longer matches the verifiers of deployed portals, so ask Oxide before you bump past it.
+- **Test contract.** No action is needed.
 
 ## Aztec bumps
 
