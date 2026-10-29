@@ -145,6 +145,8 @@ export class PreviousAccountWatcher {
   private life?: Life
   private booted = false
   private readonly passes = new Map<string, Pass>()
+  private checking?: Promise<void>
+  private checkAgain = false
   private settling?: Promise<void>
   /** The move run, held until all its work settled, across a stop and the next start. */
   private running?: Promise<PreviousMoveOutcome>
@@ -213,9 +215,27 @@ export class PreviousAccountWatcher {
 
   /**
    * Reads the previous account's balance now, whatever its watch: the history scan filed a transfer
-   * to it, so funds there reopen a closed or stopped watch and Home offers to move them.
+   * to it, so funds there reopen a closed or stopped watch and Home offers to move them. A restore
+   * files many chunks, so the calls during a read share one more read after it.
    */
-  async checkNow(): Promise<void> {
+  checkNow(): Promise<void> {
+    if (this.checking) {
+      this.checkAgain = true
+      return this.checking
+    }
+    const checking = (async () => {
+      do {
+        this.checkAgain = false
+        await this.readNow()
+      } while (this.checkAgain)
+    })().finally(() => {
+      this.checking = undefined
+    })
+    this.checking = checking
+    return checking
+  }
+
+  private async readNow(): Promise<void> {
     const life = this.life
     if (!life || !this.booted) return
     try {

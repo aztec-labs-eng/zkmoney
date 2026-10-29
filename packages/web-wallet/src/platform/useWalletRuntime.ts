@@ -30,6 +30,7 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { markPreviousAccountFiled } from "../features/paylink/paylinkRescanState"
 import {
   importHistoricActivityOnce,
   importHistoricContactsOnce,
@@ -138,8 +139,10 @@ export function useWalletRuntime(enabled: boolean): void {
               token,
               // Its rows land live: the account's own scan holds the activity skeleton.
               catchUp: createCatchUp(),
-              // Money reached the previous account: Home's line follows at once, watch or none.
+              // It may be a payout one of the account's links waits on, or money Home's line
+              // should offer to move at once, watch or none.
               onFiled: (rows) => {
+                markPreviousAccountFiled()
                 if (rows.some((row) => row.action === TokenActionEnum.RECEIVE))
                   void getPreviousAccountWatcher().checkNow()
               },

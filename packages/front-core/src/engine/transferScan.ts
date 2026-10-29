@@ -122,8 +122,11 @@ export function createSavingsLookup(deps: {
   }
 }
 
-/** How often a rotated wallet's previous account is scanned. */
-export const PREVIOUS_ACCOUNT_SCAN_MS = 60_000
+/**
+ * How often a rotated wallet's previous account is scanned. Transfers to it are rare, and each scan
+ * syncs the PXE, which queues the user's own reads behind it.
+ */
+export const PREVIOUS_ACCOUNT_SCAN_MS = 5 * 60_000
 
 type Scanner = Pick<TransferEventScanner, "pass">
 
@@ -144,7 +147,7 @@ export function previousAccountScanTask(deps: {
     id: "previousAccountScan",
     stage: "previousAccountScan",
     cadence: PREVIOUS_ACCOUNT_SCAN_MS,
-    backoff: { baseMs: PREVIOUS_ACCOUNT_SCAN_MS, maxMs: 10 * PREVIOUS_ACCOUNT_SCAN_MS },
+    backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run({ signal, woken }) {
       const previous = await within(deps.previousAccount(), "previousAccount", { signal })
       if (!previous) return

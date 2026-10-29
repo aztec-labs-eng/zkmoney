@@ -42,9 +42,8 @@ const { PaylinkClaimMount } = await import("../../../src/features/notifications/
 const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
 beforeEach(() => void openSession(activeAccount()))
 afterEach(closeSession)
-const { markPaylinksRescanned, rescanPaylinks, usePaylinksRescanned } = await import(
-  "../../../src/features/paylink/paylinkRescanState"
-)
+const { markPaylinksRescanned, markPreviousAccountFiled, rescanPaylinks, usePaylinksRescanned } =
+  await import("../../../src/features/paylink/paylinkRescanState")
 
 const NETWORK_ID = `0x${"a".repeat(40)}`
 
@@ -80,8 +79,11 @@ async function mount() {
 describe("PaylinkClaimMount", () => {
   it("rebuilds sent paylinks under the active network id", async () => {
     h.networkId = NETWORK_ID
+    const warn = vi.spyOn(console, "warn")
     await mount()
 
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
     expect(h.rebuildPaylinks).toHaveBeenCalledTimes(1)
     expect(h.rebuildPaylinks.mock.calls[0][0]).toMatchObject({
       networkId: NETWORK_ID,
@@ -150,6 +152,39 @@ describe("PaylinkClaimMount", () => {
     ])
     expect(rescanned).toBe(true)
     warn.mockRestore()
+  })
+
+  it("reads the previous account's links until a pass reads them all, then after its scan files", async () => {
+    h.networkId = NETWORK_ID
+    h.registeredAddress.mockResolvedValue("0xprevious")
+    let all = false
+    h.rebuildPaylinks.mockImplementation(
+      async ({ accountAddress }: { accountAddress: string }) => ({
+        created: [],
+        complete: accountAddress !== "0xprevious" || all,
+      }),
+    )
+    const previousPasses = () =>
+      h.rebuildPaylinks.mock.calls.filter(([deps]) => deps.accountAddress === "0xprevious").length
+    const pass = async (n: number) => {
+      await act(async () => rescanPaylinks())
+      await vi.waitFor(() => expect(h.reconcile).toHaveBeenCalledTimes(n))
+    }
+    await mount()
+    expect(previousPasses()).toBe(1)
+
+    all = true
+    await pass(2)
+    expect(previousPasses()).toBe(2)
+    await pass(3)
+    expect(previousPasses()).toBe(2)
+
+    markPreviousAccountFiled()
+    await pass(4)
+    expect(previousPasses()).toBe(3)
+    expect(
+      h.rebuildPaylinks.mock.calls.filter(([deps]) => deps.accountAddress === "0xaccount"),
+    ).toHaveLength(4)
   })
 
   it("skips the rebuild, and says so, while no network id is pinned", async () => {

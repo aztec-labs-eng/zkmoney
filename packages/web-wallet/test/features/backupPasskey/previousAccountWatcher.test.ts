@@ -635,6 +635,28 @@ describe("the previous account's passes", () => {
     expect(watcher.getSnapshot()).toMatchObject({ amount: 2n * ONE, open: true })
   })
 
+  it("folds the transfers filed during a balance read into one more read", async () => {
+    await seed({
+      watchUntilMs: T0 - 60 * DAY,
+      closed: true,
+      closedAtMs: T0 - 50 * DAY,
+      lastCheckAtMs: T0 - 30 * DAY,
+    })
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+    await idle()
+    const read = deferred<bigint>()
+    h.tokenService.getBalance.mockReturnValueOnce(read.promise)
+
+    const checks = [watcher.checkNow(), watcher.checkNow(), watcher.checkNow()]
+    await vi.waitFor(() => expect(h.tokenService.getBalance).toHaveBeenCalledTimes(1))
+    read.resolve(0n)
+    await Promise.all(checks)
+    expect(h.tokenService.getBalance).toHaveBeenCalledTimes(2)
+  })
+
   it("checks a closed watch again at the open cadence when a session change cuts its pass short", async () => {
     await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
     const pass = deferred<{ completed: boolean }>()

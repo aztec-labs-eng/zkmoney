@@ -24,7 +24,11 @@ import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../platform/session"
 import { getPreviousAccountWatcher } from "../backupPasskey/previousAccountWatcher"
-import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
+import {
+  markPaylinksRescanned,
+  previousAccountFilings,
+  providePaylinkRescan,
+} from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 
@@ -58,6 +62,8 @@ export function PaylinkClaimMount(): null {
       getActiveAccount: () => accountAddress,
     })
     active = reconciler
+    /** The previous account a pass read every link of, and its scan's filings at that pass. */
+    let previousRead: { account: string; filings: number } | undefined
     /** Whether the pass read every link the account made. */
     const rescan = async (): Promise<boolean> => {
       await bootPriority.whenReady("paylinkRescan")
@@ -93,9 +99,17 @@ export function PaylinkClaimMount(): null {
         })
       const { complete } = await rebuild(accountAddress)
       // A rotated wallet's previous account made links too; a device signed in later lacks them.
+      // It makes none now, so once every link is read only a transfer its scan files, such as a
+      // refund's payout, can change them.
       try {
         const previous = await getPreviousAccountWatcher().registeredAddress()
-        if (previous && !controller.signal.aborted) await rebuild(previous)
+        const filings = previousAccountFilings()
+        const read =
+          previousRead && previousRead.account === previous && previousRead.filings === filings
+        if (previous && !read && !controller.signal.aborted) {
+          const { complete: all } = await rebuild(previous)
+          previousRead = all ? { account: previous, filings } : undefined
+        }
       } catch (err) {
         console.warn("[PaylinkClaimMount] previous account's paylink rebuild failed", err)
       }
