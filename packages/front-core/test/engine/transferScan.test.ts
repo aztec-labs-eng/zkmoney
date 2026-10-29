@@ -140,9 +140,11 @@ describe("previousAccountScan task", () => {
     vi.useRealTimers()
   })
 
-  function start(previous: () => string | undefined) {
+  function start(previous: () => string | undefined | Promise<string | undefined>) {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
+    const visible = memoryStore(true)
+    const complete = { next: true }
     const task = previousAccountScanTask({
       previousAccount: async () => previous(),
       context: { accountAddress: "0xme", accountTag: "me", networkId: "net" },
@@ -151,7 +153,7 @@ describe("previousAccountScan task", () => {
         return {
           pass: async (context: TransferScanContext, opts) => {
             passes.push([context.accountAddress, context.ownAccount, opts?.full])
-            return true
+            return complete.next
           },
         }
       },
@@ -159,8 +161,16 @@ describe("previousAccountScan task", () => {
     runtime = startRuntime([task], {
       db: openDatabase(memoryBackend()),
       whenReady: async () => {},
+      visible,
     })
-    return { passes, built }
+    /** Hides the page for `ms`, then shows it. */
+    const away = async (ms: number) => {
+      visible.set(false)
+      await vi.advanceTimersByTimeAsync(ms)
+      visible.set(true)
+      await flush()
+    }
+    return { passes, built, away, complete }
   }
 
   it("does nothing while the wallet has no previous account", async () => {
@@ -180,5 +190,38 @@ describe("previousAccountScan task", () => {
       ["0xprev", "0xme", false],
       ["0xprev", "0xme", false],
     ])
+  })
+
+  it("skips a show sooner than the cadence after its last pass, but not after a failed one", async () => {
+    const { passes, away, complete } = start(() => "0xprev")
+    await flush()
+    expect(passes).toHaveLength(1)
+
+    await away(60_000)
+    expect(passes).toHaveLength(1)
+    await away(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(passes).toEqual([
+      ["0xprev", "0xme", true],
+      ["0xprev", "0xme", true],
+    ])
+
+    complete.next = false
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(passes).toHaveLength(3)
+    complete.next = true
+    await away(1_000)
+    expect(passes).toHaveLength(4)
+  })
+
+  it("retries an answer a session change cut short after a minute, not the cadence", async () => {
+    let calls = 0
+    const { passes } = start(async () => {
+      if (calls++ === 0) throw new Error("the session changed")
+      return "0xprev"
+    })
+    await flush()
+    expect(passes).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(passes).toHaveLength(1)
   })
 })

@@ -203,20 +203,25 @@ export class PreviousAccountWatcher {
     }
   }
 
-  /** The previous account once registered under the session's key, so the PXE reads its events. */
+  /**
+   * The previous account once registered under the session's key, so the PXE reads its events.
+   * Throws when a new session takes over meanwhile: its answer comes soon, not at the next cadence.
+   */
   async registeredAddress(): Promise<string | undefined> {
     const life = this.life
     if (!life) return undefined
     const { previous } = await life.found
-    if (!previous || life !== this.life) return undefined
+    if (life !== this.life) throw new Error("the session changed")
+    if (!previous) return undefined
     await this.registered(previous)
-    return life === this.life ? previous.address.toString() : undefined
+    if (life !== this.life) throw new Error("the session changed")
+    return previous.address.toString()
   }
 
   /**
    * Reads the previous account's balance now, whatever its watch: the history scan filed a transfer
-   * to it, so funds there reopen a closed or stopped watch and Home offers to move them. A restore
-   * files many chunks, so the calls during a read share one more read after it.
+   * to it, so funds there reopen a closed or stopped watch and Home offers to move them. A fresh
+   * device's history restore files many chunks, so the calls during a read share one more read.
    */
   checkNow(): Promise<void> {
     if (this.checking) {
@@ -224,13 +229,16 @@ export class PreviousAccountWatcher {
       return this.checking
     }
     const checking = (async () => {
-      do {
-        this.checkAgain = false
-        await this.readNow()
-      } while (this.checkAgain)
-    })().finally(() => {
-      this.checking = undefined
-    })
+      try {
+        do {
+          this.checkAgain = false
+          await this.readNow()
+        } while (this.checkAgain)
+      } finally {
+        // Cleared before the promise settles, so a call right after the last read starts its own.
+        this.checking = undefined
+      }
+    })()
     this.checking = checking
     return checking
   }

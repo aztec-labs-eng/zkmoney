@@ -133,7 +133,8 @@ type Scanner = Pick<TransferEventScanner, "pass">
 /**
  * A rotated wallet's previous account's transfers, filed into the account's history like its own:
  * a transfer sent there after the rotation keeps its sender, and a device signed in later gets the
- * history from before it. The moves between the two accounts stay out.
+ * history from before it. The moves between the two accounts stay out. Showing the page wakes every
+ * task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScanTask(deps: {
   /** The previous account once the PXE can read its events; undefined while there is none. */
@@ -143,12 +144,16 @@ export function previousAccountScanTask(deps: {
   scanner(previousAccount: string): Promise<Scanner>
 }): TaskDef {
   const scanners = new Map<string, Scanner>()
+  let passedAt: number | undefined
   return {
     id: "previousAccountScan",
     stage: "previousAccountScan",
     cadence: PREVIOUS_ACCOUNT_SCAN_MS,
     backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run({ signal, woken }) {
+      if (woken && passedAt !== undefined && Date.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS)
+        return
+      passedAt = undefined
       const previous = await within(deps.previousAccount(), "previousAccount", { signal })
       if (!previous) return
       const key = previous.toLowerCase()
@@ -164,6 +169,7 @@ export function previousAccountScanTask(deps: {
       }
       if (!(await scanner.pass(context, { full: woken, signal })))
         throw new WalletError("scan.incomplete")
+      passedAt = Date.now()
     },
   }
 }

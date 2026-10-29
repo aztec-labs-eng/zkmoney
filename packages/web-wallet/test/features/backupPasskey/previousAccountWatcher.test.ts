@@ -382,6 +382,22 @@ describe("finding and registering the previous account", () => {
     expect(pxe.created).toHaveLength(1)
   })
 
+  it("throws when a new session takes over while it registers, so the scan retries soon", async () => {
+    const token = deferred<unknown>()
+    h.l2TokenService.mockReturnValueOnce(token.promise)
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+    const answer = watcher.registeredAddress()
+    await vi.waitFor(() => expect(h.l2TokenService).toHaveBeenCalled())
+
+    signIn(ROOT)
+    await watcher.tick()
+    token.resolve(h.tokenService)
+    await expect(answer).rejects.toThrow("the session changed")
+  })
+
   it("finds nothing while the wallet is locked", async () => {
     const pxe = fakeWallet()
     const watcher = getPreviousAccountWatcher()
@@ -633,6 +649,22 @@ describe("the previous account's passes", () => {
     await watcher.checkNow()
     expect((await watchOf())?.closed).toBeUndefined()
     expect(watcher.getSnapshot()).toMatchObject({ amount: 2n * ONE, open: true })
+  })
+
+  it("gives a check called at any moment after a read a read of its own", async () => {
+    const watcher = getPreviousAccountWatcher()
+    let reads = 0
+    vi.spyOn(watcher as unknown as { readNow(): Promise<void> }, "readNow").mockImplementation(
+      async () => void reads++,
+    )
+    for (let ticks = 0; ticks < 8; ticks++) {
+      const first = watcher.checkNow()
+      for (let i = 0; i < ticks; i++) await Promise.resolve()
+      const before = reads
+      const late = watcher.checkNow()
+      await Promise.all([first, late])
+      expect(reads, `a call ${ticks} microtasks after the read`).toBeGreaterThan(before)
+    }
   })
 
   it("folds the transfers filed during a balance read into one more read", async () => {
