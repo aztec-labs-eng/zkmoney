@@ -382,7 +382,6 @@ export async function buildBackupFlowDeps(input: {
             set.map((key) => `${key.qx.slice(2)}${key.qy.slice(2)}`),
           ),
         publicKey: deriveStealthKey(keys.secretKey).publicKey,
-        resolverOperator: env.resolver.owner as Address,
       }),
     fundability: async (rotation) =>
       readRotationFundability(client, {
