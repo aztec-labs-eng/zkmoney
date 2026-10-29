@@ -2,7 +2,8 @@ name: Setup the v5 source generation
 description: >-
   packages/generation-v5/dist holding the pinned wallet commit's bundle. A deploy downloads the
   published bundle, and builds it only when the release has none yet. The bundle CI always builds
-  it from the pinned v5 wallet commit with the Aztec 5.2.0 toolchain. Runs after setup-aztec,
+  it from the pinned v5 wallet commit and its pinned Noir artifacts with the Aztec 5.2.0 toolchain.
+  Runs after setup-aztec,
   which installs aztec-up and Foundry, and before anvil starts: the 5.2.0 install runs foundryup,
   which refuses to run while anvil is running.
 
@@ -62,12 +63,10 @@ runs:
         env -u NARGO_HOME "${HOME}/.aztec/bin/aztec-up" install "${v5}"
         "${HOME}/.aztec/bin/aztec-up" use "${AZTEC_VERSION}"
 
-    # The nested v5 checkout needs the same Oxide authentication as the host checkout. The frozen v5
-    # source compiles with its own toolchain, outside the v6 pins.
+    # The nested v5 checkout needs the same Oxide authentication as the host checkout.
     - if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
-        NOIR_COMPILE_GUARD: "off"
         OXIDE_PAT: ${{ inputs.oxide-pat }}
         GIT_CONFIG_COUNT: "2"
         GIT_CONFIG_KEY_0: url.https://github.com/aztec-labs-eng/.insteadOf

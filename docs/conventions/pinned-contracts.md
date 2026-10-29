@@ -12,7 +12,7 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 The Oxide token and broadcaster are `upstream` entries. They record the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and two test contracts, into the vendor tree without a check.
 
-CI compiles no Noir outside the v5 source build, which sets `NOIR_COMPILE_GUARD=off`. Every CI job that sets up the Aztec toolchain puts `.github/scripts/noir-compile-guard.sh` in front of `aztec`, `aztec-nargo` and `nargo`, and the guard fails any compile.
+A new Noir package must be pinned before CI passes, because CI compiles no Noir. Wherever CI sets up the Aztec toolchain, `.github/scripts/install-noir-compile-guard.sh` puts `noir-compile-guard.sh` in front of `aztec`, `aztec-nargo` and `nargo`. The guard fails every compile, and `build_contracts.sh` names the unpinned packages before it tries one. A step that must compile sets `NOIR_COMPILE_GUARD=off`. No step does: the v5 source generation also builds from pins (`packages/generation-v5/README.md`).
 
 ## What is checked
 
