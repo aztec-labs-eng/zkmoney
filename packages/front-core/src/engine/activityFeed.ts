@@ -132,8 +132,8 @@ export interface FeedContext {
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
   /**
-   * A rotated wallet's previous account. Deposits to it wait there, outside the balance, until a
-   * move forwards them; Home's own line counts them.
+   * A rotated wallet's previous account. Transfers from it are the wallet's own moves; deposits
+   * still waiting there show on its own Home line.
    */
   previousAccount?: string
 }
@@ -206,7 +206,7 @@ export type FeedItem = Base &
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
-        /** Paid to this wallet's previous account: held there, outside the balance, until moved. */
+        /** Paid to this wallet's previous account, before the rotation or after. */
         toPrevious?: boolean
       }
     | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }

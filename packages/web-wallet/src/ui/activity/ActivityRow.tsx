@@ -37,7 +37,7 @@ import { l1TxUrl } from "../detailRows"
 import { rowTimestamp, shortL1Addr, usdFigure } from "../format"
 import { usePhoneLayout } from "../usePhoneLayout"
 import {
-  depositItemAmount,
+  depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   txRowView,
@@ -342,7 +342,13 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? SIPA_PROCESSING_COPY[subline.reason].short
           : rowTimestamp(item.ts)
       }
-      amount={depositItemAmount(item, host.depositDecimals(record.tokenAddress))}
+      amount={
+        arriving
+          ? arriving.net !== undefined
+            ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
+            : ""
+          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
+      }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
       onClick={() => host.open({ kind: "deposit", address: depositDetailId(item) })}

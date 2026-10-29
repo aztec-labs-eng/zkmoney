@@ -502,7 +502,7 @@ describe("selectFeed", () => {
       expect(byId(feedOf({ rows }).items, "0xm")).not.toHaveProperty("fromPrevious")
     })
 
-    it("marks a deposit to it as held there, but not the rotation's own funding", () => {
+    it("marks a deposit to it, but not the rotation's own funding", () => {
       const held = deposit({ sipaAddress: addr("d2"), recipientL2Address: previous })
       const current = deposit({ sipaAddress: addr("d3"), recipientL2Address: addr("0c") })
       const funding = deposit({

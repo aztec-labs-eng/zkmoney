@@ -2,8 +2,7 @@
  * What the activity rows and their detail sheets say about a feed item: words from the row copy,
  * dollars from base units.
  */
-import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
@@ -154,23 +153,6 @@ export function depositRowAmount(
 }
 
 /**
- * A deposit item's figure. Funds held at the previous account are not in the balance: the move that
- * forwards them carries the "+", so one arrival reads once.
- */
-export function depositItemAmount(
-  item: Extract<FeedItem, { kind: "deposit" }>,
-  decimals?: number,
-): string {
-  const { arriving } = item
-  const figure = arriving
-    ? arriving.net !== undefined
-      ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
-      : ""
-    : depositRowAmount(item.record, !!item.offer, decimals)
-  return item.toPrevious ? figure.replace(/^\+/, "") : figure
-}
-
-/**
  * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
  * detail sheet and the bell read the same word. A claimed deposit carries no badge.
  */
@@ -229,6 +211,8 @@ export function txRowView(item: TxItem): ActivityRowView {
     ? copy.status.failed
     : undefined
   const memo = (tx as TokenTransaction).memo
+  // A move between the wallet's own accounts is no credit: its funds counted when they arrived.
+  const sign = item.fromPrevious ? "" : item.direction === "out" ? "-" : "+"
   return {
     id: item.id,
     counterparty,
@@ -237,7 +221,7 @@ export function txRowView(item: TxItem): ActivityRowView {
     avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,
-    amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,
+    amount: `${sign}${usdCents(item.amount)}`,
     statusLabel,
     status: tx.status,
     error: failureReason(tx),
