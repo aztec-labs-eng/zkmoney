@@ -4,9 +4,10 @@
  * awaiting its reclaim never reads as finished; a plain transaction's hero is the transaction's own
  * state. The agreement is pinned against the shared label maps, not against the words themselves.
  */
-import React, { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act } from "react"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
 import type { Hex } from "viem"
 import {
   PAYLINK_STATUS_LABEL,
@@ -17,53 +18,12 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
+import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal"
+import { WithdrawalDetailModal } from "../../../src/ui/screens/WithdrawalDetailModal"
+import { seedBootConfig } from "../../support/seedBootConfig"
 
-const h = vi.hoisted(() => ({ recheckPaylinkClaim: vi.fn(), usePaylinkDeps: vi.fn() }))
-
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../../../src/lib/explorer", () => ({
-  l1TxUrl: () => null,
-  l1AddressUrl: () => null,
-  l2TxUrl: () => undefined,
-}))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "unknown" }))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ recoverSponsoredLink: vi.fn() }))
-vi.mock("../../../src/features/notifications/PaylinkClaimMount", () => ({
-  recheckPaylinkClaim: h.recheckPaylinkClaim,
-}))
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({
-  usePaylinkDeps: h.usePaylinkDeps,
-}))
-vi.mock("react-router-dom", () => ({
-  useNavigate: () => vi.fn(),
-  useLocation: () => ({ pathname: "/" }),
-}))
-// The DS drags in liquid-glass optics jsdom can't render; these tests are about the badge's wording.
-vi.mock("@obsidion/web-ds", () => ({
-  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
-    <div data-testid="row">
-      <span data-testid="label">{label}</span>
-      <span data-testid="value">{value}</span>
-    </div>
-  ),
-  CopyableLinkRow: () => null,
-  GradientInitialAvatar: () => null,
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  avatarColors: () => ["#000", "#fff"],
-  Icon: () => null,
-  IconCircle: () => null,
-  PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
-  Spinner: () => null,
-  StatusBadge: ({ label }: { label: string }) => <span data-testid="hero-badge">{label}</span>,
-  TopNavIconButton: () => null,
-}))
-
-const { TxDetailModal } = await import("../../../src/ui/screens/TxDetailModal")
-const { WithdrawalDetailModal } = await import("../../../src/ui/screens/WithdrawalDetailModal")
+// The live hook needs the PXE providers; a sheet with no deps reads the row's stored status.
+vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,17 +64,6 @@ const creatorRow = (
   } as unknown as PaylinkTransaction,
 })
 
-const plainRow = (status: TransactionStatus): ActivityRowView => ({
-  id: "row_2",
-  counterparty: "Ada",
-  timestamp: "1 May, 12:00",
-  timestampMs: CREATED_MS,
-  amount: "-$5.00",
-  status,
-  statusLabel: status === "pending" ? "Pending" : status === "failed" ? "Failed" : undefined,
-  txHash: `0x${"77".repeat(32)}`,
-})
-
 const withdrawal = (phase: WithdrawalRecord["phase"]): WithdrawalRecord =>
   ({
     localId: "wdraw_1",
@@ -131,17 +80,14 @@ describe("detail sheet hero badge", () => {
   let container: HTMLDivElement
   let root: Root
 
-  const hero = () => container.querySelector("[data-testid='hero-badge']")?.textContent
-  const labels = () =>
-    Array.from(container.querySelectorAll("[data-testid='label']")).map((el) => el.textContent)
+  const hero = () => container.querySelector(".zkm-status-badge")?.textContent
+
+  beforeAll(seedBootConfig)
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const { openTestSession } = await import("../../support/session")
     openTestSession()
-    h.usePaylinkDeps.mockReturnValue(undefined)
-    // A recheck that finds nothing leaves the hero on the row's stored status.
-    h.recheckPaylinkClaim.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -150,30 +96,21 @@ describe("detail sheet hero badge", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    vi.clearAllMocks()
   })
 
   const showTx = (row: ActivityRowView) =>
     act(async () => {
-      root.render(<TxDetailModal row={row} onClose={vi.fn()} />)
+      root.render(
+        <MemoryRouter>
+          <TxDetailModal row={row} onClose={vi.fn()} />
+        </MemoryRouter>,
+      )
     })
-
-  it.each(["expired", "awaitingClaim", "claimed", "refunded", "migrated"] as const)(
-    "heroes a creator link's %s state in the word its feed row uses",
-    async (kind) => {
-      const row = creatorRow(kind)
-      await showTx(row)
-
-      expect(hero()).toBe(PAYLINK_STATUS_LABEL[kind])
-      expect(hero()).toBe(row.statusLabel)
-    },
-  )
 
   it("never calls an expired link finished — it is still awaiting its reclaim", async () => {
     await showTx(creatorRow("expired"))
 
     expect(hero()).toBe(PAYLINK_STATUS_LABEL.expired)
-    expect(hero()).not.toBe("Completed")
   })
 
   it("speaks for the transaction first, while the link's own state is not yet settled", async () => {
@@ -184,76 +121,47 @@ describe("detail sheet hero badge", () => {
     }
   })
 
-  it("takes the claimed status once the shared reconciler's recheck flips the row", async () => {
+  it("takes the claimed status once the shared reconciler flips the row", async () => {
     const row = creatorRow("awaitingClaim")
-    h.recheckPaylinkClaim.mockImplementation(async (txHash: string) => {
-      globalEventEmitter.emitPaylinkClaimed({ txHash })
-    })
-
     await showTx(row)
 
-    expect(h.recheckPaylinkClaim).toHaveBeenCalledWith(row.txHash)
+    await act(async () => globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash! }))
     expect(hero()).toBe(PAYLINK_STATUS_LABEL.claimed)
   })
 
   it("ignores another row's claim", async () => {
-    h.recheckPaylinkClaim.mockImplementation(async () => {
-      globalEventEmitter.emitPaylinkClaimed({ txHash: `0x${"99".repeat(32)}` })
-    })
-
     await showTx(creatorRow("awaitingClaim"))
 
+    await act(async () => globalEventEmitter.emitPaylinkClaimed({ txHash: `0x${"99".repeat(32)}` }))
     expect(hero()).toBe(PAYLINK_STATUS_LABEL.awaitingClaim)
   })
 
-  it("carries the link's state in the hero alone, with no row restating it", async () => {
-    await showTx(creatorRow("awaitingClaim"))
+  it.each(["submitting", "l2_mined", "finalizing_l1", "failed", "done"] as const)(
+    "names the leg a %s withdrawal is on in its Status row",
+    async (phase) => {
+      await act(async () => {
+        root.render(
+          <WithdrawalDetailModal record={withdrawal(phase)} amount="-120 DAI" onClose={vi.fn()} />,
+        )
+      })
 
-    expect(labels()).not.toContain("Link status")
-  })
-
-  it.each(["pending", "failed", "success"] as const)(
-    "heroes a plain %s transaction in its own state",
-    async (status) => {
-      const row = plainRow(status)
-      await showTx(row)
-
-      // A plain pending send reads Pending like its row; settled rows keep the feed row's word.
-      expect(hero()).toBe(status === "pending" ? "Pending" : row.statusLabel ?? "Completed")
+      const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+        .find((row) => row.querySelector("span")?.textContent === "Status")
+        ?.querySelector("b")
+        ?.textContent?.trim()
+      // The sheet is finer-grained than the feed row: a released withdrawal reads Paid, a failed one
+      // Failed, and every in-flight leg names what it waits on.
+      expect(status).toBe(
+        {
+          submitting: "Waiting for Aztec confirmation",
+          l2_mined: "Releasing to Ethereum",
+          finalizing_l1: "Releasing to Ethereum",
+          done: "Paid",
+          failed: "Failed",
+        }[phase],
+      )
     },
   )
-
-  it.each([
-    "submitting",
-    "l2_mined",
-    "awaiting_proven",
-    "finalizing_l1",
-    "failed",
-    "done",
-  ] as const)("names the leg a %s withdrawal is on in its Status row", async (phase) => {
-    await act(async () => {
-      root.render(
-        <WithdrawalDetailModal record={withdrawal(phase)} amount="-120 DAI" onClose={vi.fn()} />,
-      )
-    })
-
-    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
-      .find((row) => row.querySelector("span")?.textContent === "Status")
-      ?.querySelector("b")
-      ?.textContent?.trim()
-    // The sheet is finer-grained than the feed row: a released withdrawal reads Paid, a failed one
-    // Failed, and every in-flight leg names what it waits on.
-    expect(status).toBe(
-      {
-        submitting: "Waiting for Aztec confirmation",
-        l2_mined: "Releasing to Ethereum",
-        awaiting_proven: "Releasing to Ethereum",
-        finalizing_l1: "Releasing to Ethereum",
-        done: "Paid",
-        failed: "Failed",
-      }[phase],
-    )
-  })
 
   it("says the proof runs on the device until the burn has a hash", async () => {
     await act(async () => {

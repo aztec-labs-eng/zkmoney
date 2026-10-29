@@ -4,7 +4,7 @@
  * pending rows). The explorer is reachable through the Tx hash row alone.
  */
 import React, { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
   clearRefundInFlight,
@@ -12,61 +12,23 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
+import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal"
+import { getOperationStore } from "../../../src/features/operations/operations"
+import { seedBootConfig } from "../../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
-  pathname: "/",
-  navigate: vi.fn(),
   deps: undefined as unknown,
   chainNow: undefined as number | undefined,
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../../../src/lib/explorer", () => ({
-  l1TxUrl: () => null,
-  l1AddressUrl: () => null,
-}))
-vi.mock("../../../src/ui/useL2TxUrl", () => ({
-  useL2TxUrl: () => (hash: string) => `https://l2.example/tx/${hash}`,
-}))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
+// The live hooks need the PXE providers and a node to poll.
 vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => h.deps }))
 vi.mock("../../../src/features/paylink/chainTime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/paylink/chainTime")>()),
   usePolledChainSeconds: () => h.chainNow,
 }))
-vi.mock("react-router-dom", () => ({
-  useNavigate: () => h.navigate,
-  useLocation: () => ({ pathname: h.pathname }),
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
-    <div data-testid="row">
-      <span data-testid="label">{label}</span>
-      <span data-testid="value">{value}</span>
-    </div>
-  ),
-  CopyableLinkRow: () => null,
-  GradientInitialAvatar: ({ name }: { name: string }) => <span data-testid="avatar">{name}</span>,
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: ({ name }: { name: string }) => <i data-icon={name} />,
-  IconCircle: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button onClick={onClick}>{title}</button>
-  ),
-  Spinner: () => <i data-icon="spinner" />,
-  StatusBadge: ({ label }: { label: string }) => <span data-testid="status-badge">{label}</span>,
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
-  avatarColors: () => ["#000", "#fff"],
-}))
-
-const { TxDetailModal } = await import("../../../src/ui/screens/TxDetailModal")
-const { getOperationStore } = await import("../../../src/features/operations/operations")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -102,23 +64,26 @@ describe("TxDetailModal", () => {
   let container: HTMLDivElement
   let root: Root
 
+  let pathname: string
   const labels = () =>
-    Array.from(container.querySelectorAll("[data-testid='label']")).map((el) => el.textContent)
+    Array.from(container.querySelectorAll(".zkm-confirm-detail-row__label")).map(
+      (el) => el.textContent,
+    )
   const value = (label: string) =>
-    Array.from(container.querySelectorAll("[data-testid='row']"))
-      .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
-      ?.querySelector("[data-testid='value']")?.textContent
+    Array.from(container.querySelectorAll(".zkm-confirm-detail-row"))
+      .find((row) => row.querySelector(".zkm-confirm-detail-row__label")?.textContent === label)
+      ?.querySelector(".zkm-confirm-detail-row__value")?.textContent
   const links = () => Array.from(container.querySelectorAll("a")).map((a) => a.href)
-  const badge = () => container.querySelector("[data-testid='status-badge']")?.textContent
+  const badge = () => container.querySelector(".zkm-status-badge")?.textContent
   const reason = () => container.querySelector(".ww-status-reason > small")?.textContent
   const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
+
+  beforeAll(seedBootConfig)
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const { openTestSession } = await import("../../support/session")
     openTestSession()
-    h.pathname = "/"
-    h.navigate.mockReset()
     h.deps = undefined
     h.chainNow = undefined
     container = document.createElement("div")
@@ -131,9 +96,18 @@ describe("TxDetailModal", () => {
     container.remove()
   })
 
-  const show = (node: React.ReactElement) =>
+  const Location = () => {
+    pathname = useLocation().pathname
+    return null
+  }
+  const show = (node: React.ReactElement, at = "/") =>
     act(async () => {
-      root.render(node)
+      root.render(
+        <MemoryRouter initialEntries={[at]}>
+          {node}
+          <Location />
+        </MemoryRouter>,
+      )
     })
 
   it("plain receive: Received header, four rows, dialog with a working close", async () => {
@@ -145,7 +119,8 @@ describe("TxDetailModal", () => {
     expect(labels()).toEqual(["Amount", "Date", "Tx hash", "Status"])
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
-    expect(links()).toEqual([`https://l2.example/tx/${HASH}`])
+    expect(links()).toHaveLength(1)
+    expect(links()[0]).toMatch(new RegExp(`${HASH}$`))
     expect(seeAll()).toBeNull()
 
     const dialog = container.querySelector("[role='dialog']")
@@ -160,7 +135,7 @@ describe("TxDetailModal", () => {
     const onClose = vi.fn()
     await show(<TxDetailModal row={fromContact} note="Pizza dinner" onClose={onClose} />)
 
-    expect(container.querySelector("[data-testid='avatar']")?.textContent).toBe("Cypher Girl")
+    expect(container.querySelector(".zkm-avatar")?.textContent).toBe("C")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("cyphergirl.zk.money")
     expect(labels()).toEqual(["Amount", "Note", "Date", "Tx hash", "Status"])
     expect(value("Note")).toBe("Pizza dinner")
@@ -168,7 +143,7 @@ describe("TxDetailModal", () => {
     expect(seeAll()?.textContent).toBe("See all transactions")
     await act(async () => seeAll()!.click())
     expect(onClose).toHaveBeenCalledOnce()
-    expect(h.navigate).toHaveBeenCalledWith("/contacts/c_1")
+    expect(pathname).toBe("/contacts/c_1")
   })
 
   it("a send to someone not saved still opens their conversation by tag", async () => {
@@ -187,13 +162,13 @@ describe("TxDetailModal", () => {
 
     await act(async () => seeAll()!.click())
     expect(onClose).toHaveBeenCalledOnce()
-    expect(h.navigate).toHaveBeenCalledWith("/contacts/pleaswork")
+    expect(pathname).toBe("/contacts/pleaswork")
   })
 
   it("inside that contact's chat: the row's own note, no See all", async () => {
-    h.pathname = "/contacts/c_1"
     await show(
       <TxDetailModal row={{ ...fromContact, amount: "-$45.00", note: "Rent" }} onClose={vi.fn()} />,
+      "/contacts/c_1",
     )
 
     expect(value("Note")).toBe("Rent")
@@ -282,7 +257,7 @@ describe("TxDetailModal", () => {
     const keep = () => container.querySelector(".ww-txd__notice--live")
     const safe = () => container.querySelector(".ww-txd__notice--safe")
     expect(keep()?.textContent).toContain("Keep this tab open until it's finished creation")
-    expect(keep()?.querySelector('[data-icon="spinner"]')).toBeNull()
+    expect(keep()?.querySelector(".zkm-spinner-icon")).toBeNull()
     expect(safe()).toBeNull()
     expect(container.textContent).toContain("Copy paylink")
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
@@ -294,7 +269,7 @@ describe("TxDetailModal", () => {
     })
     expect(keep()).toBeNull()
     expect(safe()?.textContent).toContain("Sent. You can close this tab.")
-    expect(safe()?.querySelector('[data-icon="spinner"]')).toBeNull()
+    expect(safe()?.querySelector(".zkm-spinner-icon")).toBeNull()
 
     // Settled: the banner leaves with the operation, whatever the row still says.
     await act(async () => {
