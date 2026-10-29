@@ -66,8 +66,8 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
       pxeOptions: {
         loggers: {},
         hooks: {
-          resolveTaggingSecretStrategy: async ({ recipient }) =>
-            legacyEscrows.has(recipient.toString())
+          resolveTaggingSecretStrategy: async ({ recipient, deliveryMode }) =>
+            legacyEscrows.has(recipient.toString()) && deliveryMode === "unconstrained"
               ? { type: "address-derived" }
               : { type: "non-interactive-handshake" },
         },
