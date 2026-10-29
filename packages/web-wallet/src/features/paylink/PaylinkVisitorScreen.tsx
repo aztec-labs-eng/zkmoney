@@ -3,9 +3,9 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
-  useAztecContext,
   withdrawalAmounts,
   type WithdrawalRecord,
+  useResource,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -50,6 +50,7 @@ import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
+import { useSession } from "../../platform/session"
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -87,7 +88,7 @@ export function PaylinkVisitorScreen({
 }) {
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)

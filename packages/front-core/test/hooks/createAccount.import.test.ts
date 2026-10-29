@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import { renderHook, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
 // The import branch: a recovered passkey's two master-key candidates are
@@ -31,10 +30,6 @@ const obsidionWalletStub = {
   deriveAccountAddress: deriveAccountAddressMock,
 }
 
-vi.mock("src/contexts", () => ({
-  useAztecContext: () => ({ obsidionWallet: obsidionWalletStub }),
-}))
-
 const addWebauthnAccountMock = vi.fn(async () => undefined)
 const hasAccountMock = vi.fn(async () => false)
 vi.mock("src/core", async () => {
@@ -48,7 +43,7 @@ vi.mock("src/core", async () => {
   }
 })
 
-import { useAccount } from "src/hooks/useAccount"
+import { createAccount } from "src/hooks/createAccount"
 import { AUTH_TYPE } from "@obsidion/sdk"
 
 const commitSecretMock = vi.fn(async () => undefined)
@@ -72,10 +67,12 @@ function makeAuthService(recovered: Record<string, unknown>) {
 }
 
 function renderImport(authService: never) {
-  return renderHook(() => useAccount(() => ({ showUnlockModal: false, authService })))
+  type Args = Parameters<typeof createAccount> extends [unknown, ...infer A] ? A : never
+  return (...args: Args) =>
+    createAccount({ wallet: obsidionWalletStub as never, authService }, ...args)
 }
 
-describe("useAccount — import binds the recovered key into the address check", () => {
+describe("createAccount — import binds the recovered key into the address check", () => {
   beforeEach(() => {
     commitSecretMock.mockClear()
     getObsidionAccountWalletMock.mockClear()
@@ -84,40 +81,30 @@ describe("useAccount — import binds the recovered key into the address check",
   })
 
   it("commits the candidate whose (master key, key) address matches the stored one", async () => {
-    const { result } = renderImport(makeAuthService({}))
-    await act(async () => {
-      await result.current.createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1")
-    })
+    const create = renderImport(makeAuthService({}))
+    await create(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1")
     expect(deriveAccountAddressMock).toHaveBeenCalledWith(MSK_A, [KEY])
     expect(deriveAccountAddressMock).toHaveBeenCalledWith(MSK_B, [KEY])
-    expect(commitSecretMock).toHaveBeenCalledWith(
-      expect.objectContaining({ secretKey: MSK_B }),
-    )
+    expect(commitSecretMock).toHaveBeenCalledWith(expect.objectContaining({ secretKey: MSK_B }))
     expect(getObsidionAccountWalletMock).toHaveBeenCalledWith(MSK_B, {}, { register: true })
   })
 
   it("refuses when the recovered key reproduces the address for no candidate", async () => {
-    const { result } = renderImport(makeAuthService({ pubkey: OTHER_KEY }))
-    await act(async () => {
-      await expect(
-        result.current.createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1"),
-      ).rejects.toThrow(/does not match the stored account address/)
-    })
+    const create = renderImport(makeAuthService({ pubkey: OTHER_KEY }))
+    await expect(create(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1")).rejects.toThrow(
+      /does not match the stored account address/,
+    )
     expect(deriveAccountAddressMock).toHaveBeenCalledWith(MSK_A, [OTHER_KEY])
     expect(commitSecretMock).not.toHaveBeenCalled()
     expect(getObsidionAccountWalletMock).not.toHaveBeenCalled()
   })
 
   it("a security key with no stored address commits its preferred candidate on an empty device", async () => {
-    const { result } = renderImport(
+    const create = renderImport(
       makeAuthService({ expectedAddress: undefined, authenticatorType: "security-key" }),
     )
-    await act(async () => {
-      await result.current.createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1")
-    })
+    await create(true, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", "cred-1")
     expect(deriveAccountAddressMock).not.toHaveBeenCalled()
-    expect(commitSecretMock).toHaveBeenCalledWith(
-      expect.objectContaining({ secretKey: MSK_A }),
-    )
+    expect(commitSecretMock).toHaveBeenCalledWith(expect.objectContaining({ secretKey: MSK_A }))
   })
 })

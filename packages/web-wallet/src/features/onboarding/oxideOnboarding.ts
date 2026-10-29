@@ -6,7 +6,7 @@ import { withSessionLock } from "../../platform/storage/activeStorage"
  * (account-service), the ClaimFPC eligibility witness every sponsored rail batches its
  * subscription with, and the returning-user recovery flows (reuse a passkey for a new
  * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
- * through front-core's `useAccount().createAccount`.
+ * through front-core's `createAccount`.
  *
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
@@ -190,7 +190,7 @@ export interface EnteredClaim {
 
 /**
  * Key material the L1 claim + FPC subscribe steps need, gathered after
- * `useAccount().createAccount` (or a recovery flow here) has committed the MSK.
+ * `createAccount` (or a recovery flow here) has committed the MSK.
  */
 export interface OnboardingKeys {
   account: ObsidionAccount
@@ -208,7 +208,7 @@ function pubkeyHexFrom(x: Buffer, y: Buffer): string {
   return `0x${Buffer.concat([x, y]).toString("hex")}`
 }
 
-/** Persist the account so a reload's `useAccount` mount can recover it. */
+/** Persist the account so a reload's session can unlock it. */
 async function persistAccount(account: ObsidionAccount, credentialId: string, pubkey: string) {
   await AccountStorage.get().addWebauthnAccount(
     "Account 1",
@@ -359,7 +359,7 @@ const keySetOf = (recovered: RecoverPasskeyResult): readonly string[] =>
 
 /**
  * Gather the key material the claim + FPC steps need. Call right after
- * `createAccount` — `getAuthService()` is the same singleton `useAccount` drove,
+ * `createAccount` — `getAuthService()` is the same singleton it drove,
  * so the MSK / auth provider are already committed. The pair is the session's, so the account
  * must be too: one built for a session since replaced is refused as `SessionChangedError`.
  */
@@ -866,6 +866,7 @@ export async function registrationAddressDeps(
   secretKey: Fr,
   l2Address: Hex,
   config: WebWalletConfig,
+  networkId: string,
   l1Client?: PublicClient,
 ) {
   const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
@@ -889,6 +890,7 @@ export async function registrationAddressDeps(
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
+      networkId,
     }),
   }
 }
@@ -898,11 +900,12 @@ async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  networkId: string,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
   return {
-    ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config)),
+    ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config, networkId)),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
@@ -1050,7 +1053,7 @@ export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  wallet?: ObsidionWallet,
+  wallet: ObsidionWallet,
   onStage?: (stage: SignupStage) => void,
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
@@ -1072,7 +1075,7 @@ export async function claimTag(
   }
   // Settled before anything registers: account-service refuses an invitee who already is.
   await attributeInboundInvite(accountServiceFor(config, keys))
-  const deps = await registrationSessionDeps(handle, keys, config, onStage)
+  const deps = await registrationSessionDeps(handle, keys, config, wallet.networkId, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
   // must not lose it.
@@ -1212,6 +1215,7 @@ export async function buildRetrySignDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  networkId: string,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -1229,6 +1233,7 @@ export async function buildRetrySignDeps(
     seedSipaDeposit: makeRegistrationDepositSeeder({
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
+      networkId,
     }),
     seededSipaSalt: seededRegistrationSalt,
   }

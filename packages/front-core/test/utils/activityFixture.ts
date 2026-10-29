@@ -11,7 +11,7 @@ import type { Transaction } from "../../src/types/transactions"
  */
 export function seededActivity(
   rows: readonly Partial<Transaction>[] = [],
-  opts: { backend?: MemoryBackend; networkId?: string } = {},
+  opts: { backend?: MemoryBackend } = {},
 ): Activity & { db: Database; backend: MemoryBackend } {
   const backend = opts.backend ?? memoryBackend()
   // Saved as the previous version holds them: the open builds their indexes.
@@ -21,5 +21,5 @@ export function seededActivity(
     backend.entries.set(`acct/activity/${id}`, encodeRecord({ amountAtomic: 0n, ...row, id }))
   })
   const db = openDatabase(backend)
-  return Object.assign(createActivity({ db, networkId: () => opts.networkId }), { db, backend })
+  return Object.assign(createActivity({ db }), { db, backend })
 }

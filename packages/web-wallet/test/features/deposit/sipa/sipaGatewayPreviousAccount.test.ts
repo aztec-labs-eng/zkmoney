@@ -64,7 +64,7 @@ const { webStorage } = await import("../../../../src/platform/storage/WebStorage
 const SESSION = `0x${"0e".repeat(32)}`
 const PREVIOUS = `0x${"0d".repeat(32)}`
 const SALT = `0x${"5a".repeat(32)}`
-const wallet = { node: { getBlockNumber: async () => 40 } } as never
+const wallet = { networkId: "0xnet", node: { getBlockNumber: async () => 40 } } as never
 const session = {
   account: { getAddress: () => AztecAddress.fromStringUnsafe(SESSION) },
   msk: new Fr(0x5e55n),
@@ -90,6 +90,7 @@ const recordFor = (recipient?: string) =>
     recipientHash: "0x02",
     recoveryAddress: "",
     l1ChainId: 31337,
+    networkId: "0xnet",
     tokenAddress: h.tuple.portal,
     amount: "5",
     tokenSymbol: "DAI",

@@ -6,7 +6,12 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SavingsMoveStorage, type WithdrawalRecord, type Withdrawals } from "@obsidion/front-core"
+import {
+  SavingsMoveStorage,
+  type OnNetwork,
+  type WithdrawalRecord,
+  type Withdrawals,
+} from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 
 const h = vi.hoisted(() => ({
@@ -30,9 +35,6 @@ const ctx = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ctx.aztec,
-  useAccountContext: () => ctx.account,
-  useAssetContext: () => ctx.asset,
   useContractServiceContext: () => ctx.contracts,
   useAfter: () => true,
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
@@ -43,15 +45,19 @@ vi.mock("../../../src/features/savings/savingsGateway", () => ({
   createSavingsSource: () => ({ moves, settle: h.settle }),
   savingsRescanToken: () => h.savingsToken(),
 }))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
+vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
+  getSavingsMoveStore: () => moves,
+}))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({ rescanWithdrawals: h.rescan }))
 
 const { WebSavingsProvider } = await import("../../../src/features/savings/SavingsProvider")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
 
-const burn = (localId: string, sky: boolean): WithdrawalRecord =>
+const burn = (localId: string, sky: boolean): OnNetwork<WithdrawalRecord> =>
   ({
     localId,
+    networkId: "0xnet",
     recipient: `0x${"e1".repeat(20)}`,
     recipientProvenance: "saved-recipient",
     amount: "25",
@@ -72,7 +78,7 @@ const burn = (localId: string, sky: boolean): WithdrawalRecord =>
           },
         }
       : {}),
-  } as WithdrawalRecord)
+  } as OnNetwork<WithdrawalRecord>)
 
 let host: HTMLDivElement
 let root: Root
@@ -81,7 +87,12 @@ beforeEach(async () => {
   h.after.mockImplementation(() => new Promise<boolean>(() => {}))
   h.rescan.mockImplementation(async () => [])
   await moves.load()
-  const session = openSession(activeAccount())
+  const session = openTestSession({
+    wallet: ctx.aztec.obsidionWallet,
+    account: ctx.account.obsidionAccount,
+    token: ctx.asset.tokenService,
+    balances: ctx.asset.balances as never,
+  })
   withdrawals = session.withdrawals
   vi.spyOn(session.milestones, "after").mockImplementation(h.after)
   vi.spyOn(session.milestones, "mark").mockImplementation(

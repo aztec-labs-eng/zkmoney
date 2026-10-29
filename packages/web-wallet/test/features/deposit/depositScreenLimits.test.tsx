@@ -49,13 +49,14 @@ vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const {
@@ -155,8 +156,9 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {

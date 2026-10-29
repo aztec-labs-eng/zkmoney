@@ -26,9 +26,6 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   useSavingsPosition,
   useStore,
@@ -41,6 +38,8 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
+  useResource,
+  WalletSyncCoordinator,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -199,9 +198,10 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, loadAssets, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const { balances } = useSession()
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -531,7 +531,7 @@ export function MigrationDetectionMount() {
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
             if (shown) setResumeSource(null)
-            await loadAssets()
+            await WalletSyncCoordinator.refresh()
             await refresh()
             return
           }
@@ -1435,9 +1435,10 @@ export function MigrationDetectionMount() {
    * sends it. A queue saves it before any old version's run, so none saved means the tag needed none.
    */
   const registrationLead = async (signal: AbortSignal) => {
-    if ((following.get(current!.portal.toLowerCase()) ?? 0) > 0) return undefined
+    if (!obsidionAccount || (following.get(current!.portal.toLowerCase()) ?? 0) > 0)
+      return undefined
     const raw = await webStorage.getItem(
-      webMetadataMigrationKey(current!, current!, obsidionAccount!),
+      webMetadataMigrationKey(current!, current!, obsidionAccount),
     )
     if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
     return queueJob(current!, signal)
@@ -1647,7 +1648,7 @@ export function MigrationDetectionMount() {
         if (run.signal.aborted) return
         if (record?.phase === "done") {
           setResumeSource(null)
-          await loadAssets()
+          await WalletSyncCoordinator.refresh()
         }
       } finally {
         unsubscribe()

@@ -113,8 +113,10 @@ describe("TxDetailModal", () => {
   const reason = () => container.querySelector(".ww-status-reason > small")?.textContent
   const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const { openTestSession } = await import("../../support/session")
+    openTestSession()
     h.pathname = "/"
     h.navigate.mockReset()
     h.deps = undefined

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import { renderHook, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
 // The no-backup warning gate is the single fund-safety seam
@@ -26,10 +25,6 @@ const obsidionWalletStub = {
   deriveAccountAddress: vi.fn(),
 }
 
-vi.mock("src/contexts", () => ({
-  useAztecContext: () => ({ obsidionWallet: obsidionWalletStub }),
-}))
-
 const addWebauthnAccountMock = vi.fn(async () => undefined)
 const hasAccountMock = vi.fn(async () => false)
 const isProdMock = vi.fn(async () => false)
@@ -44,7 +39,7 @@ vi.mock("src/core", async () => {
   }
 })
 
-import { useAccount } from "src/hooks/useAccount"
+import { createAccount } from "src/hooks/createAccount"
 import { AUTH_TYPE } from "@obsidion/sdk"
 
 const recordRecoveryMetadataMock = vi.fn(async () => undefined)
@@ -67,10 +62,12 @@ function makeAuthService(authenticatorType: "platform" | "security-key") {
 }
 
 function renderCreate(authService: never) {
-  return renderHook(() => useAccount(() => ({ showUnlockModal: false, authService })))
+  type Args = Parameters<typeof createAccount> extends [unknown, ...infer A] ? A : never
+  return (...args: Args) =>
+    createAccount({ wallet: obsidionWalletStub as never, authService }, ...args)
 }
 
-describe("useAccount — no-backup warning gate", () => {
+describe("createAccount — no-backup warning gate", () => {
   beforeEach(() => {
     order.length = 0
     createObsidionAccountMock.mockClear()
@@ -80,16 +77,14 @@ describe("useAccount — no-backup warning gate", () => {
   })
 
   it("DECLINE: aborts with zero on-chain/committed state (no deploy, record, commit, or storeAccount)", async () => {
-    const { result } = renderCreate(makeAuthService("security-key"))
+    const create = renderCreate(makeAuthService("security-key"))
 
-    await act(async () => {
-      await expect(
-        result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
-          mode: "combined",
-          onSecurityKeyDetected: async () => false,
-        }),
-      ).rejects.toMatchObject({ name: "SecurityKeyWarningDeclined" })
-    })
+    await expect(
+      create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
+        mode: "combined",
+        onSecurityKeyDetected: async () => false,
+      }),
+    ).rejects.toMatchObject({ code: "account.creationCancelled" })
 
     expect(createObsidionAccountMock).not.toHaveBeenCalled()
     expect(recordRecoveryMetadataMock).not.toHaveBeenCalled()
@@ -98,17 +93,15 @@ describe("useAccount — no-backup warning gate", () => {
   })
 
   it("ACCEPT: the warning is acknowledged STRICTLY BEFORE the on-chain deploy, then the flow commits", async () => {
-    const { result } = renderCreate(makeAuthService("security-key"))
+    const create = renderCreate(makeAuthService("security-key"))
     const onSecurityKeyDetected = vi.fn(async () => {
       order.push("ack")
       return true
     })
 
-    await act(async () => {
-      await result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
-        mode: "combined",
-        onSecurityKeyDetected,
-      })
+    await create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
+      mode: "combined",
+      onSecurityKeyDetected,
     })
 
     expect(onSecurityKeyDetected).toHaveBeenCalledTimes(1)
@@ -120,14 +113,12 @@ describe("useAccount — no-backup warning gate", () => {
   })
 
   it("PLATFORM: a platform-class create never invokes the warning gate", async () => {
-    const { result } = renderCreate(makeAuthService("platform"))
+    const create = renderCreate(makeAuthService("platform"))
     const onSecurityKeyDetected = vi.fn(async () => true)
 
-    await act(async () => {
-      await result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
-        mode: "platform",
-        onSecurityKeyDetected,
-      })
+    await create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
+      mode: "platform",
+      onSecurityKeyDetected,
     })
 
     expect(onSecurityKeyDetected).not.toHaveBeenCalled()
@@ -136,13 +127,11 @@ describe("useAccount — no-backup warning gate", () => {
 
   it("hands the caller's signal to the passkey creation, so abandoning it closes the prompt", async () => {
     const authService = makeAuthService("platform")
-    const { result } = renderCreate(authService)
+    const create = renderCreate(authService)
     const controller = new AbortController()
 
-    await act(async () => {
-      await result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
-        signal: controller.signal,
-      })
+    await create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "@x", undefined, {
+      signal: controller.signal,
     })
 
     const { createPasskey } = authService as unknown as { createPasskey: ReturnType<typeof vi.fn> }
@@ -154,13 +143,13 @@ describe("useAccount — no-backup warning gate", () => {
   })
 })
 
-describe("useAccount — caller recovery checkpoint", () => {
+describe("createAccount — caller recovery checkpoint", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it("saves the credential and account before committing the session", async () => {
-    const { result } = renderCreate(makeAuthService("platform"))
+    const create = renderCreate(makeAuthService("platform"))
     let saved = false
     commitSecretMock.mockImplementationOnce(async () => {
       expect(saved).toBe(true)
@@ -172,42 +161,38 @@ describe("useAccount — caller recovery checkpoint", () => {
       expect(account).toEqual({ credentialId: "cred-1", l2Address: "0xacct" })
       saved = true
     })
-    await act(async () => {
-      await result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
-        onAccountCreated: checkpoint,
-      })
+    await create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+      onAccountCreated: checkpoint,
     })
     expect(checkpoint).toHaveBeenCalledTimes(1)
     expect(addWebauthnAccountMock).toHaveBeenCalledTimes(1)
   })
 
   it("a failed checkpoint prevents session commit and account persistence", async () => {
-    const { result } = renderCreate(makeAuthService("platform"))
-    await act(async () => {
-      await expect(
-        result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
-          onAccountCreated: () => {
-            throw new Error("storage refused")
-          },
-        }),
-      ).rejects.toThrow("storage refused")
-    })
+    const create = renderCreate(makeAuthService("platform"))
+    const refused = new Error("storage refused")
+    await expect(
+      create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+        onAccountCreated: () => {
+          throw refused
+        },
+      }),
+    ).rejects.toBe(refused)
     expect(recordRecoveryMetadataMock).toHaveBeenCalledTimes(1)
     expect(commitSecretMock).not.toHaveBeenCalled()
     expect(addWebauthnAccountMock).not.toHaveBeenCalled()
   })
 
   it("preserves the checkpoint when the later session commit fails", async () => {
-    const { result } = renderCreate(makeAuthService("platform"))
+    const create = renderCreate(makeAuthService("platform"))
     const checkpoint = vi.fn()
-    commitSecretMock.mockRejectedValueOnce(new Error("commit refused"))
-    await act(async () => {
-      await expect(
-        result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
-          onAccountCreated: checkpoint,
-        }),
-      ).rejects.toThrow("commit refused")
-    })
+    const refused = new Error("commit refused")
+    commitSecretMock.mockRejectedValueOnce(refused)
+    await expect(
+      create(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+        onAccountCreated: checkpoint,
+      }),
+    ).rejects.toBe(refused)
     expect(checkpoint).toHaveBeenCalledWith({ credentialId: "cred-1", l2Address: "0xacct" })
     expect(addWebauthnAccountMock).not.toHaveBeenCalled()
   })

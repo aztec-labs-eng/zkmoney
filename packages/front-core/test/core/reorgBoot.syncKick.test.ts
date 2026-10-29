@@ -39,10 +39,7 @@ function setup() {
       wallet,
       storage,
       activity: emptyActivity(),
-      withdrawals: createWithdrawals({
-        db: openDatabase(memoryBackend()),
-        networkId: () => undefined,
-      }),
+      withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
       milestones,
       onOutcome: () => {},
     }),

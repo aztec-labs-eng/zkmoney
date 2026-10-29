@@ -87,7 +87,7 @@ export interface WithdrawalRecord {
   /** Hash of the L2 block containing the burn tx (reorg anchor, re-writable). */
   blockHash?: string
 
-  /** Network the record was created on (rollup L1 address). Unset only pre-boot. */
+  /** Network the record was created on: see `OnNetwork`. */
   networkId?: string
 
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */

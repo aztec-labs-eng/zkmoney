@@ -15,9 +15,9 @@ import { isAddress, type Address, type Hex } from "viem"
 import {
   depositAmounts,
   sipaSweepAllowed,
-  useAztecContext,
   type SIPADepositRecord,
   type SipaFundingToken,
+  useResource,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -46,7 +46,8 @@ import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import { reloadIfSessionSwitched } from "../onboarding/sessionReload"
 import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
-import { manualRegistrationSweep, registrationRecordForSipa } from "../onboarding/registrationSweep"
+import { manualRegistrationSweep } from "../onboarding/registrationSweep"
+import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage } from "./sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
@@ -69,6 +70,7 @@ import {
   useDepositTokens,
 } from "./loadDepositFacts"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
+import { useSession } from "../../platform/session"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"
@@ -147,7 +149,7 @@ export function DepositExitModal({
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { copied, copy } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
   const registration = registrationRecordForSipa(record.sipaAddress)

@@ -9,14 +9,10 @@ import { resetModulesAsActiveTab } from "../../support/activeTab"
 import { stubProvingDevice } from "../../support/provingDevice"
 
 const h = vi.hoisted(() => ({
-  initializePXE: vi.fn(),
+  createWallet: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   reloadPage: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useAztecContext: () => ({ currentNetwork: "sandbox", initializePXE: h.initializePXE }),
 }))
 vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -30,15 +26,17 @@ vi.mock("../../../src/platform/storage/walletStorage", async (importOriginal) =>
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
 
 function deferred() {
-  let resolve!: () => void
+  let resolve!: (wallet: unknown) => void
   let reject!: (e: Error) => void
-  const promise = new Promise<void>((res, rej) => {
+  const promise = new Promise<unknown>((res, rej) => {
     resolve = res
     reject = rej
   })
   return { promise, resolve, reject }
 }
 
+/** What the boot builds: the wallet over its node. */
+const WALLET = { node: {} }
 const IDENTITY = {
   l1ChainId: 31337,
   rollupVersion: "1",
@@ -50,7 +48,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
-  h.initializePXE.mockReset()
+  h.createWallet.mockReset()
   h.showReportableError.mockReset()
   h.fireEvent.mockReset()
   h.reloadPage.mockReset()
@@ -78,6 +76,9 @@ async function mount(
 ) {
   await resetModulesAsActiveTab()
   const { PxeBootProvider, usePxeBoot } = await import("../../../src/ui/PxeBoot")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  // The active tab starts the page wallet; a route that needs it demands it.
+  if (pxeBoot.kind === "pxe") startPageWallet({} as AztecNode, pxeBoot, h.createWallet).demand()
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   let bootError: ReturnType<typeof usePxeBoot>["bootError"]
   function Status() {
@@ -87,7 +88,7 @@ async function mount(
   }
   await act(async () => {
     root.render(
-      <PxeBootProvider node={{} as AztecNode} pxeBoot={pxeBoot}>
+      <PxeBootProvider pxeBoot={pxeBoot}>
         <Status />
       </PxeBootProvider>,
     )
@@ -97,19 +98,21 @@ async function mount(
 
 describe("PxeBootProvider", () => {
   it("publishes ready once the PXE boots on the identity the gate checked", async () => {
-    h.initializePXE.mockResolvedValue(undefined)
+    h.createWallet.mockResolvedValue(WALLET)
     const page = await mount()
     await flush()
     expect(page.status()).toBe("ready")
-    expect(h.initializePXE).toHaveBeenCalledWith(
-      expect.objectContaining({ chainIdentity: IDENTITY }),
+    expect(h.createWallet).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ identity: IDENTITY }),
+      expect.anything(),
     )
   })
 
   it("reports a finished boot with the device class proving depends on", async () => {
     const restore = stubProvingDevice(true, 10)
     try {
-      h.initializePXE.mockResolvedValue(undefined)
+      h.createWallet.mockResolvedValue(WALLET)
       await mount()
       await flush()
       expect(h.fireEvent).toHaveBeenCalledWith("pxe_boot_completed", {
@@ -125,7 +128,7 @@ describe("PxeBootProvider", () => {
 
   it("publishes and reports a boot that fails while this tab is active", async () => {
     const error = new Error("boot failed")
-    h.initializePXE.mockRejectedValue(error)
+    h.createWallet.mockRejectedValue(error)
     const page = await mount()
     await flush()
     expect(page.status()).toBe("error")
@@ -142,7 +145,7 @@ describe("PxeBootProvider", () => {
       new AggregateError([oom(), oom()]),
       new AggregateError([oom()]),
     ])
-    h.initializePXE.mockRejectedValue(error)
+    h.createWallet.mockRejectedValue(error)
     const { bootError } = await mount()
     await flush()
     expect(bootError()).toMatchObject({
@@ -163,17 +166,17 @@ describe("PxeBootProvider", () => {
     const page = await mount({ kind: "demo" })
     await flush()
     expect(page.status()).toBe("ready")
-    expect(h.initializePXE).not.toHaveBeenCalled()
+    expect(h.createWallet).not.toHaveBeenCalled()
   })
 
   it.each(["boots", "fails"])(
     "stays booting when another tab takes over while the PXE %s",
     async (outcome) => {
       const boot = deferred()
-      h.initializePXE.mockReturnValue(boot.promise)
+      h.createWallet.mockReturnValue(boot.promise)
       const page = await mount()
       page.revokeTab()
-      if (outcome === "boots") boot.resolve()
+      if (outcome === "boots") boot.resolve(WALLET)
       else boot.reject(new Error("store closed"))
       await flush()
       expect(page.status()).toBe("booting")
@@ -190,7 +193,7 @@ describe("PxeBootProvider", () => {
       new AggregateError([failed, failed]),
       new AggregateError([failed]),
     ])
-    h.initializePXE.mockRejectedValue(error)
+    h.createWallet.mockRejectedValue(error)
     for (const reloads of [1, 2]) {
       const page = await mount()
       await flush()
@@ -209,8 +212,8 @@ describe("PxeBootProvider", () => {
 
   it("gives a boot after a successful one its own two reloads", async () => {
     const safari = new TypeError("Importing a module script failed.")
-    h.initializePXE.mockRejectedValueOnce(safari).mockResolvedValueOnce(undefined)
-    h.initializePXE.mockRejectedValue(safari)
+    h.createWallet.mockRejectedValueOnce(safari).mockResolvedValueOnce(WALLET)
+    h.createWallet.mockRejectedValue(safari)
     for (let page = 0; page < 4; page++) {
       await mount()
       await flush()
@@ -229,9 +232,9 @@ describe("PxeBootProvider", () => {
       const denied = vi.spyOn(Storage.prototype, method).mockImplementation(() => {
         throw new DOMException("denied", "SecurityError")
       })
-      if (status === "ready") h.initializePXE.mockResolvedValue(undefined)
+      if (status === "ready") h.createWallet.mockResolvedValue(WALLET)
       else
-        h.initializePXE.mockRejectedValue(
+        h.createWallet.mockRejectedValue(
           new TypeError("error loading dynamically imported module: /a"),
         )
       const page = await mount()

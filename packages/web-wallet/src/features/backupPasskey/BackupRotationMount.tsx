@@ -3,9 +3,9 @@
  * the first balance is in, so it advances with Settings closed and after a reload.
  */
 import { useEffect } from "react"
-import { useAccountContext, useAfter, useAztecContext, type After } from "@obsidion/front-core"
+import { useAfter, type After, useResource } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { useSession } from "../../platform/session"
+import { handOffAccount, useSession } from "../../platform/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { warnFailure } from "./BackupPasskeyPanel"
@@ -15,8 +15,7 @@ import { getRotationDriver, ownsRotation } from "./rotationDrive"
 
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {
-  const { obsidionWallet } = useAztecContext()
-  const { setObsidionAccount } = useAccountContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
   const ready = useAfter(useSession().milestones, AFTER)
   useEffect(() => {
@@ -28,12 +27,12 @@ export function BackupRotationMount(): null {
         buildBackupFlowDeps({
           wallet: obsidionWallet,
           owner: owner as Address,
-          switchAccount: setObsidionAccount,
+          switchAccount: handOffAccount,
         }),
       owns: (record) => ownsRotation(record, loadWalletIdentity()?.address),
       report: warnFailure,
     })
     return () => driver.stop()
-  }, [booted, ready, obsidionWallet, setObsidionAccount])
+  }, [booted, ready, obsidionWallet])
   return null
 }

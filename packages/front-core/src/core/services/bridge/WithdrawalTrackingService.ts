@@ -403,10 +403,11 @@ export class WithdrawalTrackingService {
    */
   async watch(record: WithdrawalRecord): Promise<void> {
     await this.store.ready
-    if (!(await this.store.get(record.localId))) {
+    const { networkId } = record
+    if (!(await this.store.get(record.localId)) && networkId) {
       // Defensive: the normal flow marks it mined before watch, but persist
       // here too so arming never silently drops a record.
-      await this.store.create(record)
+      await this.store.create({ ...record, networkId })
     }
     const current = await this.store.get(record.localId)
     if (current) await this.backfillPhaseEnteredAt(current)

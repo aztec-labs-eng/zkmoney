@@ -4,6 +4,7 @@ import {
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "../core/services/bridge/types"
+import type { OnNetwork } from "../types/networkStamp"
 import type { Database, Write } from "./database"
 import type { ErrorCode, Failure } from "./errors"
 import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
@@ -29,8 +30,6 @@ export function newWithdrawalLocalId(): string {
 export interface WithdrawalsDeps {
   /** The account's database. */
   db: Database
-  /** The network a record is stamped with when its writer names none. */
-  networkId: () => string | undefined
 }
 
 /**
@@ -48,10 +47,12 @@ export interface Withdrawals {
   /** By `localId` or burn hash. */
   get(keyOrHash: string, w?: Write): Promise<WithdrawalRecord | undefined>
   byHash(l2TxHash: string, w?: Write): Promise<WithdrawalRecord | undefined>
-  /** Saves `record` whole, stamped with the record version and, when it names none, the network. */
-  create(record: WithdrawalRecord, w?: Write): Promise<WithdrawalRecord>
+  /** Saves `record` whole, stamped with the record version and its network. */
+  create(record: OnNetwork<WithdrawalRecord>, w?: Write): Promise<WithdrawalRecord>
   /** Saves a record read off chain or another database, unless one holds its id or burn hash. */
-  adopt(record: WithdrawalRecord): Promise<{ record: WithdrawalRecord; adopted: boolean }>
+  adopt(
+    record: OnNetwork<WithdrawalRecord>,
+  ): Promise<{ record: WithdrawalRecord; adopted: boolean }>
   /** The record when `event` changed it. */
   apply(keyOrHash: string, event: WithdrawalEvent, w?: Write): Promise<WithdrawalRecord | undefined>
   remove(keyOrHash: string, w?: Write): Promise<void>
@@ -251,11 +252,11 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
       return changed
     })
 
-  const create = async (record: WithdrawalRecord, w?: Write) => {
+  const create = async (record: OnNetwork<WithdrawalRecord>, w?: Write) => {
     const stamped: WithdrawalRecord = {
       ...record,
       version: record.version ?? WITHDRAWAL_RECORD_VERSION,
-      networkId: record.networkId ?? deps.networkId(),
+      networkId: record.networkId.toLowerCase(),
     }
     const stored =
       WITHDRAWAL_TERMINAL_PHASES.has(stamped.phase) && !stamped.endTime

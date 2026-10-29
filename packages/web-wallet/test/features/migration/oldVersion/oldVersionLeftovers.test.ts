@@ -1,10 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest"
-import {
-  setActiveNetworkId,
-  type FeedItem,
-  type SavingsMoveRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { describe, expect, it } from "vitest"
+import { type FeedItem, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
 import { oldVersionLeftovers } from "../../../../src/features/migration/oldVersionLeftovers"
 
 const ONE = 10n ** 18n
@@ -30,11 +25,8 @@ const link = (
     tx: { action: "Pay To Email", status, networkId, token: { amount, price: 1 } },
   } as unknown as FeedItem)
 
-afterEach(() => setActiveNetworkId(undefined))
-
 describe("old-version leftovers", () => {
   it("counts an old version's unfinished Savings moves and unclaimed paylinks, not this version's", () => {
-    setActiveNetworkId("0xNEW")
     expect(
       oldVersionLeftovers({
         moves: [
@@ -63,6 +55,7 @@ describe("old-version leftovers", () => {
           link("0xold", 4, "claimed"),
           link("0xold", 5, "awaitingClaim", "failed"),
         ],
+        network: "0xNEW",
       }),
     ).toEqual({
       savings: (1322n * ONE) / 100n,

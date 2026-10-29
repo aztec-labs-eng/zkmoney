@@ -17,7 +17,6 @@ import {
 import {
   bestEffort,
   ContactStorage,
-  getActiveNetworkId,
   RequestBroadcaster,
   toFailure,
   trackSubmission,
@@ -46,14 +45,6 @@ export interface ContactPayDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
-}
-
-/**
- * The rollup address front-core published at boot — the wire value a receiver compares
- * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
- */
-function networkId(): string {
-  return getActiveNetworkId()!
 }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
@@ -182,6 +173,7 @@ async function sendResolved(
   await activity.insertPending({
     id: operationId,
     operationId,
+    networkId: deps.wallet.networkId,
     action: "send",
     token: {
       address: token.address,
@@ -256,7 +248,7 @@ async function sendResolved(
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
-  deps: Pick<ContactPayDeps, "tokenService">,
+  deps: Pick<ContactPayDeps, "tokenService" | "wallet">,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
@@ -275,7 +267,8 @@ export async function requestFromContact(
     requesterTag: args.requesterTag,
     amountAtomic,
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    networkId: networkId(),
+    // The wire value a receiver compares: another network's packet is dropped.
+    networkId: deps.wallet.networkId,
     note: args.note,
   })
   if (status.status !== "sent") {
@@ -299,7 +292,7 @@ export async function requestFromContact(
     tokenAddress: token.address,
     amountAtomic,
     tokenDecimals: token.decimals,
-    networkId: networkId(),
+    networkId: deps.wallet.networkId,
   })
 }
 
@@ -322,7 +315,7 @@ type RunContactPayArgs =
     }
   | {
       mode: "request"
-      deps: Pick<ContactPayDeps, "tokenService">
+      deps: Pick<ContactPayDeps, "tokenService" | "wallet">
       tag: string
       senderTag: string
       amountDisplay: string

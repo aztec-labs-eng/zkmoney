@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearWalletPrompt, useWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}
 beforeEach(async () => {
-  const { withdrawals } = openSession(activeAccount())
+  // The modal reads the page's wallet at render (manual-sweep action).
+  const { withdrawals } = openTestSession({ wallet: {} })
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
 })
@@ -101,8 +103,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...actual,
-    // The modal reads the Aztec context at render (manual-sweep action).
-    useAztecContext: () => ({ obsidionWallet: {} }),
     useCachedRecords: ((source) =>
       h.recordsLoading
         ? { records: [], hydrated: false }
@@ -147,7 +147,9 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
   )
 })
 vi.mock("../../../../src/features/onboarding/registrationSweep", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/onboarding/registrationSweep")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/onboarding/registrationSweep")
+  >()),
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
@@ -188,14 +190,20 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { RegistrationDepositDetailModal, ManualSweepAction, registrationDepositStatus } =
   await import("../../../../src/features/onboarding/RegistrationDepositDetailModal")
-const { DepositAddressRow } = await import("../../../../src/features/onboarding/steps/DepositAddress")
-const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("../../../support/recordedRegistration")
+const { DepositAddressRow } = await import(
+  "../../../../src/features/onboarding/steps/DepositAddress"
+)
+const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import(
+  "../../../support/recordedRegistration"
+)
 const { FAKE_ACTIVE_KEY } = await import("../../../support/fakeCapacity")
 const { depositCapacityStore } = await import("../../../../src/features/deposit/capacityStore")
 const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../../../../src/features/broadcasts/broadcasts"
 )
-const { confirmRegistrationTag } = await import("../../../../src/features/onboarding/openRegistration")
+const { confirmRegistrationTag } = await import(
+  "../../../../src/features/onboarding/openRegistration"
+)
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) =>
   pendingRecord({ startTime: Date.now() - 60_000, ...over })
@@ -1046,8 +1054,8 @@ describe("RegistrationDepositDetailModal", () => {
       h.fireEvent.mockClear()
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
-      const fresh = await import("../../../../src/platform/session")
-      fresh.openSession(fresh.activeAccount())
+      const fresh = await import("../../../support/session")
+      fresh.openTestSession({ wallet: {} })
       const { ScreeningProvider: Screening, passThroughScreener: screener } = await import(
         "@obsidion/front-core"
       )

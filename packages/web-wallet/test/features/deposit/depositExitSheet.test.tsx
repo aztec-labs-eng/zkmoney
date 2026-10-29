@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   selfSweep: vi.fn(),
   manualRegistrationSweep: vi.fn(),
+  readStrandedToken: vi.fn(),
   reusePasskeyAccount: vi.fn(),
   showReportableError: vi.fn(),
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
@@ -65,7 +66,10 @@ vi.mock("../../../src/features/deposit/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/sipaSweep")>()),
   selfSweep: h.selfSweep,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
+vi.mock("../../../src/features/deposit/sipaRecovery", () => ({
+  recoverDeposit: vi.fn(),
+  readStrandedToken: h.readStrandedToken,
+}))
 vi.mock("../../../src/features/deposit/sipaProcessing", () => ({
   // Every deposit here is past the stuck clock, so what gates the sweep is also what the sheet states.
   useSipaProcessing: () => ({
@@ -102,10 +106,6 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
 // The exit sheet sits inside AccountGate; this suite renders without the provider.
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: h.wallet.current }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
@@ -154,13 +154,28 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
-  TextField: () => null,
+  TextField: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string
+    value: string
+    onChange: (v: string) => void
+  }) => <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />,
   TopNavIconButton: () => null,
 }))
 
-const { DepositExitModal, waitedLabel } = await import("../../../src/features/deposit/DepositExitModal")
+const { DepositExitModal, waitedLabel } = await import(
+  "../../../src/features/deposit/DepositExitModal"
+)
+const { StrandedRecoveryModal } = await import(
+  "../../../src/features/deposit/StrandedRecoveryModal"
+)
 const { SweepRefusedError } = await import("../../../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -181,6 +196,9 @@ const stuck = {
   phase: "sweeping",
   startTime: STARTED_AT,
 } as SIPADepositRecord
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 describe("waitedLabel", () => {
   it("counts whole minutes, and hours once there are any", () => {
@@ -554,6 +572,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     h.wallet.current = {}
+    openTestSession({ wallet: h.wallet.current })
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -667,10 +686,15 @@ describe("DepositExitModal — registration-backed deposit", () => {
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
       const { ScreeningProvider: Screening } = await import("@obsidion/front-core")
-      const { DepositExitModal: Exit } = await import("../../../src/features/deposit/DepositExitModal")
       const { getPendingStore: pendingStore } = await import(
         "../../../src/features/onboarding/webRegistration"
       )
+      const { DepositExitModal: Exit } = await import(
+        "../../../src/features/deposit/DepositExitModal"
+      )
+      // The fresh page's own session.
+      const fresh = await import("../../support/session")
+      fresh.openTestSession({ wallet: h.wallet.current })
       harness = await passkeyTelemetryHarness()
       toSignInStep = async () => {
         await pendingStore().upsert(ACCOUNT, {}, registration())
@@ -1093,5 +1117,62 @@ describe("DepositExitModal — a USDC row's deposit", () => {
     expect(document.body.textContent).toContain(
       "larger than the network can process in one deposit",
     )
+  })
+})
+
+describe("StrandedRecoveryModal", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const type = (label: string, value: string) => {
+    const input = document.body.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.clearAllMocks()
+  })
+
+  it("opens the exit sheet for a token the lookup finds", async () => {
+    h.readStrandedToken.mockResolvedValue({
+      record: stuck,
+      token: { address: "0x00000000000000000000000000000000000000d4", symbol: "DAI", decimals: 18 },
+      balance: "7",
+    })
+    await act(async () =>
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <StrandedRecoveryModal onClose={vi.fn()} />
+        </ScreeningProvider>,
+      ),
+    )
+    await act(async () => {
+      type("Deposit address", stuck.sipaAddress)
+      type("Token address", "0x00000000000000000000000000000000000000d4")
+    })
+    const next = Array.from(document.body.querySelectorAll("button")).find(
+      (b) => b.textContent === "Continue",
+    )!
+    await act(async () => next.click())
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+
+    expect(h.readStrandedToken).toHaveBeenCalledWith(
+      stuck.sipaAddress,
+      "0x00000000000000000000000000000000000000d4",
+      "0x00000000000000000000000000000000000000e1",
+    )
+    expect(document.body.querySelector("input")).toBeNull()
+    expect(document.body.textContent).toContain("DAI")
   })
 })

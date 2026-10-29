@@ -8,14 +8,9 @@ import { expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({ status: "booting" as "booting" | "ready" | "error" }))
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: h.status }) }))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<object>()),
-  useAztecContext: () => ({ obsidionWallet: undefined }),
-}))
-
 import { getOperationStore } from "../../../src/features/operations/operations"
 import { OperationsMount } from "../../../src/features/operations/OperationsMount"
-import { activeAccount, closeSession, openSession } from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
 
 it("sweeps nothing until this tab's boot is ready and a session is open, then up to when it became active", async () => {
   const store = getOperationStore()
@@ -40,7 +35,7 @@ it("sweeps nothing until this tab's boot is ready and a session is open, then up
   expect(states()).toEqual({ before: "local", after: "local" })
   expect(resolveSent).toHaveBeenCalled()
 
-  await act(async () => void openSession(activeAccount()))
+  await act(async () => void switchSession(activeNamespace()))
   await vi.waitFor(() => expect(states()).toEqual({ before: "failed", after: "local" }))
   await act(async () => root.unmount())
   closeSession()

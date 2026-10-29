@@ -30,7 +30,7 @@ import {
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
-import type { PredicateScreeningConfig } from "@obsidion/front-core"
+import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -338,6 +338,7 @@ type LiveProfileRequest = Pick<
 > & { network: Network }
 
 let liveProfileRequest: LiveProfileRequest | undefined
+let contractServiceOptions: ContractServiceOptions | undefined
 let liveProfileFetchImpl: typeof fetch | undefined
 
 /**
@@ -352,6 +353,13 @@ export function getConfig(): WebWalletConfig {
     )
   }
   return cached
+}
+
+/** The page's contract service options, seeded with `getConfig()`. */
+export function getContractServiceOptions(): ContractServiceOptions {
+  if (!contractServiceOptions)
+    throw new WalletError("invariant", "getContractServiceOptions() before resolveBootConfig()")
+  return contractServiceOptions
 }
 
 /** Test injections; every default reads the build's own `import.meta.env`. */
@@ -371,7 +379,7 @@ export interface ResolveBootConfigInput {
 
 export interface WebBootConfig {
   config: WebWalletConfig
-  /** Handed to ObsidionCoreProvider verbatim. */
+  /** The page's contract service options (`getContractServiceOptions`). */
   contractServiceOptions: ContractServiceOptions
   /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
   zkJwtVkeySkew: boolean
@@ -627,6 +635,7 @@ function seed(
   boot: WebBootConfig,
 ): WebBootConfig {
   cached = boot.config
+  contractServiceOptions = boot.contractServiceOptions
   liveProfileRequest = request
   liveProfileFetchImpl = fetchImpl
   return boot

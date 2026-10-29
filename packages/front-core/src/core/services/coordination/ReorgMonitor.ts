@@ -13,7 +13,6 @@ import {
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
-import { getActiveNetworkId } from "../../activeNetworkId"
 import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
@@ -56,7 +55,7 @@ export interface ReorgMonitorDeps {
   rerunWithdrawalFinalization?: () => Promise<void>
   /** Invoked once after all record writes, on side-effect passes only. */
   kickPxeSync?: () => Promise<void>
-  /** Defaults to getActiveNetworkId(); records with a differing stamped networkId are skipped. */
+  /** Records with a differing stamped networkId are skipped; unset, every record is checked. */
   networkId?: string
   concurrency?: number
   pollIntervalMs?: number
@@ -188,7 +187,7 @@ export class ReorgMonitor {
 
   private async doRunPass(sideEffects: boolean): Promise<ReorgPassSummary | null> {
     const summary: ReorgPassSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0 }
-    const networkId = this.deps.networkId ?? getActiveNetworkId()
+    const networkId = this.deps.networkId
     // Ownership is positive: once the active network is known, an unstamped legacy record is
     // never reconciled — a node that has never seen its hash reads it as dropped and would
     // terminal-fail real history from another network.

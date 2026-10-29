@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../../src/features/paylink/claimWindow"
-import { actionUpgradeTitle, claimUpgradeLead } from "../../../../src/features/migration/upgradeCopy"
+import {
+  actionUpgradeTitle,
+  claimUpgradeLead,
+} from "../../../../src/features/migration/upgradeCopy"
 import { balanceMovingCopy } from "../../../../src/features/backupPasskey/backupPasskeyCopy"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
 import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
@@ -79,7 +82,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     isPaylinkWindowRevert: (e: unknown) => isWindowRevert(e),
     isPaylinkWindowNotOpenRevert: (e: unknown) => isWindowRevert(e),
     INTERRUPTED_ERRORS: {},
-    useAztecContext: () => aztec,
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
@@ -91,8 +93,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 
-// Status deps: set by the tests that need the note read; empty means viewLink never runs.
-const aztec: { obsidionWallet?: unknown } = {}
+// Status deps: set by the tests that need the note read; no wallet means viewLink never runs.
+const aztec = {
+  /** The session's wallet; undefined leaves the session's own, not yet up. */
+  set obsidionWallet(wallet: unknown) {
+    openTestSession({ wallet })
+  },
+}
 const contracts: { contractService?: unknown } = {}
 type Stage = (s: string) => void
 const decodeLink = vi.fn()
@@ -214,7 +221,9 @@ vi.mock("../../../../src/features/onboarding/registrationTerms", () => ({
 const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
 vi.mock("../../../../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
 // The executor fee is priced in the quote's own suite; here it costs nothing so the figures stay the tips'.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({ useActiveWithdrawalFee: () => 0n }))
+vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../../../../src/features/paylink/registrationProverTip", () => ({
   useRegistrationSpeed: ({
     active,
@@ -332,11 +341,12 @@ const { EmailMismatchError } = await import("@obsidion/sdk")
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
 const { testWalletDbs } = await import("../../../support/fakeWalletDb")
-beforeEach(() => void openSession(activeAccount()))
+const { openTestSession } = await import("../../../support/session")
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const burns = () => session().withdrawals.list.get().records
 
@@ -413,7 +423,7 @@ describe("useClaimLinkFlow", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
-    delete aztec.obsidionWallet
+    aztec.obsidionWallet = undefined
     delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
@@ -1151,6 +1161,7 @@ describe("useClaimLinkFlow", () => {
     it("claims the link by itself, with the registration burn, and hands off to the bell at once", async () => {
       entered()
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "w1",
         recipient: "0xsipa",
         recipientProvenance: "saved-recipient",
@@ -1285,14 +1296,14 @@ describe("useClaimLinkFlow", () => {
       closeSession()
       const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
       await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
       )
       let land!: () => void
       const landed = new Promise<void>((resolve) => (land = resolve))
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      openSession(activeAccount())
+      switchSession(activeNamespace())
       const loaded = () => {
         continuation.value = { ...ready, activation: { state: "submitted" } }
         land()
@@ -1315,14 +1326,14 @@ describe("useClaimLinkFlow", () => {
       closeSession()
       const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
       await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
       )
       let land!: () => void
       const landed = new Promise<void>((resolve) => (land = resolve))
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      openSession(activeAccount())
+      switchSession(activeNamespace())
       await render()
       await settle()
       expect(ticketSignupContinuation).not.toHaveBeenCalled()

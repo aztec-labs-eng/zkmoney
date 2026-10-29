@@ -16,7 +16,11 @@ import {
   withdrawalAmounts,
 } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../support/submitBoundary"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -116,10 +120,10 @@ const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await impo
 )
 
 const { getOperationStore } = await import("../../../src/features/operations/operations")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -131,7 +135,7 @@ const clearWithdrawals = () =>
 
 const deps = () =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
@@ -243,7 +247,7 @@ describe("submitSponsoredWithdrawal", () => {
     vi.resetModules()
     const fresh = await import("../../../src/features/withdraw/withdrawGateway")
     const freshSession = await import("../../../src/platform/session")
-    freshSession.openSession(freshSession.activeAccount())
+    freshSession.switchSession(freshSession.activeNamespace())
     mockTuple.mockReturnValueOnce({ ...PORTAL_ONLY }).mockImplementation(() => {
       throw new Error("manifest 503")
     })
@@ -555,7 +559,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockTuple.mockReturnValue(tuple)
     const d = deps()
     const burn = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
-    const blob = decodeWithdrawals(walletStorage.getItem(activeAccount().prefix + KEY_WITHDRAWALS))
+    const blob = decodeWithdrawals(
+      walletStorage.getItem(activeNamespace().prefix + KEY_WITHDRAWALS),
+    )
     expect(blob.some(([, r]) => r.l2TxHash === burn.l2TxHash)).toBe(false)
 
     // The rolled-back device holds what the blob holds.

@@ -5,7 +5,12 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { importHistoricActivityOnce } from "../../../src/features/migration/historicActivityImport"
-import { activeAccount, closeSession, openSession, session } from "../../../src/platform/session"
+import {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  session,
+} from "../../../src/platform/session"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -92,7 +97,7 @@ describe("importHistoricActivityOnce", () => {
 
   it("carries the account's rows from the retired rollup's database into this one, once", async () => {
     await activate("acct1")
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     const old = dbs.db(OLD_ROLLUP).state
     old.set(scoped("acct1", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xA1")]))
     old.set(scoped("acct1", CURSOR), "10")

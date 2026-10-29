@@ -3,7 +3,7 @@
  * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
+import { resolveAssetConstants, valueOf } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
@@ -18,14 +18,16 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 }
 
 export async function declineRequestById(id: string): Promise<boolean> {
-  const { requests } = session()
+  const { requests, wallet } = session()
+  // The wire value peers compare on receive.
+  const networkId = valueOf(wallet)?.networkId
+  if (!networkId) return false
   const row = await requests.get(id)
   const declined = await declineIncomingRequest(id, {
     store: requests,
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
-    // The rollup address published at boot — the wire value peers compare on receive.
-    networkId: getActiveNetworkId()!,
+    networkId,
   })
   if (declined) {
     fireEvent("request_declined", {
@@ -43,7 +45,7 @@ export async function cancelRequestById(id: string): Promise<boolean> {
 
 /**
  * Re-announce a stored outgoing request over XMTP, recording the reminder once it is delivered.
- * `tokenAddress` comes from the asset context.
+ * `tokenAddress` comes from the session's token.
  */
 export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
   const store = session().requests
@@ -55,14 +57,15 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
   const target = await store.get(id)
   const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle
-  if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
+  const networkId = valueOf(session().wallet)?.networkId
+  if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
   const config = getConfig()
   const walletAsset = resolveAssetConstants(config.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress,
     requesterTag,
-    networkId: getActiveNetworkId()!,
+    networkId,
     token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },
   })
   if (delivered) await store.markReminded(id, Date.now())

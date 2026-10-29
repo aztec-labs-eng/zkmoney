@@ -19,8 +19,8 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * first-ever Receive folds the deferred subscription into that same tx. From there the rail is
  * unchanged — a sender does a plain ERC-20 transfer, the relayer sweeps into the portal, this
  * wallet discovers the event, reads the L1 `Sweep` for the claim inputs, and lazy-claims via
- * `TokenService.claimSweptDeposit` (the free `store_deposit` utility sim) — after which the shared
- * asset layer's balance reflects the credit.
+ * `TokenService.claimSweptDeposit` (the free `store_deposit` utility sim) — after which the
+ * session's balances reflect the credit.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -98,7 +98,6 @@ import {
   type ResolverDeploymentSource,
   sipaRowFundingTokens,
   sipaRows,
-  getActiveNetworkId,
   type SipaRow,
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
@@ -593,7 +592,7 @@ export interface SipaDepositGateway {
    * Polls the addresses the resolver can hand out for this wallet's account and records a funded one
    * at once. `onFunded` runs after a tick recorded one.
    */
-  resolverPayments(onFunded: () => void): Pick<ResolverPaymentWatcher, "tick">
+  resolverPayments(networkId: string, onFunded: () => void): Pick<ResolverPaymentWatcher, "tick">
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
   /** The current local deposit records (feed). */
@@ -1117,6 +1116,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         recipientHash: resolution.recipientHash.toString(),
         recoveryAddress: "",
         l1ChainId: this.config.l1ChainId,
+        networkId: wallet.networkId,
         tokenAddress: meta.address,
         amount: "0",
         tokenSymbol: meta.symbol,
@@ -1611,7 +1611,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const msk = await getAuthService().getSecretKey()
     if (!msk) return null
     const tuple = await getOxideTuple(this.config)
-    const rows = await this.syncRows(tuple)
+    const rows = await this.syncRows(wallet.networkId, tuple)
     return this.serial(async () =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, msk, AztecAddress.fromStringUnsafe(recipient)),
@@ -1630,16 +1630,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /** The rows a pass claims through. Every sweep recorded before rows was claimed through the pinned bridge. */
-  private async syncRows(tuple: OxideEnvTuple): Promise<SipaRow[]> {
+  private async syncRows(networkId: string, tuple: OxideEnvTuple): Promise<SipaRow[]> {
     const [meta, rows] = await Promise.all([this.tokenMeta(), this.rows()])
-    const network = getActiveNetworkId()
-    if (network) {
-      await this.store.migrateSweepRows(network, {
-        portal: requireTupleField(tuple, "portal") as Address,
-        l2Token: requireTupleField(tuple, "l2Token"),
-        token: meta,
-      })
-    }
+    await this.store.migrateSweepRows(networkId, {
+      portal: requireTupleField(tuple, "portal") as Address,
+      l2Token: requireTupleField(tuple, "l2Token"),
+      token: meta,
+    })
     return rows
   }
 
@@ -1649,6 +1646,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * Reads no chain. A failure is logged and the next pass tries again.
    */
   private async discoverDirectDeposits(
+    networkId: string,
     tuple: OxideEnvTuple,
     rows: SipaRow[],
     keys: { account: ObsidionAccount; msk: Fr },
@@ -1674,6 +1672,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         destinationPortal: (batch) => batch.run.split("/")[1] as Address | undefined,
         recipient: recipient.toString(),
         l1ChainId: this.config.l1ChainId,
+        networkId,
         secret: (direct) =>
           migrationDirectCommitment(
             { selfResolver, recipient, recoveryAccount },
@@ -1709,6 +1708,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       ),
       rows,
       l1ChainId: this.config.l1ChainId,
+      networkId: wallet.networkId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
       onSweptAddressFunded: async (sipa: Address) => {
@@ -1742,11 +1742,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     await this.ensureDiscovery(wallet, tuple)
 
-    const rows = await this.syncRows(tuple)
+    const rows = await this.syncRows(wallet.networkId, tuple)
     const pinnedL2Token = requireTupleField(tuple, "l2Token").toLowerCase()
 
     const result = await this.serial(async () => {
-      await this.discoverDirectDeposits(tuple, rows, keys)
+      await this.discoverDirectDeposits(wallet.networkId, tuple, rows, keys)
       return syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
         adoptLegacyCursor: true,
@@ -1792,7 +1792,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (!keys) return { completed: false }
       const tuple = await getOxideTuple(this.config)
       await this.ensureDiscovery(wallet, tuple)
-      const rows = await this.syncRows(tuple)
+      const rows = await this.syncRows(wallet.networkId, tuple)
       const result = await this.serial(async () =>
         syncSipaDeposits({
           ...this.syncDeps(wallet, tuple, rows, keys.msk, recipient),
@@ -1808,7 +1808,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  resolverPayments(onFunded: () => void): ResolverPaymentWatcher {
+  resolverPayments(networkId: string, onFunded: () => void): ResolverPaymentWatcher {
     let cached: { at: number; deployments: Promise<ResolverDeployment[]> } | undefined
     const deployments = () => {
       if (!cached || Date.now() - cached.at > RESOLVER_DEPLOYMENTS_TTL_MS) {
@@ -1831,6 +1831,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       readHoldings: (holdings) => readSipaHoldingsAtHead(this.publicClient, holdings),
       store: this.store,
       l1ChainId: this.config.l1ChainId,
+      networkId,
       onFunded,
     })
   }

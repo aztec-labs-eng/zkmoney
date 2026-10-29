@@ -20,7 +20,8 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
 import { findRetiredSession } from "./platform/auth/retiredSession"
 import { warmBarretenberg } from "./platform/bbWasm"
-import { activeAccount, openSession } from "./platform/session"
+import { bindWalletAuth } from "./platform/auth/useAuthenticator"
+import { activeNamespace, switchSession } from "./platform/session"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
@@ -34,6 +35,7 @@ import {
   reloadPage,
 } from "./platform/storage/walletStorage"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
+import { startPageWallet } from "./platform/wallet"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
@@ -153,7 +155,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
     isBusy,
     // After both opens, so an older-build tab still holding the PXE store keeps its state meanwhile.
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
-    prepare: async () => {
+    prepare: async (opened) => {
       try {
         removeOldWalletKeys()
       } catch (e) {
@@ -161,7 +163,8 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       }
       await discardIncompatiblePasskeyState(config.rpId)
       await findRetiredSession(config.rpId)
-      openSession(activeAccount())
+      bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot))
+      switchSession(activeNamespace())
     },
     activate: activateTab,
     revoke: revokeTab,

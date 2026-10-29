@@ -25,7 +25,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   savingsValue: (shares: bigint) => shares,
   useSavingsPosition: () => ({}),
 }))
@@ -36,7 +37,8 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
   l1PublicClient: () => ({}),
 }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
 }))

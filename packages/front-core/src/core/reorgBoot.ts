@@ -19,7 +19,7 @@ import type { Withdrawals } from "../engine/withdrawals"
 import type { Milestones } from "../engine/milestones"
 
 export interface CreateReorgMonitorOptions {
-  wallet: Pick<ObsidionWallet, "node" | "pxe">
+  wallet: Pick<ObsidionWallet, "node" | "pxe" | "networkId">
   storage: IStorageAdapter
   activity: Activity
   withdrawals: Withdrawals
@@ -54,6 +54,7 @@ export function createReorgMonitor({
     transactionStorage: activity,
     withdrawalStorage: withdrawals,
     sipaDepositStore: SIPADepositStore.get(storage),
+    networkId: wallet.networkId,
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
     // guarded catch.

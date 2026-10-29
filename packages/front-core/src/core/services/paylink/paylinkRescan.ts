@@ -21,7 +21,7 @@ import type {
   ScannedTransferEvent,
   TransferEventSource,
 } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "src/types"
+import type { OnNetwork, PaylinkTransaction, Transaction } from "src/types"
 import type { Activity } from "../../../engine/activity"
 import type { Database, Write } from "../../../engine/database"
 import {
@@ -186,8 +186,8 @@ type Filing = (w: Write) => Promise<void>
 
 /** A creator PAY row rebuilt from its funding transfer. */
 function payRow(
-  fields: Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">,
-): PaylinkTransaction {
+  fields: OnNetwork<Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">>,
+): OnNetwork<PaylinkTransaction> {
   return {
     ...fields,
     id: fields.txHash.toLowerCase(),

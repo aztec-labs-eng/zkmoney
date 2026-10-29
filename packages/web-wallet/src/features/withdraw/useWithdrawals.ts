@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react"
-import { useAztecContext, useStore } from "@obsidion/front-core"
+import { useStore, useResource } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ensureWithdrawalTracker } from "./withdrawGateway"
 import { reportWithdrawFunnel } from "./withdrawFunnel"
@@ -17,7 +17,7 @@ export interface WithdrawalsState {
 
 /** Live view over the persisted withdrawal records. `OperationsMount` runs the tracker. */
 export function useWithdrawals(): WithdrawalsState {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { records, hydrated } = useStore(useSession().withdrawals.list)
 
   // Gated on `hydrated`: the pre-hydration empty list would prune the persisted reported-phase

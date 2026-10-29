@@ -3,14 +3,14 @@
  */
 
 import { useEffect } from "react"
-import { bestEffort, createReorgMonitor, useAztecContext } from "@obsidion/front-core"
+import { bestEffort, createReorgMonitor, useResource } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { useSession } from "../../platform/session"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { recordReorgOutcome } from "./notifications"
 
 export function ReorgMonitorMount(): null {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { activity, withdrawals, notifications, milestones } = useSession()
 
   useEffect(() => {

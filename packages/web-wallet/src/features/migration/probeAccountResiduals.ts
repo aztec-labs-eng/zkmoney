@@ -87,7 +87,11 @@ export async function reconcilePendingPaylinks(
 ): Promise<void> {
   const storageId = getActiveStorageId()
   const sec = await chainSeconds(wallet)
-  if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
+  if (sec != null)
+    await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(
+      sec,
+      wallet.networkId,
+    )
 }
 
 /** Whether `destination`'s deployment publishes a usable migration route for `source`. */
@@ -401,7 +405,7 @@ export async function probeAccountResiduals(
   const { withdrawals } = openSession()
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
-  await pendingPaylinks.recordPending(pending)
+  await pendingPaylinks.recordPending(pending, wallet.networkId)
   // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
   const claimed = new Set(pending.map((row) => row.txHash))
   await pendingPaylinks.retire(

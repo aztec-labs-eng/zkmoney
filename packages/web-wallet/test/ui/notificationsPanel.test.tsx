@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { scannedRow, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession, session } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../../src/ui/NotificationsBell"
 import { NotificationsPanel, freshToasts, toastKey } from "../../src/ui/NotificationsPanel"
@@ -48,6 +48,7 @@ const scan = (txHash: string, action: "send" | "receive" = "receive") =>
   act(async () => {
     await session().activity.record(
       scannedRow({
+        networkId: "0xnet",
         action,
         txHash,
         from: "alice",
@@ -76,7 +77,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  openSession(activeAccount())
+  switchSession(activeNamespace())
 })
 
 afterEach(async () => {

@@ -26,7 +26,7 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 const CREATING = "Creating your address..."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
-const aztec = { obsidionWallet: {} }
+const aztec = { obsidionWallet: { networkId: "0xnet" } }
 const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -53,13 +53,13 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => aztec,
-  useAccountContext: () => ({ obsidionAccount: { getAddress: () => "0xaztec" } }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
 const gateway = { depositAddress, observe: vi.fn() }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const own = singleToken(MANIFEST_TOKEN, "TEST")
@@ -82,7 +82,9 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 // A test's own target stands in for the registration's, so the screen's handling of a target is
 // tested apart from how a registration makes one.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/deposit/depositTarget").DepositTarget | undefined,
+  target: undefined as
+    | import("../../../src/features/deposit/depositTarget").DepositTarget
+    | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -144,9 +146,13 @@ const { saveWalletIdentity } = await import("../../../src/features/identity/wall
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../../../src/features/onboarding/webRegistration"
 )
-const { RegistrationPendingError } = await import("../../../src/features/onboarding/registrationRail")
+const { RegistrationPendingError } = await import(
+  "../../../src/features/onboarding/registrationRail"
+)
 const { showReportableError } = await import("../../../src/errors/errorModal")
-const { AddressesPublishingError } = await import("../../../src/features/deposit/addressesPublishing")
+const { AddressesPublishingError } = await import(
+  "../../../src/features/deposit/addressesPublishing"
+)
 const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../../../src/features/broadcasts/broadcasts"
 )
@@ -163,8 +169,15 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(
+  () =>
+    void openTestSession({
+      wallet: aztec.obsidionWallet,
+      account: { getAddress: () => "0xaztec" },
+    }),
+)
 afterEach(closeSession)
 
 describe("DepositScreen — claiming gate", () => {
