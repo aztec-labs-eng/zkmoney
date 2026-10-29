@@ -2,8 +2,8 @@
 // Committed compiled artifacts of every Noir package the wallet builds. Builds extract them instead
 // of compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id or a
 // circuit's verification key. A change to a pinned package's own source fails until someone re-pins
-// it. An `upstream` pin names the directory where Oxide pins one of its own packages; Oxide checks
-// that pin against its source, and the wallet checks only the bytes and the class id.
+// it. An `upstream` pin names a package in Oxide's pinned archive; Oxide checks that pin against
+// its source, and the wallet checks only the bytes and the class id.
 // See docs/conventions/pinned-contracts.md.
 //
 // Usage:
@@ -30,6 +30,7 @@ import {
   sha,
   sourceDigest,
 } from "./noir-source.mjs"
+import { oxidePinFiles, readOxidePin } from "../../oxide-build/scripts/oxide-pins.mjs"
 
 const PIN_DIR = path.join(repoRoot, "packages/contracts/pinned")
 const PINS = path.join(PIN_DIR, "pins.json")
@@ -109,9 +110,10 @@ const repin = (name, pin) => {
 
 const pinnedBytes = (name, pin, file) => {
   if (!pin.upstream) return gunzipSync(readFileSync(path.join(PIN_DIR, name, `${file}.gz`)))
-  const p = path.join(repoRoot, pin.upstream, file)
-  if (!existsSync(p)) throw new Error(`${name}: Oxide no longer pins ${file}; ${repin(name, pin)}`)
-  return readFileSync(p)
+  if (!oxidePinFiles(pin.upstream)[file]) {
+    throw new Error(`${name}: Oxide pins no ${file}; ${repin(name, pin)}`)
+  }
+  return readOxidePin(pin.upstream, file)
 }
 
 // Every pinned artifact as bytes, after checking its source key and its sha256.
@@ -208,10 +210,8 @@ async function pin(names) {
   for (const name of selected.filter((n) => pins[n]?.upstream)) {
     const { upstream } = pins[name]
     const artifacts = {}
-    for (const file of readdirSync(path.join(repoRoot, upstream)).filter((f) =>
-      f.endsWith(".json"),
-    )) {
-      const json = readFileSync(path.join(repoRoot, upstream, file))
+    for (const file of Object.keys(oxidePinFiles(upstream)).filter((f) => f.endsWith(".json"))) {
+      const json = readOxidePin(upstream, file)
       artifacts[file] = { sha256: sha(json), classId: await classIdOf(json) }
       console.log(`pinned ${name}/${file} from Oxide, class ${artifacts[file].classId}`)
     }

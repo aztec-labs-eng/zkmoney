@@ -44,7 +44,7 @@
   },
   "broadcaster_contract": {
     "dir": "vendor/oxide/noir-projects/broadcaster_contract",
-    "upstream": "vendor/oxide/noir-projects/broadcaster_contract/pinned",
+    "upstream": "broadcaster_contract",
     "artifacts": {
       "broadcaster_contract-Broadcaster.json": {
         "sha256": "9838abfe4563bcd60ef69cc2651355157641be278e7e7c919c0234b04c59e75e",
@@ -153,7 +153,7 @@
   },
   "oxide_token_contract": {
     "dir": "vendor/oxide/noir-projects/oxide_token_contract",
-    "upstream": "vendor/oxide/noir-projects/oxide_token_contract/pinned",
+    "upstream": "oxide_token_contract",
     "artifacts": {
       "oxide_token_contract-OxideToken.json": {
         "sha256": "ce98df16a81804ad4352554aee3c5055f87c98c6d82ba21a6572e06e55c361b9",
