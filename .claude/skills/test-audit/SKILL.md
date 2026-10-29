@@ -1,13 +1,15 @@
 ---
 name: test-audit
-description: Audit one package's Vitest suite - folders that mirror src, per-test coverage, churn, verified removal of redundant tests, and vi.mock replaced by injected seams.
+description: Shrink one package's Vitest suite - folders that mirror src, per-test coverage, churn, and verified removal of redundant tests. Touches tests only, never src.
 disable-model-invocation: true
 argument-hint: <package dir, e.g. packages/front-core>
 ---
 
 # Test audit
 
-Leave the package's suite **lean**: every test asserts an observable rule no other test asserts, through the highest-level entry point that reaches it (a route over a real database before a store, a store before a helper), with injected fakes and no `vi.mock`. Coverage must not drop, and nothing gets deleted on coverage alone.
+The goal is **fewer tests**. Delete every test whose rule another test already asserts, and keep a test only for a rule no other test asserts. Coverage must not drop, and nothing gets deleted on coverage alone.
+
+Change test files only. Do not add seams, `deps` parameters or other code to `src` to make a test easier to write or to remove a `vi.mock`. An audit that adds code and keeps most tests has failed.
 
 The target is `$ARGUMENTS`: one package directory with Vitest suites. Packages tested with `node --test` (such as `packages/core`) need a different hook, so stop and say so.
 
@@ -51,11 +53,13 @@ A test that copies production code (a config, a constant table) instead of using
 
 Done when the temporary type check reports no new errors and Prettier is clean on the changed files.
 
-## 6. Replace vi.mock
+## 6. Swap mocks (only when asked)
 
-Find `vi.mock`, `vi.doMock`, and `vi.spyOn` on a prototype or a module export. For each one, add a seam to the code under test: an optional parameter or `deps` field that defaults to the real implementation. Production behavior must stay identical. Then pass a small hand-written fake from the test. Reuse existing seams first: many boot paths already take a `deps` object. A mocked module from `@oxide/*` or `@aztec/*` gets its seam in our code, never a local copy of theirs (CLAUDE.md). When the seam belongs in another workspace package, rebuild that package before you run the tests.
+Skip this step unless the user asks to remove mocks. Then swap each `vi.mock` for real code or a test-only hook that already exists, with no `src` change: the real module, a seeding helper in place of a stubbed getter, an existing subscribe function in place of a mocked emitter, or `vi.stubGlobal` for a build-time global. Leave a mock in place when only a `src` change could remove it, and list it in the report.
 
-Done when the grep returns only seams you could not add, each with its reason.
+A mock can let a test run a callback that the real module does not. Re-measure after each swap, and restore any coverage it drops.
+
+Done when each remaining mock has a reason.
 
 ## 7. Verify
 
@@ -73,9 +77,9 @@ Give the user:
 - tests and lines before and after, suite time before and after, and the coverage comparison;
 - what was removed, grouped by reason, and what was kept despite redundancy, grouped by rule class;
 - the high-churn test files (ratio near 1 over many commits) and the cause: spec churn, exact-message matching, or schema reads;
-- the `vi.mock` seams added, and those left with their reasons;
+- if step 6 ran, the mocks swapped and those left with their reasons;
 - production bugs, drift and dead code the audit found but did not fix;
-- follow-ups that need a yes: merges into `it.each`, tests to move to their owning package, mock-heavy tests to rewrite at route level.
+- follow-ups that need a yes: merges into `it.each`, tests to move to their owning package, mocks that only a `src` seam could remove.
 
 Delete `$S/before`, `$S/after` and `$S/review` before you finish.
 

@@ -4,7 +4,7 @@ Read-only. Edit, move and delete nothing, and run no suites (they are already me
 
 ## Background
 
-The suite should hold outcome-driven tests: real HTTP through the package's server harness, a real database or chain where the package has one, and injected fakes rather than `vi.mock`. A test earns its place by asserting an observable rule no other test asserts.
+The audit exists to shrink the suite. A test earns its place only by asserting an observable rule no other test asserts.
 
 Per-test V8 coverage of this package's own code marks each listed test as **redundant**: other tests already execute every byte it executes. Each entry in your review files gives the test, its covered unit count, and example tests whose coverage is a superset of it.
 
@@ -15,6 +15,7 @@ Coverage records which code ran, never what was asserted, so redundancy alone is
 - **Concurrency.** Races, idempotency and ordering run the same lines as a single call.
 - **Security.** Credentials, rate limits, proxy trust, CORS: the assertion is the protection.
 - **Drift and parity.** Checks against `vendor/oxide`, `iac`, or another package's copy.
+- **Guards behind a mock.** A test that seems to pass only through a mock can still be the only cover of a deliberate guard in `src` (an abort, a superseded call, an ownership check). Read the code under test before you DELETE it.
 
 ## Verdicts
 
@@ -22,7 +23,7 @@ Coverage records which code ran, never what was asserted, so redundancy alone is
 - **MERGE**: near-identical tests that become one `it.each`. Name the group. Only when it clearly shortens the file.
 - **KEEP**: asserts a distinct observable rule. Name the rule in a few words.
 
-Delete real duplicates and keep distinct rules. When unsure, KEEP and say why.
+Delete real duplicates aggressively. A KEEP must name its distinct rule, usually from the blind spots above. "It might matter" is not a rule.
 
 ## Output
 
@@ -30,4 +31,4 @@ One line per listed test, using the exact names from the review files:
 
 `<file> :: <full test name> :: DELETE|MERGE|KEEP :: <reason, max 20 words; a DELETE names the covering test>`
 
-Then, per file, up to five observations: implementation-coupled tests, `vi.mock` or prototype patching and the seam that would replace it, tests that belong in another package, tests that copy production code, and suspected production bugs the tests reveal.
+Then, per file, up to five observations: implementation-coupled tests, `vi.mock` or prototype patching, tests that belong in another package, tests that copy production code, and suspected production bugs the tests reveal.
