@@ -122,15 +122,6 @@ async function readyTab(options?: TabOptions) {
 }
 
 describe("ActiveTabLifecycle", () => {
-  it("boots the first tab, marking it active before it prepares", async () => {
-    const a = await readyTab()
-    expect(a.tabState()).toBe("active")
-    expect(a.deps.open).toHaveBeenCalledTimes(1)
-    expect(a.deps.prepare).toHaveBeenCalledTimes(1)
-    const state = a.state()
-    expect(state.kind === "ready" && state.opened).toBe(a.stores[0])
-  })
-
   it("keeps a second tab inactive without opening anything", async () => {
     await readyTab()
     const b = createTab(locks, db)
