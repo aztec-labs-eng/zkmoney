@@ -9,14 +9,16 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { fireEvent } from "../../lib/analytics"
-import { shortL1Addr } from "../../ui/format"
-import { useBack } from "../../ui/hooks"
-import { Modal } from "../../ui/Modal"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { Warning } from "../../ui/Warning"
-import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
-import { ETHERFI_VERDICT_COPY, useEtherfiAddressVerdict } from "./etherfiCheck"
+import { fireEvent } from "../../../lib/analytics"
+import { fmt } from "../../../lib/fmt"
+import { shortL1Addr } from "../../../ui/format"
+import { useBack } from "../../../ui/hooks"
+import { Modal } from "../../../ui/Modal"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { Warning } from "../../../ui/Warning"
+import { WithdrawToWalletModal } from "../WithdrawToWalletModal/WithdrawToWalletModal"
+import { useEtherfiAddressVerdict, type EtherfiAddressVerdict } from "../etherfiCheck"
+import copy from "./WithdrawEtherfiScreen.copy"
 import {
   ETHERFI_ASSETS_COPY,
   ETHERFI_CONTACT_NAME,
@@ -25,16 +27,15 @@ import {
   ETHERFI_SHARE_ADDRESS_URL,
   saveEtherfiAddress,
   useSavedEtherfiAddress,
-} from "./etherfi"
+} from "../etherfi"
 
 /** How long the factory read waits before the address reads as unconfirmed. A public RPC can be slow. */
 const VERDICT_WAIT_MS = 10_000
 
-const STEPS = [
-  "Open ether.fi Cash and go to Add funds, then Crypto, then Share address.",
-  "Copy the Ethereum address it shows.",
-  "Paste it below. Only USDC or USDT on Ethereum reach your Cash balance.",
-] as const
+const TONE: Record<
+  Exclude<EtherfiAddressVerdict["kind"], "idle" | "checking">,
+  "success" | "warning" | "error"
+> = { confirmed: "success", account: "warning", rejected: "error", unknown: "warning" }
 
 /**
  * Withdrawal to an ether.fi Cash account, as a sheet over the method step: fetch the account's
@@ -60,17 +61,17 @@ export function WithdrawEtherfiScreen() {
   const target = raw && isAddress(raw) ? getAddress(raw) : null
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
   const verdict = useEtherfiAddressVerdict(target, VERDICT_WAIT_MS)
-  const copy =
-    verdict.kind === "confirmed" || verdict.kind === "rejected" || verdict.kind === "unknown"
-      ? ETHERFI_VERDICT_COPY[verdict.kind]
-      : undefined
+  const notice =
+    verdict.kind === "idle" || verdict.kind === "checking"
+      ? undefined
+      : { ...copy.verdict[verdict.kind], tone: TONE[verdict.kind] }
 
   const type = (value: string) => setQuery(value)
   const paste = () =>
     navigator.clipboard
       .readText()
       .then((text) => type(text.trim()))
-      .catch(() => {})
+      .catch((err) => console.warn("[etherfi] clipboard read refused:", err))
   const go = () => {
     if (!target) return
     if (!usingSaved && keep) void saveEtherfiAddress(target, saved ?? undefined)
@@ -84,7 +85,7 @@ export function WithdrawEtherfiScreen() {
         walletName={ETHERFI_CONTACT_NAME}
         receiveAsset={ETHERFI_DEFAULT_ASSET}
         receiveAssets={ETHERFI_RECEIVE_ASSETS}
-        assetNote={`ether.fi Cash credits ${ETHERFI_ASSETS_COPY}.`}
+        assetNote={fmt(copy.assetNote, { assets: ETHERFI_ASSETS_COPY })}
         onClose={() => setChosen(undefined)}
         onDone={() => navigate("/")}
       />
@@ -92,20 +93,15 @@ export function WithdrawEtherfiScreen() {
   }
 
   return (
-    <Modal
-      variant="bare"
-      label="Withdraw to ether.fi"
-      className="ww-deposit-warning"
-      onClose={close}
-    >
+    <Modal variant="bare" label={copy.title} className="ww-deposit-warning" onClose={close}>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
       </div>
       <div className="ww-sheet__title" style={{ gap: 10 }}>
         <GradientText size={24} weight={700}>
-          Withdraw to ether.fi
+          {copy.title}
         </GradientText>
-        <small>Funds land in your ether.fi Cash balance. {ETHERFI_ASSETS_COPY} for now.</small>
+        <small>{fmt(copy.subtitle, { assets: ETHERFI_ASSETS_COPY })}</small>
       </div>
       <div className="ww-fund__fields">
         {saved === undefined ? null : usingSaved ? (
@@ -130,7 +126,7 @@ export function WithdrawEtherfiScreen() {
                   style={{ paddingRight: 12 }}
                   onClick={() => setReplacing(true)}
                 >
-                  Change
+                  {copy.change}
                 </button>
               </div>
             </div>
@@ -138,7 +134,7 @@ export function WithdrawEtherfiScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
-              {STEPS.map((step, i) => (
+              {copy.steps.map((step, i) => (
                 <NumberedStepRow key={step} index={i + 1}>
                   {step}
                 </NumberedStepRow>
@@ -154,17 +150,17 @@ export function WithdrawEtherfiScreen() {
                 <Icon name="bank" size={22} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
-                <b>Get your ether.fi address</b>
-                <span>Opens ether.fi Cash in a new tab</span>
+                <b>{copy.getAddress}</b>
+                <span>{copy.getAddressHint}</span>
               </span>
               <Icon name="share-box" size={16} color="var(--text-secondary)" />
             </a>
             <label className="ww-withdraw__field">
-              <span>ether.fi Cash address</span>
+              <span>{copy.field}</span>
               <span className="ww-withdraw__box">
                 <input
-                  aria-label="ether.fi Cash address"
-                  placeholder="Paste the address from ether.fi"
+                  aria-label={copy.field}
+                  placeholder={copy.placeholder}
                   spellCheck={false}
                   data-autofocus
                   value={query}
@@ -174,7 +170,7 @@ export function WithdrawEtherfiScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-withdraw__clear"
-                    aria-label="Clear address"
+                    aria-label={copy.clear}
                     onClick={() => type("")}
                   >
                     <Icon name="x" size={12} />
@@ -185,44 +181,42 @@ export function WithdrawEtherfiScreen() {
                     className="zkm-btn-reset ww-withdraw__paste"
                     onClick={paste}
                   >
-                    Paste <Icon name="copy" size={12} />
+                    {copy.paste} <Icon name="copy" size={12} />
                   </button>
                 )}
               </span>
             </label>
-            {query.trim() && !target && (
-              <span className="ww-pay__error">That isn't an Ethereum address.</span>
-            )}
+            {query.trim() && !target && <span className="ww-pay__error">{copy.notAnAddress}</span>}
             <label className="ww-sheet__fact" style={{ cursor: "pointer" }}>
-              <span>Save as my ether.fi address</span>
+              <span>{copy.save}</span>
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
             </label>
           </>
         )}
         {target && verdict.kind === "checking" && (
-          <span className="ww-fund__label">Checking with ether.fi…</span>
+          <span className="ww-fund__label">{copy.checking}</span>
         )}
-        {copy && (
+        {notice && (
           <Warning
-            title={copy.title}
-            tone={copy.tone}
-            role={copy.tone === "error" ? "alert" : "status"}
+            title={notice.title}
+            tone={notice.tone}
+            role={notice.tone === "error" ? "alert" : "status"}
           >
-            <p>{copy.body}</p>
+            <p>{notice.body}</p>
           </Warning>
         )}
         {target && !screened.cleared && (
           <ScreeningNotice
             verdict={screened.verdict}
-            checkingCopy="Checking address…"
-            blockedFallback="This address can't receive withdrawals."
-            errorCopy="Couldn't verify this address. Check your internet connection or try another address."
+            checkingCopy={copy.screening.checking}
+            blockedFallback={copy.screening.blocked}
+            errorCopy={copy.screening.error}
             onRetry={screened.rescreen}
           />
         )}
       </div>
       <PrimaryGradientButton
-        title="Continue"
+        title={copy.continue}
         isDisabled={
           !target || !screened.cleared || verdict.kind === "checking" || verdict.kind === "rejected"
         }
