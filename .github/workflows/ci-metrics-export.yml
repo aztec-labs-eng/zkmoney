@@ -7,9 +7,6 @@
 name: CI — Metrics export
 
 on:
-  # TEMP: test export before merge. Revert before merging.
-  push:
-    branches: [david/zkm-1654-ci-has-no-live-metrics-export-github-actions-run-and-job]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -43,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: packages/tooling/ci-exporter
 
@@ -54,8 +51,8 @@ jobs:
       - name: Export
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id || '40881645022' }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt || '1' }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
           CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
           CI_OTEL_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT }}
