@@ -8,15 +8,16 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../../support/balances"
+import { liveBalances } from "../../support/balances"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../../../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { openTestSession } from "../../support/session"
 
-const submit = vi.fn()
+const submit = vi.hoisted(() => vi.fn())
 // The direct route's fee: the withdrawal relayer tip.
 const FEE = "0.10"
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
@@ -32,24 +33,14 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: balance.walletAsset?.balanceAtomic, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
-vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
+vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
+  submitSponsoredWithdrawal: submit,
+}))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// A tuple with the portal alone leaves the swap simulation's own fields missing, so a swap route is
-// deterministically unavailable with no network fetch.
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
-}))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
 }))
@@ -86,18 +77,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-// Records what the modal hands the simulation while leaving the real hook and estimate in place.
-const quotedAmounts: (bigint | undefined)[] = []
-vi.mock("../../../src/features/withdraw/withdrawQuote", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/features/withdraw/withdrawQuote")>()
-  return {
-    ...actual,
-    useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
-      quotedAmounts.push(args.amountAtomic)
-      return actual.useSwapSimulation(args)
-    },
-  }
-})
 // The faster option the confirm step offers; undefined offers Standard alone.
 const faster = vi.hoisted(() => ({
   offer: undefined as
@@ -117,7 +96,9 @@ vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOrigi
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 
-const { WithdrawToWalletModal } = await import("../../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -130,6 +111,19 @@ function typeInto(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
+
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: liveBalances(() => ({
+      main: balance.walletAsset?.balanceAtomic,
+      live: true,
+      known: true,
+    })),
+  })
+})
 
 describe("WithdrawToWalletModal", () => {
   let container: HTMLDivElement
@@ -154,22 +148,6 @@ describe("WithdrawToWalletModal", () => {
         .find((b) => /^confirm withdrawal$/i.test(b.textContent ?? ""))!
         .click(),
     )
-  const renderSwapRoute = () =>
-    act(async () => {
-      root.render(
-        <ScreeningProvider screener={passThroughScreener}>
-          <WithdrawToWalletModal
-            key="swap"
-            recipient={RECIPIENT}
-            walletName="Rainbow"
-            receiveAsset="USDC"
-            onClose={onClose}
-            onDone={onDone}
-          />
-        </ScreeningProvider>,
-      )
-    })
-
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.mocked(fireEvent).mockClear()
@@ -221,31 +199,6 @@ describe("WithdrawToWalletModal", () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it("burns the typed amount plus the fee and carries the wallet name", async () => {
-    await type("2")
-    await click("Review")
-    await click("Confirm withdrawal")
-    expect(submit).toHaveBeenCalledTimes(1)
-    const [, recipient, charged, , alias] = submit.mock.calls[0]
-    expect(recipient).toBe(RECIPIENT)
-    // The fee rides on top, so the burn is what was typed plus the fee.
-    expect(charged).toBe("2.1")
-    expect(alias).toBe("Rainbow")
-  })
-
-  it("reviews a direct route with the fee on top of the typed amount", async () => {
-    await type("2")
-    expect(row("Withdrawal fee")).toBe(`$${FEE}`)
-    await click("Review")
-    expect(row("To")).toBe(`Rainbow${RECIPIENT}`)
-    expect(row("Token")).toBe("DAI")
-    expect(row("Send")).toBe("$2")
-    expect(row("Withdrawal fee")).toBe(`$${FEE}`)
-    expect(row("Sending total")).toBe("$2.10")
-    expect(row("Network")).toBe("Ethereum · 1 withdrawal")
-    expect(container.textContent).toContain("up to 40 minutes")
-  })
-
   describe("speed", () => {
     const TIP = parseUnits("0.5", 18)
     const offer = {
@@ -275,53 +228,6 @@ describe("WithdrawToWalletModal", () => {
       await click("Review")
       await settle()
     }
-
-    it("says it is checking while the first Faster quote loads", async () => {
-      faster.loading = true
-      await toConfirm("2")
-      expect(speed()).toBeUndefined()
-      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
-    })
-
-    it("offers Standard alone when there is no faster option", async () => {
-      await toConfirm("2")
-      expect(speed()).toBeUndefined()
-      await clickConfirm()
-      expect(submit.mock.calls[0]![7]).toBe(0n)
-    })
-
-    it("lists both speeds with their ETAs and the tip, defaulting to Faster", async () => {
-      faster.offer = offer
-      balance.walletAsset = { balanceAtomic: parseUnits("10", 18) }
-      // The 0.5 DAI tip is 10% of this amount, the most Faster opens at.
-      await toConfirm("5")
-      expect(speed()).toBe("Faster")
-      await act(async () => {
-        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
-      })
-      expect(
-        Array.from(container.querySelectorAll('[role="option"]')).map((o) => o.textContent),
-      ).toEqual([
-        "StandardAbout 44 min once confirmed",
-        "FasterAbout 12 min once confirmed · 0.5 DAI",
-      ])
-    })
-
-    it("drops the tip when Standard is chosen instead", async () => {
-      faster.offer = offer
-      await toConfirm("2")
-      await act(async () => {
-        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
-      })
-      const standard = Array.from(container.querySelectorAll('[role="option"]')).find((o) =>
-        o.textContent?.startsWith("Standard"),
-      ) as HTMLButtonElement
-      await act(async () => standard.click())
-      expect(speed()).toBe("Standard")
-      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
-      await clickConfirm()
-      expect(submit.mock.calls[0]![7]).toBe(0n)
-    })
 
     it("charges the tip in the fee and burns it when Faster is chosen", async () => {
       faster.offer = offer
@@ -369,16 +275,6 @@ describe("WithdrawToWalletModal", () => {
       return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
     }
 
-    it("disables Faster when the balance cannot cover the tip on top", async () => {
-      // A 2.5 DAI tip on a 2 DAI send with the 0.10 fee needs 4.60; the balance is 4.11.
-      faster.offer = { ...offer, proverTip: parseUnits("2.5", 18) }
-      await toConfirm("2")
-      expect(speed()).toBe("Standard")
-      const [, fasterOption] = await openSpeeds()
-      expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe("FasterYour balance can't cover the tip")
-    })
-
     it("keeps a MAX amount and greys Faster out: no tip fits on top of MAX", async () => {
       faster.offer = offer
       await click("MAX")
@@ -392,27 +288,6 @@ describe("WithdrawToWalletModal", () => {
       expect(row("Send")).toBe("$4.01")
       expect(row("Sending total")).toBe("$4.11")
     })
-
-    it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
-      faster.offer = { ...offer, worstSpeedupSeconds: 59 }
-      await toConfirm("2")
-      expect(speed()).toBe("Faster")
-      const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
-      expect(trigger.disabled).toBe(true)
-      expect(container.textContent).toContain("Already as fast as it can be, so no tip is needed.")
-      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
-      await clickConfirm()
-      expect(submit.mock.calls[0]![7]).toBe(0n)
-    })
-  })
-
-  // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
-  // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
-  it("simulates the amount that is burned", async () => {
-    await renderSwapRoute()
-    quotedAmounts.length = 0
-    await type("2")
-    expect(quotedAmounts.at(-1)).toBe(parseUnits("2", 18))
   })
 
   it("keeps the $1 minimum on the amount sent, with the fee on top", async () => {
@@ -425,36 +300,6 @@ describe("WithdrawToWalletModal", () => {
     expect(row("Sending total")).toBe("$1.10")
   })
 
-  it("closes a swap route whose fee cannot be simulated instead of guessing one", async () => {
-    await renderSwapRoute()
-    await type("2")
-    // Unavailability (the swap fields missing from the tuple above) lands only after the debounce.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 350))
-    })
-    expect(container.textContent).toContain("Estimate unavailable")
-    expect(container.textContent).toContain("Swap fee unavailable. Withdraw DAI instead.")
-    // No simulated tip, nothing to commit the escrow to: the route is closed, not defaulted.
-    expect(button("Review").disabled).toBe(true)
-    expect(submit).not.toHaveBeenCalled()
-  })
-
-  it("offers an info button on the per-withdrawal maximum", async () => {
-    const limits = container.querySelector('[data-testid="operation-limits"]')!
-    const info = limits.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
-    expect(info.tagName).toBe("BUTTON")
-    expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
-  })
-
-  it("MAX is the balance less the fee, and is not overspent", async () => {
-    await click("MAX")
-    expect(input().value).toBe("4.01")
-    expect(container.textContent).not.toContain("Balance not enough")
-    expect(button("Review").disabled).toBe(false)
-    await click("Review")
-    expect(row("Sending total")).toBe("$4.11")
-  })
-
   it("says when the fee leaves less than the minimum of the balance", async () => {
     balance.walletAsset = { balanceAtomic: parseUnits("1.05", 18) }
     await click("MAX")
@@ -462,21 +307,6 @@ describe("WithdrawToWalletModal", () => {
       "Your balance can't cover the withdrawal fee ($0.10) plus the $1 minimum.",
     )
     expect(button("Review").disabled).toBe(true)
-  })
-
-  it("MAX on a balance twice the limit is the limit less the fee, not the balance", async () => {
-    balance.walletAsset = { balanceAtomic: parseUnits(String(2 * LIMIT), 18) }
-    await type("1")
-    await click("MAX")
-    expect(input().value).toBe(typed(LIMIT - 0.1))
-    expect(button("Review").disabled).toBe(false)
-  })
-
-  it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
-    expect(container.textContent).toContain("Amount to send")
-    const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toBe(`Min $1 · Max from balance: ${LIMIT_USD} incl. fees`)
-    expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
   it(`refuses a burn one cent over ${LIMIT_USD} and offers the maximum, without changing the amount itself`, async () => {

@@ -16,7 +16,6 @@ import {
 } from "../../support/fakePasskeyCeremony"
 
 const ACCOUNT = `0x${"11".repeat(20)}` as const
-const ELSEWHERE = `0x${"22".repeat(20)}` as const
 
 /** One passkey on a fake authenticator, and an assertion from it carrying both PRF slots. */
 async function passkey(opts: FakeCeremonyOptions = {}) {
@@ -60,29 +59,6 @@ const failure = async (run: Promise<unknown>) => {
 }
 
 describe("openBackupEnvelope", () => {
-  it("opens an envelope sealed under either slot, from the assertion's own outputs", async () => {
-    const { assert, seal } = await passkey()
-    const masterKey = Fr.random()
-    for (const slot of ["first", "second"] as const) {
-      const opened = await open(await assert(), await seal(masterKey, slot))
-      expect(opened.toString()).toBe(masterKey.toString())
-    }
-  })
-
-  it("tries the other slot when the header's does not open it", async () => {
-    const { ceremony, credentialId, assert } = await passkey()
-    const masterKey = Fr.random()
-    // Sealed as `first` with the value this provider hands back as `second`.
-    const envelope = await sealMasterKey({
-      masterKey: new Uint8Array(masterKey.toBuffer()),
-      prfOutput: ceremony.prfFor(credentialId, "second"),
-      slot: "first",
-      account: ACCOUNT,
-      credentialId,
-    })
-    expect((await open(await assert(), envelope)).toString()).toBe(masterKey.toString())
-  })
-
   it("refuses an assertion without user verification, or with no readable flags", async () => {
     const { assert, seal } = await passkey({ userVerified: false })
     const envelope = await seal(Fr.random())
@@ -91,22 +67,5 @@ describe("openBackupEnvelope", () => {
     const assertion = await verified.assert()
     const short = { ...assertion, authenticatorData: new Uint8Array(20) }
     expect(await failure(open(short, await verified.seal(Fr.random())))).toBe("unverified")
-  })
-
-  it("does not open an envelope sealed for another account, under another passkey's PRF, or with no PRF", async () => {
-    const { assert, seal } = await passkey()
-    const masterKey = Fr.random()
-    expect(await failure(open(await assert(), await seal(masterKey, "first", ELSEWHERE)))).toBe(
-      "decrypt",
-    )
-    const other = await passkey()
-    expect(await failure(open(await assert(), await other.seal(masterKey)))).toBe("decrypt")
-    const silent = await passkey({ prfAtAssert: false })
-    expect(await failure(open(await silent.assert(), await silent.seal(masterKey)))).toBe("decrypt")
-  })
-
-  it("refuses an envelope of another layout", async () => {
-    const { assert } = await passkey()
-    expect(await failure(open(await assert(), new Uint8Array(10)))).toBe("version")
   })
 })

@@ -4,7 +4,6 @@
  */
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
-  getActiveNetworkId,
   isOtherRollupLink,
   isStrandedSavingsMove,
   paylinkStatusIsUnspent,
@@ -27,11 +26,12 @@ export interface OldVersionLeftovers {
 
 const CENT = 10n ** 16n
 
-/** `moves`: every Savings move with its burn; `items`: the feed's. */
+/** `moves`: every Savings move with its burn; `items`: the feed's; `network`: the wallet's. */
 export function oldVersionLeftovers(o: {
   moves: readonly Pick<SavingsItem, "move" | "burn">[]
   items: readonly FeedItem[]
   sharePrice?: bigint
+  network: string | undefined
 }): OldVersionLeftovers {
   let savings = 0n
   const deposited = { main: false, savings: false }
@@ -45,7 +45,7 @@ export function oldVersionLeftovers(o: {
       0n
     deposited[destination] ||= !!move.deposit
   }
-  const network = getActiveNetworkId()
+  const { network } = o
   const links = o.items.flatMap((item) =>
     item.kind === "tx" &&
     item.tx.status === "success" &&

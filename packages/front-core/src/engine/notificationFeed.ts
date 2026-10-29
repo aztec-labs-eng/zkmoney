@@ -94,8 +94,8 @@ export interface NotificationSources extends BridgeSources {
    */
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
   /**
-   * Every source above has loaded, so an entry missing from the list is gone, and the boot's history
-   * replay is in (`BOOT_ORDER.notifications`), so an entry listed later is new.
+   * Every source above has loaded, so an entry missing from the list is gone, and the history replay
+   * is in, so an entry listed later is new.
    */
   loaded: boolean
 }

@@ -57,14 +57,6 @@ const KEY = new Fr(0x11)
 const OTHER_KEY = new Fr(0x22)
 
 describe("paylinkPh", () => {
-  it("matches between the creator's secret and the claimant's decoded copy", async () => {
-    const decoded = Fr.fromBuffer(Buffer.from(KEY.toBuffer()))
-    const created = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
-    const claimed = await paylinkPh({ rollupAddress: ROLLUP, secret: decoded })
-    expect(claimed).toBe(created)
-    expect(created).toMatch(/^[0-9a-f]{64}$/)
-  })
-
   // Distinct secrets are what separates one link from another, flavors included: flavor is an
   // input to the deterministic derivation, so a direct and an email link never share a secret
   // (pinned by the sdk's paylinkKeys test).

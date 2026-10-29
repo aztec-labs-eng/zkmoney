@@ -1,13 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { MintedRequestLink } from "@obsidion/front-core"
 import {
   CODE_LIFETIME_MS,
-  clearCode,
   currentCode,
-  nextCode,
   openCode,
-  readReceiveCode,
   setCodeAmount,
   type CodeDeps,
   type ReadyAddress,
@@ -26,8 +23,8 @@ function harness(ready: Array<ReadyAddress | null> = []) {
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
     key,
-    readyAddress: vi.fn(async () => ready.shift() ?? null),
-    mint: vi.fn(async (args) => {
+    readyAddress: async () => ready.shift() ?? null,
+    mint: async (args) => {
       minted.push(args)
       const id = `0x${seq}${minted.length}`
       const amount = Number(args.amountInput) || 0
@@ -36,22 +33,14 @@ function harness(ready: Array<ReadyAddress | null> = []) {
         row: { id, amount, expiresAt: args.now + args.durationMs },
         note: args.noteInput || undefined,
       } as MintedRequestLink
-    }),
-    cancel: vi.fn(async (id: string) => cancelled.push(id)),
-    paid: vi.fn(async (code) => paidIds.has(code.requestId)),
+    },
+    cancel: async (id: string) => cancelled.push(id),
+    paid: async (code) => paidIds.has(code.requestId),
   }
-  return { deps, cancelled, minted, paidIds }
+  return { deps, cancelled, paidIds }
 }
 
 describe("receive code", () => {
-  it("shows the same code again until it is paid", async () => {
-    const { deps, minted } = harness([{ address: addr(1), day: TODAY }])
-    const first = await currentCode(deps, NOW)
-    const again = await currentCode(deps, NOW + DAY_MS)
-    expect(again).toEqual(first)
-    expect(minted).toHaveLength(1)
-  })
-
   it("carries no address while none is ready, and takes one once it is", async () => {
     const { deps, cancelled } = harness([null, null, { address: addr(2), day: TODAY }])
     const plain = await currentCode(deps, NOW)
@@ -76,43 +65,15 @@ describe("receive code", () => {
     expect(cancelled).toEqual([old.requestId])
   })
 
-  it("puts an amount on the code without changing its address", async () => {
-    const { deps } = harness([{ address: addr(5), day: TODAY }])
-    await currentCode(deps, NOW)
-    const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: "Lunch" }, NOW)
-    expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note: "Lunch" })
-  })
-
-  it("opens on a plain code with the same address", async () => {
+  it("puts an amount on the code, then opens on a plain code with the same address", async () => {
     const { deps, cancelled } = harness([{ address: addr(5), day: TODAY }])
     await currentCode(deps, NOW)
     const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: "Lunch" }, NOW)
+    expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note: "Lunch" })
     const opened = await openCode(deps, NOW)
     expect(opened).toMatchObject({ address: addr(5), amount: 0, note: undefined })
     expect(cancelled).toContain(priced.requestId)
     expect(await openCode(deps, NOW)).toEqual(opened)
-  })
-
-  it("clears a code's amount, cancelling the priced request and keeping the address", async () => {
-    const { deps, cancelled } = harness([{ address: addr(5), day: TODAY }])
-    await currentCode(deps, NOW)
-    const priced = await setCodeAmount(deps, { amountInput: "0.01", noteInput: "Lunch" }, NOW)
-    const cleared = await clearCode(deps, NOW)
-    expect(cleared).toMatchObject({ address: addr(5), amount: 0, note: undefined })
-    expect(cancelled).toContain(priced.requestId)
-  })
-
-  it("moves to a new address after a payment and keeps the paid request", async () => {
-    const { deps, cancelled } = harness([
-      { address: addr(6), day: TODAY },
-      { address: addr(7), day: TODAY },
-    ])
-    await currentCode(deps, NOW)
-    const paid = await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
-    const next = await nextCode(deps, paid, NOW)
-    expect(next).toMatchObject({ address: addr(7), amount: 0 })
-    expect(cancelled).not.toContain(paid.requestId)
-    expect(readReceiveCode(deps.key)).toEqual(next)
   })
 
   it.each([

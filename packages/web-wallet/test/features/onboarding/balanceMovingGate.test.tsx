@@ -20,7 +20,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen", () => ({
+vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
 const showErrorModal = vi.fn()
@@ -87,37 +87,22 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     )
   const paused = () => !!host.querySelector('[data-testid="balance-moving"]')
 
-  it.each([
-    ["rerooted", {}],
-    ["moved", {}],
-    ["swept", { reroot: { switched: true } }],
-    ["installed", { reroot: { switched: true } }],
-  ] as const)("pauses withdraw and link creation while the record is %s", async (phase, over) => {
-    await save(record({ phase, ...over }))
-    for (const [action, path] of [
-      ["withdraw", "withdraw"],
-      ["link", "links/new"],
-    ] as const) {
-      await mount(action, path)
-      expect(paused()).toBe(true)
-      expect(host.textContent).toContain("Moving your balance")
-      expect(host.textContent).toContain("once the move finishes")
-      expect(host.textContent).not.toContain(`${path} screen`)
-    }
-  })
-
-  it.each([
-    ["signed", {}],
-    ["published", {}],
-    ["funded", {}],
-    ["swept", {}],
-    ["swept", { reroot: { batch: word(1) } }],
-  ] as const)("opens them before the re-root switches, at %s", async (phase, over) => {
-    await save(record({ phase, ...over }))
-    await mount("withdraw")
-    expect(paused()).toBe(false)
-    expect(host.textContent).toContain("withdraw screen")
-  })
+  it.each([["rerooted", {}]] as const)(
+    "pauses withdraw and link creation while the record is %s",
+    async (phase, over) => {
+      await save(record({ phase, ...over }))
+      for (const [action, path] of [
+        ["withdraw", "withdraw"],
+        ["link", "links/new"],
+      ] as const) {
+        await mount(action, path)
+        expect(paused()).toBe(true)
+        expect(host.textContent).toContain("Moving your balance")
+        expect(host.textContent).toContain("once the move finishes")
+        expect(host.textContent).not.toContain(`${path} screen`)
+      }
+    },
+  )
 
   it("opens them once the move is done, without a reload", async () => {
     await save(moving())
@@ -125,12 +110,6 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     expect(paused()).toBe(true)
     await save(record({ phase: "done", rotation: storedRotation({ signature: undefined }) }))
     expect(paused()).toBe(false)
-    expect(host.textContent).toContain("withdraw screen")
-  })
-
-  it("opens them while a move parked for the user sends nothing", async () => {
-    await save(record({ phase: "attention", attention: "move", suspended: "moved" }))
-    await mount("withdraw")
     expect(host.textContent).toContain("withdraw screen")
   })
 

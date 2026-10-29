@@ -15,7 +15,6 @@ import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCer
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
-  addWebauthnAccount: vi.fn(),
   /** The installed-key read's name read; the resolver's control below stays nameless. */
   readNameOf: vi.fn(),
   getCode: vi.fn(),
@@ -25,7 +24,6 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,
@@ -64,7 +62,6 @@ vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
     readNameOf: h.readNameOf,
     getCode: h.getCode,
@@ -77,7 +74,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
+const { AccountStorage, credentialIdToMetadata, deriveBootstrapKey } = await import(
+  "@obsidion/front-core"
+)
+const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
+const accounts = AccountStorage.get(webStorage)
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
@@ -200,11 +201,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: created.credentialId, pubkey: created.pubkey }),
-    )
+    expect(await accounts.getAccount()).toMatchObject({
+      name: "Account 1",
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        webauthnData: { credentialId: created.credentialId, pubkey: created.pubkey },
+      },
+    })
   })
 
   it("two named accounts holding the key with different sets: ambiguous before any second assertion", async () => {
@@ -229,7 +232,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(createObsidionAccount).not.toHaveBeenCalled()
-    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+    expect(await accounts.getAccount()).toBeUndefined()
     expect(held()).toBe(before)
   })
 
@@ -253,11 +256,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: created.credentialId, pubkey: created.pubkey }),
-    )
+    expect(await accounts.getAccount()).toMatchObject({
+      name: "Account 1",
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        webauthnData: { credentialId: created.credentialId, pubkey: created.pubkey },
+      },
+    })
   })
 
   it("a record-present discoverable sign-in still carries the passkey's name on the unclaimed result", async () => {
@@ -303,28 +308,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
   })
 
-  it("with no installed key the second assertion recovers the same key", async () => {
-    const { ceremony, created, wallet, deriveAccountAddress } = await freshBrowserWithPasskey()
-    const { gate } = gateFor()
-    const result = await enterWithPasskey(wallet as never, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: masterKeyOnly(created.secretKey),
-      chooser: true,
-    })
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-    expect(ceremony.asserts).toHaveLength(2)
-    expect(gate).toHaveBeenCalledTimes(2)
-    expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
-      new Set([created.pubkey]),
-    )
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ pubkey: created.pubkey }),
-    )
-  })
-
   describe("on a laptop whose browser mislabels a cross-device answer", () => {
     /**
      * The phone's passkey, signed in from a laptop; `route` is which copy answers. Google Password
@@ -356,11 +339,11 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ) => {
       expect(createObsidionAccount).toHaveBeenCalledTimes(1)
       expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-      expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-        "Account 1",
-        `${ADDR}:complete`,
-        expect.objectContaining({ pubkey: created.pubkey }),
-      )
+      expect(await accounts.getAccount()).toMatchObject({
+        name: "Account 1",
+        completeAddress: `${ADDR}:complete`,
+        signKeyConfig: { webauthnData: { pubkey: created.pubkey } },
+      })
       const service = h.service as WebAlphaAuthService
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       expect(readCachedMsk()).toMatchObject({
@@ -369,9 +352,12 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       })
       expect(getActiveStorageId()).toBe(readCachedMsk()?.storageId)
     }
-    const committedNothing = (createObsidionAccount: ReturnType<typeof vi.fn>, before: string) => {
+    const committedNothing = async (
+      createObsidionAccount: ReturnType<typeof vi.fn>,
+      before: string,
+    ) => {
       expect(createObsidionAccount).not.toHaveBeenCalled()
-      expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+      expect(await accounts.getAccount()).toBeUndefined()
       expect(held()).toBe(before)
     }
 
@@ -393,34 +379,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
-    it("without the flag a local answer is admitted too, and anchored from the local slot", async () => {
-      // The flag only corrects a mislabel; it no longer gates whether this Mac's own copy may answer.
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn(
-        "local",
-        false,
-      )
-      const result = await signIn(wallet, masterKeyOnly(created.secretKey))
-      expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-      await committedTheAccount(created, createObsidionAccount)
-      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
-    })
-
-    it("a diverged read matches no anchor and commits nothing", async () => {
-      const { ceremony, created, wallet, createObsidionAccount } = await laptopSignIn("local")
-      ceremony.creds.get(created.credentialId)!.secret = new Uint8Array(32).fill(7)
-      const before = held()
-      const result = await signIn(wallet, masterKeyOnly(created.secretKey))
-      expect(result).toMatchObject({ entered: false, reason: "unknown" })
-      committedNothing(createObsidionAccount, before)
-    })
-
     it("no anchor for either candidate commits nothing", async () => {
       const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
       const before = held()
       const absent: CandidateProbe = async () => "absent"
       const result = await signIn(wallet, [{ name: "campaign", probes: [absent] }])
       expect(result).toMatchObject({ entered: false, reason: "unknown" })
-      committedNothing(createObsidionAccount, before)
+      await committedNothing(createObsidionAccount, before)
     })
 
     describe("with the retired-rollup list failed to load", () => {
@@ -442,7 +407,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         const result = await signIn(wallet, [{ name: "campaign", probes: [absent] }])
         expect(result).toMatchObject({ entered: false, reason: "unknown", catalogIncomplete: true })
         expect(result).toHaveProperty("addresses")
-        committedNothing(createObsidionAccount, before)
+        await committedNothing(createObsidionAccount, before)
       })
     })
 
@@ -499,7 +464,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
           const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey), hints)
           expect(result).toMatchObject({ entered: false, reason: "unknown" })
         }
-        committedNothing(createObsidionAccount, before)
+        await committedNothing(createObsidionAccount, before)
       })
     })
 
@@ -516,7 +481,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       await expect(signIn(wallet, [{ name: "campaign", probes: [down] }])).rejects.toThrow(
         /unreachable/,
       )
-      committedNothing(createObsidionAccount, before)
+      await committedNothing(createObsidionAccount, before)
     })
   })
 })

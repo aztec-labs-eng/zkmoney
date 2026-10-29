@@ -31,7 +31,9 @@ function makeWallet(opts?: {
       return stubNodeInfo(opts?.nodeInfo ?? NODE)
     }),
   }
-  const wallet = new ObsidionWallet({} as never, stubNode as never, { chainInfo: opts?.chainInfo })
+  const wallet = new ObsidionWallet({} as never, stubNode as never, "0xrollup", {
+    chainInfo: opts?.chainInfo,
+  })
   return { wallet, stubNode }
 }
 

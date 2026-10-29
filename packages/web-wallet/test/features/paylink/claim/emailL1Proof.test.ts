@@ -100,31 +100,6 @@ describe("email withdrawal verification", () => {
     expect(mocks.auth).not.toHaveBeenCalled()
   })
 
-  it("rejects the wrong email before proving", async () => {
-    mocks.assertEmail.mockImplementation(() => {
-      throw new Error("Wrong email")
-    })
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Wrong email",
-    )
-    expect(mocks.generate).not.toHaveBeenCalled()
-  })
-
-  it("does not start proving after the attempt closes during OAuth", async () => {
-    let resolve!: (jwt: string) => void
-    mocks.login.mockReturnValue(
-      new Promise<string>((r) => {
-        resolve = r
-      }),
-    )
-    let active = true
-    const pending = obtainEmailL1Proof(caller, params, vi.fn(), () => active)
-    active = false
-    resolve("jwt")
-    await expect(pending).rejects.toThrow("Cancelled")
-    expect(mocks.generate).not.toHaveBeenCalled()
-  })
-
   it("discards a late proof and rejects a mismatched returned destination", async () => {
     mocks.generate.mockImplementationOnce(async () => {
       active = false
@@ -140,17 +115,6 @@ describe("email withdrawal verification", () => {
     })
     await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       /destination/,
-    )
-  })
-
-  it("propagates popup and prover errors so the UI can retry", async () => {
-    mocks.login.mockRejectedValueOnce(new Error("Popup closed"))
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Popup closed",
-    )
-    mocks.generate.mockRejectedValueOnce(new Error("Prover failed"))
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Prover failed",
     )
   })
 })

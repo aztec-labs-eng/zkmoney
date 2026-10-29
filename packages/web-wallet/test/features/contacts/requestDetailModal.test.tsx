@@ -57,8 +57,10 @@ vi.mock("../../../src/errors/errorModal", () => ({
 }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
-const { RequestDetailModal } = await import("../../../src/features/contacts/RequestDetailModal")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { RequestDetailModal } = await import(
+  "../../../src/features/contacts/RequestDetailModal/RequestDetailModal"
+)
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 
@@ -90,7 +92,7 @@ describe("RequestDetailModal", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await openSession(activeAccount()).requests.add(pendingRow)
+    await switchSession(activeNamespace()).requests.add(pendingRow)
   })
 
   afterEach(() => {

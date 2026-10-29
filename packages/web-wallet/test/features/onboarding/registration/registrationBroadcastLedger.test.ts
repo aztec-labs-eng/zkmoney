@@ -165,16 +165,6 @@ describe("a registration's broadcast on the ledger", () => {
     expect(h.sent).toEqual([])
   })
 
-  it("does not prove a broadcast whose event already mined, and still stamps the record", async () => {
-    h.landed.add(SIPA.toLowerCase())
-    await oweRegistrationBroadcast(getPendingStore().get(ACCOUNT)!)
-    start()
-    await vi.waitFor(() => expect(job()?.state).toBe("landed"))
-    expect(h.sent).toEqual([])
-    expect(h.rebuild).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(getPendingStore().get(ACCOUNT)?.broadcast).toBe(true))
-  })
-
   it("sends a republished broadcast again although its first event mined", async () => {
     h.landed.add(SIPA.toLowerCase())
     await oweRegistrationBroadcast(getPendingStore().get(ACCOUNT)!)

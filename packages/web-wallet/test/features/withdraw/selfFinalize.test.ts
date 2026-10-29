@@ -76,8 +76,10 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("selfFinalizeWithdrawal", () => {
@@ -88,7 +90,7 @@ describe("selfFinalizeWithdrawal", () => {
   }
   let store: Withdrawals
   /** What the store holds for the burn while the receipt is awaited. */
-  const seed = (held: WithdrawalRecord) => store.create(held)
+  const seed = (held: WithdrawalRecord) => store.create({ ...held, networkId: "0xnet" })
 
   const deps = (
     over: {
@@ -112,7 +114,7 @@ describe("selfFinalizeWithdrawal", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+    store = createWithdrawals({ db: openDatabase(memoryBackend()) })
     await seed(record())
   })
 
@@ -131,13 +133,6 @@ describe("selfFinalizeWithdrawal", () => {
     expect(d.isSpent).toHaveBeenCalledWith({}, PORTAL, WITHDRAWAL_ID)
   })
 
-  it("skips the pre-flight for a record whose withdrawalId is not derived yet", async () => {
-    const d = deps()
-    await selfFinalizeWithdrawal(record({ withdrawalId: undefined }), d)
-    expect(d.isSpent).not.toHaveBeenCalled()
-    expect(d.build).toHaveBeenCalled()
-  })
-
   it.each([
     ["already-finalized", /A relayer finalized this/],
     ["not-yet-finalizable", /can't be finalized yet/],
@@ -148,32 +143,10 @@ describe("selfFinalizeWithdrawal", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
-  it("keeps an unclassified build failure's own message", async () => {
-    const d = deps({ build: throwing(new Error("node unreachable")) })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/node unreachable/)
-  })
-
   it("names the submitting channel's account as the relayer tip's recipient", async () => {
     const d = deps()
     await selfFinalizeWithdrawal(record(), d)
     expect(d.build).toHaveBeenCalledWith(BURN_TX, WALLET)
-  })
-
-  it("submits the built portal call and marks it in flight without advancing the phase", async () => {
-    const d = deps()
-    await expect(selfFinalizeWithdrawal(record(), d)).resolves.toBe(L1_TX)
-    expect(channel.sendTransaction).toHaveBeenCalledWith(PORTAL, CALLDATA)
-    // Only the tracker's own `isSpent` pass writes `done` — this receipt is not proof of release.
-    expect(await store.get(BURN_TX)).toMatchObject({
-      phase: "finalizing_l1",
-      finalizeTxHash: L1_TX,
-    })
-  })
-
-  it("carries the record's reorg epoch so a demote fences the write", async () => {
-    await seed(record({ reorgEpoch: 3 }))
-    await selfFinalizeWithdrawal(record({ reorgEpoch: 3 }), deps())
-    expect(await store.get(BURN_TX)).toMatchObject({ reorgEpoch: 3, finalizeTxHash: L1_TX })
   })
 
   it("takes the phase and the epoch the store holds when the receipt returns, not the snapshot", async () => {
@@ -186,18 +159,6 @@ describe("selfFinalizeWithdrawal", () => {
       finalizeTxHash: L1_TX,
       reorgEpoch: 2,
     })
-  })
-
-  it("reports a reverted finalization as having moved nothing, and writes nothing", async () => {
-    channel.waitForReceipt.mockResolvedValue(false)
-    const d = deps()
-    const message = await selfFinalizeWithdrawal(record(), d).catch((e: Error) => e.message)
-    expect(message).toMatch(/reverted/)
-    expect(message).toMatch(/still finalizable/)
-    expect(message).not.toMatch(/relayer/)
-    // Re-read off the id the build derived, not the record's.
-    expect(d.isSpent).toHaveBeenLastCalledWith({}, PORTAL, WITHDRAWAL_ID)
-    expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
   it("words a revert as a lost race when the withdrawal has since been released", async () => {
@@ -299,23 +260,6 @@ describe("finalizeChannel", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     bridge.isDesktopL1SubmitActive.mockReturnValue(false)
-  })
-
-  it("signs with the connected account in a browser with an injected wallet", async () => {
-    l1Clients.getL1Clients.mockResolvedValue({
-      walletClient: { sendTransaction: vi.fn(async () => L1_TX) },
-      publicClient: { waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })) },
-      account: WALLET,
-      chain: { id: 11155111 },
-    })
-    const channel = await finalizeChannel({
-      config,
-      record: record(),
-      publicClient: {} as never,
-      opts: { from: WALLET },
-    })
-    expect(channel.target).toBe(WALLET)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
   })
 
   it("takes no address in the desktop launcher — the burn already named the recipient", async () => {

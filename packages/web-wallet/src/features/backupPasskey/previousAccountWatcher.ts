@@ -8,7 +8,6 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  bootPriority,
   deriveBootstrapKey,
   isDust,
   loadRecords,
@@ -29,6 +28,7 @@ import {
   type PreviousAccountWatch,
   type PreviousMoveDeps,
   type PreviousMoveResult,
+  type After,
 } from "@obsidion/front-core"
 import {
   ContractService,
@@ -60,6 +60,7 @@ import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime
 
 /** How often an open watch runs the previous account's claims pass. */
 export const PREVIOUS_PASS_MS = 5 * 60_000
+const WATCH_AFTER: After = { firstBalance: true }
 
 /** How a move ended, or the error that ended it. */
 export type PreviousMoveOutcome = PreviousMoveResult | { kind: "failed"; error: unknown }
@@ -255,7 +256,9 @@ export class PreviousAccountWatcher {
     const life: Life = { wallet, found: Promise.resolve({}) }
     this.life = life
     this.seek(life)
-    void bootPriority.whenReady("deposits").then(() => {
+    const milestones = openedSession.get()?.milestones
+    void (milestones ? milestones.after(WATCH_AFTER) : Promise.resolve(true)).then((over) => {
+      if (!over) return
       this.booted = true
       return this.tick()
     })

@@ -1,6 +1,6 @@
 /**
  * A signed-out visitor on a pay page sees nothing the PXE serves, so the boot waits until a screen
- * needs it. Everywhere else it starts as soon as the network is known.
+ * needs it. Everywhere else it starts at once.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -13,14 +13,12 @@ import { resetModulesAsActiveTab } from "../../support/activeTab"
 vi.setConfig({ testTimeout: 30_000 })
 
 const h = vi.hoisted(() => ({
-  network: { name: "testnet" },
-  initializePXE: vi.fn<(opts: unknown) => Promise<unknown>>(),
+  createWallet: vi.fn(),
   walletIdentity: null as object | null,
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ currentNetwork: h.network, initializePXE: h.initializePXE }),
   useContractServiceContext: () => ({ contractService: undefined }),
 }))
 vi.mock("../../../src/features/identity/walletIdentity", () => ({
@@ -54,6 +52,8 @@ async function mount(path: string, { hold = false } = {}) {
   await resetModulesAsActiveTab()
   const { BootDemand, PxeBootProvider, usePxeBoot } = await import("../../../src/ui/PxeBoot")
   const { BootHold } = await import("../../../src/App")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  startPageWallet({} as AztecNode, pxeBoot, h.createWallet)
   function Probe() {
     const boot = usePxeBoot()
     navigate = useNavigate()
@@ -63,7 +63,7 @@ async function mount(path: string, { hold = false } = {}) {
   }
   await act(async () => {
     root.render(
-      <PxeBootProvider node={{} as AztecNode} pxeBoot={pxeBoot}>
+      <PxeBootProvider pxeBoot={pxeBoot}>
         <BrowserRouter>
           <BootDemand />
           <Probe />
@@ -78,7 +78,7 @@ async function mount(path: string, { hold = false } = {}) {
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 beforeEach(() => {
-  h.initializePXE.mockReset().mockResolvedValue(undefined)
+  h.createWallet.mockReset().mockResolvedValue({ node: {} })
   h.walletIdentity = null
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -103,7 +103,7 @@ describe("PXE boot on a pay page", () => {
   ])("at %s, wallet stored: %s, boots at once: %s", async (path, wallet, boots) => {
     h.walletIdentity = wallet ? { address: "0x1" } : null
     await mount(path)
-    expect(h.initializePXE).toHaveBeenCalledTimes(boots ? 1 : 0)
+    expect(h.createWallet).toHaveBeenCalledTimes(boots ? 1 : 0)
     expect(status).toBe(boots ? "ready" : "idle")
   })
 
@@ -111,18 +111,32 @@ describe("PXE boot on a pay page", () => {
     await mount("/pay/river")
     await act(async () => navigate("/enter"))
     await flush()
-    expect(h.initializePXE).toHaveBeenCalledTimes(1)
+    expect(h.createWallet).toHaveBeenCalledTimes(1)
     expect(status).toBe("ready")
   })
 
   it("starts when a screen demands it", async () => {
     await mount("/pay/river")
     await act(async () => demand())
-    expect(h.initializePXE).toHaveBeenCalledTimes(1)
+    expect(h.createWallet).toHaveBeenCalledTimes(1)
   })
 
   it("starts when a screen holds for it", async () => {
     await mount("/pay/river", { hold: true })
-    expect(h.initializePXE).toHaveBeenCalledTimes(1)
+    expect(h.createWallet).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("PXE boot before the active tab opens a store", () => {
+  it.each(["/claim", "/pay/river"])("reads booting at %s outside the provider", async (path) => {
+    history.replaceState(null, "", path)
+    await resetModulesAsActiveTab()
+    const { usePxeBoot } = await import("../../../src/ui/PxeBoot")
+    function Probe() {
+      status = usePxeBoot().bootStatus
+      return null
+    }
+    await act(async () => root.render(<Probe />))
+    expect(status).toBe("booting")
   })
 })

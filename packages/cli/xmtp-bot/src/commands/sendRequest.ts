@@ -83,7 +83,7 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   }
 
   // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
-  const activity = createActivity({ db: storage.db, networkId: () => undefined })
+  const activity = createActivity({ db: storage.db })
   await botRequests(storage.db, activity).requests.addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,

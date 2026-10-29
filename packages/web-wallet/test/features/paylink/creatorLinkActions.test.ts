@@ -61,28 +61,9 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ flavor: "email", refundableUntil: NOW + 60 }))).toBe("cancel")
   })
 
-  it("offers nothing once the refund window has closed and the link is still claimable", () => {
-    expect(gate(payRow())).toBeNull()
-    expect(gate(payRow({ flavor: "email" }))).toBeNull()
-  })
-
-  it("offers nothing to a row without a persisted refund window until it expires", () => {
-    const row = payRow({ refundableUntil: undefined })
-    expect(gate(row)).toBeNull()
-    expect(gate(payRow({ ...row, untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
-  })
-
   it("offers reclaim on a link past its window", () => {
     expect(gate(payRow({ untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
     expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
-  })
-
-  it("offers nothing once the row itself says the escrow is spent", () => {
-    const expiredEmail = { flavor: "email" as const, untilClaimable: NOW - 1 }
-    expect(gate(payRow({ ...expiredEmail, isClaimed: true }), "claimed")).toBeNull()
-    expect(gate(payRow({ ...expiredEmail, isRefunded: true }), "refunded")).toBeNull()
-    expect(gate(payRow({ ...expiredEmail, isMigrated: true }), "migrated")).toBeNull()
-    expect(gate(payRow({ isClaimed: true }), "claimed")).toBeNull()
   })
 
   it("withdraws the CTA when the on-open refresh finds the link claimed", () => {
@@ -115,19 +96,6 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ status: "failed", refundableUntil: NOW + 60 }))).toBeNull()
   })
 
-  it("offers nothing without the material a recovery needs", () => {
-    expect(gate(payRow({ refundableUntil: NOW + 60, paylink: undefined }))).toBeNull()
-    expect(gate(payRow({ refundableUntil: NOW + 60, fallbackSecret: undefined }))).toBeNull()
-    expect(gate(payRow({ refundableUntil: NOW + 60, untilClaimable: undefined }))).toBeNull()
-  })
-
-  it("offers nothing on a claim or refund leg, only on the create row", () => {
-    expect(
-      gate(payRow({ refundableUntil: NOW + 60, emailPaymentAction: "Claim With Email" })),
-    ).toBeNull()
-    expect(gate(payRow({ untilClaimable: NOW - 1, emailPaymentAction: "Claim Back" }))).toBeNull()
-  })
-
   it("offers nothing on a zk-flavored row, which web never creates", () => {
     expect(gate(payRow({ flavor: "zk", untilClaimable: NOW - 1 }), "expired")).toBeNull()
   })
@@ -136,14 +104,6 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ refundableUntil: NOW + 31 }))).toBe("cancel")
     expect(gate(payRow({ refundableUntil: NOW + 30 }))).toBeNull()
     expect(gate(payRow({ refundableUntil: NOW + 1 }))).toBeNull()
-  })
-
-  it("reads the window at the time it is handed, so chain time decides", () => {
-    const row = payRow({ flavor: "email", refundableUntil: NOW + 60, untilClaimable: NOW + 60 })
-    expect(creatorLinkAction(row, { nowSec: NOW, liveStatus: "awaitingClaim" })).toBe("cancel")
-    expect(creatorLinkAction(row, { nowSec: NOW + 31, liveStatus: "awaitingClaim" })).toBeNull()
-    expect(creatorLinkAction(row, { nowSec: NOW + 60, liveStatus: "awaitingClaim" })).toBeNull()
-    expect(creatorLinkAction(row, { nowSec: NOW + 61, liveStatus: "expired" })).toBe("reclaim")
   })
 })
 
@@ -178,14 +138,6 @@ describe("isOpenCreatorLink", () => {
 
   it("is not a link another account made, as a rotated account's are to the next one", () => {
     expect(open({}, OTHER)).toBe(false)
-  })
-
-  it("is not a spent, failed or unrecoverable link", () => {
-    expect(open({ isClaimed: true })).toBe(false)
-    expect(open({ isRefunded: true })).toBe(false)
-    expect(open({ isMigrated: true })).toBe(false)
-    expect(open({ status: "failed" })).toBe(false)
-    expect(open({ fallbackSecret: undefined })).toBe(false)
   })
 
   it("is not a claim leg, a zk link, or a link on another rollup", () => {

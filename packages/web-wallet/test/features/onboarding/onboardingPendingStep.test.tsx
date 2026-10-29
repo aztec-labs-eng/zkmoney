@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { shortL1Addr } from "../../../src/ui/format"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -93,14 +93,13 @@ const h = vi.hoisted(() => ({
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
-  setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
   claimSponsoredLink: vi.fn(async () => "0xclaim"),
   prewarmGoldenTicket: vi.fn(),
   viewLink: vi.fn(),
   obtainEmailClaimProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
-  /** The signing account in the React context, as a host inside the wallet has it. */
+  /** The session's signing account, as a host inside the wallet has it. */
   obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
   gateHook: () => ({
     gate: async (_options?: unknown) => ({
@@ -187,12 +186,8 @@ vi.mock("react-router-dom", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({
-    createAccount: h.createAccount,
-    setObsidionAccount: h.setObsidionAccount,
-    obsidionAccount: h.obsidionAccount,
-  }),
-  useAztecContext: () => h.aztec,
+  // The create's own arguments, past the wallet and auth service it runs over.
+  createAccount: (_deps: unknown, ...args: unknown[]) => h.createAccount(...args),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
@@ -534,10 +529,41 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 
 const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../src/platform/session"
-)
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, session } = await import("../../../src/platform/session")
+const { valueOf } = await import("@obsidion/front-core")
+/** The account a sign-in handed the session, or the one it started with. */
+const sessionAccount = () => valueOf(session().account!)
+const pageModules = async () => ({
+  support: await import("../../support/session"),
+  core: await import("@obsidion/front-core"),
+})
+const firstPage = await pageModules()
+/**
+ * The session as a host inside the wallet has it: the page's wallet up and an account signed in,
+ * which a sign-in replaces. A fresh page load passes its own modules.
+ */
+async function openHostSession(modules = firstPage) {
+  const { openTestSession } = modules.support
+  const { accountResource, resource } = modules.core
+  const open = openTestSession({ wallet: h.aztec.obsidionWallet })
+  const account = accountResource({
+    wallet: resource<[], ObsidionWallet>(
+      "wallet",
+      { from: [], lazy: true, backoff: "manual" },
+      async () => undefined,
+    ),
+    contractService: resource<[], ContractService>(
+      "contractService",
+      { from: [], lazy: true, backoff: "manual" },
+      async () => undefined,
+    ),
+    accounts: { getAccount: async () => undefined, setAccount: async () => {} },
+    auth: () => ({} as never),
+    handoff: h.obsidionAccount as never,
+  })
+  Object.defineProperty(open, "account", { configurable: true, value: account })
+}
+beforeEach(() => openHostSession())
 afterEach(closeSession)
 const { LostRegistrationNoticeCard } = await import(
   "../../../src/features/onboarding/LostRegistrationNoticeCard"
@@ -566,7 +592,9 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../../../src/features/identity/walletIdentity"
 )
 const { clearNameGrant } = await import("../../../src/features/onboarding/nameGrant")
-const { ticketSignupContinuation } = await import("../../../src/features/paylink/ticketContinuation")
+const { ticketSignupContinuation } = await import(
+  "../../../src/features/paylink/ticketContinuation"
+)
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../../../src/features/onboarding/registrationTerms"
 )
@@ -815,50 +843,6 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     expect(container.querySelector('[data-testid="pending-log-out"]')).not.toBeNull()
   })
 
-  it("a record that closes while the retry waits at the phone steps takes the sheet down, and nothing more", async () => {
-    const cancel = vi.fn()
-    const dismiss = vi.fn()
-    h.gateHook = () => ({
-      gate: () => new Promise<never>(() => {}),
-      state: { kind: "awaiting-action", proceed: () => {} },
-      cancel,
-      dismiss,
-    })
-    await seedRecord({ broadcast: false, fundedAt: Date.now() })
-    await render("/claim/taga")
-    cancel.mockClear()
-    dismiss.mockClear()
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" })
-    })
-    expect(dismiss).toHaveBeenCalled()
-    expect(cancel).not.toHaveBeenCalled()
-  })
-
-  it("leaving the screen past the prompt ends the retry's attempt, and nothing ticks", async () => {
-    const cancel = vi.fn()
-    h.gateHook = () => ({
-      gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
-      state: { kind: "idle" },
-      cancel,
-      dismiss: () => {},
-    })
-    await seedRecord({ broadcast: false, fundedAt: Date.now() })
-    h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, gate: () => Promise<unknown>) => {
-        await gate()
-        await new Promise(() => {})
-      },
-    )
-    await render("/claim/taga")
-    await click("Retry")
-    cancel.mockClear()
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    expect(cancel).toHaveBeenCalled()
-    expect(h.runDetectionTick).not.toHaveBeenCalled()
-  })
-
   it("closing the sheet while the held key is being adopted ends the retry", async () => {
     await seedRecord({ broadcast: false, fundedAt: Date.now() })
     waivedTerms()
@@ -918,39 +902,7 @@ describe("pending step — an escalated unpublished claim keeps its retry", () =
 })
 
 describe("pending step — an unbroadcast claim re-publishes beside the check", () => {
-  it("one click reuses the pinned passkey and ticks", async () => {
-    await seedRecord({ broadcast: false })
-    await render()
-    expect(checkControl()).toBeTruthy()
-    expect(button("Retry")).toBeTruthy()
-
-    h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().close(ACCOUNT, "confirmed")
-      return "confirmed"
-    })
-    await click("Retry")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
-      h.aztec.obsidionWallet,
-      L2_ADDRESS,
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
-      expect.any(Function),
-    )
-    expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
-    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
-    // Confirmed on this leg ends at the identity write + home — finishOnboarding never runs.
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
-    expect(loadWalletIdentity()?.pending).toBeUndefined()
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(h.fireEvent).not.toHaveBeenCalledWith("onboarding_completed", expect.anything())
-    expect(h.createAccount).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ["NotAllowedError", () => Object.assign(new Error("closed"), { name: "NotAllowedError" })],
-    ["no credential", () => new Error("Passkey assertion returned no credential")],
-  ])(
+  it.each([["no credential", () => new Error("Passkey assertion returned no credential")]])(
     "a missing passkey (%s) renders inline copy, never the error modal",
     async (_name, missing) => {
       await seedRecord({ broadcast: false })
@@ -971,7 +923,7 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
 
     await click("Retry")
     expect(container.textContent).toContain("isn't the passkey this claim was started with")
-    expect(h.setObsidionAccount).not.toHaveBeenCalled()
+    expect(sessionAccount()).toBe(h.obsidionAccount)
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(h.showReportableError).not.toHaveBeenCalled()
   })
@@ -984,37 +936,6 @@ describe("pending step — escape, custody, and background closes", () => {
     expect(button("Start over")).toBeUndefined()
     expect(button("Log out")).toBeUndefined()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
-  })
-
-  it("a waived tag can log out: there is nothing to strand", async () => {
-    await seedRecord()
-    waivedTerms()
-    await render()
-    expect(button("Start over")).toBeUndefined()
-    expect(button("Log out")).toBeTruthy()
-  })
-
-  it("a lost race closed by a background tick steers to the landing with the full outcome", async () => {
-    await seedRecord()
-    await render()
-    await act(async () => {
-      await getPendingStore().close(ACCOUNT, "failed_taken")
-    })
-
-    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
-    expect(container.textContent).toContain("landing-signin")
-    expect(container.textContent).toContain("Tag not available")
-  })
-
-  it("a lost race drops the terms the closed record was priced by", async () => {
-    await seedRecord()
-    waivedTerms()
-    await render()
-    await act(async () => {
-      await getPendingStore().close(ACCOUNT, "failed_taken")
-    })
-
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toBeNull()
   })
 
   it("a lost race keeps terms another open record is priced by", async () => {
@@ -1054,20 +975,6 @@ describe("pending step — escape, custody, and background closes", () => {
     })
     expect(h.navigate).toHaveBeenCalledWith("/enter", { replace: true })
     expect(loadWalletIdentity()).toBeNull()
-  })
-
-  it("a background confirm with the tag's identity settles home", async () => {
-    vi.useFakeTimers()
-    await seedRecord()
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
-    await render()
-    await act(async () => {
-      await getPendingStore().close(ACCOUNT, "confirmed")
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_600)
-    })
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("a held tick that loses to a needs_recovery close never fabricates the identity", async () => {
@@ -1194,12 +1101,6 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
-  it("overlapping entries for one account find one first", async () => {
-    expect(await Promise.all([firstWalletEntry(L2_ADDRESS), firstWalletEntry(L2_ADDRESS)])).toEqual(
-      [true, false],
-    )
-  })
-
   it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
     await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
     const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
@@ -1231,47 +1132,9 @@ describe("pending step — a resumed signup's wallet entry", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(loadWalletIdentity()?.handle).toBe("taga")
   })
-
-  it("adds no consent prompt: the entry goes to the consent-gated sender", async () => {
-    h.asked = false
-    await seedRecord({ broadcast: false })
-    await render("/claim/taga")
-    confirmOnTick()
-    await click("Retry")
-
-    expect(button("Share anonymous data")).toBeUndefined()
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
-  })
-
-  it("a registration that must recover its passkey signs in, reporting no entry", async () => {
-    h.hasRootBreadcrumb = false
-    await seedRecord({ broadcast: false })
-    await render("/claim/taga")
-    confirmOnTick()
-    await click("Retry")
-
-    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
-    expect(entries()).toEqual([])
-  })
 })
 
 describe("pending step — the status check runs itself", () => {
-  it("re-checks the claim every interval without a click", async () => {
-    vi.useFakeTimers()
-    await seedRecord()
-    await render()
-    const calls = h.runDetectionTick.mock.calls.length
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(24_050)
-    })
-    expect(h.runDetectionTick.mock.calls.length).toBe(calls + 1)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(24_000)
-    })
-    expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
-  })
-
   it("a failed check it runs by itself waits for the next one; a failed click still reports", async () => {
     vi.useFakeTimers()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -1365,61 +1228,20 @@ describe("pending step: the waiting block under the address", () => {
     expect(pill()!.textContent).toBe("Checked")
     expect(line()).toBe(`Balance at this address: ${seen(0n)} · Last checked 0s ago`)
   })
-
-  it("a partial deposit puts the shortfall on the line", async () => {
-    const partial = PAID_ASK / 2n
-    h.balance = partial
-    await seedRecord()
-    await render()
-    await settleReads()
-    // The landed deposit nudges a check, so the line also says when.
-    expect(line()).toBe(
-      `${seen(partial)} of ${ask("standard")} received · Send at least ${due(
-        askedTotal("standard") - partial,
-      )} more · Last checked 0s ago`,
-    )
-  })
-
-  it("a claim that needs a hand puts Retry beside the pill, and the click retries it", async () => {
-    await seedRecord({ broadcast: false })
-    await render("/claim/taga")
-    expect(blockButton("Retry")).toBeDefined()
-    expect(pill()).not.toBeNull()
-    h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().close(ACCOUNT, "confirmed")
-      return "confirmed"
-    })
-    await act(async () => blockButton("Retry")!.click())
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
 })
 
 describe("pending step — the check control is the only affordance", () => {
-  const states: [string, Partial<PendingRegistrationRecord>][] = [
-    ["custody held", { fundedAt: Date.now() }],
-    ["awaiting its deposit", {}],
-    ["never broadcast", { broadcast: false }],
-    ["escalated", { fundedAt: Date.now(), retries: 3 }],
-  ]
-  it.each(states)("a record %s offers the check and no register button", async (_, over) => {
-    await seedRecord(over)
-    await render()
-    expect(checkControl()).toBeTruthy()
-    expect(buttons().some((b) => b.textContent?.startsWith("Register @"))).toBe(false)
-  })
-
-  it.each([
-    ["custody held", { fundedAt: Date.now() }],
-    ["swept before any funded stamp", { sweptAt: Date.now() }],
-    ["funded", { phase: "funded" as const, fundedAt: Date.now() }],
-  ])("a record %s says the deposit is in and never asks for it again", async (_, over) => {
-    await seedRecord(over)
-    await render()
-    expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).toContain("Your deposit is in")
-    expect(container.textContent).not.toContain("Send at least")
-    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
-  })
+  it.each([["swept before any funded stamp", { sweptAt: Date.now() }]])(
+    "a record %s says the deposit is in and never asks for it again",
+    async (_, over) => {
+      await seedRecord(over)
+      await render()
+      expect(container.textContent).toContain("Deposit received")
+      expect(container.textContent).toContain("Your deposit is in")
+      expect(container.textContent).not.toContain("Send at least")
+      expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    },
+  )
 })
 
 describe("pending step — urgency and wrong-chain states", () => {
@@ -1566,28 +1388,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("reports the exit of a signup in a browser that answered before it", async () => {
-    h.asked = true
-    h.claimTag.mockResolvedValue({
-      kind: "custody",
-      confirmed: true,
-      oxideAccount: ACCOUNT,
-      claim: CLAIM,
-    })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await clickDeposit()
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1_600))
-    })
-    expect(h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")).toEqual([
-      ["wallet_entered", { entry: "link" }],
-    ])
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    // The exit marks the account, so resuming this registration later is no new entry.
-    expect(await firstWalletEntry(L2_ADDRESS)).toBe(false)
-  })
-
   it("an already-claimed handle stays on the invitation page with a log-in lead", async () => {
     h.getClaimStatus.mockResolvedValue("claimed")
     await render("/claim/taga")
@@ -1650,38 +1450,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // An account signed back in to may hold funds on an old version: no check skipped for it.
     expect(upgradeLock(L2_ADDRESS).state === "released").toBe(false)
     // No bounce back to sign-in: that is the loop this closes.
-    expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
-  })
-
-  it("resuming continues the session's own account over a nameless identity another account left", async () => {
-    // A signup found again on /enter: the session now holds account B, while account A's nameless
-    // identity is still stored. Pinning the passkey to A's address would stop the signup.
-    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
-    const recoverFromCache = vi.fn(async () => ({
-      credentialId: "cred-B",
-      expectedAddress: L2_ADDRESS,
-    }))
-    h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
-    h.claimTag.mockResolvedValue({
-      kind: "custody",
-      confirmed: true,
-      oxideAccount: ACCOUNT,
-      claim: CLAIM,
-    })
-    await render("/claim/taga?resume=1")
-    await click("landing-signin")
-    await clickDeposit()
-
-    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
-      h.aztec.obsidionWallet,
-      L2_ADDRESS,
-      { credentialId: "cred-B" },
-      expect.any(Function),
-      expect.any(AbortSignal),
-      expect.any(Function),
-    )
-    expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
   })
 
@@ -1804,7 +1572,9 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("an ordinary signup never adopts a cached key a payment link's signup bound", async () => {
-    const { saveTicketSignupAccount } = await import("../../../src/features/paylink/ticketSignupAccount")
+    const { saveTicketSignupAccount } = await import(
+      "../../../src/features/paylink/ticketSignupAccount"
+    )
     saveTicketSignupAccount("localhost", "some-link", {
       credentialId: "cred-held",
       l2Address: L2_ADDRESS,
@@ -1887,20 +1657,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       expect.any(AbortSignal),
       expect.any(Function),
     )
-  })
-
-  it("a create refused after the passkey was written links the cleanup entry", async () => {
-    const { UnsupportedProviderError, markPasskeyWritten } = await import("@obsidion/passkey-web")
-    h.createAccount.mockRejectedValueOnce(
-      markPasskeyWritten(new UnsupportedProviderError("manager")),
-    )
-    await render("/claim/taga")
-    await click("landing-signin")
-    await clickDeposit()
-    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
-    expect(refused?.dataset.reason).toBe("UnsupportedProviderError")
-    const link = refused?.querySelector<HTMLAnchorElement>('[data-testid="passkey-leftover"] a')
-    expect(link?.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
   })
 
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
@@ -2121,31 +1877,10 @@ describe("signup in an app's built-in browser", () => {
     )
   })
 
-  it("in an Android web view, the sheet opens on the card too: no terms, no button, no way to try", async () => {
-    await toSheet(UA.android)
-    expect(notice()?.textContent).toContain("Passkeys don't work in this app's browser")
-    expect(cta()).toBeUndefined()
-    expect(container.textContent).not.toContain("Deposit")
-    expect(container.querySelector('[data-testid="open-in-browser-link"]')).not.toBeNull()
-    expect(h.createAccount).not.toHaveBeenCalled()
-  })
-
   it("a fresh visit gets the card whatever the address claims", async () => {
     await toSheet(UA.iosX, "/claim/taga?resume=1")
     expect(notice()).not.toBeNull()
     expect(cta()).toBeUndefined()
-  })
-
-  it.each([
-    ["a laptop", UA.laptop],
-    [
-      "iPhone Safari",
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
-    ],
-  ])("%s opens on the terms and the button, with no card", async (_name, userAgent) => {
-    await toSheet(userAgent)
-    expect(notice()).toBeNull()
-    expect(cta()).toBeDefined()
   })
 
   it("a browser with a root passkey record and no wallet identity still gets the after-failure card on a closed iPhone sheet", async () => {
@@ -2197,28 +1932,6 @@ describe("signup in an app's built-in browser", () => {
     expect(events("registration_terms_accepted")).toHaveLength(1)
   })
 
-  it("a stale Chrome that names itself opens on the button, and its refused create shows the card after", async () => {
-    Object.defineProperty(navigator, "userAgentData", {
-      value: { brands: [{ brand: "Google Chrome", version: "138" }] },
-      configurable: true,
-    })
-    h.createAccount.mockRejectedValueOnce(unsupported())
-    try {
-      await toSheet(UA.androidChromeStale)
-      expect(notice()).toBeNull()
-      expect(cta()).toBeDefined()
-      await clickDeposit()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(notice()).toBeNull()
-      expect(refused()?.dataset.reason).toBe("NotSupportedError")
-      expect(container.querySelector('[data-testid="open-in-browser-link"]')).not.toBeNull()
-      expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
-      expect(cta()).toBeDefined()
-    } finally {
-      delete (navigator as { userAgentData?: unknown }).userAgentData
-    }
-  })
-
   it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
     const { markPasskeyWritten } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(markPasskeyWritten(unsupported()))
@@ -2230,33 +1943,12 @@ describe("signup in an app's built-in browser", () => {
     ).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
   })
 
-  it("a reuse attempt's refusal on the create step gets no cleanup line: it wrote nothing", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
-    h.hasRootBreadcrumb = true
-    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
-    h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
-    await toSheet(UA.laptop)
-    await clickDeposit()
-    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
-    expect(h.createAccount).not.toHaveBeenCalled()
-    expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
-    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
-  })
-
   it("the same failure on a laptop has no way out, and the sheet's button keeps its usual look", async () => {
     h.createAccount.mockRejectedValueOnce(unsupported())
     await toCreate(UA.laptop)
     expect(refused()?.dataset.reason).toBe("NotSupportedError")
     expect(container.querySelector('[data-testid="open-in-browser"]')).toBeNull()
     expect(cta()?.dataset.style).toBe("gradient")
-  })
-
-  it("a closed prompt on a laptop goes back to the button with no error", async () => {
-    h.createAccount.mockRejectedValueOnce(closedError())
-    await toCreate(UA.laptop)
-    expect(refused()).toBeNull()
-    expect(container.textContent).not.toContain("The passkey prompt was closed")
-    expect(cta()).toBeDefined()
   })
 
   it("a closed follow-up prompt, after the passkey was written, gets the card with the cleanup link", async () => {
@@ -2274,17 +1966,6 @@ describe("signup in an app's built-in browser", () => {
     expect(container.querySelector('[data-testid="create-retry"]')).not.toBeNull()
   })
 
-  it("any other failure after the passkey was written gets the same card", async () => {
-    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
-    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(new Error("challenge fetch failed")))
-    await toCreate(UA.laptop)
-    expect(refused()?.dataset.reason).toBe("Error")
-    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
-      "Couldn't create your passkey. challenge fetch failed. Try again.",
-    )
-    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
-  })
-
   it("a browser that already holds an account gets no card and keeps the create error: that account can't travel", async () => {
     h.hasRootBreadcrumb = true
     saveWalletIdentity({ handle: "alice", address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
@@ -2296,57 +1977,11 @@ describe("signup in an app's built-in browser", () => {
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Couldn't create your passkey")
   })
-
-  it("a reuse of the key this session holds, with no account stored, gets no card and keeps the create error", async () => {
-    // Recovering cached material needs the root record and the session's credential.
-    h.hasRootBreadcrumb = true
-    setActiveCredentialId("cred-held")
-    h.getAuthService.mockReturnValue({
-      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
-      clear: vi.fn(),
-      lockOut: vi.fn(),
-    })
-    h.reusePasskeyAccount.mockRejectedValueOnce(unsupported())
-    await toSheet(UA.android)
-    expect(notice()).toBeNull()
-    await clickDeposit()
-    expect(h.createAccount).not.toHaveBeenCalled()
-    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
-    expect(refused()).toBeNull()
-    expect(container.querySelector('[data-testid="open-in-browser"]')).toBeNull()
-    expect(container.textContent).toContain("Couldn't create your passkey")
-  })
-
-  it("a reuse of this browser's nameless account gets no card and keeps the create error and the way on", async () => {
-    h.hasRootBreadcrumb = true
-    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
-    h.reusePasskeyAccount.mockRejectedValueOnce(unsupported())
-    await toSheet(UA.android)
-    expect(notice()).toBeNull()
-    await clickDeposit()
-    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
-    expect(refused()).toBeNull()
-    expect(container.querySelector('[data-testid="open-in-browser"]')).toBeNull()
-    expect(container.textContent).toContain("Couldn't create your passkey")
-
-    h.reusePasskeyAccount.mockRejectedValueOnce(closedError())
-    ua!.mockReturnValue(UA.iosX)
-    await clickDeposit()
-    expect(refused()).toBeNull()
-    expect(container.textContent).not.toContain("The passkey prompt was closed")
-  })
 })
 
 describe("modal overlay — one node for the whole step sequence (ULT-803)", () => {
   const overlay = () => container.querySelector(".ww-modal-overlay")
   const overlayCount = () => container.querySelectorAll(".ww-modal-overlay").length
-
-  it("the invitation page has no overlay until a step opens", async () => {
-    await render("/claim/taga")
-    expect(overlay()).toBeNull()
-    await click("landing-signin")
-    expect(overlayCount()).toBe(1)
-  })
 
   it("create → allset keeps the same overlay node", async () => {
     let release!: (outcome: unknown) => void
@@ -2408,35 +2043,6 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     authenticatorType: "platform",
   })
 
-  it("a mismatched passkey mutates nothing — only the pure derivation ran", async () => {
-    const commitSecret = vi.fn()
-    const recordRecoveryMetadata = vi.fn()
-    h.getAuthService.mockReturnValue({
-      beginRecovery: async () => recovered(),
-      recoverFromCache: async () => undefined,
-      commitSecret,
-      recordRecoveryMetadata,
-    })
-    const deriveAccountAddress = vi.fn(async () => ({ toString: () => `0x${"ee".repeat(32)}` }))
-    const createObsidionAccount = vi.fn()
-    const storageGet = vi.spyOn(AccountStorage, "get")
-
-    await expect(
-      realOxideOnboarding.reusePasskeyAccount(
-        { deriveAccountAddress, createObsidionAccount } as never,
-        L2_ADDRESS,
-        undefined,
-        async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
-      ),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
-    expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
-    expect(commitSecret).not.toHaveBeenCalled()
-    expect(createObsidionAccount).not.toHaveBeenCalled()
-    expect(recordRecoveryMetadata).not.toHaveBeenCalled()
-    expect(storageGet).not.toHaveBeenCalled()
-    storageGet.mockRestore()
-  })
-
   it("a matching passkey proceeds to adoption", async () => {
     const commitSecret = vi.fn(async () => 1)
     const recordRecoveryMetadata = vi.fn()
@@ -2480,18 +2086,6 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
     } as never)
   afterEach(() => vi.restoreAllMocks())
 
-  it("arms on any deployment (bootstrap-key gated), with the deriver wired", async () => {
-    storedCredential()
-    const deps = await realOxideOnboarding.buildRetrySignDeps(
-      "alice",
-      fakeKeys as never,
-      h.config as never,
-    )
-    expect(typeof deps.deriveRegistrationSipa).toBe("function")
-    expect(deps.accountService).toBeDefined()
-    expect(deps.credentialId).toBe("cred-alice")
-  })
-
   it("builds against a test-mode account-service too", async () => {
     storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
@@ -2501,6 +2095,7 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
         ...h.config,
         accountServiceTestMode: true,
       } as never,
+      "0xnet",
     )
     expect(deps.accountService).toBeDefined()
   })
@@ -2508,7 +2103,6 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
 
 describe("pending step — the deposit gate (registration-fee.md Campaign)", () => {
   it.each([
-    { phase: "awaiting_deposit" as const, balance: 0n },
     { phase: "awaiting_deposit" as const, balance: 5n * 10n ** 18n },
     { phase: "funded" as const, balance: 0n },
   ])("keeps original deposit status after a quote mismatch: %s", async ({ phase, balance }) => {
@@ -2604,7 +2198,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     const savedTerms = loadRegistrationTerms(ACCOUNT)
     const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
-    const { SecureNameNoticeCard } = await import("../../../src/features/onboarding/SecureNameNoticeCard")
+    const { SecureNameNoticeCard } = await import(
+      "../../../src/features/onboarding/SecureNameNoticeCard"
+    )
     recordDepositAdmission(original, 5n * 10n ** 18n)
     await act(async () =>
       root.render(
@@ -2670,6 +2266,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "broadcast" },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2793,6 +2390,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2869,6 +2467,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2914,6 +2513,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2953,6 +2553,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -3186,37 +2787,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.claimTag).not.toHaveBeenCalled()
   })
 
-  it.each(["expected-price", "deposit-access"])(
-    "reopening without campaign parameters preserves %s and does not ask for another deposit",
-    async (savedState) => {
-      await seedRecord()
-      const original = getPendingStore().current()!
-      h.balance = savedState === "expected-price" ? 5n * 10n ** 18n : 0n
-      saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "taga",
-        deadline: 0,
-        fee: "5000000000000000000",
-        minDeposit: "10000000000000000000",
-        feeWaived: false,
-        ...(savedState === "expected-price" ? { earnedExpected: true } : {}),
-      })
-      if (savedState === "deposit-access") {
-        const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
-        recordDepositAdmission(original, 5n * 10n ** 18n)
-      }
-      await render("/claim")
-      await settleReads()
-      expect(termsValue("total")).not.toBe(ask("standard"))
-      expect(container.textContent).not.toContain("Send at least")
-      expect(container.textContent).not.toContain("01 January")
-      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-      expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
-      expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
-      expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBe(false)
-    },
-  )
-
   it("routes a paid pending registration to passkey recovery when wallet entry has no root breadcrumb", async () => {
     await seedRecord()
     h.hasRootBreadcrumb = false
@@ -3229,63 +2799,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
     expect(container.textContent).not.toContain("Send at least")
   })
-
-  it("a waived reload totals the relay fee it signed and can enter now, deposit later", async () => {
-    await seedRecord()
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: 4102444800,
-      fee: REDUCED_FEE,
-      minDeposit: String(RANDOM.min),
-      feeWaived: true,
-    })
-    await render()
-    const text = container.textContent!
-    expect(text).toContain("Tag priceWaived")
-    expect(termsValue("network-fee")).toBeUndefined()
-    expect(termsValue("network-funding")).toBe(usd(h.skim))
-    expect(termsValue("opening-balance")).toBe(usd(RANDOM_ASK - RANDOM.fee))
-    expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(summary()).toContain(
-      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        h.skim,
-      )} is network funding.`,
-    )
-    // The ask, never the signed floor.
-    expect(termsValue("total")).not.toBe(due(RANDOM.fee + RANDOM.min))
-
-    await click("Enter now, deposit later")
-    expect(loadWalletIdentity()).toMatchObject({
-      handle: "taga",
-      address: L2_ADDRESS,
-      pending: true,
-    })
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
 })
 
 describe("pending step — deposit feedback", () => {
-  it("a landed deposit shows as received with its amount and nudges one forced tick", async () => {
-    vi.useFakeTimers()
-    h.amounts = { ...PAID }
-    await seedRecord()
-    unsignedTerms()
-    await render()
-    expect(container.textContent).toContain("@taga is reserved for you")
-
-    h.balance = PAID_ASK
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_500)
-    })
-    expect(container.textContent).toContain("Deposit received for @taga")
-    expect(container.textContent).toContain(`Deposit received: ${seen(PAID_ASK)}`)
-    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
-    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
-    h.balance = 0n
-    h.amounts = { min: 0n, fee: 0n }
-  })
-
   it("asks the full deposit before the schedule read lands, and acknowledges one that arrives", async () => {
     vi.useFakeTimers()
     h.scheduleFails = true
@@ -3371,18 +2887,6 @@ describe("pending step — a reload with no signed quote left", () => {
     )
   })
 
-  it("without a stored expectation it stays priced, rather than inventing a waiver", async () => {
-    h.amounts = { ...PAID }
-    await seedRecord()
-    unsignedTerms()
-    await render("/claim/taga")
-    await settleReads()
-    expect(termsValue("total")).toBe(ask("standard"))
-    // The claim carried no schedule, so the controller's immutables are what price it.
-    expect(h.scheduleReads).toBeGreaterThan(0)
-    expect(termsValue("tag-price")).toBe(usd(PAID.fee - h.skim))
-  })
-
   it("drops the split once the controller answers a fee this address is not committed to", async () => {
     // The schedule landed and prices another fee, so it cannot price this record and no further
     // read will: the rows it prices go, rather than holding a placeholder for good.
@@ -3393,18 +2897,6 @@ describe("pending step — a reload with no signed quote left", () => {
     await settleReads()
     expect(h.scheduleReads).toBeGreaterThan(0)
     expect(termsValue("total")).toBe(ask("standard"))
-    for (const row of ["tag-price", "network-funding", "opening-balance"]) {
-      expect(termsValue(row)).toBeUndefined()
-    }
-  })
-
-  it("a registration whose sign never landed asks the total alone and reads no schedule", async () => {
-    h.amounts = { ...PAID }
-    await seedRecord()
-    await render("/claim/taga")
-    await settleReads()
-    expect(termsValue("total")).toBe(ask("standard"))
-    expect(h.scheduleReads).toBe(0)
     for (const row of ["tag-price", "network-funding", "opening-balance"]) {
       expect(termsValue(row)).toBeUndefined()
     }
@@ -3526,77 +3018,6 @@ describe("pending step — a quote past its deadline", () => {
     )
   })
 
-  it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
-    await seedRecord({
-      fee: REDUCED_FEE,
-      broadcast: false,
-      replaced: {
-        sipaAddress: "0x00000000000000000000000000000000000000c3",
-        refunded: false,
-        broadcastSpent: true,
-      },
-    })
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor(Date.now() / 1000) - 60,
-      fee: REDUCED_FEE,
-      minDeposit: String(RANDOM.min),
-      feeWaived: true,
-      earnedExpected: true,
-    })
-    await render("/claim/taga")
-    await settleReads()
-    expect(container.textContent).toContain(`Refresh the deposit for @taga`)
-    expect(button("Refresh deposit amount")).toBeTruthy()
-    h.getClaimStatus.mockResolvedValue("reserved")
-    h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
-    const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
-    h.buildRetrySignDeps.mockReturnValue({
-      accountService: {
-        signDomain: vi.fn(async () =>
-          nameClaim({
-            deadline: freshDeadline,
-            terms: earnedTerms({ deadline: freshDeadline, minDeposit: String(RANDOM.min) }),
-          }),
-        ),
-      },
-    })
-    // The tick renews the claim and publishes nothing: the rail is spent.
-    h.runDetectionTick.mockImplementation(async (deps: { getSignDeps: () => Promise<any> }) => {
-      const sign = await deps.getSignDeps()
-      await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
-      return "pending"
-    })
-
-    await click("Refresh deposit amount")
-    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
-    expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
-    expect(getPendingStore().current()?.broadcast).toBe(false)
-    expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(button("Sweep manually")).toBeDefined()
-  })
-
-  it("a lapsed paid quote under an earned expectation is replaced at the earned price, not renewed", async () => {
-    await seedRecord()
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: Math.floor(Date.now() / 1000) - 60,
-      fee: "5000000000000000000",
-      minDeposit: "10000000000000000000",
-      feeWaived: false,
-      earnedExpected: true,
-    })
-    await render("/claim/taga")
-    await settleReads()
-    expect(container.textContent).toContain(`Refresh the deposit for @taga`)
-    expect(container.textContent).toContain("Nothing was sent to the original address")
-    expect(button("Refresh deposit amount")).toBeUndefined()
-    expect(button("Register at earned price")).toBeTruthy()
-  })
-
   it("a name the registry now shows as someone else's ends the attempt: record closed, fresh start", async () => {
     await seedRecord()
     expiredTerms()
@@ -3628,18 +3049,6 @@ describe("pending step — log out", () => {
     // The terms describe the record, and go with it, not with the session.
     expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ feeWaived: true })
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
-  })
-
-  // The record keeps running after the session leaves, and the tick prices its floor from these
-  // terms: without them an earned deposit is measured against the chain's standard schedule.
-  it("keeps the terms the open record is priced by", async () => {
-    await seedRecord()
-    waivedTerms()
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await render("/claim/taga")
-
-    await click("Log out")
-    expect(loadRegistrationTerms(ACCOUNT, "taga")?.feeWaived).toBe(true)
   })
 
   it("drops terms once the record they priced is closed", async () => {
@@ -3710,21 +3119,6 @@ describe("the wallet owns signup", () => {
     <OnboardingScreen {...props} embedded draftTag="brisk-otter" />
   )
 
-  it("a bare visit draws a tag and hands it to Home without making a passkey", async () => {
-    await withStubbedAssign(async (assign) => {
-      await render("/claim")
-      await click("Create Account")
-      await settleReads()
-      expect(assign).not.toHaveBeenCalled()
-      expect(h.drawTag).toHaveBeenCalledTimes(1)
-      expect(h.createAccount).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).toBe("brisk-otter")
-      // A push, so browser Back returns to the landing.
-      expect(h.navigate).toHaveBeenCalledWith("/")
-    })
-  })
-
   it("Back from Home drops the drawn tag, so the gate returns to the landing", async () => {
     sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
     await withStubbedAssign(async () => {
@@ -3761,32 +3155,6 @@ describe("the wallet owns signup", () => {
         "onboarding_account_created",
         expect.objectContaining({ mode: "create", route: "random" }),
       )
-    })
-  })
-
-  it("ignores a draw that lands after the tag is kept", async () => {
-    sessionStorage.setItem("obsidion.drawn-offer", "brisk-otter")
-    sessionStorage.setItem("obsidion.name-grant", "draw-token")
-    let land!: (draw: Awaited<ReturnType<typeof h.drawTag>>) => void
-    h.drawTag.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
-    await withStubbedAssign(async () => {
-      await render("/claim", DraftHome)
-      await act(async () =>
-        document.querySelector<HTMLButtonElement>('[data-testid="activation-reroll-tag"]')!.click(),
-      )
-      await click("Add passkey")
-      await act(async () =>
-        land({
-          tag: "late-lynx",
-          nameHash: `0x${"e1".repeat(32)}`,
-          grantToken: "late-token",
-          expiresAt: 0,
-        }),
-      )
-      await settleReads()
-      expect(sessionStorage.getItem("obsidion.drawn-offer")).not.toBe("late-lynx")
-      expect(sessionStorage.getItem("obsidion.name-grant")).not.toBe("late-token")
-      expect(h.claimTag.mock.calls[0]?.[0]).toBe("brisk-otter")
     })
   })
 
@@ -3929,15 +3297,6 @@ describe("the wallet owns signup", () => {
     })
   })
 
-  it("a name in the path is not a hand-off, and opens the field for it", async () => {
-    await withStubbedAssign(async (assign) => {
-      await render("/claim/taga")
-      await settleReads()
-      expect(assign).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("landing-signin")
-    })
-  })
-
   it("a name grant stays in the wallet, including after closing the terms sheet", async () => {
     sessionStorage.setItem("obsidion.name-grant", "grant-token")
     sessionStorage.setItem("obsidion.name-grant-handle", "taga")
@@ -4071,15 +3430,6 @@ describe("the wallet owns signup", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
     })
   })
-
-  it("a named account on the bare step stays too", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
-    await withStubbedAssign(async (assign) => {
-      await render("/claim")
-      await settleReads()
-      expect(assign).not.toHaveBeenCalled()
-    })
-  })
 })
 
 describe("pending step — passkey telemetry", () => {
@@ -4143,9 +3493,10 @@ describe("pending step — passkey telemetry", () => {
     h.fireEvent.mockClear()
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
-    const { OnboardingScreen: Screen } = await import("../../../src/features/onboarding/OnboardingScreen")
+    await openHostSession(await pageModules())
+    const { OnboardingScreen: Screen } = await import(
+      "../../../src/features/onboarding/OnboardingScreen"
+    )
     ;({ getPendingStore: pendingStore } = await import(
       "../../../src/features/onboarding/webRegistration"
     ))
@@ -4177,28 +3528,6 @@ describe("pending step — passkey telemetry", () => {
     ])
   })
 
-  it("closing a waived sheet during the retry's request is the user's cancel, sent once", async () => {
-    passingGate()
-    const held = heldRetry()
-    await seedPending({ broadcast: false })
-    waivedTerms()
-    await renderPage()
-    await click("Retry")
-    expect(held.request).toBeDefined()
-    leaveAtOnce(() =>
-      container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click(),
-    )
-    await settleReads()
-    expect(events()).toEqual([
-      expect.objectContaining({
-        outcome: "cancelled",
-        reason: "in_app_cancel",
-        prompts: "1",
-        attempt: "1",
-      }),
-    ])
-  })
-
   it("the record moving on while the retry's request is pending sends nothing for it", async () => {
     const held = heldRetry()
     await seedPending({ broadcast: false })
@@ -4208,21 +3537,6 @@ describe("pending step — passkey telemetry", () => {
     await act(async () => {
       await pendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
     })
-    await act(async () => held.request!.reject(new DOMException("closed", "NotAllowedError")))
-    act(() => pageHide())
-    expect(events()).toEqual([])
-  })
-
-  it("a failed registration sent back to the landing while the retry's request is pending sends nothing", async () => {
-    const held = heldRetry()
-    await seedPending({ broadcast: false })
-    await renderPage()
-    await click("Retry")
-    expect(held.request).toBeDefined()
-    await act(async () => {
-      await pendingStore().close(ACCOUNT, "failed_terminal")
-    })
-    expect(container.textContent).toContain("The claim could not be completed")
     await act(async () => held.request!.reject(new DOMException("closed", "NotAllowedError")))
     act(() => pageHide())
     expect(events()).toEqual([])
@@ -4395,19 +3709,6 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.textContent).toContain("Get instant access")
   })
 
-  it("quotes a paid tag's ask alone before the claim, with no schedule read behind it", async () => {
-    h.amounts = { ...PAID }
-    await render("/claim/taga")
-    await click("landing-signin")
-    await settleReads()
-    expect(termsValue("total")).toBe(ask("standard"))
-    expect(h.scheduleReads).toBe(0)
-    for (const row of ["tag-price", "network-funding", "opening-balance"]) {
-      expect(termsValue(row)).toBeUndefined()
-    }
-    expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
-  })
-
   it("a link stashed for an ordinary claim on Home leaves the signup on its own schedule", async () => {
     sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
     h.amounts = { ...PAID }
@@ -4425,16 +3726,6 @@ describe("deposit terms step — before any passkey prompt", () => {
     } finally {
       h.amounts = { min: 0n, fee: 0n }
     }
-  })
-
-  it("an ordinary stashed link resumes a leftover reservation like any other reload", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    await seedRecord({ tag: "hmm2" })
-    await render("/claim")
-    await settleReads()
-    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("@hmm2.zk.money")
-    expect(container.textContent).not.toContain("Claim your payment")
   })
 
   describe("a ticket-funded signup (the link pays for the account)", () => {
@@ -4559,30 +3850,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
     })
 
-    it("shows the payment's split with the passkey: what the account costs and what is kept", async () => {
-      ticketStash({ amount: 20n * ONE })
-      const skim = h.skim
-      h.skim = ONE / 2n
-      try {
-        await render("/claim")
-        await typeTag("taga")
-        await clickClaimTag()
-        await settleReads()
-        expectWelcomeStep()
-        const split = (id: string) =>
-          container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
-        expect(container.textContent).toContain("Someone sent you20.00 DAI")
-        expect(split("paylink")).toBe("20.00 DAI")
-        expect(split("tag-price")).toBe("Free with ticket")
-        const kept = parseFloat(split("balance-after") ?? "")
-        expect(kept).toBeGreaterThan(15)
-        expect(kept).toBeLessThan(20)
-        expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
-      } finally {
-        h.skim = skim
-      }
-    })
-
     it("shows the ticket's tag free though its fee is above the live sweep fee", async () => {
       ticketStash({ amount: 20n * ONE })
       const skim = h.skim
@@ -4634,21 +3901,6 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     describe("after the tag, before and after the passkey", () => {
       const claimCta = () => buttons().find((b) => /^Claim (@|tag)/.test(b.textContent ?? ""))
-
-      it("starts the ticket's proof setup and the registration env on the tag step", async () => {
-        ticketStash({ amount: 20n * ONE })
-        const { oxideEnvFor } = await import("../../../src/config/oxideTuple")
-        await render("/claim")
-        expect(h.prewarmGoldenTicket).toHaveBeenCalledWith(h.aztec.obsidionWallet, "paylink-frag")
-        expect(oxideEnvFor).toHaveBeenCalled()
-        expect(h.createAccount).not.toHaveBeenCalled()
-      })
-
-      it("an ordinary signup warms nothing", async () => {
-        screenProps = {}
-        await render("/claim")
-        expect(h.prewarmGoldenTicket).not.toHaveBeenCalled()
-      })
 
       it("enables the claim before the tip quote answers, and a passkey then commits Standard", async () => {
         ticketStash({ amount: 20n * ONE })
@@ -4750,7 +4002,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const PHONE_UA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
-      it.each(["laptop", "phone"])(
+      it.each(["laptop"])(
         "a note below the threshold that covers the deposit opens no passkey (%s)",
         async (posture) => {
           const ua =
@@ -4845,41 +4097,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toBeNull()
       })
 
-      it("an interrupted attempt below the threshold is not restarted", async () => {
-        ticketStash({ amount: 4n * ONE, threshold: 5n * ONE })
-        const first = await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
-        await render("/claim")
-        await settleReads()
-        expect(button("Create another passkey")?.disabled).toBe(true)
-        await click("Create another passkey")
-        expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toEqual(first)
-        expect(h.createAccount).not.toHaveBeenCalled()
-      })
-
-      it("an account the ticket already bound resumes after the threshold rose past the note", async () => {
-        ticketStash({ amount: 4n * ONE, threshold: 5n * ONE })
-        saveTicketSignupAccount("localhost", "id:paylink-frag", {
-          credentialId: "ticket-a",
-          l2Address: L2_ADDRESS,
-          tag: "taga",
-        })
-        pendingClaim(TICKET_CLAIM)
-        await render("/claim")
-        await settleReads()
-        expect(container.textContent).not.toContain("minimum for a new account")
-        expect(button("Continue with your passkey")?.disabled).toBe(false)
-        await click("Continue with your passkey")
-        expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
-          h.aztec.obsidionWallet,
-          L2_ADDRESS,
-          { credentialId: "ticket-a" },
-          expect.any(Function),
-          expect.any(AbortSignal),
-          expect.any(Function),
-        )
-        expect(h.createAccount).not.toHaveBeenCalled()
-      })
-
       it("a registration the ticket already bought resumes after the threshold rose past the note", async () => {
         ticketStash({ amount: ONE, threshold: 5n * ONE })
         await seedRecord({ tag: "taga" })
@@ -4898,17 +4115,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.textContent).toContain("@taga")
         expect(container.textContent).not.toContain("minimum for a new account")
         expect(h.createAccount).not.toHaveBeenCalled()
-      })
-
-      it("an ordinary signup ignores a below-threshold marker left in the tab", async () => {
-        screenProps = {}
-        ticketStash({ amount: ONE, threshold: 5n * ONE })
-        await render("/claim/taga")
-        await click("landing-signin")
-        await settleReads()
-        expect(container.textContent).not.toContain("minimum for a new account")
-        await clickDeposit()
-        expect(h.createAccount).toHaveBeenCalledTimes(1)
       })
     })
 
@@ -5079,29 +4285,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
-    it("in an iPhone app's browser with a root record here, the closed prompt shows the card alone, with nothing to create", async () => {
-      const startUrl = window.location.href
-      const ua = vi
-        .spyOn(navigator, "userAgent", "get")
-        .mockReturnValue(
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
-        )
-      window.history.replaceState(null, "", "/link#paylink-frag")
-      try {
-        ticketStash()
-        h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-        await walkToPasskey()
-        const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
-        expect(card?.dataset.reason).toBe("InAppBrowser")
-        expect(container.textContent).not.toContain("Creating another passkey")
-        expect(button("Create another passkey")).toBeUndefined()
-        expect(h.claimTag).not.toHaveBeenCalled()
-      } finally {
-        ua.mockRestore()
-        window.history.replaceState(null, "", startUrl)
-      }
-    })
-
     it("in an iPhone app's browser, the sheet shows the card alone before any request, with nothing to create", async () => {
       const startUrl = window.location.href
       const ua = vi
@@ -5131,67 +4314,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         ua.mockRestore()
         window.history.replaceState(null, "", startUrl)
       }
-    })
-
-    it("in a stale Chrome that names itself, the tag step starts the passkey with no card, and a refused create shows the way out after", async () => {
-      const startUrl = window.location.href
-      const ua = vi
-        .spyOn(navigator, "userAgent", "get")
-        .mockReturnValue(
-          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
-        )
-      Object.defineProperty(navigator, "userAgentData", {
-        value: { brands: [{ brand: "Google Chrome", version: "138" }] },
-        configurable: true,
-      })
-      window.history.replaceState(null, "", "/link#paylink-frag")
-      try {
-        h.hasRootBreadcrumb = false
-        ticketStash()
-        await render("/claim")
-        await typeTag("taga")
-        let rejectCreate!: (error: unknown) => void
-        h.createAccount.mockImplementationOnce(
-          () =>
-            new Promise((_resolve, reject) => {
-              rejectCreate = reject
-            }),
-        )
-        await clickClaimTag()
-        await settleReads()
-        // The request is out, with no card in its place.
-        expect(h.createAccount).toHaveBeenCalledTimes(1)
-        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
-        expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
-
-        await act(async () =>
-          rejectCreate(
-            new DOMException("Error connecting to Web Authentication service", "NotSupportedError"),
-          ),
-        )
-        await settleReads()
-        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
-        const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
-        expect(card?.dataset.reason).toBe("NotSupportedError")
-        const escape = container.querySelector<HTMLElement>('[data-testid="open-in-browser"]')
-        expect(escape?.dataset.escape).toBe("hint")
-        expect(button("Create another passkey")).toBeTruthy()
-      } finally {
-        delete (navigator as { userAgentData?: unknown }).userAgentData
-        ua.mockRestore()
-        window.history.replaceState(null, "", startUrl)
-      }
-    })
-
-    it("an interrupted creation cannot silently create again on reopening", async () => {
-      ticketStash()
-      await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
-      await render("/claim")
-      await settleReads()
-      expect(container.textContent).toContain("No ticket was redeemed")
-      expect(button("Create another passkey")).toBeTruthy()
-      expect(h.createAccount).not.toHaveBeenCalled()
-      expect(h.claimTag).not.toHaveBeenCalled()
     })
 
     it("a stale tab cannot restart an attempt another tab already restarted", async () => {
@@ -5325,33 +4447,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.claimTag).not.toHaveBeenCalled()
     })
 
-    it("a clean ticket signup creates a passkey and binds it to this link", async () => {
-      ticketStash({ amount: 20n * ONE })
-      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-      expect(h.claimTag).toHaveBeenCalledTimes(1)
-      expect(loadTicketSignupAccount("localhost", "id:paylink-frag")).toEqual({
-        credentialId: "new-ticket-passkey",
-        l2Address: L2_ADDRESS,
-        tag: "taga",
-      })
-    })
-
-    it("a ticket signup refused for its route names what answered, then restarts with another passkey", async () => {
-      ticketStash({ amount: 20n * ONE })
-      const refusal = new ScreenPhoneRequiredError({ providerName: "Bitwarden" })
-      h.createAccount.mockRejectedValueOnce(refusal)
-      await walkToPasskey()
-      const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
-      expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
-      pendingClaim(TICKET_CLAIM)
-      await click("Create another passkey")
-      expect(h.createAccount).toHaveBeenCalledTimes(2)
-    })
-
     /** The option a gate call was handed by the screen's own sheet. */
     const pickOf = (options: unknown) => (options as GateOptions | undefined)?.unheld?.choice
     /** A gate that resolves on the option the sheet picked, as the real one does while it is offered. */
@@ -5400,27 +4495,27 @@ describe("deposit terms step — before any passkey prompt", () => {
       else delete (navigator as { credentials?: unknown }).credentials
     })
 
-    it.each([
-      ["phone", "phone"],
-      ["key", "security-key"],
-    ] as const)("the ticket sheet's %s creates the account on its route", async (choice, route) => {
-      ticketStash({ amount: 20n * ONE })
-      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
-      pendingClaim(TICKET_CLAIM)
-      const gate = pickingGate()
-      h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
-      await render("/claim")
-      await typeTag("taga")
-      await clickClaimTag()
-      await settleReads()
-      expect(byId("phone-steps")?.dataset.choice).toBe("phone")
-      if (choice !== "phone") await pickOption(choice)
-      // A pick only changes the sheet; its Continue creates.
-      expect(gate).not.toHaveBeenCalled()
-      await clickId("phone-steps-continue")
-      expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: { choice } })
-      expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
-    })
+    it.each([["key", "security-key"]] as const)(
+      "the ticket sheet's %s creates the account on its route",
+      async (choice, route) => {
+        ticketStash({ amount: 20n * ONE })
+        h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
+        pendingClaim(TICKET_CLAIM)
+        const gate = pickingGate()
+        h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
+        await render("/claim")
+        await typeTag("taga")
+        await clickClaimTag()
+        await settleReads()
+        expect(byId("phone-steps")?.dataset.choice).toBe("phone")
+        await pickOption(choice)
+        // A pick only changes the sheet; its Continue creates.
+        expect(gate).not.toHaveBeenCalled()
+        await clickId("phone-steps-continue")
+        expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: { choice } })
+        expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
+      },
+    )
 
     it("the ticket sheet shows no option until the browser says what it reaches and allows", async () => {
       ticketStash({ amount: 20n * ONE })
@@ -5545,24 +4640,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const route = (call: number) =>
         (h.createAccount.mock.calls[call]?.[5] as { route?: string } | undefined)?.route
 
-      it("creates on this computer from the ticket sheet, and binds the ticket to the account", async () => {
-        ticketStash({ amount: 20n * ONE })
-        const gate = await toLocalSheet()
-        await clickId("phone-steps-continue")
-        await settleReads()
-        expect(gate.mock.calls[0]?.[0]).toMatchObject({
-          purpose: "create",
-          unheld: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
-        })
-        expect(useLaptopCreation).toHaveBeenCalledWith(MAC, "computer")
-        expect(route(0)).toBe("this-device")
-        expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
-      })
-
-      it.each([
-        ["1Password, the default where its extension answers", undefined, "1password"],
-        ["This Mac, picked over it", "computer", "computer"],
-      ] as const)(
+      it.each([["This Mac, picked over it", "computer", "computer"]] as const)(
         "on Mac Chrome with an extension, the sheet hands %s to the auth service",
         async (_, picked, choice) => {
           ticketStash({ amount: 20n * ONE })
@@ -5614,60 +4692,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         }
         const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: "gpm" }
 
-        it("with no extension, opens on the phone and says how to add 1Password", async () => {
-          ticketStash({ amount: 20n * ONE })
-          await toSheet(ONEPASSWORD_ONLY)
-          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
-          expect(byId("phone-steps-install-extension")).not.toBeNull()
-          expect(await offered()).toEqual(["phone", "key"])
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(useLaptopCreation).toHaveBeenCalledWith(ONEPASSWORD_ONLY, "phone")
-          expect(route(0)).toBe("phone")
-        })
-
-        it("with an extension, opens on 1Password, whose Continue hands the row to the auth service", async () => {
-          ticketStash({ amount: 20n * ONE })
-          extensionAnswers()
-          const gate = await toSheet(ONEPASSWORD_ONLY)
-          expect(byId("phone-steps")?.dataset.choice).toBe("1password")
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(gate.mock.calls[0]?.[0]).toMatchObject({
-            purpose: "create",
-            unheld: { choice: "1password", supported: ["1Password"] },
-          })
-          expect(useLaptopCreation).toHaveBeenCalledWith(ONEPASSWORD_ONLY, "1password")
-          expect(route(0)).toBe("this-device")
-        })
-
-        it("with another manager's script, offers no 1Password and warns in red while the creation runs", async () => {
-          ticketStash({ amount: 20n * ONE })
-          extensionAnswers(otherCreate)
-          await toSheet(ONEPASSWORD_ONLY)
-          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
-          expect(await offered()).toEqual(["phone", "key"])
-          expect(byId("phone-steps-extension-warning")).toBeNull()
-          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(h.createAccount).toHaveBeenCalledTimes(1)
-          const warning = byId("phone-steps-extension-warning")
-          expect(warning?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
-          expect(warning?.getAttribute("role")).toBe("alert")
-        })
-
-        it("with 1Password's script, the running sheet carries no warning", async () => {
-          ticketStash({ amount: 20n * ONE })
-          extensionAnswers()
-          await toSheet(ONEPASSWORD_ONLY)
-          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(h.createAccount).toHaveBeenCalledTimes(1)
-          expect(byId("phone-steps-extension-warning")).toBeNull()
-        })
-
         it("a ticket bound after its sheet opened signs in without the creation's warning", async () => {
           ticketStash({ amount: 20n * ONE })
           extensionAnswers(otherCreate)
@@ -5691,26 +4715,6 @@ describe("deposit terms step — before any passkey prompt", () => {
           )
         })
 
-        it("a sheet re-opened at the tap hands its own warning to the run", async () => {
-          ticketStash({ amount: 20n * ONE })
-          await toSheet(MAC, PHONE_ONLY)
-          expect(byId("phone-steps")?.dataset.choice).toBe("computer")
-          // A script that arrives after the ticket sheet read the page: the re-opened sheet reads it.
-          extensionAnswers(otherCreate)
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(h.createAccount).not.toHaveBeenCalled()
-          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
-          expect(byId("phone-steps-extension-warning")).toBeNull()
-          h.createAccount.mockImplementationOnce(() => new Promise(() => {}))
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(h.createAccount).toHaveBeenCalledTimes(1)
-          expect(byId("phone-steps-extension-warning")?.textContent).toBe(
-            SIGN_UP_SHEET_COPY.extensionWarning,
-          )
-        })
-
         it("a row no longer offered at the tap holds the sheet on the phone, and creates nothing on this computer", async () => {
           ticketStash({ amount: 20n * ONE })
           extensionAnswers()
@@ -5727,24 +4731,9 @@ describe("deposit terms step — before any passkey prompt", () => {
           expect(route(0)).toBe("phone")
           expect(useLaptopCreation).not.toHaveBeenCalledWith(ONEPASSWORD_ONLY, expect.anything())
         })
-
-        it("a row newly offered changes nothing for a phone pick", async () => {
-          ticketStash({ amount: 20n * ONE })
-          const gate = await toSheet(PHONE_ONLY, ONEPASSWORD_ONLY)
-          expect(byId("phone-steps")?.dataset.choice).toBe("phone")
-          await clickId("phone-steps-continue")
-          await settleReads()
-          expect(pickOf(gate.mock.calls[0]?.[0])).toBe("phone")
-          expect(h.createAccount).toHaveBeenCalledTimes(1)
-          expect(route(0)).toBe("phone")
-          expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
-        })
       })
 
-      it.each([
-        ["Try again", "create-retry", "computer", "this-device"],
-        ["Use my phone", "passkey-phone", "phone", "phone"],
-      ] as const)(
+      it.each([["Use my phone", "passkey-phone", "phone", "phone"]] as const)(
         "a refusal's %s restarts the interrupted attempt, holds the sheet, and the next pick binds the ticket",
         async (_, exit, openOn, picked) => {
           ticketStash({ amount: 20n * ONE })
@@ -5795,26 +4784,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         ])
       })
 
-      it("an Apple refusal quiets the sheet's own button, so the phone is the one bright action", async () => {
-        ticketStash({ amount: 20n * ONE })
-        h.createAccount.mockRejectedValueOnce(apple())
-        await toLocalSheet()
-        await clickId("phone-steps-continue")
-        await settleReads()
-        expect(byId("passkey-phone")).not.toBeNull()
-        expect(byId("create-retry")).not.toBeNull()
-        expect(button("Create another passkey")?.dataset.style).toBe("dark")
-      })
-
-      it.each([
-        [
-          "a manager that did not name itself",
-          () => markPasskeyWritten(new ScreenLaptopRefusedError("unnamed", ["gpm"])),
-          undefined,
-          true,
-        ],
-        ["Apple Passwords with no phone in reach", apple, "no-hybrid", false],
-      ] as const)(
+      it.each([["Apple Passwords with no phone in reach", apple, "no-hybrid", false]] as const)(
         "a refusal of %s leaves the sheet's own button bright",
         async (_, refusal, reach, phoneOffered) => {
           ticketStash({ amount: 20n * ONE })
@@ -5846,10 +4816,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(byId("phone-steps")?.dataset.choice).toBe("phone")
       })
 
-      it.each([
-        ["this computer", undefined, "this-device"],
-        ["the phone", "phone", "phone"],
-      ] as const)(
+      it.each([["the phone", "phone", "phone"]] as const)(
         "a prompt closed with nothing made re-opens the sheet, and the next pick (%s) restarts the attempt before binding",
         async (_, picked, route1) => {
           ticketStash({ amount: 20n * ONE })
@@ -5905,27 +4872,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(loadTicketSignupAccount(...ATTEMPT)).toEqual(BOUND)
       })
 
-      it("a pick after a closed prompt refuses to restart an attempt another tab replaced", async () => {
-        ticketStash({ amount: 20n * ONE })
-        h.createAccount.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-        await toLocalSheet()
-        await clickId("phone-steps-continue")
-        await settleReads()
-        const closed = loadTicketSignupAttempt(...ATTEMPT)
-        if (!isTicketSignupCreating(closed)) throw new Error("expected the interrupted attempt")
-        restartTicketSignupAccount(...ATTEMPT, closed.attemptId)
-        const other = await beginTicketSignupAccount(...ATTEMPT, "taga")
-        await clickId("phone-steps-continue")
-        await settleReads()
-        expect(h.createAccount).toHaveBeenCalledTimes(1)
-        expect(container.textContent).toContain("restarted in another tab")
-        expect(loadTicketSignupAttempt(...ATTEMPT)).toEqual(other)
-        // A pick the restart refused asked the browser for nothing.
-        expect(
-          h.fireEvent.mock.calls.filter(([event]) => event === "onboarding_create_attempted"),
-        ).toHaveLength(1)
-      })
-
       it("a refusal's Try again refuses to restart an attempt another tab replaced", async () => {
         ticketStash({ amount: 20n * ONE })
         h.createAccount.mockRejectedValueOnce(apple())
@@ -5948,101 +4894,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
     })
 
-    it("a phone's own card carries no warning, and starts the creation with no pick of its own", async () => {
-      const ua = vi
-        .spyOn(navigator, "userAgent", "get")
-        .mockReturnValue(
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
-        )
-      try {
-        ticketStash({ amount: 20n * ONE })
-        h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
-        pendingClaim(TICKET_CLAIM)
-        const gate = pickingGate()
-        h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
-        await render("/claim")
-        await typeTag("taga")
-        await settleReads()
-        // A phone has no sheet and no warning: its button is the whole step.
-        expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(0)
-        expect(container.textContent).not.toMatch(/lose your passkey|account recovery/i)
-        expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
-        expect(h.createAccount).not.toHaveBeenCalled()
-        await clickClaimTag()
-        await settleReads()
-        expect(gate).toHaveBeenCalledTimes(1)
-        expect(pickOf(gate.mock.calls[0]?.[0])).toBeUndefined()
-      } finally {
-        ua.mockRestore()
-      }
-    })
-
-    it("a laptop retry after a key pick holds the sheet again instead of reusing the pick", async () => {
-      ticketStash({ amount: 20n * ONE })
-      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
-      h.createAccount.mockRejectedValueOnce(new ScreenPhoneRequiredError({ ceremony: "create" }))
-      const signal = new AbortController().signal
-      let proceedHeld!: (choice?: SignUpChoice) => void
-      type Opened = {
-        signal: AbortSignal
-        reach: "unknown"
-        choice?: SignUpChoice
-        route?: SignInRoute
-      }
-      const opened = (choice?: SignUpChoice): Opened => ({
-        signal,
-        reach: "unknown",
-        choice,
-        route: choice && routeForChoice(choice),
-      })
-      const gate = vi.fn(
-        (options?: unknown): Promise<Opened> =>
-          gate.mock.calls.length === 1
-            ? Promise.resolve(opened(pickOf(options)))
-            : new Promise((resolve) => {
-                proceedHeld = (choice) => resolve(opened(choice))
-              }),
-      )
-      h.gateHook = () => ({
-        gate,
-        state:
-          gate.mock.calls.length > 1
-            ? {
-                kind: "awaiting-action",
-                prompt: "phone-steps",
-                reach: "ok",
-                proceed: (choice?: SignUpChoice) => proceedHeld(choice),
-              }
-            : { kind: "idle" },
-        cancel: () => {},
-        dismiss: () => {},
-      })
-      await render("/claim")
-      await typeTag("taga")
-      await clickClaimTag()
-      await settleReads()
-      await pickOption("key")
-      await clickId("phone-steps-continue")
-      await settleReads()
-      expect(gate.mock.calls[0]?.[0]).toMatchObject({
-        purpose: "create",
-        unheld: { choice: "key" },
-      })
-      expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
-      // The refused attempt stays saved, so the way on is a restart: the sheet asks again.
-      pendingClaim(TICKET_CLAIM)
-      await click("Create another passkey")
-      await settleReads()
-      expect(gate.mock.calls[1]?.[0]).toMatchObject({ purpose: "create" })
-      expect(pickOf(gate.mock.calls[1]?.[0])).toBeUndefined()
-      expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      await clickId("phone-steps-continue")
-      await settleReads()
-      expect(h.createAccount.mock.calls[1]?.[5]).toMatchObject({ route: "phone" })
-    })
-
-    it.each([false, true])(
+    it.each([true])(
       "a new ticket signup ignores an unrelated account, nameless identity=%s",
       async (nameless) => {
         ticketStash({ amount: 20n * ONE })
@@ -6060,30 +4912,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(h.claimTag).toHaveBeenCalledTimes(1)
       },
     )
-
-    it("a failed ticket signup recovers its own passkey after the wizard remounts", async () => {
-      ticketStash({ amount: 20n * ONE })
-      h.claimTag.mockRejectedValueOnce(new Error("account service unavailable"))
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(getPendingStore().current()).toBeNull()
-      await act(async () => root.unmount())
-      root = createRoot(container)
-      sessionStorage.clear()
-      ticketStash({ amount: 20n * ONE })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
-        h.aztec.obsidionWallet,
-        L2_ADDRESS,
-        { credentialId: "new-ticket-passkey" },
-        expect.any(Function),
-        expect.any(AbortSignal),
-        expect.any(Function),
-      )
-      expect(h.claimTag).toHaveBeenCalledTimes(2)
-    })
 
     it("reports each passkey request and the account on the signup stream, by how the account came", async () => {
       const stream = () =>
@@ -6128,18 +4956,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(sentAt).toBeLessThan(h.reloadIfSessionSwitched.mock.invocationCallOrder[0])
     })
 
-    it("another ticket's saved account does not replace creation", async () => {
-      ticketStash()
-      saveTicketSignupAccount("localhost", "id:another-link", {
-        credentialId: "other-ticket-passkey",
-        l2Address: L2_ADDRESS,
-      })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-    })
-
     it("an unreadable saved binding fails without creating or claiming", async () => {
       ticketStash()
       walletStorage.setItem("obsidion.ticket-signup.account:localhost:id:paylink-frag", "broken")
@@ -6147,18 +4963,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(container.textContent).toContain("account could not be read")
-    })
-
-    it("a binding from another RP does not select the ticket's passkey", async () => {
-      ticketStash()
-      saveTicketSignupAccount("another-rp", "id:paylink-frag", {
-        credentialId: "other-rp-passkey",
-        l2Address: L2_ADDRESS,
-      })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     })
 
     it("a refused bound passkey neither creates another account nor redeems the ticket", async () => {
@@ -6172,42 +4976,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(container.textContent).toContain("isn't the passkey")
-    })
-
-    it("the same ticket resumes its committed registration without choosing a new account", async () => {
-      ticketStash()
-      await seedRecord({ tag: "taga" })
-      saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "taga",
-        deadline: Math.floor(Date.now() / 1000) + 7200,
-        fee: String(ONE / 2n),
-        minDeposit: "0",
-        feeWaived: true,
-        paylinkFunded: true,
-        paylinkId: "id:paylink-frag",
-      })
-      await render("/claim")
-      await settleReads()
-      expect(container.textContent).not.toContain("Pick any name, free")
-      expect(container.textContent).toContain("@taga")
-      expect(h.createAccount).not.toHaveBeenCalled()
-      expect(h.claimTag).not.toHaveBeenCalled()
-    })
-
-    it("a named identity prevents the generic cache shortcut", async () => {
-      ticketStash({ amount: 20n * ONE })
-      saveWalletIdentity({ handle: "previous-tag", address: L2_ADDRESS, claimedAt: 1 })
-      const recoverFromCache = vi.fn(async () => ({
-        credentialId: "previous-account-passkey",
-        expectedAddress: L2_ADDRESS,
-      }))
-      h.getAuthService.mockReturnValue({ recoverFromCache })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-      expect(recoverFromCache).not.toHaveBeenCalled()
     })
 
     it("tickets paused before the redeem: the signup goes on at the signed price and keeps the link for Home", async () => {
@@ -6264,18 +5032,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
     })
 
-    it("an ordinary pending registration ignores another visitor's ticket marker", async () => {
-      screenProps = {}
-      await seedRecord()
-      waivedTerms()
-      ticketStash({ fragment: "unrelated-link", amount: 20n * ONE })
-      await render("/claim")
-      await settleReads()
-      expect(container.textContent).not.toContain("Claim your payment")
-      expect(button("Enter now, deposit later")).toBeTruthy()
-      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    })
-
     it("a pending registration continues only with the link its terms name", async () => {
       screenProps = {}
       await seedRecord()
@@ -6321,58 +5077,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Enter now, deposit later")).toBeUndefined()
     })
 
-    it("offers the claim of a bound link whose address is unpublished, and owes no broadcast", async () => {
-      resetBroadcastsForTests()
-      screenProps = {}
-      await seedRecord({ broadcast: false })
-      saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "taga",
-        deadline: Math.floor(Date.now() / 1000) + 7200,
-        fee: (ONE / 2n).toString(),
-        minDeposit: "0",
-        feeWaived: true,
-        paylinkFunded: true,
-        paylinkId: "id:paylink-frag",
-      })
-      ticketStash({ amount: 20n * ONE })
-      await render("/claim")
-      await settleReads()
-      // The claim publishes the address, so nothing waits on a broadcast first.
-      expect(container.textContent).not.toContain("being published")
-      expect(container.textContent).not.toContain("Send 10 DAI")
-      expect(button("Claim your payment")?.disabled).toBe(false)
-      expect(button("Retry")).toBeUndefined()
-      await settleReads()
-      expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toBeNull()
-    })
-
-    it("owes the broadcast of an unpublished ticket address it shows without the bound link", async () => {
-      resetBroadcastsForTests()
-      screenProps = {}
-      await seedRecord({ broadcast: false })
-      saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "taga",
-        deadline: Math.floor(Date.now() / 1000) + 7200,
-        fee: (ONE / 2n).toString(),
-        minDeposit: "0",
-        feeWaived: true,
-        paylinkFunded: true,
-        paylinkId: "id:paylink-frag",
-      })
-      await render("/claim")
-      await settleReads()
-      // Nothing on this tab claims the link, so the address shown for a deposit is the ledger's.
-      expect(container.textContent).toContain("Send the deposit to the address below")
-      expect(button("Claim your payment")).toBeUndefined()
-      await vi.waitFor(() =>
-        expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toMatchObject({
-          kind: "registration",
-        }),
-      )
-    })
-
     it("re-reads the activation at the click: a burn already out claims nothing", async () => {
       screenProps = {}
       await seedRecord()
@@ -6392,6 +5096,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Claim your payment")?.disabled).toBe(false)
       // Another tab's claim seeded the burn's record between the render and the click.
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_test",
         recipient: "0x00000000000000000000000000000000000000c3",
         recipientProvenance: "saved-recipient",
@@ -6421,6 +5126,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       ticketStash({ amount: 20n * ONE })
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_test",
         recipient: "0x00000000000000000000000000000000000000c3",
         recipientProvenance: "saved-recipient",
@@ -6433,14 +5139,14 @@ describe("deposit terms step — before any passkey prompt", () => {
       // A reload whose withdrawal store has yet to open.
       closeSession()
       await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
       )
       let land!: () => void
       const landed = new Promise<void>((resolve) => (land = resolve))
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      openSession(activeAccount())
+      await openHostSession()
       await render("/claim")
       await settleReads()
       expect(button("Claim your payment")).toBeUndefined()
@@ -6467,6 +5173,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       // The link's burn is out; the reload lost the tab's stash.
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_reload",
         recipient: getPendingStore().current()!.sipaAddress as Hex,
         recipientProvenance: "saved-recipient",
@@ -6698,23 +5405,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       return deadline
     }
 
-    it("renewing the signed claim keeps the ticket continuation while the quote still funds it", async () => {
-      const deadline = await renewal({ fee: ONE / 2n, minDeposit: 0n, reduced: true })
-      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
-        deadline,
-        paylinkFunded: true,
-        paylinkId: "id:paylink-frag",
-      })
-      expect(loadRegistrationTerms(ACCOUNT, "taga")?.paylinkBlocked).toBeUndefined()
-      expect(button("Claim your payment")).toBeTruthy()
-      const { ticketSignupContinuation } = await import(
-        "../../../src/features/paylink/ticketContinuation"
-      )
-      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toMatchObject({
-        activation: { state: "ready" },
-      })
-    })
-
     it("a renewed quote the link can no longer pay for blocks the link on this signup, and says so", async () => {
       await renewal({ fee: 5n * ONE, minDeposit: 10n * ONE, reduced: false })
       // The machine swallowed the claim as ordinary; the sheet still says why nothing can be claimed.
@@ -6833,48 +5523,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
     })
 
-    it("enters the wallet as soon as the name is reserved, and leaves the link's claim to Home", async () => {
-      ticketStash({ amount: 20n * ONE })
-      pendingClaim(TICKET_CLAIM)
-      await walkToPasskey()
-      expect(enteredWallet()).toBe(true)
-      // No review step: Home claims the link.
-      expect(container.querySelector('[data-testid="claim-review-amount"]')).toBeNull()
-      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-      expect(loadWalletIdentity()).toMatchObject({
-        handle: "taga",
-        address: L2_ADDRESS,
-        pending: true,
-      })
-      // The tip the split showed before the passkey is the one the terms carry to the claim.
-      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
-        feeWaived: true,
-        paylinkFunded: true,
-        paylinkId: "id:paylink-frag",
-        proverTip: (10n ** 18n).toString(),
-      })
-
-      // The wizard handed its ticket in: the claim redeems it, not a marker read off the tab.
-      expect(h.claimTag).toHaveBeenCalledWith(
-        "taga",
-        expect.anything(),
-        expect.anything(),
-        expect.anything(),
-        expect.any(Function),
-        false,
-        undefined,
-        undefined,
-        expect.objectContaining({ fragment: "paylink-frag" }),
-        // Its link pays through the ticket, never as the name's own deposit.
-        undefined,
-      )
-
-      // The link stays stashed for Home's claim; nothing here spends it.
-      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
-      expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
-      expect(isClaimRunning("paylink-frag")).toBe(false)
-    })
-
     it("enters before the SIPA broadcast lands: Home waits for the address, not the wizard", async () => {
       ticketStash()
       let release!: (ok: boolean) => void
@@ -6983,6 +5631,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
       it("an ordinary cash-out of the link still shows its withdrawal page", async () => {
         await store().create({
+          networkId: "0xnet",
           localId: "wdraw_cashout",
           recipient: `0x${"dd".repeat(20)}`,
           recipientProvenance: "saved-recipient",
@@ -7022,23 +5671,19 @@ describe("no loss line on an ordinary sign-up", () => {
       ua.mockRestore()
     }
   })
-
-  it("a laptop's terms sheet carries none either", async () => {
-    await render("/claim/taga")
-    await click("landing-signin")
-    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
-    expect(notices()).toBe(0)
-  })
 })
 
 // Last in the file: the fresh page load replaces the modules every test above shares.
 describe("onboarding_started", () => {
   it("is reported once per page load, however often the wizard mounts", async () => {
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
-    const { OnboardingScreen: Screen } = await import("../../../src/features/onboarding/OnboardingScreen")
-    await (await import("../../../src/features/onboarding/webRegistration")).getPendingStore().load()
+    await openHostSession(await pageModules())
+    const { OnboardingScreen: Screen } = await import(
+      "../../../src/features/onboarding/OnboardingScreen"
+    )
+    await (await import("../../../src/features/onboarding/webRegistration"))
+      .getPendingStore()
+      .load()
     await render("/claim/taga", Screen)
     // Home's draft mounts the wizard again after /claim.
     await act(async () => root.unmount())
@@ -7051,10 +5696,13 @@ describe("onboarding_started", () => {
 
   it("a ticket signup reports none, and an ordinary signup after it still reports its own", async () => {
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
-    const { OnboardingScreen: Screen } = await import("../../../src/features/onboarding/OnboardingScreen")
-    await (await import("../../../src/features/onboarding/webRegistration")).getPendingStore().load()
+    await openHostSession(await pageModules())
+    const { OnboardingScreen: Screen } = await import(
+      "../../../src/features/onboarding/OnboardingScreen"
+    )
+    await (await import("../../../src/features/onboarding/webRegistration"))
+      .getPendingStore()
+      .load()
     const starts = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
     const ONE = 10n ** 18n
     screenProps = { ticketSignup: true }

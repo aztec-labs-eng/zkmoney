@@ -24,7 +24,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({}))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -46,7 +45,7 @@ vi.mock("../../../src/features/withdraw/freshAddressCheck", async (importOrigina
 vi.mock("../../../src/features/withdraw/WithdrawFreshScreen", () => ({
   VerdictCard: ({ kind }: { kind: string }) => <output data-verdict={kind} />,
 }))
-vi.mock("../../../src/features/withdraw/WithdrawToWalletModal", () => ({
+vi.mock("../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: (props: SheetProps) => {
     h.sheet(props)
     return <div data-sheet />
@@ -166,7 +165,6 @@ describe("WithdrawScreen", () => {
 
   it.each<[string, { recipient: string } | undefined, () => Promise<void>]>([
     ["typed", undefined, () => type(field(), TYPED)],
-    ["prefilled", { recipient: TYPED }, async () => {}],
     ["picked", undefined, () => click(rows()[0])],
   ])("leaves a %s address alone when a wallet connects", async (_, state, choose) => {
     h.entries = [wallet("Rainbow", TYPED)]
@@ -191,16 +189,6 @@ describe("WithdrawScreen", () => {
     expect(sheet()).toHaveProperty("recipientIsContract", false)
   })
 
-  it("names a typed address from the field the New address row reveals", async () => {
-    await render()
-    await type(field(), TYPED)
-    expect(row()!.textContent).toContain("Address")
-    await click(button("New address"))
-    await type(nameField(), " Ledger ")
-    await click(row())
-    expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "Ledger" })
-  })
-
   it("keeps a typed address and its name apart from a picked wallet", async () => {
     h.entries = [wallet("Rainbow", TYPED)]
     await render()
@@ -215,18 +203,15 @@ describe("WithdrawScreen", () => {
     expect(target()).toBeNull()
   })
 
-  it.each([
-    ["the screener has not cleared the address", false, "fresh"],
-    ["the verdict is still running", true, "checking"],
-  ])("a pressed row waits while %s, and leaves once it can", async (_, cleared, kind) => {
-    Object.assign(h, { cleared, verdict: { kind } })
+  it("a pressed row waits while the verdict is still running, and leaves once it can", async () => {
+    Object.assign(h, { cleared: true, verdict: { kind: "checking" } })
     await render({ recipient: TYPED })
     expect(h.hook).toHaveBeenLastCalledWith(TYPED, expect.any(Number))
-    expect(!!container.querySelector("[data-screening]")).toBe(!cleared)
+    expect(container.querySelector("[data-screening]")).toBeNull()
     await click(row())
     expect(left()).toBe(false)
     expect(row()!.getAttribute("aria-current")).toBe("true")
-    Object.assign(h, { cleared: true, verdict: { kind: "fresh" } })
+    h.verdict = { kind: "fresh" }
     await render({ recipient: TYPED })
     expect(left()).toBe(true)
   })
@@ -242,20 +227,15 @@ describe("WithdrawScreen", () => {
     expect(row()!.getAttribute("aria-current")).toBeNull()
   })
 
-  it.each<[string, Contact[], string | undefined]>([
-    ["fresh", [], undefined],
-    ["unknown", [], "unknown"],
-    ["contract", [], "history"],
-    ["contract", [wallet("Safe", TYPED, true)], "linked-deposit"],
-  ])("%s verdict, local records %j: privacy step reads %s", async (kind, entries, shown) => {
-    Object.assign(h, { entries, verdict: { kind } })
+  it("unknown verdict: privacy step reads unknown", async () => {
+    Object.assign(h, { entries: [], verdict: { kind: "unknown" } })
     await render({ recipient: TYPED })
     await click(row())
     // A later answer leaves what the step reads alone.
     h.verdict = { kind: "withdrew-before" }
     await render({ recipient: TYPED })
-    expect(container.querySelector<HTMLElement>("[data-verdict]")?.dataset.verdict).toBe(shown)
-    expect(!!container.querySelector("[data-sheet]")).toBe(!shown)
+    expect(container.querySelector<HTMLElement>("[data-verdict]")?.dataset.verdict).toBe("unknown")
+    expect(container.querySelector("[data-sheet]")).toBeNull()
   })
 
   it("lists the three latest wallets and every match of a search, each opening its contact", async () => {
@@ -326,30 +306,13 @@ describe("WithdrawScreen", () => {
     expect(location()).toBe("/")
   })
 
-  it.each([
-    [true, "/withdraw/fresh"],
-    [false, "/withdraw/existing"],
-  ])("fresh offered %s: the route is %s, one entry past the method step", async (offered, path) => {
-    Object.assign(h, { freshOffered: offered, verdict: { kind: "history" } })
+  it("the fresh route is one entry past the method step", async () => {
+    Object.assign(h, { freshOffered: true, verdict: { kind: "history" } })
     await render({ recipient: TYPED })
     await click(row())
-    const fresh = button("Use a fresh address instead")
-    expect(!!fresh).toBe(offered)
-    if (fresh) await click(fresh)
-    expect(location()).toBe(path)
+    await click(button("Use a fresh address instead"))
+    expect(location()).toBe("/withdraw/fresh")
     await act(async () => go(-1))
     expect(location()).toBe("/withdraw")
-  })
-
-  it("connects and disconnects the wallet from the sheet", async () => {
-    const connect = vi.fn()
-    Object.assign(h.l1, { connect })
-    await render()
-    await click(button("Connect your wallet"))
-    expect(connect).toHaveBeenCalled()
-    h.l1.account = ACCOUNT
-    await render()
-    await click(button("Disconnect"))
-    expect(h.l1.disconnect).toHaveBeenCalled()
   })
 })

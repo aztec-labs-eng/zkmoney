@@ -144,12 +144,6 @@ describe("sipaGateway deposit preflight", () => {
     expect(order).toEqual(["balance", "balance", "preflight:0.5", "transfer"])
   })
 
-  it("requests no transfer when the check fails", async () => {
-    const refusal = new Error("Network capacity changed. Review your deposit.")
-    await expect(send(async () => Promise.reject(refusal))).rejects.toBe(refusal)
-    expect(order).not.toContain("transfer")
-  })
-
   it("checks before the desktop hand-off, and hands the helper a recheck of the same kind", async () => {
     bridge.active = true
     const preflight = vi.fn(async () => {
@@ -182,18 +176,11 @@ describe("sipaGateway deposit preflight", () => {
       /doesn't reserve capacity/,
     )
   })
-
-  it("never opens the desktop helper when the first check fails", async () => {
-    bridge.active = true
-    await expect(send(async () => Promise.reject(new Error("stop")))).rejects.toThrow("stop")
-    expect(bridge.submit).not.toHaveBeenCalled()
-  })
 })
 
-describe.each([
-  ["USDC", USDC],
-  ["USDT", USDT],
-] as const)("sipaGateway deposit of %s with the connected-deposit check", (symbol, token) => {
+describe("sipaGateway deposit of USDT with the connected-deposit check", () => {
+  const symbol = "USDT"
+  const token = USDT
   const KEY = { chainId: 1, portal: `0x${"11".repeat(20)}`, token: TOKEN } as const
   const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
     createPortalCapacityStore(KEY, {

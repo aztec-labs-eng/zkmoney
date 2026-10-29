@@ -62,20 +62,17 @@ vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
   usePrefetchedGoldenTicketOffer: () => h.offer,
   prefetchGoldenTicketOffer: h.prefetchOffer,
 }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+vi.mock("../../../src/features/paylink/chainTime", () => ({
+  usePolledChainSeconds: () => undefined,
+}))
 vi.mock("../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
   ticketSignupResumable: () => false,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({}),
-}))
-vi.mock("../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
-}))
-vi.mock("../../../src/ui/NotificationsPanel", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/NotificationsPanel")>()),
+vi.mock("../../../src/ui/NotificationsPanel/NotificationsPanel", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/ui/NotificationsPanel/NotificationsPanel")
+  >()),
   useNotificationList: () => ({
     entries: [],
     hydrated: true,
@@ -90,7 +87,9 @@ vi.mock("../../../src/features/operations/operations", async (importOriginal) =>
   useOperationsInProgress: () => [],
   useTabBoundOperation: () => undefined,
 }))
-vi.mock("../../../src/features/onboarding/OnboardingScreen", () => ({ OnboardingScreen: () => null }))
+vi.mock("../../../src/features/onboarding/OnboardingScreen", () => ({
+  OnboardingScreen: () => null,
+}))
 vi.mock("../../../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
 vi.mock("../../../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -101,7 +100,8 @@ vi.mock("../../../src/lib/analytics", () => ({
 
 import { PreBootLayer } from "../../../src/ui/PreBootLayer"
 import { PaylinkVisitorScreen } from "../../../src/features/paylink/PaylinkVisitorScreen"
-import { ShellRoot } from "../../../src/ui/AppShell"
+import { ShellRoot } from "../../../src/ui/AppShell/AppShell"
+import { openTestSession } from "../../support/session"
 import {
   __resetPreBootTapsForTests,
   applyPreBootNavigation,
@@ -265,6 +265,9 @@ describe("the landing before the wallet is up", () => {
 })
 
 describe("a payment link before the wallet is up", () => {
+  // The wallet's own page, drawn beside the early one, runs in a session whose wallet is not up.
+  beforeEach(() => void openTestSession())
+
   it("shows the page with every read pending, and reads the ticket offer now", async () => {
     await mountAt("/link#frag")
     expect(host.textContent).toContain("Someone sent you")

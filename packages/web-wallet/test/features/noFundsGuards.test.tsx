@@ -8,8 +8,9 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../support/balances"
+import { liveBalances } from "../support/balances"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { openTestSession } from "../support/session"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
 let assetsLoaded = true
@@ -30,13 +31,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    teeSigner: {},
-    balances: balancesOf({ main: balance.walletAsset?.balanceAtomic, live: assetsLoaded }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   ContactStorage: {
     get: () => ({
@@ -49,7 +43,9 @@ vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
-vi.mock("../../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
+vi.mock("../../src/features/withdraw/withdrawGateway", () => ({
+  submitSponsoredWithdrawal: vi.fn(),
+}))
 vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
@@ -58,7 +54,7 @@ vi.mock("../../src/features/contacts/contactPay", () => ({
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
@@ -136,9 +132,13 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen")
-const { WithdrawToWalletModal } = await import("../../src/features/withdraw/WithdrawToWalletModal")
-const { ContactPayScreen } = await import("../../src/features/contacts/ContactPayScreen")
+const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
+const { WithdrawToWalletModal } = await import(
+  "../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
+)
+const { ContactPayScreen } = await import(
+  "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
+)
 
 /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {
@@ -263,6 +263,19 @@ describe.each([
  * The Number balance rounds 1.999999999999999999 to 2; the escrow is funded from the exact string,
  * so MAX must fill the base-unit-exact value and the gate must compare base units.
  */
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    teeSigner: {},
+    balances: liveBalances(() => ({
+      main: balance.walletAsset?.balanceAtomic,
+      live: assetsLoaded,
+    })),
+  })
+})
+
 describe("NewLinkScreen — MAX precision", () => {
   let container: HTMLDivElement
   let root: Root

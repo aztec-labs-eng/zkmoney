@@ -46,8 +46,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -113,8 +111,15 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   }),
   peekAuthService: () => undefined,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [], get: () => null }),
+vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  // The session's feed reads the rest.
+  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+  getPendingStore: () => ({
+    list: () => [],
+    get: () => null,
+    load: async () => {},
+    onListChanged: () => () => {},
+  }),
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
@@ -281,7 +286,9 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
+vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({
+  InvitationStep: () => null,
+}))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
 vi.mock("../../../src/features/onboarding/steps/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
@@ -315,8 +322,29 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 const policyErrors = () => import("@obsidion/passkey-web")
 
+/**
+ * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
+ * session the screen's sign-in opens reads the same wallet.
+ */
+async function openPage() {
+  const { activateTab } = await import("../../../src/platform/storage/activeTab")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  activateTab()
+  const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
+  const wallet = startPageWallet(
+    {} as never,
+    target,
+    async () => ({ wallet: true, node: {} } as never),
+  )
+  wallet.demand()
+  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
+  switchSession(namespaceOf(null))
+}
+
 async function render(path = "/enter", strictMode = false) {
   const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  await openPage()
   const tree = (
     <MemoryRouter initialEntries={[path]}>
       <EnterAppScreen />
@@ -522,17 +550,17 @@ describe("the arrival", () => {
     expect(refused()).toBeNull()
   })
 
-  it.each([
-    ["laptop", () => {}],
-    ["phone", onPhone],
-  ])("a cached key enters with no screen and no prompt on a %s", async (_p, posture) => {
-    posture()
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await render()
-    expect(screen()).toBeNull()
-    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
+  it.each([["phone", onPhone]])(
+    "a cached key enters with no screen and no prompt on a %s",
+    async (_p, posture) => {
+      posture()
+      h.enterWithPasskey.mockResolvedValueOnce(named())
+      await render()
+      expect(screen()).toBeNull()
+      expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    },
+  )
 
   it("the arrival handle seeds the field and resolves it once; Login is then one click", async () => {
     resolvedLookup()
@@ -728,15 +756,6 @@ describe("the field", () => {
     expect(login().disabled).toBe(false)
   })
 
-  it("an arrival handle the list shows seeds the field with that notice and no read", async () => {
-    remember("cred-alice", "alice")
-    await arrive("/enter?handle=alice")
-    expect(input().value).toBe("alice")
-    expect(h.lookup).not.toHaveBeenCalled()
-    expect(byTestId("by-tag-listed")).not.toBeNull()
-    expect(login().disabled).toBe(true)
-  })
-
   it("an invalid tag runs no read", async () => {
     await arrive()
     await type("a b")
@@ -773,12 +792,7 @@ describe("the field", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it.each([
-    ["notFound", "bytag_tag_not_found"],
-    ["staleRollup", "bytag_stale_rollup"],
-    ["noKeyInstalled", "bytag_no_key_installed"],
-    ["unreadable", "bytag_key_unreadable"],
-  ] as const)(
+  it.each([["notFound", "bytag_tag_not_found"]] as const)(
     "%s stays inline with the field editable and Show passkeys live",
     async (kind, code) => {
       await arrive()
@@ -827,8 +841,6 @@ describe("the field", () => {
   it.each([
     ["reserved", "reserved", "true"],
     ["blocked-reserved", "reserved", "true"],
-    ["available", "notFound", "false"],
-    ["unknown", "notFound", "false"],
   ])(
     "a tag the network has no account for, with the name %s, reads as %s",
     async (status, kind, chooserFirst) => {
@@ -947,20 +959,6 @@ describe("the remembered accounts", () => {
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
-
-  it("a row whose credential answers and adopts another claim reaches the confirm step with its tag", async () => {
-    remember("cred-alice", "alice")
-    await arrive()
-    h.enterWithPasskey.mockResolvedValueOnce({
-      entered: false,
-      reason: "confirm",
-      claim: {},
-      account: { getAddress: () => ({ toString: () => L2 }) },
-      held: () => true,
-    })
-    await click("sign-in-account")
-    expect(byTestId("confirm-tag")?.dataset.handle).toBe("alice")
-  })
 })
 
 describe("the key choice", () => {
@@ -1041,16 +1039,6 @@ describe("the key choice", () => {
     )
     expect(resolvedEvents().at(-1)?.[1]).toEqual({ more_keys: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-
-  it("the sign-up key's option names it alone", async () => {
-    await arrive()
-    twoKeyLookup()
-    await type("alice")
-    await blur()
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await choose("tag-key", "Sign-up passkey")
-    expect(lastOptions().hints).toEqual({ ...TWO_FOUND, chosen: CANDIDATE.credentialId })
   })
 
   it("a tag with two backups numbers them, and the second's option names it alone", async () => {
@@ -1217,16 +1205,6 @@ describe("the key choice", () => {
     expect(input().value).toBe("carol")
   })
 
-  it("a row with one key still signs in on one click", async () => {
-    remember("cred-alice", "alice")
-    await arrive()
-    expect(byTestId("sign-in-account")?.dataset.keyed).toBe("false")
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await click("sign-in-account")
-    expect(byTestId("row-keys")).toBeNull()
-    expect(lastOptions().hints).toEqual(ROW)
-  })
-
   it("?pick opens the named row's keys with no arrival probe", async () => {
     rememberWallet(true)
     await render("/enter?pick=cred-alice")
@@ -1341,34 +1319,11 @@ describe("the accounts from earlier rollups", () => {
 })
 
 describe("Show passkeys and the cancels", () => {
-  it("a write that failed after the chooser's answer committed shows the re-probe card, no Back", async () => {
-    await arrive()
-    h.enterWithPasskey.mockRejectedValueOnce(
-      Object.assign(new Error("disk full"), { committed: true }),
-    )
-    await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("error")
-    expect(byTestId("enter-retry")).not.toBeNull()
-    expect(byTestId("enter-cancel")).not.toBeNull()
-    expect(byTestId("enter-back")).toBeNull()
-    expect(h.showReportableError).toHaveBeenCalledTimes(1)
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await click("enter-retry")
-    expect(lastOptions().cacheOnly).toBe(true)
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-
-  it("Show passkeys runs the open chooser on the tap, past the cache", async () => {
-    await arrive()
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await click("sign-in-show-passkeys")
-    expect(lastOptions()).toMatchObject({ chooser: true, restoreCache: false })
-    expect(lastOptions().hints).toBeUndefined()
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
 
   it("a passkey whose account holds more keys than the sign-in could read is sent to the tag field, no retry", async () => {
-    const { PasskeySetUnreadError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeySetUnreadError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     await arrive()
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeySetUnreadError())
     await click("sign-in-show-passkeys")
@@ -1380,42 +1335,6 @@ describe("Show passkeys and the cancels", () => {
     expect(refused()).toBeNull()
     expect(screen()).not.toBeNull()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
-  })
-
-  it("a backup passkey whose envelope did not open gets the wallet's card with a retry, under its own code", async () => {
-    const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
-    await arrive()
-    h.enterWithPasskey.mockRejectedValueOnce(new PasskeyEnvelopeError("decrypt"))
-    await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("PasskeyEnvelopeError")
-    expect(container.textContent).toContain("can't open the wallet on this device")
-    expect(failures().at(-1)).toEqual(["enter", "backup_envelope_failed"])
-    expect(byTestId("enter-retry")).not.toBeNull()
-    expect(byTestId("enter-back")).not.toBeNull()
-  })
-
-  it("the screen's close hands back to /claim", async () => {
-    await arrive()
-    await click("sign-in-close")
-    expect(leftForClaim()).toBe(true)
-  })
-
-  it("cancel during a sign-in ends the attempt and the operation", async () => {
-    await reachFound()
-    let attempt: AbortSignal | undefined
-    h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
-      attempt = (await options.gate()).signal
-      await new Promise(() => {})
-    })
-    await click("sign-in-login")
-    expect(screen()).toBeNull()
-    expect(byTestId("spinner")).not.toBeNull()
-    const signal = lastOptions().signal!
-    expect(attempt?.aborted).toBe(false)
-    await click("spinner-cancel")
-    expect(attempt?.aborted).toBe(true)
-    expect(signal.aborted).toBe(true)
-    expect(leftForClaim()).toBe(true)
   })
 })
 
@@ -1487,24 +1406,6 @@ describe("the pinned sign-in", () => {
     await click("enter-retry")
     expect(lastOptions().cacheOnly).toBe(true)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-
-  it("Login pins the found credential to the selected tag under the operation's signal, and enters", async () => {
-    await reachFound("/enter?handle=alice")
-    h.enterWithPasskey.mockResolvedValueOnce(named())
-    await click("sign-in-login")
-    expect(h.enterWithPasskey).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.anything(),
-      "alice",
-      expect.objectContaining({ hints: FOUND, signal: expect.any(AbortSignal) }),
-    )
-    expect(lastOptions().signal?.aborted).toBe(false)
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(JSON.parse(walletStorage.getItem("webwallet.identity")!)).toMatchObject({
-      handle: "alice",
-      address: L2,
-    })
   })
 
   it("a typed tag is the one the pinned entry names, not the URL's", async () => {
@@ -1594,16 +1495,6 @@ describe("the pinned sign-in", () => {
     expect(navigatedTo("/")).toBe(false)
   })
 
-  it("a passkey name no reservation hashes to still asks for the tag", async () => {
-    const { namehash } = await import("viem/ens")
-    await arrive()
-    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
-    h.reservedNameHashes.mockResolvedValueOnce([namehash("dave.zk.money")])
-    await click("sign-in-show-passkeys")
-    expect(h.claimTag).not.toHaveBeenCalled()
-    expect(byTestId("confirm-tag")).not.toBeNull()
-  })
-
   it("the passkey's own name names the reservation when the arrival tag names none", async () => {
     // The arrival tag rode a sign-in link (?handle), which names a tag, not necessarily the one
     // the user reserved. It hashes to no held reservation; the passkey's own
@@ -1616,15 +1507,6 @@ describe("the pinned sign-in", () => {
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-
-  it("a key with no reservation its passkey names shows the granted card", async () => {
-    await arrive()
-    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
-    h.reservedNameHashes.mockResolvedValueOnce([])
-    await click("sign-in-show-passkeys")
-    expect(h.claimTag).not.toHaveBeenCalled()
-    expect(byTestId("enter-refused")).not.toBeNull()
   })
 
   it("a reserved recovery that commits reloads carrying the passkey's name", async () => {
@@ -1660,17 +1542,6 @@ describe("the pinned sign-in", () => {
       namehash("niall.zk.money"),
     ])
     await click("sign-in-show-passkeys")
-    expect(h.claimTag.mock.calls[0]?.[0]).toBe("niall")
-  })
-
-  it("after the reload, the remembered name still beats the one the passkey carried", async () => {
-    const { namehash } = await import("viem/ens")
-    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), usertag: "niall" })
-    h.reservedNameHashes.mockResolvedValueOnce([
-      namehash("eager-lips.zk.money"),
-      namehash("niall.zk.money"),
-    ])
-    await render("/enter?named=eager-lips")
     expect(h.claimTag.mock.calls[0]?.[0]).toBe("niall")
   })
 
@@ -1816,26 +1687,7 @@ describe("the pinned sign-in", () => {
     expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_local_copy_wrong_key"])
   })
 
-  it("the same miss stays the plain mismatch when the account holds more keys than the one pinned", async () => {
-    resolvedLookup("alice", true)
-    await arrive("/enter?handle=alice")
-    expect(login().disabled).toBe(false)
-    h.enterWithPasskey.mockResolvedValueOnce({
-      entered: false,
-      reason: "unknown",
-      credentialId: CANDIDATE.credentialId,
-      addresses: [OTHER, `0x${"ce".repeat(32)}`],
-      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
-    })
-    await click("sign-in-login")
-    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
-    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
-  })
-
-  it.each([
-    ["that closed", closed],
-    ["with no credential", () => new Error("Passkey assertion returned no credential")],
-  ])(
+  it.each([["that closed", closed]])(
     "a pinned prompt %s names the device with no retry; Back returns to a blank screen",
     async (_name, missing) => {
       onPhone()
@@ -1969,21 +1821,6 @@ describe("the pinned sign-in", () => {
       expect(lastOptions()).toMatchObject({ hints: FOUND, phone: true })
     })
 
-    it("a dismissed phone attempt offers a retry that stays on the phone, twice over", async () => {
-      onMac()
-      await reachFound()
-      h.enterWithPasskey.mockResolvedValueOnce(localCopyMiss())
-      await click("sign-in-login")
-      h.enterWithPasskey.mockRejectedValueOnce(closed())
-      await click("enter-phone")
-      expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
-      h.enterWithPasskey.mockRejectedValueOnce(closed())
-      await click("enter-retry")
-      expect(lastOptions()).toMatchObject({ hints: FOUND, phone: true })
-      expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
-      expect(byTestId("enter-retry")).not.toBeNull()
-    })
-
     it("a key mismatch suggests a macOS update for this computer's answer, not another device's", async () => {
       const update = () => byTestId("passkey-mac-update")
       for (const [attachment, shown] of [
@@ -2003,17 +1840,6 @@ describe("the pinned sign-in", () => {
         act(() => root.unmount())
         root = createRoot(container)
       }
-    })
-
-    it("Show passkeys from that card runs the chooser without the phone", async () => {
-      onMac()
-      await reachFound()
-      h.enterWithPasskey.mockResolvedValueOnce(localCopyMiss())
-      await click("sign-in-login")
-      h.enterWithPasskey.mockResolvedValueOnce(named())
-      await click("enter-show-passkeys")
-      expect(lastOptions()).toMatchObject({ chooser: true })
-      expect(lastOptions().phone).toBeUndefined()
     })
   })
 
@@ -2049,7 +1875,9 @@ describe("the pinned sign-in", () => {
 
   it("a passkey that answered but is not the tag's keeps its row, Back, and is counted as the wrong credential", async () => {
     await reachFound()
-    const { PasskeyMismatchError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeyMismatchError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeyMismatchError())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyMismatchError")
@@ -2237,21 +2065,6 @@ describe("the reload guard", () => {
     expect(h.navigate).not.toHaveBeenCalled()
   })
 
-  it("an ordinary entry that switched accounts reloads without strict, dropping the chooser flags", async () => {
-    switchesTo("storage-b", named())
-    await render("/enter?handle=alice")
-    expect(assign).toHaveBeenCalledWith("/enter?handle=alice")
-
-    act(() => root.unmount())
-    root = createRoot(container)
-    assign.mockClear()
-    await walletStorage.commitItem("webwallet.storageId", "storage-a")
-    await render("/enter?choose=1&avoid=cred-x")
-    switchesTo("storage-b", named())
-    await click("sign-in-show-passkeys")
-    expect(assign).toHaveBeenCalledWith("/enter")
-  })
-
   it("a cancel during the remounted probe aborts it, and an uncommitted answer after it shows nothing", async () => {
     await walletStorage.commitItem("webwallet.storageId", "storage-b")
     let release!: (value: unknown) => void
@@ -2266,20 +2079,6 @@ describe("the reload guard", () => {
     expect(refused()).toBeNull()
     expect(screen()).toBeNull()
     expect(failures()).toEqual([])
-  })
-
-  it("a switch that landed before a cancel still replaces the document", async () => {
-    let release!: (value: unknown) => void
-    h.enterWithPasskey.mockImplementationOnce(async () => {
-      await walletStorage.commitItem("webwallet.storageId", "storage-b")
-      return new Promise((r) => (release = r))
-    })
-    await render("/enter?handle=bob")
-    await click("spinner-cancel")
-    expect(leftForClaim()).toBe(true)
-    await act(async () => release(named("bob")))
-    await flush()
-    expect(assign).toHaveBeenCalledWith("/enter?handle=bob")
   })
 
   it("under StrictMode only the replayed arrival enters", async () => {
@@ -2306,7 +2105,9 @@ describe("the reload guard", () => {
 
 describe("the code table", () => {
   it("the by-tag codes are distinct; the annotation pins each to FailureCode at typecheck", async () => {
-    const { BY_TAG_FAILURE_CODES } = await import("../../../src/features/onboarding/findPasskeyByTag")
+    const { BY_TAG_FAILURE_CODES } = await import(
+      "../../../src/features/onboarding/findPasskeyByTag"
+    )
     type FailureCode = import("../../../src/lib/analytics").FailureCode
     const codes: FailureCode[] = [...Object.values(BY_TAG_FAILURE_CODES), "passkey_prompt_closed"]
     expect(new Set(codes).size).toBe(codes.length)

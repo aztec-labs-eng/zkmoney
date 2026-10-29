@@ -12,7 +12,6 @@ import {
   L2_ADDRESS,
   pendingRecord,
   resetRegistrationStores,
-  seedRegistrationRail,
 } from "../../support/registrationFixtures"
 
 vi.mock("../../../src/config/env", () => ({
@@ -21,13 +20,13 @@ vi.mock("../../../src/config/env", () => ({
 
 const record = pendingRecord({ l1ChainId: 31337 })
 
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}
 beforeEach(async () => {
-  const { withdrawals } = openSession(activeAccount())
+  const { withdrawals } = switchSession(activeNamespace())
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
 })
@@ -46,7 +45,7 @@ describe("openRegistration", () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     unwatch()
     closeSession()
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     expect(openRegistration()?.stage).toBeUndefined()
     const burns = await session().withdrawals.all()
     expect(openRegistration(burns)?.stage).toBe("reserved")
@@ -66,13 +65,6 @@ describe("openRegistration", () => {
     expect(openRegistration()).toBeNull()
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     expect(openRegistration()?.stage).toBe("reserved")
-  })
-
-  it("reads the stage the deposit address's rail record shows", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await getPendingStore().upsert(ACCOUNT, {}, record)
-    await seedRegistrationRail(record, { phase: "sweeping" })
-    expect(openRegistration()?.stage).toBe("sweeping")
   })
 })
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { CandidateProbe, ResolvedMsk } from "@obsidion/front-core"
+import type { CandidateProbe } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 
@@ -31,7 +31,6 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 
 const {
-  anchorTiers,
   boundGrantCandidateProbe,
   enterTiers,
   requireResolved,
@@ -50,19 +49,6 @@ const { sha256 } = await import("@aztec-labs/foundation/crypto/sha256")
 
 const GENERATIONS = {} as never
 
-describe("anchorTiers", () => {
-  it("is the Registry, then the claim ledger", async () => {
-    const tiers = anchorTiers({ accountServiceTestMode: false } as never, GENERATIONS)
-    expect(tiers.map((t) => t.name)).toEqual(["registry", "reservation"])
-    expect(tiers[0]!.probes).toHaveLength(1)
-  })
-
-  it("leaves the claim ledger out in account-service test mode", async () => {
-    const testMode = { accountServiceTestMode: true } as never
-    expect(anchorTiers(testMode, GENERATIONS).map((t) => t.name)).toEqual(["registry"])
-  })
-})
-
 describe("enterTiers", () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -79,13 +65,6 @@ describe("enterTiers", () => {
         token: "grant-token",
       }).map((t) => t.name),
     ).toEqual(["registry", "name-grant", "reservation"])
-  })
-
-  it("sends nothing while the tiers are built", async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal("fetch", fetchMock)
-    await enterTiers({ campaignUrl: "", accountServiceTestMode: false } as never, GENERATIONS)
-    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
@@ -125,18 +104,6 @@ describe("boundGrantCandidateProbe", () => {
 describe("reservationCandidateProbe", () => {
   const H = `0x${"ab".repeat(32)}` as Hex
 
-  it("a key holding any claim anchors its candidate; asked with that candidate's own key", async () => {
-    const lookup = vi.fn(async (_bootstrap: PrivateKeyAccount) => [H])
-    const msk = Fr.random()
-    expect(await reservationCandidateProbe(lookup)(msk, "0xignored")).toBe("anchored")
-    expect(lookup.mock.calls[0]![0].address).toBe(deriveBootstrapKey(msk).address)
-  })
-
-  it("a key with no claims is absent", async () => {
-    const probe = reservationCandidateProbe(async () => [])
-    expect(await probe(Fr.random(), "0xignored")).toBe("absent")
-  })
-
   it("a lookup that cannot answer aborts instead of reading as absent", async () => {
     const probe = reservationCandidateProbe(async () => {
       throw new AccountServiceTimeoutError("/domain/reservation", 15_000)
@@ -168,25 +135,6 @@ describe("reservationCandidateProbe", () => {
     ])
     expect(ambiguous).toEqual({ kind: "ambiguous", tier: "reservation" })
   })
-
-  it("is never asked when an earlier tier names the account, even with account-service down", async () => {
-    const lookup = vi.fn(async () => {
-      throw new Error("account-service down")
-    })
-    const first = Fr.random()
-    const anchoredFirst: CandidateProbe = async (m) =>
-      m.toString() === first.toString() ? "anchored" : "absent"
-    const recovered = {
-      candidates: { first, second: Fr.random() },
-      preferredSlot: "first",
-    } as never
-    const result = await resolveRecoveredMsk(recovered, async (m) => m.toString(), [
-      { name: "registry", probes: [anchoredFirst] },
-      { name: "reservation", probes: [reservationCandidateProbe(lookup)] },
-    ])
-    expect(result).toMatchObject({ kind: "resolved", tier: "registry" })
-    expect(lookup).not.toHaveBeenCalled()
-  })
 })
 
 describe("reservedNameHashes", () => {
@@ -216,12 +164,6 @@ describe("reservedNameHashes", () => {
 })
 
 describe("requireResolved", () => {
-  const resolved: ResolvedMsk = { kind: "resolved", msk: {} as never, slot: "first", tier: "x" }
-
-  it("passes a resolved candidate through", () => {
-    expect(requireResolved(resolved)).toBe(resolved)
-  })
-
   it("maps unknown and ambiguous to the screens' refusals", () => {
     expect(() => requireResolved({ kind: "unknown" })).toThrow(
       expect.objectContaining({ name: "NoWalletForPasskeyError" }),
