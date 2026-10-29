@@ -7,15 +7,15 @@ import {
   type ActivityPages,
   type FeedItem,
 } from "@obsidion/front-core"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../../platform/session"
 import {
   ActivityDetailHost,
   useActivityHost,
-} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { PageEnd, pagedItems } from "../../ui/activity/pagedRows/pagedRows"
-import { mergedRows } from "../../ui/activity/feedSources"
-import { ActivityRow } from "../../ui/activity/ActivityRow/ActivityRow"
-import { TransactionsSheet, type TransactionGroup } from "./TransactionsSheet"
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
+import { mergedRows } from "../../../ui/activity/feedSources"
+import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
+import { TransactionsSheet, type TransactionGroup } from "../TransactionsSheet"
 
 /** Newest-first items under their day label. */
 export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {

@@ -26,7 +26,7 @@ import {
 } from "../cutover/parts"
 import { cutoverAccount } from "../cutover/account"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
-import { ChooseTransactions } from "../cutover/ChooseTransactions"
+import { ChooseTransactions } from "../cutover/ChooseTransactions/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import type { UpgradeRing } from "../cutover/upgradeProgress"

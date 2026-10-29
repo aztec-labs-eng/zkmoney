@@ -165,7 +165,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositExitModal, waitedLabel } = await import(
-  "../../../src/features/deposit/DepositExitModal"
+  "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 )
 const { StrandedRecoveryModal } = await import(
   "../../../src/features/deposit/StrandedRecoveryModal"
@@ -618,7 +618,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
         "../../../src/features/onboarding/webRegistration"
       )
       const { DepositExitModal: Exit } = await import(
-        "../../../src/features/deposit/DepositExitModal"
+        "../../../src/features/deposit/DepositExitModal/DepositExitModal"
       )
       // The fresh page's own session.
       const fresh = await import("../../support/session")

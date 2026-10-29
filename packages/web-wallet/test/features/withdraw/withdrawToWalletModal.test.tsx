@@ -97,7 +97,7 @@ vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOrigi
 }))
 
 const { WithdrawToWalletModal } = await import(
-  "../../../src/features/withdraw/WithdrawToWalletModal"
+  "../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
 )
 
 declare global {

@@ -133,7 +133,9 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { WithdrawToWalletModal } = await import("../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
+)
 const { ContactPayScreen } = await import(
   "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 )

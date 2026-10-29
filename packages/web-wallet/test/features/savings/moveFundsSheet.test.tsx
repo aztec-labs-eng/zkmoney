@@ -143,7 +143,10 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-import { MoveFundsSheet, sharesFor } from "../../../src/features/savings/MoveFundsSheet"
+import {
+  MoveFundsSheet,
+  sharesFor,
+} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 let host: HTMLDivElement
 let root: Root

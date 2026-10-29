@@ -22,8 +22,8 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { showReportableError } from "../../../errors/errorModal"
+import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -32,37 +32,44 @@ import {
   usdAtomic,
   usdAtomicFloor,
   usdFigure,
-} from "../../ui/format"
-import { useProvingOutcome } from "../../ui/hooks"
-import { Modal } from "../../ui/Modal"
-import { Warning } from "../../ui/Warning"
-import { DepositFact } from "../../ui/screens/DepositFact"
-import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
-import { SavingsTermsAccept } from "./SavingsTerms"
-import { useBusyLabel } from "../operations/operations"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { useUserFlowActive } from "../provingGate"
-import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../withdraw/withdrawQuote"
-import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
+} from "../../../ui/format"
+import { useProvingOutcome } from "../../../ui/hooks"
+import { Modal } from "../../../ui/Modal"
+import { Warning } from "../../../ui/Warning"
+import { DepositFact } from "../../../ui/screens/DepositFact"
+import {
+  SponsoredActionNotice,
+  useSponsoredActionBlock,
+} from "../../allowance/SponsoredActionNotice"
+import { SavingsTermsAccept } from "../SavingsTerms"
+import { useBusyLabel } from "../../operations/operations"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { useUserFlowActive } from "../../provingGate"
+import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
-} from "../limits/withdrawalLimit"
-import { apyPercent } from "./EarningsCalculator"
-import { SavingsQuoteChangedError } from "./quoteChanged"
-import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
-import { useTxAmountCap } from "../token/useTxAmountCap"
-import { getConfig } from "../../config/env"
-import { getSavingsTuple } from "./savingsGateway"
-import { useSession } from "../../platform/session"
+} from "../../limits/withdrawalLimit"
+import { apyPercent } from "../EarningsCalculator"
+import { SavingsQuoteChangedError } from "../quoteChanged"
+import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { getConfig } from "../../../config/env"
+import { getSavingsTuple } from "../savingsGateway"
+import { useSession } from "../../../platform/session"
+import styles from "./MoveFundsSheet.module.css"
+import copy from "./MoveFundsSheet.copy"
+import { fmt } from "../../../lib/fmt"
 
 const QUOTE_DEBOUNCE_MS = 400
 
 /** A payback time in the unit that fits: days under two months, months under two years, else years. */
 function paybackLabel(years: number): string {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+  const unit = (count: number, word: "day" | "month" | "year") =>
+    fmt(copy.payback[count === 1 ? word : (`${word}s` as const)], { count })
   if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
   if (years < 2) return unit(Math.round(years * 12), "month")
   return unit(Math.round(years), "year")
@@ -72,7 +79,7 @@ function paybackLabel(years: number): string {
 const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
-const FALLBACK_ESTIMATE = "Usually about 40 min"
+const FALLBACK_ESTIMATE = copy.fallbackEstimate
 
 /** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
 function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
@@ -136,8 +143,8 @@ export function MoveFundsSheet({
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming()
 
-  const from = direction === "in" ? "Main Account" : "Savings"
-  const to = direction === "in" ? "Savings" : "Main Account"
+  const from = direction === "in" ? copy.main : copy.savings
+  const to = direction === "in" ? copy.savings : copy.main
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
   const availableKnown = direction === "in" ? wallet.live : position !== null
   const parsed = parseAmount(amount)
@@ -219,7 +226,7 @@ export function MoveFundsSheet({
               key,
               error:
                 err instanceof SavingsFeeError
-                  ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
+                  ? fmt(copy.feeNotCovered, { fee: usdAtomic(err.fee) })
                   : FEE_UNAVAILABLE_COPY,
             }),
         )
@@ -250,9 +257,11 @@ export function MoveFundsSheet({
     position?.apy !== undefined &&
     quoted &&
     quoted.fee > 0n
-      ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
-          payback,
-        )} to earn back the ${usdAtomic(quoted.fee)} fee to move to savings.`
+      ? fmt(copy.payback.line, {
+          apy: apyPercent(position.apy),
+          time: paybackLabel(payback),
+          fee: usdAtomic(quoted.fee),
+        })
       : undefined
   const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid =
@@ -316,14 +325,14 @@ export function MoveFundsSheet({
   return (
     <Modal
       variant="bare"
-      label="Move funds"
+      label={copy.label}
       className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
       onClose={dismiss}
     >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
           </div>
           {phase === "confirm" && (
             <span className="ww-deposit__connect-icon">
@@ -331,7 +340,7 @@ export function MoveFundsSheet({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            {direction === "in" ? "Add to Savings" : "Move to Main Account"}
+            {direction === "in" ? copy.title.in : copy.title.out}
           </GradientText>
         </>
       )}
@@ -339,15 +348,15 @@ export function MoveFundsSheet({
       {phase === "amount" && (
         <>
           <div className="ww-fund__fields">
-            <div className="ww-move__route">
+            <div className={styles.moveRoute}>
               <span>
-                <small>From</small>
+                <small>{copy.from}</small>
                 <b>{from}</b>
               </span>
               <button
                 type="button"
-                className="zkm-btn-reset ww-move__swap"
-                aria-label="Swap direction"
+                className={`zkm-btn-reset ${styles.moveSwap}`}
+                aria-label={copy.swap}
                 onClick={() => {
                   setDirection(direction === "in" ? "out" : "in")
                   setMaxed(false)
@@ -356,20 +365,20 @@ export function MoveFundsSheet({
                 <Icon name="payments-arrows-horizontal" size={16} />
               </button>
               <span>
-                <small>To</small>
+                <small>{copy.to}</small>
                 <b>{to}</b>
               </span>
             </div>
             <span className="ww-fund__label ww-withdraw__amount-label">
-              <span>Amount to move</span>
+              <span>{copy.amountToMove}</span>
               <span>
-                Available: <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
+                {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount to move"
+                  aria-label={copy.amountToMove}
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
@@ -389,15 +398,15 @@ export function MoveFundsSheet({
                   disabled={!maxAmount}
                   onClick={() => setMaxed(true)}
                 >
-                  MAX
+                  {copy.max}
                 </button>
               </span>
             </label>
             {overspent ? (
-              <span className="ww-pay__error">Balance not enough</span>
+              <span className="ww-pay__error">{copy.overspent}</span>
             ) : feeOverspent ? (
               <span className="ww-pay__error">
-                Balance not enough for the amount plus the fee ({usdAtomic(quoted!.amount)})
+                {fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })}
               </span>
             ) : limitProblem ?? grossLimitProblem ? (
               <LimitNotice
@@ -412,7 +421,7 @@ export function MoveFundsSheet({
               current?.error && <span className="ww-pay__error">{current.error}</span>
             )}
             <div className="ww-deposit__input ww-sheet__fact">
-              <span>L1 fee</span>
+              <span>{copy.l1Fee}</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
             <ProtocolFeeNote
@@ -422,12 +431,12 @@ export function MoveFundsSheet({
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
-                  <span>{from} pays</span>
+                  <span>{fmt(copy.pays, { account: from })}</span>
                   <b style={{ fontSize: 14 }}>{figure(quoted?.value)}</b>
                 </>
               ) : (
                 <>
-                  <span>{to} receives</span>
+                  <span>{fmt(copy.receives, { account: to })}</span>
                   <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
                 </>
               )}
@@ -438,14 +447,14 @@ export function MoveFundsSheet({
                 role="status"
                 style={{ display: "flex", alignItems: "center", gap: 6 }}
               >
-                <Spinner size={12} color="currentColor" /> Getting fee…
+                <Spinner size={12} color="currentColor" /> {copy.gettingFee}
               </p>
             )}
             {direction === "in" && (
               <p className="ww-sheet__note">
                 {position?.apy !== undefined
-                  ? `Current APY ${apyPercent(position.apy)}.`
-                  : "Rate unavailable"}
+                  ? fmt(copy.apy, { apy: apyPercent(position.apy) })
+                  : copy.rateUnavailable}
               </p>
             )}
             {paybackLine &&
@@ -456,7 +465,7 @@ export function MoveFundsSheet({
               ))}
           </div>
           <PrimaryGradientButton
-            title="Review"
+            title={copy.review}
             isDisabled={!valid}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -468,16 +477,16 @@ export function MoveFundsSheet({
         <>
           <div className="ww-fund__fields">
             <div className="ww-sheet__facts">
-              <DepositFact label="From">
+              <DepositFact label={copy.from}>
                 <b>{from}</b>
               </DepositFact>
-              <DepositFact label="To">
+              <DepositFact label={copy.to}>
                 <b>{to}</b>
               </DepositFact>
-              <DepositFact label="Amount">
+              <DepositFact label={copy.amount}>
                 <b>{exact(feeOnTop ? quoted?.net : quoted?.value)}</b>
               </DepositFact>
-              <DepositFact label="L1 fee">
+              <DepositFact label={copy.l1Fee}>
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
               <ProtocolFeeNote
@@ -486,31 +495,29 @@ export function MoveFundsSheet({
               />
               <hr className="ww-divider" />
               {feeOnTop ? (
-                <DepositFact label={`${from} pays`}>
+                <DepositFact label={fmt(copy.pays, { account: from })}>
                   <b>{exact(quoted?.value)}</b>
                 </DepositFact>
               ) : (
-                <DepositFact label={`${to} receives`}>
+                <DepositFact label={fmt(copy.receives, { account: to })}>
                   <b>≈ {exact(quoted?.net)}</b>
                 </DepositFact>
               )}
-              <DepositFact label="Estimated time">
+              <DepositFact label={copy.estimatedTime}>
                 <b>{moveEstimate(timing, Date.now())}</b>
               </DepositFact>
             </div>
-            {(overspent || feeOverspent) && (
-              <span className="ww-pay__error">Balance not enough</span>
-            )}
+            {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
-            <p className="ww-sheet__note">Keep this tab open until the move is sent.</p>
+            <p className="ww-sheet__note">{copy.keepOpen}</p>
             {direction === "in" && (
               <SavingsTermsAccept accepted={accepted} onChange={setAccepted} />
             )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton
-            title={busy ? busyLabel : "Confirm move"}
+            title={busy ? busyLabel : copy.confirm}
             isDisabled={!valid || busy || !!unsponsored || termsNeeded}
             onClick={run}
             style={{ width: "100%" }}

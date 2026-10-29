@@ -45,7 +45,7 @@ vi.mock("../../../src/features/withdraw/freshAddressCheck", async (importOrigina
 vi.mock("../../../src/features/withdraw/WithdrawFreshScreen", () => ({
   VerdictCard: ({ kind }: { kind: string }) => <output data-verdict={kind} />,
 }))
-vi.mock("../../../src/features/withdraw/WithdrawToWalletModal", () => ({
+vi.mock("../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: (props: SheetProps) => {
     h.sheet(props)
     return <div data-sheet />

@@ -1,7 +1,7 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission } from "../identity/admission"
+import { useDepositAdmission } from "../../identity/admission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -17,16 +17,16 @@ import {
   type RegistrationStage,
   useResource,
 } from "@obsidion/front-core"
-import { errorCopy } from "../../errors/catalog"
-import { useRegistrationStage } from "./openRegistration"
-import { useSipaRecord } from "./useDepositWatch"
+import { errorCopy } from "../../../errors/catalog"
+import { useRegistrationStage } from "../openRegistration"
+import { useSipaRecord } from "../useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
+import { getConfig } from "../../../config/env"
 import {
   AddressRow,
   CopyableValue,
@@ -34,51 +34,53 @@ import {
   HashRow,
   l1TxUrl,
   whenLabel,
-} from "../../ui/detailRows"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { useL1Wallet } from "../deposit/l1Wallet"
-import type { L1ExitStage } from "../deposit/sipaRecovery"
+} from "../../../ui/detailRows"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { useL1Wallet } from "../../deposit/l1Wallet"
+import type { L1ExitStage } from "../../deposit/sipaRecovery"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "../deposit/walletPrompt"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
-import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+} from "../../deposit/walletPrompt"
+import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
-import { GateStep } from "../identity/PhoneSteps"
-import { reusePasskeyAccount } from "./oxideOnboarding"
-import { reloadIfSessionSwitched } from "./sessionReload"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { GateStep } from "../../identity/PhoneSteps"
+import { reusePasskeyAccount } from "../oxideOnboarding"
+import { reloadIfSessionSwitched } from "../sessionReload"
+import { failureCode, fireEvent } from "../../../lib/analytics"
+import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { manualRegistrationSweep } from "./registrationSweep"
-import { reservedUntil, type RegistrationTerms } from "./registrationTerms"
-import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
-import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
-import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { useDepositTokens } from "../deposit/loadDepositFacts"
-import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
-import { registrationAddressPublished } from "./webRegistration"
+import { manualRegistrationSweep } from "../registrationSweep"
+import { reservedUntil, type RegistrationTerms } from "../registrationTerms"
+import { registrationNeedsRefund, useRegistrationRefunded } from "../registrationQuoteRecovery"
+import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
+import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
+import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useDepositTokens } from "../../deposit/loadDepositFacts"
+import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow"
+import { registrationAddressPublished } from "../webRegistration"
 import {
   DepositAddressRow,
   DepositPayBlock,
   registrationOverLimit,
   useRegistrationFunding,
-} from "./steps/DepositAddress"
-import { AddressCapacityPanel } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
-import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
-import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
-import { InfoButton } from "../limits/InfoButton"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
-import type { RegistrationFunding } from "./registrationFunding"
-import { useSession } from "../../platform/session"
+} from "../steps/DepositAddress"
+import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../../limits/capacitySources"
+import { DepositLimitRows, type DepositTerms } from "../steps/DepositTermsRows"
+import { InfoButton } from "../../limits/InfoButton"
+import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import type { RegistrationFunding } from "../registrationFunding"
+import { useSession } from "../../../platform/session"
+import copy from "./RegistrationDepositDetailModal.copy"
+import { fmt } from "../../../lib/fmt"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
@@ -88,11 +90,11 @@ export function registrationDepositStatus(
   label: string
   badge: StatusBadgeStyle
 } {
-  if (stage === "registered") return { label: "Registered, funds on the way", badge: "pending" }
+  if (stage === "registered") return { label: copy.status.registered, badge: "pending" }
   if (stage === "claiming" || stage === "crediting")
-    return { label: "Confirming on-chain", badge: "pending" }
-  if (fundsIn(stage)) return { label: `Registering @${tag}`, badge: "pending" }
-  return { label: "Deposit received, waiting for the sweep", badge: "pending" }
+    return { label: copy.status.confirming, badge: "pending" }
+  if (fundsIn(stage)) return { label: fmt(copy.status.registering, { tag }), badge: "pending" }
+  return { label: copy.status.received, badge: "pending" }
 }
 
 /** The sweep that emptied the SIPA: the record's, else the one the rail saw. */
@@ -153,7 +155,7 @@ export function RegistrationDepositDetailModal({
   const stage = useRegistrationStage(record)
   const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
   const status = needsRefund
-    ? { label: "Refund needed for earned price", badge: "pending" as const }
+    ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
   // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
   // recovered instead is not published.
@@ -185,7 +187,7 @@ export function RegistrationDepositDetailModal({
     ? undefined
     : reservedUntil(terms, Date.now())
   return (
-    <Modal variant="bare" label="Registration deposit details" onClose={close}>
+    <Modal variant="bare" label={copy.label} onClose={close}>
       <div
         style={{
           display: "flex",
@@ -195,9 +197,9 @@ export function RegistrationDepositDetailModal({
         }}
       >
         <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-          Registration deposit
+          {copy.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
       </div>
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
         <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
@@ -220,33 +222,36 @@ export function RegistrationDepositDetailModal({
           )}
         />
       )}
-      <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
-      <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+      <ConfirmationSheetDetailRow
+        label={copy.rows.name}
+        value={fmt(copy.rows.tag, { tag: record.tag })}
+      />
+      <ConfirmationSheetDetailRow label={copy.rows.started} value={whenLabel(record.startTime)} />
       {record.fundedAt !== undefined && (
-        <ConfirmationSheetDetailRow label="Deposit seen" value={whenLabel(record.fundedAt)} />
+        <ConfirmationSheetDetailRow label={copy.rows.seen} value={whenLabel(record.fundedAt)} />
       )}
       {record.sweptAt !== undefined && (
-        <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
+        <ConfirmationSheetDetailRow label={copy.rows.swept} value={whenLabel(record.sweptAt)} />
       )}
       {deposited === undefined ? (
-        <DetectingRow label="Deposited" />
+        <DetectingRow label={copy.rows.deposited} />
       ) : (
         <ConfirmationSheetDetailRow
-          label="Deposited"
+          label={copy.rows.deposited}
           value={<span data-testid="registration-detail-deposited">{deposited}</span>}
         />
       )}
       {feeLabel && (
         <ConfirmationSheetDetailRow
-          label="Registration fee"
+          label={copy.rows.fee}
           value={<span data-testid="registration-detail-fee">{feeLabel}</span>}
         />
       )}
       {holdEnds !== undefined && (
-        <ConfirmationSheetDetailRow label="Reserved until" value={whenLabel(holdEnds)} />
+        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds)} />
       )}
       <ConfirmationSheetDetailRow
-        label="Deposit address"
+        label={copy.rows.address}
         value={
           fundingOpen ? (
             <span title={record.sipaAddress} data-testid="registration-detail-address">
@@ -261,37 +266,37 @@ export function RegistrationDepositDetailModal({
       {/* Where the funds came from identifies the deposit, so both rows hold their place
           until the Transfer log read lands. */}
       {funding ? (
-        <AddressRow label="Funder" address={funding.from} />
+        <AddressRow label={copy.rows.funder} address={funding.from} />
       ) : (
-        <DetectingRow label="Funder" />
+        <DetectingRow label={copy.rows.funder} />
       )}
       {fundingTxHash ? (
-        <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+        <HashRow label={copy.rows.funding} hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
       ) : (
-        <DetectingRow label="Funding transaction" />
+        <DetectingRow label={copy.rows.funding} />
       )}
       {sweepTxHash && (
-        <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
+        <HashRow label={copy.rows.sweep} hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
       {pay && !depositAdmitted && !needsRefund && (
         <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
       )}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
-        The sweep registers the name and bridges what is left after the fee into this wallet.
+        {copy.sweepNote}
       </p>
       {(depositAdmitted || refunded) && record.phase === "awaiting_deposit" && (
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           {needsRefund
             ? refunded
-              ? "This deposit was recovered. Register again at the earned price."
-              : "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address."
-            : "Your deposit opened the wallet. Registration is still pending. Do not send another deposit."}{" "}
+              ? copy.admitted.recovered
+              : copy.admitted.recover
+            : copy.admitted.pending}{" "}
           <Link to={`/claim/${record.tag}?recovery=1`} onClick={onClose}>
             {needsRefund
               ? refunded
-                ? "Register at earned price"
-                : "Recover registration deposit"
-              : "Check registration status"}
+                ? copy.admitted.register
+                : copy.admitted.recoverAction
+              : copy.admitted.check}
           </Link>
         </p>
       )}
@@ -357,9 +362,7 @@ function PayAtAddress({
         />
       )}
       <DepositLimitRows
-        info={
-          <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
-        }
+        info={<InfoButton label={copy.limitInfo} onClick={() => setAboutLimits("limit")} />}
       />
       <DepositPayBlock
         address={address}
@@ -376,9 +379,9 @@ function PayAtAddress({
 }
 
 const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
-  "signing": "Waiting for your wallet…",
-  "awaiting-browser": "Finish in your browser…",
-  "confirming": "Confirming…",
+  "signing": copy.sweepStage.signing,
+  "awaiting-browser": copy.sweepStage.browser,
+  "confirming": copy.sweepStage.confirming,
 }
 
 /**
@@ -446,7 +449,7 @@ export function ManualSweepAction({
       return
     }
     if (!obsidionWallet) {
-      setError("The wallet is still starting. Try again in a moment.")
+      setError(copy.walletStarting)
       return
     }
     if (prompt.openElsewhere) {
@@ -495,8 +498,7 @@ export function ManualSweepAction({
         return
       }
       setError(
-        errorCopy(err) ??
-          (err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+        errorCopy(err) ?? (err instanceof Error ? err.message.split("\n")[0] : copy.sweepFailed), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
       )
     } finally {
       prompt.settle(request)
@@ -535,7 +537,7 @@ export function ManualSweepAction({
       {stage === "destination" && (
         <input
           className="ww-manual-sweep__destination"
-          placeholder="Ethereum address for the network tip"
+          placeholder={copy.destination}
           value={destination}
           onChange={(e) => setDestination(e.target.value)}
         />
@@ -550,9 +552,9 @@ export function ManualSweepAction({
         >
           {busy
             ? stage === "passkey"
-              ? notice ?? "Confirm your passkey…"
+              ? notice ?? copy.passkey
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
-            : "Sweep manually"}
+            : copy.sweep}
         </button>
       )}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
@@ -562,7 +564,7 @@ export function ManualSweepAction({
           data-testid="manual-sweep-privacy"
           style={{ color: "var(--text-secondary)", marginTop: 6 }}
         >
-          {SELF_SWEEP_PRIVACY}
+          {exitCopy.selfSweepPrivacy}
         </p>
       )}
       {refusal && (
@@ -575,7 +577,7 @@ export function ManualSweepAction({
       )}
       {nudged && !l1.account && (
         <p role="alert" className="zkm-type-body-sm" data-testid="manual-sweep-connect-first">
-          Connect wallet first.
+          {copy.connectFirst}
         </p>
       )}
       {error && (

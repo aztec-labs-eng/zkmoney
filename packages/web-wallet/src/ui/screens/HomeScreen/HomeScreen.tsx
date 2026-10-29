@@ -40,7 +40,7 @@ import {
 import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
-import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards"
 import {

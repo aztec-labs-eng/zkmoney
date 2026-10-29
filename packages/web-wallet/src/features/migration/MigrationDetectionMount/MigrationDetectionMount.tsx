@@ -1,8 +1,8 @@
-import { upgradeApprovals, type MigrationQueueJob } from "./runMigrationQueue"
-import { backgroundSend, runGatedMigrationQueue } from "./gatedMigration"
-import { reloadPage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
-import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { Modal } from "../../ui/Modal"
+import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
+import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
+import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { peekAuthService } from "../../../platform/auth/useAuthenticator"
+import { Modal } from "../../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
  * still holds on a retired oxide deployment (`probeAccountResiduals`), its saved runs, the sponsored
@@ -58,39 +58,39 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
-import { fetchLiveProfilePortal, getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { showReportableError } from "../../errors/errorModal"
-import { BootSplash } from "../../ui/PxeBoot"
-import { fireEvent } from "../../lib/analytics"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import type { HistoricResidualSummary } from "./historicResiduals"
+import { fetchLiveProfilePortal, getConfig } from "../../../config/env"
+import { l1PublicClient } from "../../../config/oxideTuple"
+import { showReportableError } from "../../../errors/errorModal"
+import { BootSplash } from "../../../ui/PxeBoot"
+import { fireEvent } from "../../../lib/analytics"
+import { webStorage } from "../../../platform/storage/WebStorageAdapter"
+import type { HistoricResidualSummary } from "../historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
-} from "./probeAccountResiduals"
+} from "../probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
   ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
-} from "./freezeWatch"
-import { itemNote, lockedUntil, money } from "./residualNotes"
-import { useSession } from "../../platform/session"
+} from "../freezeWatch"
+import { itemNote, lockedUntil, money } from "../residualNotes"
+import { useSession } from "../../../platform/session"
 import {
   isFlowCancelled,
   runListedOperation,
   useBusyLabel,
   useLeavingLosesTransaction,
-} from "../operations/operations"
-import { runUserFlow, useUserFlowActive } from "../provingGate"
-import { upgradeVerdict } from "../actionGate"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { PayWorking } from "../contacts/PayWorking"
-import { UpgradeIntro, UpgradeKeepOpen } from "./UpgradeIntro"
-import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "./approvalGate"
+} from "../../operations/operations"
+import { runUserFlow, useUserFlowActive } from "../../provingGate"
+import { upgradeVerdict } from "../../actionGate"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { PayWorking } from "../../contacts/PayWorking"
+import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
+import { beforeApproval, grantApproval, resetApprovals, useApprovalAsk } from "../approvalGate"
 import {
   UpgradeChoose,
   UpgradeDone,
@@ -99,15 +99,15 @@ import {
   UpgradeMoving,
   UpgradePreparing,
   UpgradeSign,
-} from "./upgradeFlow"
-import { BugReportModal } from "../../ui/FeedbackModals"
-import { ErrorSheet } from "../cutover/sheets"
-import { upgradeDoneCopy, upgradingCopy } from "../cutover/cutoverCopy"
-import { useNetworkReady } from "../cutover/networkReady"
-import { notifyIfArmed } from "../cutover/notify"
-import { queueProgress, upgradeProgress, upgradeSteps } from "../cutover/upgradeProgress"
-import { WINDOW_ENDS } from "../../upgradeFreeze"
-import { useBackGuard } from "./backGuard"
+} from "../upgradeFlow"
+import { BugReportModal } from "../../../ui/FeedbackModals"
+import { ErrorSheet } from "../../cutover/sheets"
+import { upgradeDoneCopy, upgradingCopy } from "../../cutover/cutoverCopy"
+import { useNetworkReady } from "../../cutover/networkReady"
+import { notifyIfArmed } from "../../cutover/notify"
+import { queueProgress, upgradeProgress, upgradeSteps } from "../../cutover/upgradeProgress"
+import { WINDOW_ENDS } from "../../../upgradeFreeze"
+import { useBackGuard } from "../backGuard"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -120,28 +120,28 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
-} from "./upgradeCopy"
-import "./migration.css"
+} from "../upgradeCopy"
+import "../migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webAccountRecordStale,
   webMetadataMigrationKey,
-} from "./createWebMetadataMigration"
+} from "../createWebMetadataMigration"
 import {
   migrationDialogReason,
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
   type UpgradeState,
-} from "./migrationDialog"
-import { setWithdrawableSources, useOldVersionWithdrawals } from "./oldVersionWithdraw"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+} from "../migrationDialog"
+import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "../onboarding/sponsoredRailReadiness"
-import { getPendingStore } from "../onboarding/webRegistration"
+} from "../../onboarding/sponsoredRailReadiness"
+import { getPendingStore } from "../../onboarding/webRegistration"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -151,13 +151,16 @@ import {
   setOldVersionDestinations,
   upgradeMovedFunds,
   useOldVersionHoldings,
-} from "./oldVersionBalance"
+} from "../oldVersionBalance"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
   useUpgradeLock,
-} from "./upgradeLock"
+} from "../upgradeLock"
+import styles from "./MigrationDetectionMount.module.css"
+import copy from "./MigrationDetectionMount.copy"
+import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** The probe of old versions waits for the v6 balance. */
@@ -1513,7 +1516,7 @@ export function MigrationDetectionMount() {
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
-              summary: "Upgrade",
+              summary: copy.summary,
             },
             jobs,
             {
@@ -1692,26 +1695,24 @@ export function MigrationDetectionMount() {
     return (
       <Modal
         variant="bare"
-        label="New version"
+        label={copy.repoint.label}
         className="ww-modal--create ww-logout"
         onClose={() => setRepointDismissed(true)}
       >
-        <div data-testid="migration-repoint-modal" className="ww-migration">
+        <div data-testid="migration-repoint-modal" className={styles.migration}>
           <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-            A new version of zk.money is live
+            {copy.repoint.title}
           </GradientText>
           <p className="ww-logout__body">
-            {reloadKeepsSession()
-              ? "Reload to upgrade to it."
-              : "Reload to upgrade to it. You'll sign in again with your passkey."}
+            {reloadKeepsSession() ? copy.repoint.reload : copy.repoint.reloadSignIn}
           </p>
           <div className="ww-logout__actions">
             <PrimaryGradientButton
-              title="Later"
+              title={copy.repoint.later}
               buttonStyle="dark"
               onClick={() => setRepointDismissed(true)}
             />
-            <PrimaryGradientButton title="Reload" onClick={() => void reloadPage()} />
+            <PrimaryGradientButton title={copy.repoint.action} onClick={() => void reloadPage()} />
           </div>
         </div>
       </Modal>
@@ -1849,7 +1850,7 @@ export function MigrationDetectionMount() {
   // Until the network proves a checkpoint, 1 Choose waits, as the Figma's D1 does.
   const networkWait = networkReady
     ? undefined
-    : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
+    : { until: fmt(copy.utc, { time: new Date(WINDOW_ENDS).toISOString().slice(11, 16) }) }
   const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
@@ -1942,38 +1943,40 @@ export function MigrationDetectionMount() {
     return (
       <Modal
         variant="bare"
-        label="Funds on an old version"
+        label={copy.residuals.title}
         className="ww-modal--create"
         onClose={close}
       >
-        <div data-testid="migration-residuals-modal" className="ww-migration">
+        <div data-testid="migration-residuals-modal" className={styles.migration}>
           <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
           </div>
           <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-            Funds on an old version
+            {copy.residuals.title}
           </GradientText>
           {stuck.length > 0 && (
-            <ul className="ww-migration__residuals">
+            <ul className={styles.migrationResiduals}>
               {stuck.map((item, i) => (
                 <li key={i}>{itemLine(item)}</li>
               ))}
             </ul>
           )}
           {!scanComplete || runsUnread ? (
-            <p className="ww-migration__lead">Still checking your funds on an old version.</p>
+            <p className="ww-migration__lead">{copy.residuals.checking}</p>
           ) : (
-            !stuck.length && (
-              <p className="ww-migration__lead">Nothing is left on an old version.</p>
-            )
+            !stuck.length && <p className="ww-migration__lead">{copy.residuals.none}</p>
           )}
           <PrimaryGradientButton
-            title="Try again"
+            title={copy.tryAgain}
             isDisabled={refreshing}
             onClick={() => void refresh()}
           />
-          <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
-            Close
+          <button
+            type="button"
+            className={`zkm-btn-reset ${styles.migrationLater}`}
+            onClick={close}
+          >
+            {copy.close}
           </button>
         </div>
       </Modal>
@@ -1985,8 +1988,8 @@ export function MigrationDetectionMount() {
   // Counted over the upgrade once the shown run asks: a run yet to ask keeps its own label.
   const approvals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   return (
-    <Modal variant="bare" label="Upgrade zk.money" className="ww-modal--create" onClose={close}>
-      <div data-testid="migration-detected-modal" className="ww-migration">
+    <Modal variant="bare" label={copy.label} className="ww-modal--create" onClose={close}>
+      <div data-testid="migration-detected-modal" className={styles.migration}>
         {working ? (
           <OperationHandOff
             until="prepared"
@@ -1997,7 +2000,7 @@ export function MigrationDetectionMount() {
                 <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
                 {approvals && approvals.approved < approvals.total && (
                   <p className="ww-migration__note">
-                    Approve {approvals.approved + 1} of {approvals.total}
+                    {fmt(copy.approve, { n: approvals.approved + 1, total: approvals.total })}
                   </p>
                 )}
                 <UpgradeKeepOpen />
@@ -2007,7 +2010,7 @@ export function MigrationDetectionMount() {
         ) : (
           <>
             <div className="ww-modal__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
             </div>
             {offer ? (
               <UpgradeIntro title={title} lead={offerCopy.lead} />
@@ -2025,18 +2028,19 @@ export function MigrationDetectionMount() {
                   weight={700}
                   style={{ textAlign: "center" }}
                 >
-                  Couldn't check your old funds
+                  {copy.checkFailed.title}
                 </GradientText>
-                <p className="ww-migration__lead">
-                  Some funds on an old version could not be checked. Try again to see them.
-                </p>
+                <p className="ww-migration__lead">{copy.checkFailed.body}</p>
               </>
             )}
             {/* The upgrade charges no fee: the sheet counts only the approvals, the record update's
                 and one for each batch of the account's own funds. */}
             {offer && metadataFlow && summary && (
               <div className="ww-pay__summary">
-                <ConfirmationSheetDetailRow label="Approvals" value={String(summary.approvals)} />
+                <ConfirmationSheetDetailRow
+                  label={copy.approvals}
+                  value={String(summary.approvals)}
+                />
               </div>
             )}
             {(keepOpen || (metadataFlow && !runActive && offer)) && <UpgradeKeepOpen />}
@@ -2047,25 +2051,27 @@ export function MigrationDetectionMount() {
               </p>
             )}
             {offer && metadataFlow && notes.length > 0 && (
-              <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
+              <p className="ww-migration__note">
+                {fmt(copy.alsoThere, { notes: notes.join(" · ") })}
+              </p>
             )}
             {pendingWithdrawals > 0 && (
               <p className="ww-migration__note" data-testid="migration-pending-withdrawals">
-                {pendingWithdrawals} withdrawal(s) in progress are unaffected.
+                {fmt(copy.pendingWithdrawals, { count: pendingWithdrawals })}
               </p>
             )}
             {offer ? (
               <PrimaryGradientButton
                 title={
                   runActive || sourceFollowed
-                    ? "Upgrading…"
+                    ? copy.upgrading
                     : busy
                     ? busyLabel
                     : figurePending
-                    ? "Checking balances…"
+                    ? copy.checkingBalances
                     : resumeSource && metadataRecord
                     ? continueLabel(metadataRecord, approvals)
-                    : "Upgrade now"
+                    : copy.upgradeNow
                 }
                 isDisabled={busy || runActive || sourceFollowed || figurePending || !networkReady}
                 onClick={() => void onMigrate()}
@@ -2073,7 +2079,7 @@ export function MigrationDetectionMount() {
             ) : (
               state === "failed" && (
                 <PrimaryGradientButton
-                  title="Try again"
+                  title={copy.tryAgain}
                   isDisabled={refreshing}
                   onClick={() =>
                     checkFailed || registrationFailed ? retryChecks() : void refresh()
@@ -2081,8 +2087,12 @@ export function MigrationDetectionMount() {
                 />
               )
             )}
-            <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
-              {runActive || sourceFollowed || !offer ? "Close" : "Maybe later"}
+            <button
+              type="button"
+              className={`zkm-btn-reset ${styles.migrationLater}`}
+              onClick={close}
+            >
+              {runActive || sourceFollowed || !offer ? copy.close : copy.maybeLater}
             </button>
           </>
         )}
@@ -2196,8 +2206,9 @@ function residualItems(
   return items
 }
 
-const deposits = (n: number) => (n === 1 ? "A deposit" : `${n} deposits`)
-const links = (n: number) => (n === 1 ? "a payment link" : `${n} payment links`)
+const { items: itemCopy } = copy
+const deposits = (n: number) => (n === 1 ? itemCopy.deposit : fmt(itemCopy.deposits, { n }))
+const links = (n: number) => (n === 1 ? itemCopy.link : fmt(itemCopy.links, { n }))
 
 /** Why each kind is still there, for the dialog's list. */
 function itemLine(item: ResidualItem): string {
@@ -2205,47 +2216,57 @@ function itemLine(item: ResidualItem): string {
   const sum = item.amount === undefined ? undefined : money(item.amount)
   switch (item.kind) {
     case "balance":
-      return `${sum} can't be moved now`
+      return fmt(itemCopy.balance, { sum: String(sum) })
     case "other":
-      return `${sum} is on another old version`
+      return fmt(itemCopy.other, { sum: String(sum) })
     case "awaiting":
     case "awaitingFeature": {
-      const unclaimed =
-        item.deposits === 1 ? "an unclaimed deposit" : `${item.deposits} unclaimed deposits`
+      const many = fmt(itemCopy.unclaimedMany, { n: item.deposits })
       const held = sum
-        ? `${sum}${item.deposits ? ` and ${unclaimed}` : ""}`
-        : unclaimed.replace(/^an/, "An")
-      const once =
-        item.kind === "awaiting" ? "once that version freezes" : "once the new version is ready"
+        ? item.deposits
+          ? fmt(itemCopy.heldWith, {
+              sum,
+              unclaimed: item.deposits === 1 ? itemCopy.unclaimedOne : many,
+            })
+          : sum
+        : item.deposits === 1
+        ? itemCopy.unclaimedOneStart
+        : many
+      const once = item.kind === "awaiting" ? itemCopy.onceFrozen : itemCopy.onceReady
       const one = sum ? !item.deposits : item.deposits === 1
-      return `${held} ${one ? "is" : "are"} on the old version and can upgrade ${once}`
+      return fmt(one ? itemCopy.awaitingOne : itemCopy.awaitingMany, { held, once })
     }
     case "unclaimed":
       return sum
-        ? `${sum} in unclaimed deposits can't be moved now`
-        : `${one ? "An unclaimed deposit" : `${item.count} unclaimed deposits`} can't be moved now`
+        ? fmt(itemCopy.unclaimedSum, { sum })
+        : fmt(itemCopy.unclaimedCount, {
+            deposits: one
+              ? itemCopy.unclaimedOneStart
+              : fmt(itemCopy.unclaimedMany, { n: item.count }),
+          })
     case "transit":
-      return `${sum ?? deposits(item.count)} in transit: the old network hasn't credited ${
-        one ? "it" : "them"
-      } yet`
+      return fmt(one ? itemCopy.transitOne : itemCopy.transitMany, {
+        what: sum ?? deposits(item.count),
+      })
     case "waiting":
-      return `${sum ?? deposits(item.count)} waiting: Ethereum hasn't finalized ${
-        one ? "it" : "them"
-      } yet`
+      return fmt(one ? itemCopy.waitingOne : itemCopy.waitingMany, {
+        what: sum ?? deposits(item.count),
+      })
     case "link":
       return sum
-        ? `${sum} is still in ${links(item.count)} on the old version`
-        : `Funds are still in ${links(item.count)} on the old version`
+        ? fmt(itemCopy.linkSum, { sum, links: links(item.count) })
+        : fmt(itemCopy.linkFunds, { links: links(item.count) })
     case "unverified":
-      return `${
-        item.count === 1 ? "A Savings move" : `${item.count} Savings moves`
-      } can't be verified from this device`
+      return fmt(itemCopy.unverified, {
+        moves:
+          item.count === 1 ? itemCopy.savingsMove : fmt(itemCopy.savingsMoves, { n: item.count }),
+      })
     case "locked":
       return sum
-        ? `${sum} in ${links(item.count)} locked until ${lockedUntil(item.until)}`
-        : `${
-            one ? "A payment link is" : `${item.count} payment links are`
-          } locked until ${lockedUntil(item.until)}`
+        ? fmt(itemCopy.lockedSum, { sum, links: links(item.count), until: lockedUntil(item.until) })
+        : one
+        ? fmt(itemCopy.lockedOne, { until: lockedUntil(item.until) })
+        : fmt(itemCopy.lockedMany, { n: item.count, until: lockedUntil(item.until) })
   }
 }
 

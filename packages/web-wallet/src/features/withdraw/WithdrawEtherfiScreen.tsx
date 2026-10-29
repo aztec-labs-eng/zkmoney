@@ -15,7 +15,7 @@ import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
-import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
+import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
 import { ETHERFI_VERDICT_COPY, useEtherfiAddressVerdict } from "./etherfiCheck"
 import {
   ETHERFI_ASSETS_COPY,
