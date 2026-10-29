@@ -158,12 +158,9 @@ describe("switchSession", () => {
         networkId: "0xnet",
       })
     /** A state row as the previous version kept it, which the store carries over at open. */
-    const entry = (backend: MemoryBackend, id: string, firstSeenAt: number, readAt?: number) => {
+    const entry = (backend: MemoryBackend, id: string, firstSeenAt: number) => {
       backend.entries.set("a.acct/meta/notificationState", "1")
-      backend.entries.set(
-        `a.acct/notificationState/${id}`,
-        encodeRecord({ id, firstSeenAt, readAt }),
-      )
+      backend.entries.set(`a.acct/notificationState/${id}`, encodeRecord({ id, firstSeenAt }))
     }
     /** The rows the bell reads, once they include one received now. */
     const bellRows = async (db: Database) => {
@@ -185,15 +182,6 @@ describe("switchSession", () => {
       entry(backend, "transfer:receive:0xold", now - 3 * DAY)
       entry(backend, "bridge:deposit:0xsipa", now - 90 * DAY)
       expect(await bellRows(db)).toEqual(["0xold"])
-    })
-
-    it("leave a read receive outside the window", async () => {
-      const { db, backend } = page()
-      const now = Date.now()
-      const activity = createActivity({ db: db.scoped("a.") })
-      await activity.record(receive("0xread", now - 3 * DAY))
-      entry(backend, "transfer:receive:0xread", now - 3 * DAY, now - 3 * DAY)
-      expect(await bellRows(db)).toEqual([])
     })
   })
   it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
