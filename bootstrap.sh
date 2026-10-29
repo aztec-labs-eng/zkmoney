@@ -30,6 +30,15 @@ export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- 
 export test_cmds_file=/tmp/test_cmds
 # The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
+# On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
+if [ "${CI:-0}" -eq 1 ]; then
+  export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
+  mkdir -p "$NOIR_COMPILE_GUARD_DIR"
+  for tool in aztec aztec-nargo nargo; do
+    ln -sfn "$root/.github/scripts/noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR/$tool"
+  done
+  export PATH=$NOIR_COMPILE_GUARD_DIR:$PATH
+fi
 # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
 [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
 # Playwright's browsers: the image's, when it has them (the ones @playwright/test is pinned to), else the checkout's.

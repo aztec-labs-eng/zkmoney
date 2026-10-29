@@ -266,6 +266,13 @@ describe("build_contracts.sh", () => {
     })
   })
 
+  it("refuses to compile an unpinned package in GitHub Actions", () => {
+    const result = build({ GITHUB_ACTIONS: "true" })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain("these Noir packages are not pinned, and CI compiles none")
+    expect(result.calls).toEqual([])
+  })
+
   it.each(["CI", "GITHUB_ACTIONS"])("refuses ENABLE_NIX=1 when %s is set", (flag) => {
     const result = nix({ [flag]: "true" })
     expect(result.status).toBe(1)

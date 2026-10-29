@@ -284,6 +284,12 @@ if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   fi
 fi
 
+# CI compiles no Noir package (.github/scripts/noir-compile-guard.sh); name the unpinned ones.
+if [[ -n "${GITHUB_ACTIONS:-}" && "${NOIR_COMPILE_GUARD:-on}" != off && -z "${PIN_REBUILD:-}" && ${#PACKAGE_DIRS[@]} -gt 0 ]]; then
+  echo "::error title=Noir compile in CI::these Noir packages are not pinned, and CI compiles none: ${PACKAGE_DIRS[*]}. Pin them (docs/conventions/pinned-contracts.md)."
+  exit 1
+fi
+
 # Copies a package's target/ outputs to the central target directory. Runs in the package directory.
 copy_target() {
   local CONTRACT_DIR="$1" CONTRACT_NAME="$2" PKG_TYPE="$3"
