@@ -501,22 +501,6 @@ describe("selectFeed", () => {
       expect(byId(items, "0xo")).not.toHaveProperty("fromPrevious")
       expect(byId(feedOf({ rows }).items, "0xm")).not.toHaveProperty("fromPrevious")
     })
-
-    it("marks a deposit to it, but not the rotation's own funding", () => {
-      const held = deposit({ sipaAddress: addr("d2"), recipientL2Address: previous })
-      const current = deposit({ sipaAddress: addr("d3"), recipientL2Address: addr("0c") })
-      const funding = deposit({
-        sipaAddress: addr("d4"),
-        recipientL2Address: previous,
-        intent: "user-op",
-      })
-      const { items } = feedOf({ deposits: [held, current, funding] }, ctx)
-      expect(byId(items, addr("d2"))).toMatchObject({ kind: "deposit", toPrevious: true })
-      expect(byId(items, addr("d3"))).toMatchObject({ kind: "deposit" })
-      expect(byId(items, addr("d3"))).not.toHaveProperty("toPrevious")
-      expect(byId(items, addr("d4"))).toMatchObject({ kind: "deposit", intent: "migration" })
-      expect(byId(items, addr("d4"))).not.toHaveProperty("toPrevious")
-    })
   })
 
   it("holds the skeleton while a chain scan rebuilds history", () => {

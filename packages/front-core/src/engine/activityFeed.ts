@@ -206,8 +206,6 @@ export type FeedItem = Base &
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
-        /** Paid to this wallet's previous account, before the rotation or after. */
-        toPrevious?: boolean
       }
     | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
     | { kind: "registration" }
@@ -625,10 +623,6 @@ function depositItems(
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
-      // An account move's SIPA is the rotation's own funding, which its own row names.
-      ...(!isAccountMoveSipa(record) && isPrevious(ctx, record.recipientL2Address)
-        ? { toPrevious: true }
-        : {}),
     },
   ]
 }

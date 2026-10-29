@@ -26,7 +26,6 @@ export default {
     funding: "Funding",
     oldVersion: "Old version",
     moved: "Moved",
-    previousAccount: "Previous account",
   },
   status: {
     pending: "Pending",

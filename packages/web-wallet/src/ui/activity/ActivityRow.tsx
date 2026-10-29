@@ -329,8 +329,6 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
       counterpartyBadge={
         intent === "registration"
           ? copy.badge.registration
-          : item.toPrevious
-          ? copy.badge.previousAccount
           : intent === "migration" && isSettledSipaPhase(record.phase)
           ? copy.badge.arrived
           : undefined
