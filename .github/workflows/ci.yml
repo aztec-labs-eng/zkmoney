@@ -12,6 +12,10 @@ on:
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue runs the complete graph on each queued PR on top of current `next`, so `gate`
+  # must report here for the queue to merge. PRs keep the planner's affected selection.
+  merge_group:
+    types: [checks_requested]
   # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml). Label events are not a
   # trigger here: an unrelated label toggle would record a skipped `ci / gate` over the real result.
   workflow_dispatch:
@@ -113,8 +117,9 @@ jobs:
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate
   # would leave the required check pending on an environment reviewer. `iac` covers accounts/ too,
   # so an accounts-only PR still reaches `check` and reports through `gate`. The `ci-draft`
-  # dispatch is deliberately outside it too: the plan's OIDC subject is `repo:<repo>:pull_request`
-  # and its comment step needs a PR number, neither of which a dispatch run carries.
+  # dispatch and the merge queue are deliberately outside it too: the plan's OIDC subject is
+  # `repo:<repo>:pull_request` and its comment step needs a PR number, neither of which those runs
+  # carry. The PR run has already checked the same Terraform.
   infra-checks:
     name: Infra Checks
     needs: plan

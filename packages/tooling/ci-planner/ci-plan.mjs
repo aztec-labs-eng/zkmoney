@@ -205,6 +205,9 @@ export async function githubChangedFiles({ github, context, pushedFiles = gitPus
 }
 
 export async function createGithubPlan({ github, context }) {
+  // The merge queue is the last check before `next`, so it tests the complete graph.
+  if (context.eventName === "merge_group")
+    return createPlan({ files: [], workingTree: false, all: true })
   const files = await githubChangedFiles({ github, context })
   return files
     ? createPlan({ files, workingTree: false })

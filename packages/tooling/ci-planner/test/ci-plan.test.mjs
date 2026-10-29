@@ -10,6 +10,7 @@ import {
   capabilitiesFor,
   classifyFiles,
   createPlan,
+  createGithubPlan,
   emitGithubOutputs,
   githubChangedFiles,
   packageTasks,
@@ -360,6 +361,22 @@ test("an incomplete diff fails open", async () => {
     }),
   )
   assert.deepEqual(dispatched, ["packages/sdk/a.ts"])
+})
+
+test("a merge-queue run plans the complete graph without reading a diff", async () => {
+  const github = {
+    paginate: async () => assert.fail("a merge-queue run must not list files"),
+    rest: {},
+  }
+  const context = {
+    eventName: "merge_group",
+    payload: { merge_group: { base_sha: "base", head_sha: "head" } },
+    repo: { owner: "o", repo: "r" },
+  }
+  const queued = await createGithubPlan({ github, context })
+  assert.equal(queued.source.all, true)
+  assert.ok(queued.capabilities.sandbox && queued.capabilities.postgres)
+  assert.ok(queued.capabilities.iac && queued.capabilities.desktop)
 })
 
 test("GitHub outputs carry every capability and the requirements as booleans", () => {
