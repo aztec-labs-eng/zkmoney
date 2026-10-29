@@ -118,4 +118,6 @@ ds-bundle/
 .design-sync/sb-reference/
 .noir-store/
 .pw-browsers/
+# CI sandbox snapshot (docs/conventions/sandbox-snapshots.md)
+.sandbox-snapshot/
 .nargo-home/

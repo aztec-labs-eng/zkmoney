@@ -636,6 +636,10 @@ jobs:
         shard: ${{ fromJSON(needs.e2e-suites.outputs.matrix) }}
     # The shared runner's internal deadline leaves time for cleanup before this job timeout.
     timeout-minutes: ${{ matrix.shard.mode && 60 || 30 }}
+    # actions: read finds sandbox snapshots among the repo's artifacts.
+    permissions:
+      contents: read
+      actions: read
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
@@ -847,6 +851,20 @@ jobs:
         if: matrix.shard.mode
         run: pnpm --filter @obsidion/sdk typecheck:shared-e2e
 
+      # A snapshot of the deployed chain replaces sandbox-up's Oxide and Obsidion deploys
+      # (docs/conventions/sandbox-snapshots.md). Its key hashes every deploy input. On a miss, sandbox-up
+      # deploys as before and saves a snapshot, which the upload below publishes for later runs. Artifacts,
+      # not actions/cache: the cache is over its 10 GB limit, and a PR cannot read another branch's entry.
+      - name: Find a sandbox snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The anvil flags are part of the key; the shared runner sets this, migration does not.
+          SANDBOX_ANVIL_DETERMINISTIC_FEES: ${{ matrix.shard.mode && '1' || '0' }}
+        run: |
+          key=$(packages/tooling/sandbox-env/scripts/dev-env/snapshot-key.sh)
+          echo "SANDBOX_SNAPSHOT_KEY=$key" >> "$GITHUB_ENV"
+          .github/scripts/find-sandbox-snapshot.sh "$key" "$GITHUB_WORKSPACE/.sandbox-snapshot" >> "$GITHUB_ENV"
+
       # The same command owns setup, services, the configurable worker pool, ordered expiry suites,
       # health, cleanup and reporting locally or in any CI. GitHub only launches it and publishes
       # the files it writes.
@@ -893,6 +911,18 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: pnpm sandbox:down
+
+      # Ordinary and expiry share a key and both save on a miss; the second upload of the name fails.
+      - name: Upload the sandbox snapshot
+        if: ${{ !cancelled() && env.SANDBOX_SNAPSHOT_SAVE != '' && hashFiles('.sandbox-snapshot/saved-at') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sandbox-snapshot-${{ env.SANDBOX_SNAPSHOT_KEY }}
+          path: .sandbox-snapshot/
+          include-hidden-files: true
+          retention-days: 7
+          compression-level: 0
 
       - name: Publish shared E2E summary
         if: ${{ !cancelled() && matrix.shard.mode }}

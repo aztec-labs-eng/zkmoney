@@ -99,6 +99,11 @@ jobs:
     name: Sandbox Tests
     needs: plan
     if: needs.plan.outputs.sandbox == 'true'
+    # actions: read lets the E2E jobs find sandbox snapshots among the repo's artifacts.
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     uses: ./.github/workflows/ci-sandbox.yml
     with:
       run_sdk: ${{ needs.plan.outputs.sandbox_sdk == 'true' }}
