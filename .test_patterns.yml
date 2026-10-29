@@ -1,0 +1,14 @@
+# How ci3 (the ci3 submodule) treats the tests whose command matches an entry's "regex".
+# The format matches aztec-labs-eng/aztec-node. No CI job runs tests through ci3 yet.
+# If an optional error_regex is provided, the test's output must also match for the entry to apply.
+#   skip: true       Skip the test.
+#   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
+#   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
+#   channel: "#..."  The Slack channel those posts go to.
+#   owners: [...]    Who those posts tag, by Slack member id (profile, three dots, copy member id).
+#                    Add each person once under names and refer to them by anchor.
+
+names:
+  - david: &david "U03T2QRT1NW"
+
+tests: []

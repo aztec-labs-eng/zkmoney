@@ -120,3 +120,7 @@ ds-bundle/
 .noir-store/
 .pw-browsers/
 .nargo-home/
+
+# ci3's parallelize writes these at the repository root.
+joblog.txt
+.logged_test_flakes
