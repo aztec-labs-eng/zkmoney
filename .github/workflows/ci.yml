@@ -192,3 +192,23 @@ jobs:
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
+
+  # GitHub starts no workflow_run for a run that GITHUB_TOKEN dispatched, as ci-draft does, so
+  # such a run dispatches its own metrics export. The export waits for this run to complete.
+  metrics-export:
+    name: Dispatch metrics export
+    needs: gate
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      github.triggering_actor == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh workflow run ci-metrics-export.yml -R "$GITHUB_REPOSITORY"
+          -f run_id="$GITHUB_RUN_ID" -f run_attempt="$GITHUB_RUN_ATTEMPT"
