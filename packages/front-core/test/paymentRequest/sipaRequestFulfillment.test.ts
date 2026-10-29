@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
 
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import {
   requestLinkedSipaAddresses,
   sipaDepositFulfillsRequest,
@@ -31,7 +31,7 @@ function pendingLink(overrides: Partial<StoredRequest> = {}): StoredRequest {
   }
 }
 
-function deposit(overrides: Partial<SIPADepositRecord> = {}): SIPADepositRecord {
+function deposit(overrides: Partial<SipaDeposit> = {}): SipaDeposit {
   return {
     sipaAddress: SIPA,
     recipientL2Address: "0x1",

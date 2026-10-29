@@ -15,7 +15,7 @@ import { isAddress, type Address, type Hex } from "viem"
 import {
   depositAmounts,
   sipaSweepAllowed,
-  type SIPADepositRecord,
+  type SipaDeposit,
   type SipaFundingToken,
   useResource,
   WalletError,
@@ -110,7 +110,7 @@ export function DepositExitModal({
   onRecovered,
   onClose,
 }: {
-  record: SIPADepositRecord
+  record: SipaDeposit
   /** The recovery exit's grounds, or null when only the sweep is on offer. */
   reason: RecoveryReason | null
   /** Whether the sheet opens with the sweep on offer. */

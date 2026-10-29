@@ -8,9 +8,9 @@ import { encodeDepositIntentData } from "@oxide/l1-contracts"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../__test-helpers__/resetSingleton"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
 
 const mocks = vi.hoisted(() => ({
   readAccountResolution: vi.fn(),
@@ -50,7 +50,7 @@ import {
   type ResolverDeploymentSource,
 } from "../../src/oxide/resolverPayments"
 import { syncSipaDeposits } from "../../src/oxide/sipaClaims"
-import { isUnfundedSipaDeposit } from "../../src/core/services/deposits/SIPADepositStore"
+import { isUnfundedSipaDeposit } from "../../src/engine/sipaDeposits"
 
 const ZERO = "0x0000000000000000000000000000000000000000"
 const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
@@ -132,36 +132,31 @@ async function resolverHandsOut(d: ResolverDeployment, day: number, nonce: numbe
   return { address: address.toString().toLowerCase(), salt, recipientCommitment, intentHash }
 }
 
-function makeStore() {
-  const records = new Map<string, Record<string, unknown>>()
+/** The deposit store over memory, with its records as a map once loaded and a seed for records. */
+function makeStore(backend = memoryBackend()) {
+  const db = openDatabase(backend)
+  const store = createSipaDeposits({ db, account: true })
   return {
-    records,
-    get: vi.fn((address: string) => (records.get(address.toLowerCase()) as never) ?? null),
-    list: vi.fn(() => Array.from(records, ([sipaAddress, r]) => ({ ...r, sipaAddress })) as never),
-    upsert: vi.fn(
-      async (
-        address: string,
-        patch: Record<string, unknown>,
-        fallback?: Record<string, unknown>,
-      ) => {
-        const key = address.toLowerCase()
-        const existing = records.get(key)
-        const base = existing ?? fallback ?? {}
-        const next = { ...base, ...patch, sipaAddress: key }
-        records.set(key, next)
-        return next as never
-      },
-    ),
-    create: vi.fn(async (address: string, record: Record<string, unknown>) => {
-      const key = address.toLowerCase()
-      if (records.has(key)) return null
-      const next = { ...record, sipaAddress: key }
-      records.set(key, next)
-      return next as never
-    }),
-    remove: vi.fn(async (address: string) => {
-      records.delete(address.toLowerCase())
-    }),
+    ...store,
+    db,
+    get records() {
+      return new Map(store.view.get().records.map((r) => [r.sipaAddress.toLowerCase(), r]))
+    },
+    seed: (address: string, fields: Partial<SipaDeposit>) =>
+      store.adopt({
+        sipaAddress: address as Address,
+        phase: "broadcast",
+        recipientL2Address: RECIPIENT.toString(),
+        messageSecret: "",
+        recipientHash: "",
+        recoveryAddress: "",
+        l1ChainId: 11155111,
+        networkId: "0xnet",
+        amount: "0",
+        tokenSymbol: "DAI",
+        startTime: 1,
+        ...fields,
+      }),
   }
 }
 
@@ -245,7 +240,7 @@ describe("ResolverPaymentWatcher", () => {
     await watcher.tick()
 
     expect(store.records.size).toBe(1)
-    const record = store.get(paid.address) as never as Record<string, unknown>
+    const record = await store.get(paid.address)
     expect(record).toMatchObject({
       phase: "sweeping",
       amount: "25",
@@ -270,26 +265,14 @@ describe("ResolverPaymentWatcher", () => {
   it("leaves a record the store had not loaded yet", async () => {
     const dai = deployment("DAI")
     const paid = await resolverHandsOut(dai, TODAY, 2)
-    const storage = new InMemoryStorageAdapter()
-    const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
-    resetSingleton(singleton)
-    await SIPADepositStore.get(storage).upsert(
-      paid.address as Address,
-      { phase: "claimed" },
-      {
-        recipientL2Address: RECIPIENT.toString(),
-        messageSecret: paid.salt.toString(),
-        recipientHash: paid.recipientCommitment,
-        recoveryAddress: "",
-        l1ChainId: 11155111,
-        networkId: "0xnet",
-        amount: "25",
-        tokenSymbol: "DAI",
-        startTime: 1,
-      },
-    )
-    resetSingleton(singleton)
-    const store = SIPADepositStore.get(storage)
+    const backend = memoryBackend()
+    await makeStore(backend).seed(paid.address, {
+      phase: "claimed",
+      messageSecret: paid.salt.toString(),
+      recipientHash: paid.recipientCommitment,
+      amount: "25",
+    })
+    const store = makeStore(backend)
     const read = chain({ [paid.address]: { [DAI]: 25n * 10n ** 18n } })
     const onFunded = vi.fn()
     const watcher = new ResolverPaymentWatcher({
@@ -305,7 +288,7 @@ describe("ResolverPaymentWatcher", () => {
 
     await watcher.tick()
 
-    expect(store.get(paid.address as Address)?.phase).toBe("claimed")
+    expect((await store.get(paid.address))?.phase).toBe("claimed")
     expect(onFunded).not.toHaveBeenCalled()
   })
 
@@ -322,13 +305,13 @@ describe("ResolverPaymentWatcher", () => {
 
     await watcher.tick()
 
-    expect(store.get(savings.address)).toMatchObject({
+    expect(await store.get(savings.address)).toMatchObject({
       amount: "3",
       tokenAddress: SUSDS,
       tokenSymbol: "sUSDS",
       origin: { sipaFactory: SUSDS_FACTORY, implementation: SUSDS_IMPLEMENTATION },
     })
-    expect(store.get(ether.address)).toMatchObject({
+    expect(await store.get(ether.address)).toMatchObject({
       amount: "0.1",
       tokenAddress: ZERO,
       tokenSymbol: "ETH",
@@ -355,7 +338,7 @@ describe("ResolverPaymentWatcher", () => {
     const store = makeStore()
     for (const nonce of range(0, 40)) {
       const { address, salt } = await resolverHandsOut(dai, TODAY, nonce)
-      store.records.set(address, { messageSecret: salt.toString(), phase: "claimed" })
+      await store.seed(address, { messageSecret: salt.toString(), phase: "claimed" })
     }
     const read = chain()
     const { watcher } = makeWatcher(read, [dai], store)
@@ -371,7 +354,7 @@ describe("ResolverPaymentWatcher", () => {
     for (const day of [TODAY - 1, TODAY])
       for (const nonce of range(0, 40)) {
         const { address, salt } = await resolverHandsOut(dai, day, nonce)
-        store.records.set(address, { messageSecret: salt.toString(), phase: "claimed" })
+        await store.seed(address, { messageSecret: salt.toString(), phase: "claimed" })
       }
     const read = vi.fn(async (_holdings: Holdings) => ({
       timestamp: TIMESTAMP + 86_400n,
@@ -406,7 +389,7 @@ describe("ResolverPaymentWatcher", () => {
     const paid = await resolverHandsOut(dai, TODAY, 0)
     const store = makeStore()
     // A record discovery wrote under another address for this salt.
-    store.records.set("0x1111111111111111111111111111111111111111", {
+    await store.seed("0x1111111111111111111111111111111111111111", {
       messageSecret: paid.salt.toString(),
       phase: "broadcast",
     })
@@ -447,6 +430,7 @@ describe("ResolverPaymentWatcher", () => {
         wallet: {} as never,
         tokenServiceFor: async () => ({ claimSweptDeposit: vi.fn() }),
         store: target,
+        db: target.db,
         tuple,
         recipient: RECIPIENT,
         stealthPublicKey: STEALTH_PUBLIC,
@@ -467,11 +451,11 @@ describe("ResolverPaymentWatcher", () => {
     await sync(store)
 
     expect(store.records.size).toBe(1)
-    expect(store.get(paid.address)).toMatchObject({
+    expect(await store.get(paid.address)).toMatchObject({
       messageSecret: paid.salt.toString(),
       origin: { intentHash: paid.intentHash },
     })
-    expect(store.get(paid.address)).not.toHaveProperty("replayed")
+    expect(await store.get(paid.address)).not.toHaveProperty("replayed")
     // Discovery alone, on a device that never polled, lands on the same address.
     const fresh = makeStore()
     await sync(fresh)

@@ -87,10 +87,9 @@ import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../../src/core/services/deposits/SIPADepositStore"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createSipaDeposits } from "../../src/engine/sipaDeposits"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
@@ -189,27 +188,10 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
   }
 }
 
-/** A device's deposit records, in memory. */
-function memoryStore(): Pick<SIPADepositStore, "get" | "upsert" | "list" | "remove"> {
-  const records = new Map<string, SIPADepositRecord>()
-  return {
-    get: (address) => records.get(address.toLowerCase()) ?? null,
-    list: () => [...records.values()],
-    upsert: async (address, patch, fallback) => {
-      const key = address.toLowerCase()
-      const existing = records.get(key)
-      const next = {
-        ...(existing ?? fallback),
-        ...patch,
-        sipaAddress: address,
-      } as SIPADepositRecord
-      records.set(key, next)
-      return next
-    },
-    remove: async (address) => {
-      records.delete(address.toLowerCase())
-    },
-  }
+/** A device's deposit records and its database, in memory. */
+function memoryStore(): Pick<SipaDepositSyncDeps, "store" | "db"> {
+  const db = openDatabase(memoryBackend())
+  return { db, store: createSipaDeposits({ db, account: true }) }
 }
 
 type TestWallet = TestSetupResult["wallet"]
@@ -394,7 +376,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   /** The wallet's deposit sync over `wallet`, claiming each sweep on its row's L2 token through that wallet. */
   async function syncDeps(
     wallet: TestWallet,
-    store: SipaDepositSyncDeps["store"],
+    device: Pick<SipaDepositSyncDeps, "store" | "db">,
     rows: SipaRow[],
     fromBlock: bigint,
   ): Promise<SipaDepositSyncDeps> {
@@ -421,7 +403,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
           },
         }
       },
-      store,
+      ...device,
       tuple: deployment.bridges[0]!.tuple,
       recipient,
       stealthPublicKey: stealth.publicKey,
@@ -437,7 +419,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     const deadline = Date.now() + CLAIM_WAIT_MS
     for (;;) {
       await syncSipaDeposits(deps)
-      const record = deps.store.get(sipa)
+      const record = await deps.store.get(sipa)
       if (record?.claimedInboxIndexes?.length === sweeps) return record
       if (Date.now() > deadline) {
         throw new Error(`${sipa}: ${record?.claimedInboxIndexes?.length ?? 0} of ${sweeps} claimed`)

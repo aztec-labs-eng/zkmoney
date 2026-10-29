@@ -39,7 +39,6 @@ import {
   buildWebDetectionDeps,
   runBootDetection,
   startDetectionLoop,
-  watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { SponsoredRailReadinessMount } from "./features/onboarding/sponsoredRailReadiness"
@@ -177,7 +176,6 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
-  useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
 import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core"
 import { publishInputsFromRecord, slotFloor } from "../../../../src/features/deposit/sipaGateway"
 
 const KEY = new Fr(0x5e1fn)
@@ -36,8 +36,7 @@ const base = {
   recipientHash: COMMITMENT,
 }
 const origin = { sipaFactory: FACTORY, implementation: IMPL, intentHash: INTENT.intentHash }
-const record = (over: Record<string, unknown>) =>
-  ({ ...base, ...over } as unknown as SIPADepositRecord)
+const record = (over: Record<string, unknown>) => ({ ...base, ...over } as unknown as SipaDeposit)
 
 describe("publishInputsFromRecord", () => {
   it("rebuilds a legacy-eoa address's publish inputs from its record alone", () => {

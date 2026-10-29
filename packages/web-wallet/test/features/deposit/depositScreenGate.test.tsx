@@ -135,7 +135,6 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
 const { getConfig } = await import("../../../src/config/env")
 const { saveRegistrationTerms } = await import("../../../src/features/onboarding/registrationTerms")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-const { SIPADepositStore } = await import("@obsidion/front-core")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { usdFigure } from "../../../src/ui/format"
 import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPrices"
@@ -218,7 +217,6 @@ describe("DepositScreen — claiming gate", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     held.mockResolvedValue(0n)
-    ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
     observe = provideFakeDepositRail({
       addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
       held,

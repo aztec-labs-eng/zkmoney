@@ -48,10 +48,9 @@ const h = vi.hoisted(() => {
     unlocked: undefined as unknown,
     record: undefined as unknown,
     boot: Promise.resolve() as Promise<void>,
-    gateway: {
-      syncRecipient: vi.fn(),
-      records: vi.fn((): unknown[] => []),
-    },
+    gateway: { syncRecipient: vi.fn() },
+    /** The open session's deposit records. */
+    deposits: [] as { recipientL2Address: string }[],
     balance: 0n,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
@@ -89,6 +88,12 @@ vi.mock("../../../src/platform/session", async () => {
                   get: () => ({ records: h.rows, loaded: true, failed: false }),
                   subscribe: () => () => {},
                 }),
+              },
+              sipaDeposits: {
+                byRecipient: async (recipient: string) =>
+                  h.deposits.filter(
+                    (d) => d.recipientL2Address.toLowerCase() === recipient.toLowerCase(),
+                  ),
               },
             },
       subscribe: () => () => {},
@@ -318,7 +323,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.gateway.syncRecipient.mockReset().mockResolvedValue({ completed: true })
-  h.gateway.records.mockReset().mockReturnValue([])
+  h.deposits = []
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -571,14 +576,14 @@ describe("the previous account's passes", () => {
       recipientL2Address: recipient,
       tokenAddress: FEE_TOKEN,
     })
-    h.gateway.records.mockReturnValue([deposit(PREVIOUS_KEY)])
+    h.deposits = [deposit(PREVIOUS_KEY)]
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
     watcher.start(pxe.wallet)
     await vi.waitFor(async () => expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS))
 
-    h.gateway.records.mockReturnValue([deposit(SESSION.toString())])
+    h.deposits = [deposit(SESSION.toString())]
     h.now = T0 + WATCH_WINDOW_MS + PREVIOUS_PASS_MS
     await watcher.tick()
     expect((await watchOf())?.closed).toBe(true)

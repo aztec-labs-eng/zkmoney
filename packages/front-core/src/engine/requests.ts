@@ -1,7 +1,7 @@
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
-import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import type { Database, Write } from "./database"
@@ -90,7 +90,7 @@ export interface Requests {
 }
 
 type SipaEvidence = Pick<
-  SIPADepositRecord,
+  SipaDeposit,
   | "phase"
   | "sipaAddress"
   | "amount"
@@ -101,7 +101,7 @@ type SipaEvidence = Pick<
   | "sweeps"
 > &
   /** When the payment was funded: chain time, or when this device first saw it, never before. */
-  Partial<Pick<SIPADepositRecord, "startTime">> & {
+  Partial<Pick<SipaDeposit, "startTime">> & {
     /** The L2 token a past sweep credited, the units of its `netAmount`. */
     l2Token?: string
   }
@@ -340,7 +340,10 @@ export function resolveRequests(
   }
 
   const used = new Set([...paid.values()].flatMap((hash) => (hash ? [hash.toLowerCase()] : [])))
-  const deposits = payments.deposits.flatMap(sipaPayments)
+  const addresses = new Set(stored.flatMap((r) => (r.sipaAddress ? [lower(r.sipaAddress)] : [])))
+  const deposits = payments.deposits
+    .filter((d) => addresses.has(d.sipaAddress.toLowerCase()))
+    .flatMap(sipaPayments)
   const known = new Set(
     deposits.flatMap((d) =>
       [d.claimTxHash, d.sweepTxHash].flatMap((h) => (h ? [h.toLowerCase()] : [])),

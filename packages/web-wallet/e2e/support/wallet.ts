@@ -4,20 +4,17 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage, walletEntries } from "./browser"
+import { storedRecords, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
-
-// SIPADepositStore key, under the account-scoped namespace.
-const DEPOSITS_KEY = "@obsidion/sipa-deposits/records"
 
 export interface StoredDepositRecord {
   sipaAddress: string
   phase: string
 }
 
+/** The session store's deposit records (`acct/sipaDeposits`). */
 export async function depositRecords(page: Page): Promise<StoredDepositRecord[]> {
-  const records = await readAccountStorage<Record<string, StoredDepositRecord>>(page, DEPOSITS_KEY)
-  return records ? Object.values(records) : []
+  return storedRecords<StoredDepositRecord>(await walletEntries(page), "sipaDeposits")
 }
 
 /**

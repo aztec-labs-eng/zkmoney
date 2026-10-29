@@ -47,7 +47,6 @@ const h = vi.hoisted(() => ({
   termsReads: [] as string[],
   termsFail: false,
   /** The SIPA deposit store has not loaded its records yet. */
-  recordsLoading: false,
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -99,16 +98,6 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../../src/features/deposit/capacityStore", async () =>
   (await import("../../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
-  return {
-    ...actual,
-    useCachedRecords: ((source) =>
-      h.recordsLoading
-        ? { records: [], hydrated: false }
-        : actual.useCachedRecords(source)) as typeof actual.useCachedRecords,
-  }
-})
 vi.mock("../../../../src/ui/hooks", () => ({
   useCopy: () => ({
     copied: false,
@@ -129,7 +118,6 @@ vi.mock("../../../../src/features/deposit/sipaProcessing", async () => {
       const shown = sipaReasonShown(state, { phase: "funded", startTime: Date.now() })
       return { state, shown: shown ? state : undefined }
     },
-    sipaProcessingObserver: () => undefined,
   }
 })
 // Registration surfaces sit inside AccountGate; this suite renders without the provider.
@@ -219,7 +207,6 @@ beforeEach(async () => {
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
   capacity.globalLimitAtomic = undefined
-  h.recordsLoading = false
   capacity.epoch += 1
   capacity.keys.length = 0
   h.termsReads.length = 0
@@ -601,13 +588,22 @@ describe("RegistrationDepositDetailModal", () => {
       expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
     })
 
-    it("reads as checking, not unconfirmed, while the stored records load", async () => {
-      h.recordsLoading = true
+    it("holds back, never unconfirmed, while the stored records load", async () => {
+      const { memoryStore } = await import("@obsidion/front-core")
+      const { session } = await import("../../../../src/platform/session")
+      // The session's deposit records, still loading.
+      const open = session()
+      Object.defineProperty(open, "sipaDeposits", {
+        configurable: true,
+        value: {
+          ...open.sipaDeposits,
+          view: memoryStore({ records: [], loaded: false, failed: false }).readonly,
+        },
+      })
       await openFor()
-      expect(panel()?.textContent).toContain("Checking capacity")
-      expect(panel()?.textContent).not.toContain("can't be checked")
+      // The registration's stage is unknown until they load: the detail offers nothing to pay.
+      expect(panel()).toBeFalsy()
       expect(h.termsReads).toEqual([])
-      expect(payButton().disabled).toBe(true)
     })
 
     describe("About limits", () => {

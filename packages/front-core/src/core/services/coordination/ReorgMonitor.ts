@@ -19,7 +19,7 @@ import { loadRecords, timeKey } from "../../../engine/persistentStore"
 import { PENDING, type Activity } from "../../../engine/activity"
 import type { Withdrawals } from "../../../engine/withdrawals"
 import type { WithdrawalRecord } from "../bridge/types"
-import type { SIPADepositStore } from "../deposits/SIPADepositStore"
+import type { SipaDeposits } from "../../../engine/sipaDeposits"
 import type { Transaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import { makeLimiter } from "../../../utils/makeLimiter"
@@ -43,7 +43,7 @@ export type ReorgTransactionStore = Pick<
   "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
-export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
+export type ReorgSipaStore = Pick<SipaDeposits, "view" | "apply">
 
 /** What a pass reads the chain through. */
 export interface ReorgChain {
@@ -192,13 +192,12 @@ export class ReorgMonitor {
     // SIPA deposits: only the L2-derived `claimed` phase is receipt-checkable.
     const sipaStore = this.deps.sipaDepositStore
     if (sipaStore) {
-      await sipaStore.load()
-      const rows = sipaStore
-        .list()
-        .filter((r) => r.phase === "claimed" && !!r.claimTxHash && stampedOn(r, networkId))
+      const rows = (await loadRecords(sipaStore.view)).filter(
+        (r) => r.phase === "claimed" && !!r.claimTxHash && stampedOn(r, networkId),
+      )
       for (const row of rows) {
         checkRegression(row.claimTxHash as string, async () => {
-          await sipaStore.demote(row.sipaAddress, "pendingClaim")
+          await sipaStore.apply(row.sipaAddress, { type: "demoted" })
           summary.demoted++
           this.emit({ type: "demoted", txHash: row.claimTxHash as string })
         })

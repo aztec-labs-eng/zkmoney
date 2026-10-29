@@ -16,8 +16,11 @@ import {
 import {
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
+  memoryStore,
+  sipaDepositTransition,
   type PortalCapacityKey,
-  type SIPADepositRecord,
+  type SipaDeposit,
+  type SipaDepositEvent,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -79,7 +82,7 @@ const sweepCalldata = (token: Address, relayer: Address): Hex =>
 
 const NOW = 1_700_000_000_000
 
-const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: SIPA,
     recipientL2Address: "0xaa",
@@ -92,7 +95,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     phase: "sweeping",
     startTime: NOW - STUCK_SWEEP_MS,
     ...patch,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const manifest = {
   sipaFactory: SIPA_FACTORY,
@@ -180,7 +183,15 @@ describe("selfSweepDeposit", () => {
     sendTransaction: vi.fn(async () => HASH),
     waitForReceipt: vi.fn(async () => true),
   }
-  const store = { upsert: vi.fn(), get: vi.fn(() => null as SIPADepositRecord | null) }
+  /** The record the store holds; its writes go through the transition, as the real store's do. */
+  let held: SipaDeposit | null = null
+  const store = {
+    apply: vi.fn(async (_sipa: string, event: SipaDepositEvent) => {
+      const next = held ? sipaDepositTransition(held, event, NOW) : undefined
+      if (next) held = next
+      return next ?? undefined
+    }),
+  }
   const predict = vi.fn(async () => SIPA)
 
   const deps = (
@@ -218,7 +229,7 @@ describe("selfSweepDeposit", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(HASH)
     channel.waitForReceipt.mockResolvedValue(true)
-    store.get.mockReturnValue(null)
+    held = null
   })
 
   it("refuses a deposit whose derived address inputs are missing", async () => {
@@ -319,14 +330,15 @@ describe("selfSweepDeposit", () => {
   // A sweep only reaches the portal; the claim rides the next scan of this tx's Sweep log. Rewinding a
   // claim that landed while the receipt was awaited would never heal: later scans skip the claimed index.
   it.each([
-    ["no newer record", null, "sweeping"],
+    ["a record before its sweep", record({ phase: "funded" }), "sweeping"],
     ["a claim that landed meanwhile", record({ phase: "claimed" }), "claimed"],
   ] as const)(
     "marks the sweep submitted over %s, leaving the phase %s",
     async (_, stored, phase) => {
-      store.get.mockReturnValue(stored)
+      held = stored
       await selfSweepDeposit(record(), deps())
-      expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase, sweepTxHash: HASH })
+      expect(store.apply).toHaveBeenCalledWith(SIPA, { type: "sweepSent", txHash: HASH })
+      expect(held).toMatchObject({ phase, sweepTxHash: HASH })
     },
   )
 
@@ -335,7 +347,7 @@ describe("selfSweepDeposit", () => {
     await expect(selfSweepDeposit(record(), deps())).rejects.toThrow(
       /could not determine why\. A relayer may have swept this deposit first/,
     )
-    expect(store.upsert).not.toHaveBeenCalled()
+    expect(store.apply).not.toHaveBeenCalled()
   })
 
   describe("network capacity", () => {
@@ -408,7 +420,7 @@ describe("selfSweepDeposit", () => {
     })
 
     /** Sweeps `stored` through the production observer against a portal with 100 atomic left. */
-    const sweepAgainstObserver = async (stored: SIPADepositRecord) => {
+    const sweepAgainstObserver = async (stored: SipaDeposit) => {
       const read = vi.fn(async (key: PortalCapacityKey) => ({
         ...key,
         decimals: 18,
@@ -431,11 +443,7 @@ describe("selfSweepDeposit", () => {
         txAmountCap: TX_AMOUNT_CAP,
       }))
       const observer = createSipaProcessingObserver({
-        deposits: {
-          get: () => stored,
-          list: () => [stored],
-          onListChanged: () => () => {},
-        } as never,
+        deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
         readTerms,
         l1ChainId: 11155111,
@@ -493,7 +501,7 @@ describe("selfSweepDeposit", () => {
         /could not determine why\..* Network capacity is currently insufficient for this deposit\.$/,
       )
       await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
-      expect(store.upsert).not.toHaveBeenCalled()
+      expect(store.apply).not.toHaveBeenCalled()
     })
   })
 })

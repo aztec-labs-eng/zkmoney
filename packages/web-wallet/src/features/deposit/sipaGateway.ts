@@ -80,7 +80,6 @@ import {
   setupSipaDiscovery,
   syncSipaDeposits,
   ensureDirectMigrationDepositRecords,
-  SIPADepositStore,
   UpgradeActivity,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
@@ -88,10 +87,10 @@ import {
   type BroadcastExecutor,
   type BroadcastJob,
   type BroadcastKind,
-  type SIPADepositRecord,
+  type SipaDeposit,
+  type SipaDeposits,
   type SipaDepositSyncDeps,
   type SipaDepositSyncResult,
-  isUnfundedSipaDeposit,
   readResolverDeployments,
   ResolverPaymentWatcher,
   type ResolverDeployment,
@@ -464,7 +463,7 @@ export interface RecordedPublishInputs extends SipaPublishInputs {
  * intent does not hash to what the address commits to.
  */
 export function publishInputsFromRecord(
-  record: SIPADepositRecord | null | undefined,
+  record: SipaDeposit | null | undefined,
 ): RecordedPublishInputs | null {
   if (!record?.origin || !record.messageSecret || !record.recipientHash) return null
   if (!record.recipientL2Address) return null
@@ -595,9 +594,6 @@ export interface SipaDepositGateway {
   resolverPayments(networkId: string, onFunded: () => void): Pick<ResolverPaymentWatcher, "tick">
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
-  /** The current local deposit records (feed). */
-  records(): SIPADepositRecord[]
-  subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
   /** What the broadcast ledger runs for this wallet's deposit addresses. */
   slotExecutor(wallet: ObsidionWallet): BroadcastExecutor
   /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
@@ -617,22 +613,18 @@ export function resetSipaDepositGatewayForTests(): void {
 
 /**
  * The process-wide gateway: one instance so discovery, the PXE contract
- * registrations and the token metadata are resolved once per session. Creation
- * kicks the store's hydration so `records()` serves the last-known state
- * (subscribers get the post-load list-changed emit) instead of waiting for a
- * sync pass.
+ * registrations and the token metadata are resolved once per session. It
+ * reads and writes the open session's deposit records.
  */
 export function getSipaDepositGateway(): SipaDepositGateway {
-  if (!singleton) {
-    singleton = new RealSipaDepositGateway()
-    void singleton.hydrate()
-  }
-  return singleton
+  return (singleton ??= new RealSipaDepositGateway())
 }
 
 class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly config = getConfig()
-  private readonly store = SIPADepositStore.get(webStorage)
+  private get store() {
+    return session().sipaDeposits
+  }
   private readonly publicClient = l1PublicClient(this.config)
 
   // Caches bound to the wallet instance — a re-booted PXE gets fresh ones.
@@ -895,14 +887,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    */
   private async wakeDeposit(address: Address): Promise<void> {
     try {
-      await this.store.load()
-      const record = this.store.get(address)
-      if (!record || !isUnfundedSipaDeposit(record)) return
-      await this.store.upsert(record.sipaAddress, {
-        phase: record.phase,
-        reorgEpoch: record.reorgEpoch,
-        startTime: Date.now(),
-      })
+      await this.store.apply(address, { type: "shown", at: Date.now() })
     } catch (err) {
       console.warn("[sipaGateway] could not rearm the deposit record", err)
     }
@@ -1024,7 +1009,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     for (const job of ledger.list()) {
       if (job.state === "landed" || job.fundedAt !== undefined || job.source.type !== "slot")
         continue
-      const record = this.store.get(getAddress(job.address))
+      const record = await this.store.get(job.address)
       if (record && Number(record.amount) > 0) await ledger.markFunded(job.address).catch(() => {})
     }
   }
@@ -1086,13 +1071,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
-    await this.store.load()
-    const existing = this.store.get(address)
     const meta = await this.tokenMeta()
-    await this.store.upsert(
-      address,
-      {
-        phase: existing?.phase ?? "resolved",
+    await this.store.apply(address, {
+      type: "derived",
+      fields: {
+        sipaAddress: address,
+        phase: "resolved",
         origin:
           "recoveryAddress" in sipaArgs
             ? {
@@ -1109,8 +1093,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
                 recoveryAccount: resolution.recoveryAccount.toString() as Address,
                 accountFactory: requireTupleField(tuple, "accountFactory") as Address,
               },
-      },
-      {
         recipientL2Address: user.toString(),
         messageSecret: resolution.messageSecret.toString(),
         recipientHash: resolution.recipientHash.toString(),
@@ -1122,7 +1104,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         tokenSymbol: meta.symbol,
         startTime: Date.now(),
       },
-    )
+    })
     return {
       address,
       nonce: resolution.nonce,
@@ -1197,8 +1179,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     address: string,
     sinceBlock?: number,
   ): Promise<boolean> {
-    await this.store.load()
-    const record = this.store.get(getAddress(address))
+    const record = await this.store.get(address)
     const salt = record?.messageSecret
     const keys = await this.unlockedKeys(wallet)
     if (!salt || !keys) return false
@@ -1289,7 +1270,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     address: Address,
     tuple: OxideEnvTuple,
   ): Promise<SipaPublishInputs | null> {
-    const recorded = publishInputsFromRecord(this.store.get(address))
+    const recorded = publishInputsFromRecord((await this.store.get(address)) ?? null)
     if (!recorded) return null
     const factory = requireTupleField(tuple, "sipaFactory") as Address
     if (recorded.candidate.sipaFactory.toLowerCase() !== factory.toLowerCase()) return null
@@ -1615,7 +1596,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.serial(async () =>
       syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, msk, AztecAddress.fromStringUnsafe(recipient)),
-        adoptLegacyCursor: isSessionAccount(recipient),
         observeOnly: true,
       }),
     )
@@ -1632,7 +1612,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /** The rows a pass claims through. Every sweep recorded before rows was claimed through the pinned bridge. */
   private async syncRows(networkId: string, tuple: OxideEnvTuple): Promise<SipaRow[]> {
     const [meta, rows] = await Promise.all([this.tokenMeta(), this.rows()])
-    await this.store.migrateSweepRows(networkId, {
+    await this.store.stampSweepRows(networkId, {
       portal: requireTupleField(tuple, "portal") as Address,
       l2Token: requireTupleField(tuple, "l2Token"),
       token: meta,
@@ -1698,6 +1678,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       node: wallet.node as never,
       wallet,
       store: this.store,
+      db: session().db,
       tuple,
       recipient,
       stealthPublicKey: deriveStealthKey(msk).publicKey,
@@ -1749,7 +1730,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await this.discoverDirectDeposits(wallet.networkId, tuple, rows, keys)
       return syncSipaDeposits({
         ...this.syncDeps(wallet, tuple, rows, keys.msk, keys.account.getAddress()),
-        adoptLegacyCursor: true,
         tokenServiceFor: (l2Token) =>
           l2Token.toLowerCase() === pinnedL2Token
             ? Promise.resolve(tokenService)
@@ -1796,7 +1776,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const result = await this.serial(async () =>
         syncSipaDeposits({
           ...this.syncDeps(wallet, tuple, rows, keys.msk, recipient),
-          adoptLegacyCursor: false,
           skipCatchUp: true,
           tokenServiceFor,
         }),
@@ -1870,24 +1849,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
     })
   }
-
-  hydrate(): Promise<void> {
-    return this.store.load()
-  }
-
-  records(): SIPADepositRecord[] {
-    return this.store.list()
-  }
-
-  subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
-    return this.store.onListChanged(listener)
-  }
-}
-
-/** A portal-wide observation cursor in storage belongs to the session account. */
-function isSessionAccount(recipient: string): boolean {
-  const address = loadWalletIdentity()?.address
-  return !!address && address.toLowerCase() === recipient.toLowerCase()
 }
 
 /**
@@ -1906,37 +1867,22 @@ async function confirmed(publicClient: PublicClient, hash: Hex): Promise<void> {
   if (receipt.status !== "success") throw new Error(`Funding transfer ${hash} reverted`)
 }
 
-type FundingTxStore = Pick<SIPADepositStore, "load" | "get" | "upsert">
+type FundingTxStore = Pick<SipaDeposits, "get" | "apply">
 
 /** What the self-initiated funding path knows about the transfer it just made. */
-export type FundingStamp = Pick<
-  SIPADepositRecord,
-  "fundingTxHash" | "walletName" | "walletAddress"
-> &
-  Partial<Pick<SIPADepositRecord, "tokenSymbol">> & {
+export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "walletAddress"> &
+  Partial<Pick<SipaDeposit, "tokenSymbol">> & {
     fundingTxHash: Hex
   }
 
-/**
- * Stamp the transfer onto the deposit it funded, carrying the record's own phase and reorg epoch so
- * the patch neither moves the record nor is fenced as a stale forward write. Keyed off the record's
- * own address so its stored casing survives. False when event discovery has not created it yet.
- */
+/** Stamp the transfer onto the deposit it funded. False when event discovery has not created it yet. */
 async function patchFundingTx(
   store: FundingTxStore,
   sipa: Address,
   stamp: FundingStamp,
 ): Promise<boolean> {
-  await store.load()
-  const record = store.get(sipa)
-  if (!record) return false
-  // Upsert spreads the patch over the record, so an undefined field here would blank a stored one.
-  const defined = Object.fromEntries(Object.entries(stamp).filter(([, v]) => v !== undefined))
-  await store.upsert(record.sipaAddress, {
-    ...defined,
-    phase: record.phase,
-    reorgEpoch: record.reorgEpoch,
-  })
+  if (!(await store.get(sipa))) return false
+  await store.apply(sipa, { type: "fundingSent", fields: stamp })
   return true
 }
 

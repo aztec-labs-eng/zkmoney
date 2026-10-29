@@ -754,8 +754,8 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
-| Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, pending registrations, upgrades, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Page-wide legacy singletons (`ContactStorage.get`, `PendingRegistrationStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | The SIPA slice (ZKM-1624) decides how to bound request payments once deposit records are on the `Database`, without storing a computed "paid" (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |

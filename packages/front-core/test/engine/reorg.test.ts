@@ -55,7 +55,16 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
       wallet: wallet.resource,
       activity: seededActivity(),
       withdrawals: { all: async () => records as WithdrawalRecord[], apply: vi.fn() },
-      sipaDeposits: { load: async () => void order.push("pass"), list: () => [], demote: vi.fn() },
+      sipaDeposits: {
+        view: {
+          get: () => {
+            order.push("pass")
+            return { records: [], loaded: true, failed: false }
+          },
+          subscribe: () => () => {},
+        },
+        apply: vi.fn(),
+      },
       tracker,
       onOutcome: () => {},
     }),

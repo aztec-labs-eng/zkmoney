@@ -2,7 +2,7 @@
  * The gateway builds the session's account once and reuses it across sync ticks; a session with
  * another signer gets its own account, never the previous session's under the new key.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({ sessionKeys: vi.fn() }))
 
@@ -22,13 +22,19 @@ const { getSipaDepositGateway, resetSipaDepositGatewayForTests } = await import(
   "../../../../src/features/deposit/sipaGateway"
 )
 
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+
 const ADDRESS = `0x${"ab".repeat(20)}`
 const session = () => ({ secretKey: {}, authProvider: {} })
 
 beforeEach(() => {
   localStorage.clear()
   resetSipaDepositGatewayForTests()
+  openTestSession()
 })
+
+afterEach(closeSession)
 
 describe("the gateway's account", () => {
   it("is built once for a session and again for a session with another signer", async () => {

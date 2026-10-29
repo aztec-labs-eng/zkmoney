@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import { REQUEST_STORAGE_KEY } from "../../src/core/storages/storage-constants"
 import { createActivity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"
@@ -54,7 +54,7 @@ const receive = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
   ...over,
 })
 
-const deposit = (over: Partial<SIPADepositRecord> = {}) =>
+const deposit = (over: Partial<SipaDeposit> = {}) =>
   ({
     sipaAddress: SIPA,
     phase: "claimed",
@@ -62,12 +62,12 @@ const deposit = (over: Partial<SIPADepositRecord> = {}) =>
     netAmount: "1000000",
     claimTxHash: "0xclaim",
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const resolve = (
   requests: StoredRequest[],
   rows: Transaction[] = [],
-  deposits: SIPADepositRecord[] = [],
+  deposits: SipaDeposit[] = [],
 ) => Object.fromEntries(resolveRequests(requests, { rows, deposits }).map((r) => [r.id, r]))
 
 const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }

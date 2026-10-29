@@ -21,7 +21,6 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveRecordedRegistrationSipa,
-  SIPADepositStore,
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
@@ -32,7 +31,6 @@ import {
   type SipaFundingToken,
   type SipaSweepSubject,
 } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
@@ -43,7 +41,7 @@ import {
   submitSweep,
   sweepManifestFrom,
 } from "../deposit/sipaSweep"
-import { sipaProcessingObserver } from "../deposit/sipaProcessing"
+import { session } from "../../platform/session"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import {
   desktopBridgeChannel,
@@ -54,14 +52,11 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { txAmountCap } from "../token/oxideToken"
 import { getPendingStore } from "./webRegistration"
-import { sweptPhase } from "./registrationRailSync"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
-
-export { sweptPhase }
 
 export { registrationRecordForSipa } from "./webRegistration"
 
@@ -205,8 +200,7 @@ export async function manualRegistrationSweep(
     registrationFee: record.fee,
   }
   const checkCapacity = () =>
-    sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
-    Promise.resolve(undefined)
+    session().sipaObserver?.refreshForSweep(record.sipaAddress, live) ?? Promise.resolve(undefined)
   await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
@@ -291,19 +285,10 @@ export async function manualRegistrationSweep(
   }
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
-  // clears the stuck-sweep affordance on the deposit surface too; the phase is re-read because a
-  // sync pass may have advanced it while the receipt was awaited.
+  // clears the stuck-sweep affordance on the deposit surface too.
   try {
     await getPendingStore().upsert(record.account, { sweepTxHash: hash, sweptAt: Date.now() })
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    const deposit = rail.get(record.sipaAddress as Address)
-    if (deposit) {
-      await rail.upsert(deposit.sipaAddress, {
-        phase: sweptPhase(deposit.phase),
-        sweepTxHash: hash,
-      })
-    }
+    await session().sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }

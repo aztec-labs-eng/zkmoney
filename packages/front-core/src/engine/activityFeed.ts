@@ -3,11 +3,7 @@
  * newest first. Views render from `selectFeed` and the selectors over it, never from the records.
  */
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
-import {
-  hiddenBehindOwnWithdrawal,
-  itemStartTime,
-  type ActivityItem,
-} from "../core/services/bridge/BridgeActivityFeed"
+import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
@@ -26,8 +22,8 @@ import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
-  type SIPADepositRecord,
-} from "../core/services/deposits/SIPADepositStore"
+  type SipaDeposit,
+} from "./sipaDeposits"
 import { requestLinkedSipaAddresses } from "../core/paymentRequest/sipaRequestFulfillment"
 import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "../core/migration/upgradeRuns"
 import { chainUpgradeBatches } from "../core/migration/chainUpgradeBatches"
@@ -95,7 +91,7 @@ export interface FeedSources {
   requests: readonly PaymentRequest[]
   /** False until the saved requests load. */
   requestsLoaded?: boolean
-  deposits: Loaded<SIPADepositRecord>
+  deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
@@ -190,7 +186,7 @@ export type FeedItem = Base &
       }
     | {
         kind: "deposit"
-        record: SIPADepositRecord
+        record: SipaDeposit
         /** Another token the address credited, split out of its record. */
         credit?: string
         processing?: SipaProcessingState
@@ -202,7 +198,7 @@ export type FeedItem = Base &
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
       }
-    | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
+    | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
   )
@@ -410,7 +406,7 @@ function txItems(
 function requestItems(
   requests: readonly PaymentRequest[],
   rows: readonly Transaction[],
-  deposits: readonly SIPADepositRecord[],
+  deposits: readonly SipaDeposit[],
   directory: TxContactDirectory,
   ctx: FeedContext,
   now: number,
@@ -650,7 +646,7 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * the upgrade lock holds Home's figure until the balance holds them.
  */
 export function arrivingFunds(input: {
-  deposits: readonly SIPADepositRecord[]
+  deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly SavingsMoveRecord[]
   sharePrice?: bigint
@@ -664,14 +660,13 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = input.oldVersions?.main ?? 0n
   let savings = input.oldVersions?.savings ?? 0n
-  const swept = (record: SIPADepositRecord) =>
-    record.phase === "pendingClaim" && record.netAmount != null
+  const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
   // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
-  const held = ({ claimLanded, inboxIndex }: SIPADepositRecord) =>
+  const held = ({ claimLanded, inboxIndex }: SipaDeposit) =>
     !!claimLanded &&
     claimLanded.inboxIndex === inboxIndex &&
     (balanceReadAt.main ?? 0) >= claimLanded.at
@@ -810,7 +805,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.rows.loaded &&
       !sources.rows.failed &&
       sources.requestsLoaded !== false &&
-      sources.deposits.hydrated &&
+      sources.deposits.loaded &&
+      !sources.deposits.failed &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&

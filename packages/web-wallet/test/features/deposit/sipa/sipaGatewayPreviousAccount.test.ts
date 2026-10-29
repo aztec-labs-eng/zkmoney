@@ -5,11 +5,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import type { SipaDepositFields } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   OperationStore,
-  SIPADepositStore,
   type SipaDepositSyncDeps,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -59,7 +59,9 @@ const { getBroadcastLedger, resetBroadcastsForTests, startBroadcasts } = await i
   "../../../../src/features/broadcasts/broadcasts"
 )
 const { getActiveStorageId } = await import("../../../../src/platform/storage/activeStorage")
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 
 const SESSION = `0x${"0e".repeat(32)}`
 const PREVIOUS = `0x${"0d".repeat(32)}`
@@ -95,7 +97,7 @@ const recordFor = (recipient?: string) =>
     amount: "5",
     tokenSymbol: "DAI",
     startTime: 1,
-  } as never)
+  } as Omit<SipaDepositFields, "sipaAddress" | "phase">)
 
 function deferred() {
   let resolve!: () => void
@@ -143,9 +145,11 @@ beforeEach(() => {
   h.pass.mockReset()
   h.events.mockReset()
   h.sent.length = 0
+  openTestSession()
 })
 
 afterEach(() => {
+  closeSession()
   stop?.()
   stop = undefined
   vi.restoreAllMocks()
@@ -173,15 +177,13 @@ describe("syncRecipient", () => {
 
     expect(h.pass).toHaveBeenCalledTimes(2)
     expect(depsOf(0).recipient.toString()).toBe(SESSION)
-    expect(depsOf(0)).toMatchObject({ adoptLegacyCursor: true })
     expect(depsOf(0).skipCatchUp).toBeUndefined()
     const deps = depsOf(1)
     expect(deps.recipient.toString()).toBe(PREVIOUS)
     expect(deps).toMatchObject({
-      adoptLegacyCursor: false,
       skipCatchUp: true,
       tokenServiceFor,
-      store: SIPADepositStore.get(webStorage),
+      store: testSipaDeposits(),
       onSweptAddressFunded: expect.any(Function),
       onSweepOverdue: expect.any(Function),
     })
@@ -201,15 +203,16 @@ describe("syncRecipient", () => {
   it("reports a throwing pass as not completed, logs it, and leaves the session's records and chain intact", async () => {
     const { gw } = gateway()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const store = SIPADepositStore.get(webStorage)
-    await store.load()
-    await store.upsert(sipa(1), { phase: "claimed" }, recordFor(SESSION))
+    await seedSipaDeposit({ sipaAddress: sipa(1), phase: "claimed", ...recordFor(SESSION) })
     h.pass.mockRejectedValueOnce(new Error("node down")).mockResolvedValue(passResult(true))
 
     expect(await gw.syncRecipient(wallet, previous(), vi.fn())).toEqual({ completed: false })
 
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("claims pass"), expect.any(Error))
-    expect(store.get(sipa(1))).toMatchObject({ phase: "claimed", recipientL2Address: SESSION })
+    expect(await testSipaDeposits().get(sipa(1))).toMatchObject({
+      phase: "claimed",
+      recipientL2Address: SESSION,
+    })
     expect(await gw.sync(wallet, {} as never)).toEqual(passResult(true))
   })
 
@@ -243,9 +246,7 @@ describe("a deposit address's broadcast", () => {
 
   it("lands by its record's recipient, so a queued republish for a previous-account address is not sent again", async () => {
     const { gw } = gateway()
-    const store = SIPADepositStore.get(webStorage)
-    await store.load()
-    await store.upsert(sipa(3), { phase: "sweeping" }, recordFor(PREVIOUS))
+    await seedSipaDeposit({ sipaAddress: sipa(3), phase: "sweeping", ...recordFor(PREVIOUS) })
     const ledger = await landedJob(sipa(3))
     expect(await ledger.republish(sipa(3), 40)).toBe(true)
     eventsOf(PREVIOUS)
@@ -261,9 +262,7 @@ describe("a deposit address's broadcast", () => {
 
   it("lands by the session's account for a record with no recipient", async () => {
     const { gw } = gateway()
-    const store = SIPADepositStore.get(webStorage)
-    await store.load()
-    await store.upsert(sipa(4), { phase: "sweeping" }, recordFor())
+    await seedSipaDeposit({ sipaAddress: sipa(4), phase: "sweeping", ...recordFor() })
     eventsOf(SESSION)
 
     expect(await gw.slotExecutor(wallet).landed({ address: sipa(4) } as never)).toBe(true)

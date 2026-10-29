@@ -63,6 +63,7 @@ import {
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
+import { bestEffort } from "../engine/errors"
 
 import { OxidePortalAbi, SipaIntent } from "@oxide/l1-contracts"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
@@ -102,12 +103,20 @@ import {
   directDepositSettled,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
-  type SIPADepositFields,
-  type SIPADepositRecord,
+  maybeMisfiled,
+  sipaCursorKey,
+  sipaDepositId,
+  sipaDepositTransition,
+  withSweep,
+  type SipaDepositEvent,
+  type SipaDepositFields,
+  type SipaDeposit,
+  type SipaDeposits,
+  type SipaObservation,
   type SIPAPendingSweep,
   type SIPASweep,
-  type SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
+} from "../engine/sipaDeposits"
+import type { Database } from "../engine/database"
 import { syncCatchUp } from "../engine/catchUp"
 
 /** Node surface for the settlement check (`isL1ToL2MessageReady`) and the consumed check. */
@@ -141,7 +150,7 @@ const SIPA_DEFAULT_LOOKBACK_BLOCKS = 50_000n
  * Whether `record`'s next event is imminent: a sweep or settlement in flight, or a fresh address.
  * A missing record is an event discovered just now, which always is; a replayed one is history.
  */
-function isInFlight(record: SIPADepositRecord | null, now: number): boolean {
+function isInFlight(record: SipaDeposit | null, now: number): boolean {
   if (!record) return true
   // A sweep or an L1->L2 settlement is in flight; both land in minutes.
   if (record.phase === "sweeping" || record.phase === "pendingClaim") return true
@@ -196,19 +205,13 @@ export interface SipaDepositSyncDeps {
   refreshBalance?: () => Promise<void>
   /** Items the pass has checked, once its events are read and the total is known. */
   onProgress?: (done: number, total: number) => void
-  /** Without the cursor methods every SIPA re-reads its whole history each pass. */
-  store: Pick<SIPADepositStore, "get" | "upsert" | "list" | "remove"> &
-    Partial<
-      Pick<SIPADepositStore, "observedThrough" | "setObservedThrough" | "adoptObservedThrough">
-    >
+  /** The pass reads the recipient's records once and commits its events in one transaction. */
+  store: Pick<SipaDeposits, "byRecipient" | "get" | "applyAll">
+  /** The store's database: each portal's cursor commits with the events it covers. */
+  db: Pick<Database, "get" | "write">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers events for. */
   recipient: AztecAddress
-  /**
-   * `recipient` takes over a portal-wide cursor the store still holds (one keyed by no account): set
-   * for the one account whose passes wrote it. Any other account starts from its history.
-   */
-  adoptLegacyCursor?: boolean
   /**
    * Keeps the pass out of the session's sync catch-up: it neither begins one nor joins one in
    * progress. For a pass over another account, whose backfill must not hold the session's balance
@@ -290,7 +293,7 @@ export interface SipaDepositSyncResult {
   failed: number
   /**
    * The pass read everything it should. False when anything failed, the history start did not
-   * read, a stray was adopted (its history is read next pass), the cursor write was skipped, or a
+   * read, a stray was adopted (its history is read next pass), the pass did not save, or a
    * step gave up and left its work to a later pass.
    */
   complete: boolean
@@ -299,10 +302,12 @@ export interface SipaDepositSyncResult {
 export async function syncSipaDeposits(
   callerDeps: SipaDepositSyncDeps,
 ): Promise<SipaDepositSyncResult> {
-  const deps = {
+  const recipient = callerDeps.recipient.toString()
+  const deps: PassDeps = {
     ...callerDeps,
     publicClient: passClient(callerDeps.publicClient),
-    store: strictWrites(callerDeps.store),
+    store: workingSet(await callerDeps.store.byRecipient(recipient)),
+    saved: callerDeps.store,
   }
   const { tuple } = deps
   if (!tuple.sipaFactory || !deps.rows.length) {
@@ -346,12 +351,11 @@ export async function syncSipaDeposits(
   ])
   const depositImplementation = EthAddress.fromString(implementation)
   // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
-  const { events, missed } = await recordDirectAnnouncements(deps, read)
+  const events = await recordDirectAnnouncements(deps, read)
 
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
   const eventKey = (i: number) => pinKey(events[i]!.sharedSecretSalt.toString(), kinds[i]!)
-  const recipient = deps.recipient.toString()
   const recipientKey = recipient.toLowerCase()
 
   // A self-initiated SIPA's record was written at derivation, before its event existed. Index those
@@ -424,8 +428,8 @@ export async function syncSipaDeposits(
       return undefined
     }))
   // Cleared by any step that leaves work to a later pass.
-  let complete = !missed
-  // A skipped cursor write follows a failure or a failed history start, both counted here.
+  let complete = true
+  // A pass that did not save, or whose history start failed, is counted here.
   const finish = () => {
     result.complete = complete && !historyFailed && result.failed === 0
     return result
@@ -454,9 +458,8 @@ export async function syncSipaDeposits(
     )
     return /^0x0+$/i.test(implementation) ? undefined : EthAddress.fromString(implementation)
   }
-  const recordWrites: (() => Promise<void>)[] = []
+  const recordWrites: (() => void)[] = []
   let claims = 0
-  let writesFailed = false
   const ready = new Map<string, Promise<boolean>>()
   const run: SyncRunContext = {
     consumed: new Set(),
@@ -567,12 +570,11 @@ export async function syncSipaDeposits(
     // cursors. A portal with none, such as a row the table added, has unread history on every SIPA,
     // so the pass backfills them all, and the portal gets a cursor only once that backfill is whole.
     const portals = [...new Set(deps.rows.map((row) => row.portal.toLowerCase()))] as Address[]
-    if (deps.adoptLegacyCursor)
-      await Promise.all(
-        portals.map((portal) => deps.store.adoptObservedThrough?.(portal, recipient)),
-      )
     const cursors = await Promise.all(
-      portals.map((portal) => deps.store.observedThrough?.(portal, recipient)),
+      portals.map(async (portal) => {
+        const saved = await deps.db.get(sipaCursorKey(portal, recipient))
+        return saved === undefined ? undefined : BigInt(saved)
+      }),
     )
     const cursor = cursors.some((c) => c === undefined)
       ? undefined
@@ -657,23 +659,19 @@ export async function syncSipaDeposits(
         logger.warn("[sipaClaims] balance refresh failed:", err)
       }
     }
-    for (const write of recordWrites) {
-      try {
-        await write()
-      } catch (err) {
-        writesFailed = true
-        result.failed += 1
-        logger.warn("[sipaClaims] recording a sweep failed (reconciled next sync):", err)
-      }
+    for (const write of recordWrites) write()
+    // Every SIPA read this pass is covered through `head`, or holds its own place to re-read from:
+    // the cursor commits with the records that say so.
+    const advanced = portals.filter((_, i) => cursors[i] !== undefined || !historyFailed)
+    try {
+      await deps.db.write(async (w) => {
+        await deps.saved.applyAll(deps.store.events, w)
+        for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
+      })
+    } catch (err) {
+      result.failed += 1
+      logger.warn("[sipaClaims] the pass did not save (reconciled next sync):", err)
     }
-    // Every SIPA read this pass is now covered through `head`, or holds its own place to re-read
-    // from: the cursor moves only once those writes landed.
-    if (!writesFailed)
-      await Promise.all(
-        portals
-          .filter((_, i) => cursors[i] !== undefined || !historyFailed)
-          .map((portal) => deps.store.setObservedThrough?.(portal, recipient, head)),
-      )
   } finally {
     end?.()
   }
@@ -692,11 +690,10 @@ export async function syncSipaDeposits(
  * commitment from the deployment's start.
  */
 async function recordDirectAnnouncements(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   events: readonly RowEvent[],
-): Promise<{ events: SipaEvent[]; missed: boolean }> {
+): Promise<SipaEvent[]> {
   const rest: SipaEvent[] = []
-  let missed = false
   for (const { event, l2Token } of events) {
     const commitment = await directAnnouncementOf(event, deps.recipient)
     if (!commitment) {
@@ -704,36 +701,31 @@ async function recordDirectAnnouncements(
       continue
     }
     const key = directDepositKey(commitment)
-    if (deps.store.get(key)) continue
     // The destination asset's token announces the deposit, which lands on that token's row.
     const row = sipaRowByL2Token(deps.rows, l2Token) ?? defaultRow(deps, undefined)
-    // A failed write is tried again on the next pass, which reads the event again.
-    await deps.store
-      .upsert(
-        key,
-        { phase: "broadcast", replayed: true },
-        {
-          recipientL2Address: deps.recipient.toString(),
-          messageSecret: event.sharedSecretSalt.toString(),
-          recipientHash: commitment,
-          recoveryAddress: "",
-          l1ChainId: deps.l1ChainId,
-          networkId: deps.networkId,
-          amount: "0",
-          tokenSymbol: row.token.symbol,
-          tokenAddress: row.token.address,
-          tokenDecimals: row.token.decimals,
-          startTime: Date.now(),
-          direct: { recipientCommitment: commitment, portal: row.portal },
-          fee: "0",
-        },
-      )
-      .catch((err) => {
-        missed = true
-        logger.warn(`[sipaClaims] direct deposit ${commitment} not recorded (will retry):`, err)
-      })
+    deps.store.apply(key, {
+      type: "discovered",
+      fields: {
+        sipaAddress: key,
+        phase: "broadcast",
+        replayed: true,
+        recipientL2Address: deps.recipient.toString(),
+        messageSecret: event.sharedSecretSalt.toString(),
+        recipientHash: commitment,
+        recoveryAddress: "",
+        l1ChainId: deps.l1ChainId,
+        networkId: deps.networkId,
+        amount: "0",
+        tokenSymbol: row.token.symbol,
+        tokenAddress: row.token.address,
+        tokenDecimals: row.token.decimals,
+        startTime: Date.now(),
+        direct: { recipientCommitment: commitment, portal: row.portal },
+        fee: "0",
+      },
+    })
   }
-  return { events: rest, missed }
+  return rest
 }
 
 /** The commitment a direct deposit's announcement names, or undefined for any other event. */
@@ -756,27 +748,65 @@ async function directAnnouncementOf(
  * overlap, or the start of a window a failed pass left it, if earlier. Undefined when its history is
  * still unread, as for every record written before the cursor existed.
  */
-function windowStart(
-  owner: SIPADepositRecord | null,
-  cursor: bigint | undefined,
-): bigint | undefined {
+function windowStart(owner: SipaDeposit | null, cursor: bigint | undefined): bigint | undefined {
   if (cursor === undefined || !owner?.observedFrom) return undefined
   const steady = bigMax(cursor - SCAN_REORG_OVERLAP_BLOCKS, 0n)
   const rescan = owner.rescanFrom ? BigInt(owner.rescanFrom) : undefined
   return rescan !== undefined && rescan < steady ? rescan : steady
 }
 
-/** The pass's store: every write is strict, so one that did not land fails and holds the cursor. */
-function strictWrites(store: SipaDepositSyncDeps["store"]): SipaDepositSyncDeps["store"] {
+/**
+ * The pass's own copy of the recipient's records: each event applies here at once and is kept, and
+ * the pass commits the events together at its end.
+ */
+interface WorkingSet {
+  get(address: string): SipaDeposit | null
+  list(): SipaDeposit[]
+  apply(address: string, event: SipaDepositEvent): void
+  /** The events that changed a record, in order. */
+  readonly events: (readonly [string, SipaDepositEvent])[]
+}
+
+function workingSet(records: readonly SipaDeposit[]): WorkingSet {
+  const held = new Map(records.map((r) => [sipaDepositId(r.sipaAddress), r]))
+  const events: (readonly [string, SipaDepositEvent])[] = []
   return {
-    get: (address) => store.get(address),
-    list: () => store.list(),
-    remove: (address) => store.remove(address),
-    upsert: (address, patch, fallback) => store.upsert(address, patch, fallback, { strict: true }),
-    observedThrough: store.observedThrough?.bind(store),
-    setObservedThrough: store.setObservedThrough?.bind(store),
-    adoptObservedThrough: store.adoptObservedThrough?.bind(store),
+    events,
+    get: (address) => held.get(sipaDepositId(address)) ?? null,
+    list: () => [...held.values()],
+    apply(address, event) {
+      const id = sipaDepositId(address)
+      const before = held.get(id)
+      const next = sipaDepositTransition(before, event, Date.now())
+      if (next === undefined || JSON.stringify(next) === JSON.stringify(before)) return
+      if (next === null) held.delete(id)
+      else held.set(id, next)
+      events.push([address, event])
+    },
   }
+}
+
+/** The pass's deps: its store is the working set. */
+type PassDeps = Omit<SipaDepositSyncDeps, "store"> & {
+  store: WorkingSet
+  /** The saved records, for a write that cannot wait for the pass to end. */
+  saved: SipaDepositSyncDeps["store"]
+}
+
+/** The record at `address`, this recipient's or another account's. */
+async function recordAnywhere(deps: PassDeps, address: string): Promise<SipaDeposit | null> {
+  return deps.store.get(address) ?? (await deps.saved.get(address)) ?? null
+}
+
+/** What a pass read of `address` on chain, fenced by the epoch the record held when read. */
+function observe(
+  deps: PassDeps,
+  address: string,
+  fields: SipaObservation,
+  ledger?: SIPASweep,
+): void {
+  const epoch = deps.store.get(address)?.reorgEpoch ?? 0
+  deps.store.apply(address, { type: "observed", epoch, fields, ...(ledger ? { ledger } : {}) })
 }
 
 function lookbackStart(head: bigint): bigint {
@@ -790,7 +820,7 @@ function lookbackStart(head: bigint): bigint {
  * still filed as what it is. The next pass reads its history and claims it like any other.
  */
 async function adoptStrays(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   run: SyncRunContext,
   planned: readonly PlannedEvent[],
   strays: readonly PortalDeposit[],
@@ -813,16 +843,18 @@ async function adoptStrays(
           deposit.txHash,
           deposit.index,
         )) {
-          if (deps.store.get(sipa)) return
+          if (await recordAnywhere(deps, sipa)) return
           const intent = await run.cloneIntent(sipa)
           if (intent === null) continue
           logger.info(
             `[sipaClaims] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
           )
-          await deps.store.upsert(
-            sipa,
-            { phase: "broadcast", replayed: true },
-            {
+          deps.store.apply(sipa, {
+            type: "discovered",
+            fields: {
+              sipaAddress: sipa,
+              phase: "broadcast",
+              replayed: true,
               recipientL2Address: deps.recipient.toString(),
               messageSecret: plan.sharedSecretSalt.toString(),
               recipientHash: deposit.recipientCommitment,
@@ -835,7 +867,7 @@ async function adoptStrays(
               tokenAddress: defaultRow(deps, intent).token.address,
               ...(intent ? { intent } : {}),
             },
-          )
+          })
           run.incomplete()
           return
         }
@@ -857,20 +889,19 @@ function rereadFrom(run: SyncRunContext, owner: Address, block: bigint) {
 }
 
 /** A failed SIPA re-reads from the window it missed, however far the cursor moves meanwhile. */
-function markForRescan(deps: SipaDepositSyncDeps, sipaAddress: Address, fromBlock: bigint) {
-  return async () => {
+function markForRescan(deps: PassDeps, sipaAddress: Address, fromBlock: bigint) {
+  return () => {
     const stored = deps.store.get(sipaAddress)
     if (!stored?.observedFrom) return
     if (stored.rescanFrom && BigInt(stored.rescanFrom) <= fromBlock) return
-    await deps.store.upsert(sipaAddress, { phase: stored.phase, rescanFrom: fromBlock.toString() })
+    observe(deps, sipaAddress, { rescanFrom: fromBlock.toString() })
   }
 }
 
 /** Stamp the funder + funding tx off the first observed `Transfer(to = sipa)` and fire the contact hook. */
 async function attributeFunding(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   sipaAddress: Address,
-  fallback: SIPADepositFields,
   run: SyncRunContext,
   inflows: readonly TokenTransfer[],
 ): Promise<bigint | undefined> {
@@ -891,7 +922,7 @@ async function attributeFunding(
   const { transfer: first, token: fundedWith } = found
 
   const current = deps.store.get(sipaAddress)
-  const patch: Partial<SIPADepositRecord> = {
+  const patch: Partial<SipaDeposit> = {
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
     fundingTokenSymbol: fundedWith.symbol,
@@ -909,7 +940,7 @@ async function attributeFunding(
   // Backfill the display identity so third-party deposits thread under a
   // contact; a connected-session identity is never overwritten.
   if (!current?.walletAddress) patch.walletAddress = first.from
-  await deps.store.upsert(sipaAddress, { phase: current?.phase ?? "broadcast", ...patch }, fallback)
+  observe(deps, sipaAddress, patch)
 
   if (deps.onFundingWalletDetected) {
     const sessionMatch = current?.walletAddress?.toLowerCase() === first.from.toLowerCase()
@@ -952,31 +983,15 @@ const pinKey = (salt: string, kind: IntentKind) => `${salt.toLowerCase()}:${kind
  * The kinds of event a record can stand for. One with no intent whose origin was derived is a
  * deposit; one with neither predates both fields and takes its intent from whichever event matches.
  */
-const recordKinds = (record: SIPADepositRecord): IntentKind[] =>
+const recordKinds = (record: SipaDeposit): IntentKind[] =>
   record.intent ? ["other"] : record.origin ? ["deposit"] : ["deposit", "other"]
 
-const recordSeen = (record: SIPADepositRecord & { messageSecret: string }, keys: Set<string>) =>
+const recordSeen = (record: SipaDeposit & { messageSecret: string }, keys: Set<string>) =>
   recordKinds(record).some((kind) => keys.has(pinKey(record.messageSecret, kind)))
 
 async function eventKind(sipaEvent: SipaEvent, recipient: AztecAddress): Promise<IntentKind> {
   const commitment = await computeStealthRecipientHash(sipaEvent.sharedSecretSalt, recipient)
   return eventIntent(sipaEvent, commitment).deposit ? "deposit" : "other"
-}
-
-/**
- * A replayed registration record never swept as one: a user operation's event reads as a registration
- * until its clone is swept. A registration's own sweep settles the question; stray funds sent to the
- * address do not.
- */
-function maybeMisfiled(record: SIPADepositRecord | null): record is SIPADepositRecord {
-  return (
-    !!record &&
-    record.intent === "registration" &&
-    !!record.replayed &&
-    !record.sweepTxHash &&
-    !record.inboxIndex &&
-    !record.sweeps?.length
-  )
 }
 
 /** A SIPA ready for its scan: what discovery found, and what the pass observed of it. */
@@ -991,7 +1006,7 @@ interface SyncRunContext {
   /** Every user-op implementation the factory has blessed, the current one first. */
   userOpImplementations: () => Promise<EthAddress[]>
   /** The intent a deployed clone was cloned for, from the factory. Throws for an address it did not clone. */
-  cloneIntent: (clone: Address) => Promise<SIPADepositRecord["intent"] | null>
+  cloneIntent: (clone: Address) => Promise<SipaDeposit["intent"] | null>
   /** The implementation a deployed clone delegates to, from its code. Undefined for an address without one. */
   cloneImplementation: (clone: Address) => Promise<EthAddress | undefined>
   /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */
@@ -999,14 +1014,14 @@ interface SyncRunContext {
   /** Every token a SIPA of `deps.rows` may be funded with; non-empty. */
   fundingTokens: SipaFundingToken[]
   /**
-   * Queues a sweep's record write. The queue runs in order after the pass's one balance read, so a
+   * Queues a sweep's event. The queue runs in order after the pass's one balance read, so a
    * claim reads `claimed` only once the balance holds it and never overwrites a later sweep's state.
    */
-  record: (write: () => Promise<void>) => void
+  record: (write: () => void) => void
   /** A step left work to a later pass: the result is not `complete`. */
   incomplete: () => void
   /** `record`, for a write that marks a claim: the balance is read before the queue runs. */
-  claimed: (write: () => Promise<void>) => void
+  claimed: (write: () => void) => void
   /** Sweeps whose deposits were already spent, by `consumedKey`. */
   consumed: Set<string>
   /** Blocks SIPAs must re-read from on a later pass, by lowercased address: a stray they lost. */
@@ -1046,7 +1061,7 @@ interface RowEvent {
  * notifies the pinned bridge's token and the resolver's each portal's, so a fresh device finds a SIPA
  * either way.
  */
-async function readRowEvents(deps: SipaDepositSyncDeps): Promise<RowEvent[]> {
+async function readRowEvents(deps: PassDeps): Promise<RowEvent[]> {
   const l2Tokens = [...new Set(deps.rows.map((row) => row.l2Token.toLowerCase()))]
   const perToken = await Promise.all(
     l2Tokens.map((l2Token) =>
@@ -1073,7 +1088,7 @@ async function readRowEvents(deps: SipaDepositSyncDeps): Promise<RowEvent[]> {
  * finds them in the pass's caches. A failed read is left to the tail.
  */
 async function prefetchSweepReads(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   run: SyncRunContext,
   due: readonly DueScan[],
 ): Promise<void> {
@@ -1114,7 +1129,7 @@ const consumedKey = (sipa: Address, index: bigint) => `${sipa.toLowerCase()}:${i
  * stores it in this PXE. A failed lookup leaves every sweep to its claim.
  */
 async function readConsumed(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   run: SyncRunContext,
   due: readonly DueScan[],
 ): Promise<void> {
@@ -1194,7 +1209,7 @@ function sweepsOf(scan: DueScan): PassSweep[] {
  * a self-initiated SIPA; it overrides the event's derivation. Reads nothing from L1.
  */
 async function planEvent(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   sipaEvent: SipaEvent,
   depositImplementation: EthAddress,
   run: SyncRunContext,
@@ -1366,7 +1381,7 @@ async function finishEvent(
   const predicted = intent === guess ? plan.predicted : predict(implementation)
   const sipaAddress = (misfiled ? undefined : local) ?? (predicted?.toString() as Address)
   if (!sipaAddress) throw new Error("SIPA event has no address origin")
-  const originFor = (implementation: EthAddress): SIPADepositRecord["origin"] => ({
+  const originFor = (implementation: EthAddress): SipaDeposit["origin"] => ({
     sipaFactory: tuple.sipaFactory! as Address,
     implementation: implementation.toString() as Address,
     intentHash: sipaEvent.intentHash,
@@ -1391,7 +1406,7 @@ async function finishEvent(
       : undefined
   result.discovered += 1
 
-  const fallback: SIPADepositFields = {
+  const fallback: Omit<SipaDepositFields, "sipaAddress" | "phase"> = {
     recipientL2Address: deps.recipient.toString(),
     messageSecret: sharedSecretSalt.toString(),
     recipientHash: recipientCommitment.toString(),
@@ -1409,48 +1424,39 @@ async function finishEvent(
   // replaying history) carries no real start time until its funding or sweep block is read below.
   // Self-initiated records are created pre-discovery with empty derived fields — backfill them so
   // the deposit is enumerable. Monotonic: never overwrite a non-empty value.
-  const file = async (address: Address, fields: typeof fallback) => {
-    const stored = deps.store.get(address)
-    if (!stored) {
-      await deps.store.upsert(address, { phase: "broadcast", replayed: true }, fields)
-      return
-    }
-    const backfill: Partial<SIPADepositRecord> = {}
-    if (!stored.messageSecret) backfill.messageSecret = fields.messageSecret
-    if (!stored.recipientHash) backfill.recipientHash = fields.recipientHash
-    if (!stored.recoveryAddress) backfill.recoveryAddress = fields.recoveryAddress
-    if (!stored.origin && fields.origin) backfill.origin = fields.origin
-    if (fields.intent && !stored.intent) backfill.intent = fields.intent
-    if (Object.keys(backfill).length > 0) {
-      await deps.store.upsert(address, { phase: stored.phase, ...backfill })
-    }
-  }
+  const file = (address: Address, fields: typeof fallback) =>
+    deps.store.apply(address, {
+      type: "discovered",
+      fields: { ...fields, sipaAddress: address, phase: "broadcast", replayed: true },
+    })
   const existing = deps.store.get(sipaAddress)
   const discovered = !existing
-  await file(sipaAddress, fallback)
+  file(sipaAddress, fallback)
 
-  if (misfiled) await deps.store.remove(misfiled)
+  if (misfiled) deps.store.apply(misfiled, { type: "misfiled" })
   // A record with the salt and this recipient is planned on its own, as this event's pin or without
   // an event: its scan is that plan's.
   const recipientKey = deps.recipient.toString().toLowerCase()
-  const plannedOnItsOwn = (record: SIPADepositRecord | null | undefined) =>
+  const plannedOnItsOwn = (record: SipaDeposit | null | undefined) =>
     !!record?.messageSecret && record.recipientL2Address?.toLowerCase() === recipientKey
   // The other swept clones get records beside the event's and scans of their own, unless one is
   // planned on its own or is another account's.
-  const extras = sweptClones
-    .filter((c) => c.address.toLowerCase() !== sipaAddress.toLowerCase())
-    .map((clone) => ({ clone, before: deps.store.get(clone.address) }))
-    .filter(
-      ({ before }) =>
-        !before ||
-        (!before.messageSecret && before.recipientL2Address?.toLowerCase() === recipientKey),
+  const others = sweptClones.filter((c) => c.address.toLowerCase() !== sipaAddress.toLowerCase())
+  const extras = (
+    await Promise.all(
+      others.map(async (clone) => ({ clone, before: await recordAnywhere(deps, clone.address) })),
     )
+  ).filter(
+    ({ before }) =>
+      !before ||
+      (!before.messageSecret && before.recipientL2Address?.toLowerCase() === recipientKey),
+  )
   const cloneFields = (clone: SweptClone): typeof fallback => ({
     ...fallback,
     origin: originFor(clone.implementation),
     intent: clone.intent,
   })
-  for (const { clone } of extras) await file(clone.address, cloneFields(clone))
+  for (const { clone } of extras) file(clone.address, cloneFields(clone))
 
   // Judged on the records as they stood before this pass wrote them: a clone discovered now is in
   // flight.
@@ -1523,7 +1529,7 @@ async function scanOne(due: DueScan): Promise<void> {
   const fundingBlock =
     record?.fundingFromAddress || !observed.inflows
       ? undefined
-      : await attributeFunding(deps, sipaAddress, fallback, run, observed.inflows).catch((err) => {
+      : await attributeFunding(deps, sipaAddress, run, observed.inflows).catch((err) => {
           run.incomplete()
           logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
           return undefined
@@ -1545,7 +1551,7 @@ async function scanOne(due: DueScan): Promise<void> {
     }
     return bigMax(read.value, BigInt(stored?.registrationFee ?? 0)).toString()
   }
-  const feeBreakdown = async (row: SipaRow): Promise<Partial<SIPADepositRecord>> => {
+  const feeBreakdown = async (row: SipaRow): Promise<Partial<SipaDeposit>> => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (stored?.fee != null) return {}
     const fee = await sweepFee(row)
@@ -1560,7 +1566,7 @@ async function scanOne(due: DueScan): Promise<void> {
     if (!stored || stored.fee != null) return
     const patch = await feeBreakdown(pricedRow(deps, stored, intent))
     if (Object.keys(patch).length === 0) return
-    await deps.store.upsert(sipaAddress, { ...patch, phase: stored.phase })
+    observe(deps, sipaAddress, patch)
   }
 
   // Phases past a claim: every earlier one is priced by the funding probe below.
@@ -1571,30 +1577,19 @@ async function scanOne(due: DueScan): Promise<void> {
   const datedBy = fundingBlock ?? (discovered ? sweeps[0]?.blockNumber : undefined)
   const startTime =
     datedBy === undefined ? undefined : await readBlockTimeMs(deps.publicClient, datedBy)
-  if (startTime !== undefined) {
-    const current = deps.store.get(sipaAddress)
-    await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
-  }
+  if (startTime !== undefined) observe(deps, sipaAddress, { startTime })
 
   // What the address holds now in tokens its intent settles, swept or not: what the registration
   // tick and the screens read.
   if (observed.balances) {
     const held = heldBalance(observed.balances, intentRows(deps, intent)).toString()
-    const current = deps.store.get(sipaAddress)
-    if (current?.heldBalance !== held)
-      await deps.store.upsert(
-        sipaAddress,
-        { phase: current?.phase ?? phase, heldBalance: held },
-        fallback,
-      )
+    observe(deps, sipaAddress, { heldBalance: held })
   }
 
   if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
     // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
     // pass only notes the window it read.
-    const patch = covered(due)
-    if (Object.keys(patch).length > 0)
-      await deps.store.upsert(sipaAddress, { phase: record?.phase ?? phase, ...patch }, fallback)
+    observe(deps, sipaAddress, covered(due))
     return
   }
 
@@ -1700,24 +1695,16 @@ async function scanOne(due: DueScan): Promise<void> {
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
       // unpriced pass — holding here would pin the record short of every recovery entry point.
-      await deps.store.upsert(
-        sipaAddress,
-        { phase: "recoverable", ...funded, ...scanned },
-        fallback,
-      )
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
       result.recoverable += 1
     } else if (undecided && funding.balance > 0n) {
       run.incomplete()
-      await deps.store.upsert(sipaAddress, { phase, ...funded, ...scanned }, fallback)
+      observe(deps, sipaAddress, { phase, ...funded, ...scanned })
     } else if (funding.balance > 0n && (!funding.sweepable || (paidAgain && !resweepable))) {
       // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
       // exceeds the per-transaction cap — or a second payment to an address that refuses a second
       // sweep. No sweep moves it.
-      await deps.store.upsert(
-        sipaAddress,
-        { phase: "recoverable", ...funded, ...scanned },
-        fallback,
-      )
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
       result.recoverable += 1
     } else if (paidAgain) {
       // Publish first: the record keeps its claim until then, so a failed publish retries next scan.
@@ -1729,23 +1716,18 @@ async function scanOne(due: DueScan): Promise<void> {
         return
       }
       // The record now tracks the new payment: the stuck clock starts now, with no sweep yet.
-      await deps.store.upsert(
-        sipaAddress,
-        {
-          phase: "sweeping",
-          ...funded,
-          ...scanned,
-          startTime: run.now,
-          endTime: undefined,
-          netAmount: undefined,
-          sweepTxHash: undefined,
-          claimTxHash: undefined,
-          reorgEpoch: before?.reorgEpoch,
-        },
-        fallback,
-      )
+      observe(deps, sipaAddress, {
+        phase: "sweeping",
+        ...funded,
+        ...scanned,
+        startTime: run.now,
+        endTime: undefined,
+        netAmount: undefined,
+        sweepTxHash: undefined,
+        claimTxHash: undefined,
+      })
     } else if (funding.balance > 0n) {
-      await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
+      observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
       await republishIfOverdue(deps, run, sipaAddress)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
@@ -1759,50 +1741,38 @@ async function scanOne(due: DueScan): Promise<void> {
         : observed.balances?.get(NATIVE_ETH.address) ??
           (await deps.publicClient.getBalance({ address: sipaAddress }))
       if (eth > 0n) {
-        await deps.store.upsert(
-          sipaAddress,
-          {
-            phase: "recoverable",
-            amount: formatUnits(eth, NATIVE_ETH.decimals),
-            // A token fee read on an earlier pass would price the ETH.
-            fee: undefined,
-            netAmount: undefined,
-            tokenAddress: NATIVE_ETH.address,
-            rowToken: undefined,
-            tokenSymbol: NATIVE_ETH.symbol,
-            tokenDecimals: NATIVE_ETH.decimals,
-            ...scanned,
-          },
-          fallback,
-        )
+        observe(deps, sipaAddress, {
+          phase: "recoverable",
+          amount: formatUnits(eth, NATIVE_ETH.decimals),
+          // A token fee read on an earlier pass would price the ETH.
+          fee: undefined,
+          netAmount: undefined,
+          tokenAddress: NATIVE_ETH.address,
+          rowToken: undefined,
+          tokenSymbol: NATIVE_ETH.symbol,
+          tokenDecimals: NATIVE_ETH.decimals,
+          ...scanned,
+        })
         result.recoverable += 1
         return
       }
       const recovery = observed.recoveries.at(-1)
       if (recovery) {
-        await deps.store.upsert(
-          sipaAddress,
-          { phase: "recovered", recoveryTxHash: recovery.txHash, ...scanned },
-          fallback,
-        )
+        observe(deps, sipaAddress, {
+          phase: "recovered",
+          recoveryTxHash: recovery.txHash,
+          ...scanned,
+        })
         return
       }
-      // Re-read: two awaits sit between the phase snapshot and this write, and a concurrent
-      // `runSipaRecovery` may have settled the record as `recovered` inside them. Echoing the
-      // snapshot would undo it, and a zero-balance SIPA is scanned forever, so it never heals.
-      const latest = deps.store.get(sipaAddress)
-      const current = latest?.phase ?? phase
       // Only a recovery empties a SIPA without emitting a `Sweep`, so a `recoverable` one
       // now at zero was recovered — including by a submission whose receipt wait never returned.
-      // The hash stamped at submission survives the merge; none is invented here.
+      // The hash stamped at submission survives; none is invented here. A recovery that settled
+      // the record meanwhile keeps it: reopening it takes new funds.
+      const latest = deps.store.get(sipaAddress)
+      const current = latest?.phase ?? phase
       const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
-      const patch = { ...scanned }
-      if (healed || Object.keys(patch).length > 0 || !latest)
-        await deps.store.upsert(
-          sipaAddress,
-          { phase: healed ? "recovered" : current, ...patch },
-          fallback,
-        )
+      observe(deps, sipaAddress, { phase: healed ? "recovered" : current, ...scanned })
     }
     return
   }
@@ -1833,16 +1803,6 @@ async function scanOne(due: DueScan): Promise<void> {
   // already holds — claimed before the store write landed — is reconciled
   // into the record instead of retried forever.
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
-  // Whether every write this SIPA queued landed; the cursor only moves past sweeps that did.
-  let writesLanded = true
-  const landing = (write: () => Promise<void>) => async () => {
-    try {
-      await write()
-    } catch (err) {
-      writesLanded = false
-      throw err
-    }
-  }
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
@@ -1913,13 +1873,7 @@ async function scanOne(due: DueScan): Promise<void> {
       try {
         const row = sweepRow(deps, sweep, intent)
         swept = await readSwept(row)
-        const entry = ledgerEntry(row, await rowFee(row))
-        const stored = deps.store.get(sipaAddress)
-        await deps.store.upsert(sipaAddress, {
-          phase: stored?.phase ?? phase,
-          sweeps: withSweep(stored?.sweeps, entry),
-          reorgEpoch: stored?.reorgEpoch,
-        })
+        observe(deps, sipaAddress, {}, ledgerEntry(row, await rowFee(row)))
       } catch (err) {
         run.incomplete()
         logger.warn(
@@ -1931,7 +1885,7 @@ async function scanOne(due: DueScan): Promise<void> {
     }
 
     /** What the record reads once this sweep settled on `row`: its amounts are in the row token's units. */
-    const credited = (row: SipaRow): Partial<SIPADepositRecord> => ({
+    const credited = (row: SipaRow): SipaObservation => ({
       inboxIndex: indexKey,
       netAmount: sweep.amount.toString(),
       amount: formatUnits(sweep.amount, row.token.decimals),
@@ -1947,33 +1901,36 @@ async function scanOne(due: DueScan): Promise<void> {
     const markClaimed = async (row: SipaRow) => {
       claimedIndexes.add(indexKey)
       // `claimed` waits for the pass's balance read, but any other read may already hold the claim.
+      // Saved on its own, before the balance read the pass's commit waits for.
       const pending = deps.store.get(sipaAddress)
       if (pending?.phase === "pendingClaim")
-        await deps.store
-          .upsert(sipaAddress, {
-            phase: pending.phase,
-            claimLanded: { inboxIndex: indexKey, at: Date.now() },
-            reorgEpoch: pending.reorgEpoch,
-          })
-          .catch((err: unknown) =>
-            logger.warn(`[sipaClaims] sweep ${indexKey}: stamping its claim failed:`, err),
-          )
+        await bestEffort(
+          "unknown",
+          deps.saved.applyAll([
+            [
+              sipaAddress,
+              {
+                type: "claimLanded",
+                epoch: pending.reorgEpoch ?? 0,
+                inboxIndex: indexKey,
+                at: Date.now(),
+              },
+            ],
+          ]),
+        )
       const fee = await rowFee(row)
-      const entry = ledgerEntry(row, fee)
-      const patch = credited(row)
-      run.claimed(
-        landing(async () => {
-          const stored = deps.store.get(sipaAddress)
-          await deps.store.upsert(sipaAddress, {
-            phase: "claimed",
-            ...(settledAt === undefined ? {} : { endTime: settledAt }),
-            ...patch,
-            claimedInboxIndexes: Array.from(claimedIndexes),
-            sweeps: withSweep(stored?.sweeps, entry),
-            fee,
-            // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
-            reorgEpoch: stored?.reorgEpoch,
-          })
+      const sweep = ledgerEntry(row, fee)
+      const fields = {
+        ...(settledAt === undefined ? {} : { endTime: settledAt }),
+        ...credited(row),
+        fee,
+      }
+      run.claimed(() =>
+        deps.store.apply(sipaAddress, {
+          type: "claimed",
+          epoch: deps.store.get(sipaAddress)?.reorgEpoch ?? 0,
+          sweep,
+          fields,
         }),
       )
     }
@@ -1998,15 +1955,12 @@ async function scanOne(due: DueScan): Promise<void> {
             10,
           )}… not yet settled on L2 — will retry`,
         )
-        const pending: Partial<SIPADepositRecord> = {
+        const pending: SipaObservation = {
+          phase: "pendingClaim",
           ...credited(row),
           fee: await rowFee(row),
         }
-        run.record(
-          landing(async () => {
-            await deps.store.upsert(sipaAddress, { phase: "pendingClaim", ...pending })
-          }),
-        )
+        run.record(() => observe(deps, sipaAddress, pending))
         result.pendingSettlement += 1
         leaveForRetry(sweep, swept)
         continue
@@ -2039,29 +1993,17 @@ async function scanOne(due: DueScan): Promise<void> {
     }
   }
 
-  // Queued after this SIPA's own writes: a cursor saved before them would skip a sweep whose record
-  // never landed, once it fell behind the reorg overlap.
-  run.record(async () => {
-    if (!writesLanded) {
-      await markForRescan(deps, sipaAddress, due.fromBlock)()
-      return
-    }
-    const patch = covered(due, unresolved)
-    if (Object.keys(patch).length === 0) return
-    await deps.store.upsert(sipaAddress, {
-      phase: deps.store.get(sipaAddress)?.phase ?? phase,
-      ...patch,
-    })
-  })
+  // Queued after this SIPA's own events: what it covers reads what they leave.
+  run.record(() => observe(deps, sipaAddress, covered(due, unresolved)))
 }
 
 /**
  * What a finished scan stamps: its whole history read once, any re-read cleared, the sweeps it left
  * unclaimed. Empty when nothing changes, so a quiet SIPA writes nothing.
  */
-function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADepositRecord> {
+function covered(due: DueScan, pending: SIPAPendingSweep[] = []): SipaObservation {
   const stored = due.deps.store.get(due.sipaAddress) ?? due.record
-  const patch: Partial<SIPADepositRecord> = {}
+  const patch: SipaObservation = {}
   if (due.complete && (due.backfilled || !stored?.observedFrom))
     patch.observedFrom = due.run.head.toString()
   const retry = due.run.retryFrom.get(due.sipaAddress.toLowerCase())
@@ -2073,13 +2015,13 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): Partial<SIPADe
 }
 
 /** Publishes a funded SIPA again when the relayer has left it unswept past `SWEEP_OVERDUE_MS`. */
-async function republishIfOverdue(deps: SipaDepositSyncDeps, run: SyncRunContext, sipa: Address) {
+async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
   const record = deps.store.get(sipa)
   if (!deps.onSweepOverdue || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
   // Asked once per interval whatever the answer: an address with no broadcast of ours to repeat
   // answers no every time.
-  await deps.store.upsert(sipa, { phase: record.phase, republishAskedAt: run.now })
+  deps.store.apply(sipa, { type: "republishDue", at: run.now })
   try {
     if (await deps.onSweepOverdue(sipa))
       logger.info(`[sipaClaims] ${sipa} is overdue for its sweep: published again`)
@@ -2089,20 +2031,13 @@ async function republishIfOverdue(deps: SipaDepositSyncDeps, run: SyncRunContext
   }
 }
 
-/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
-function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
-  return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
-    BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
-  )
-}
-
 /**
  * Whether the funds now at this SIPA come after a claimed sweep. Besides `claimed`, a `sweeping`
  * record still stamped with its claimed sweep (settled time, claimed inbox index) qualifies: a
  * second payment once left the record so, with no stuck clock and no exit.
  */
 function claimedBefore(
-  record: Pick<SIPADepositRecord, "phase" | "endTime" | "inboxIndex" | "claimedInboxIndexes">,
+  record: Pick<SipaDeposit, "phase" | "endTime" | "inboxIndex" | "claimedInboxIndexes">,
 ): boolean {
   if (record.phase === "claimed") return true
   return (
@@ -2117,7 +2052,7 @@ function claimedBefore(
  * The row a SIPA's record is shown in before any sweep names one: the pinned bridge's for a deposit,
  * else the first row that settles the intent.
  */
-function defaultRow(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent"]): SipaRow {
+function defaultRow(deps: PassDeps, intent: SipaDeposit["intent"]): SipaRow {
   const rows = intentRows(deps, intent)
   return (
     (sipaIntentName(sipaRecordIntent(intent)) === "deposit" &&
@@ -2128,16 +2063,16 @@ function defaultRow(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent
 }
 
 /** The rows a sweep for the record's intent settles on: a registration's is the fee token's alone. */
-function intentRows(deps: SipaDepositSyncDeps, intent: SIPADepositRecord["intent"]): SipaRow[] {
+function intentRows(deps: PassDeps, intent: SipaDeposit["intent"]): SipaRow[] {
   const name = sipaIntentName(sipaRecordIntent(intent))
   return deps.rows.filter((row) => row.intents.includes(name))
 }
 
 /** The row a sweep settled on: its portal's, or the record's default row for a sweep saved without one. */
 function sweepRow(
-  deps: SipaDepositSyncDeps,
+  deps: PassDeps,
   sweep: { portal?: string },
-  intent: SIPADepositRecord["intent"],
+  intent: SipaDeposit["intent"],
 ): SipaRow {
   return (sweep.portal && sipaRowByPortal(deps.rows, sweep.portal)) || defaultRow(deps, intent)
 }
@@ -2159,11 +2094,7 @@ function heldBalance(balances: ReadonlyMap<string, bigint>, rows: readonly SipaR
 }
 
 /** The row a record's stored fee was priced on: its funds' row, or before any funds, the default one. */
-function pricedRow(
-  deps: SipaDepositSyncDeps,
-  stored: SIPADepositRecord,
-  intent: SIPADepositRecord["intent"],
-): SipaRow {
+function pricedRow(deps: PassDeps, stored: SipaDeposit, intent: SipaDeposit["intent"]): SipaRow {
   return sipaRowByFunding(deps.rows, stored.tokenAddress) ?? defaultRow(deps, intent)
 }
 
@@ -2172,9 +2103,9 @@ function pricedRow(
  * stored fee when it was priced on that row. A fee priced on another row goes until a pass prices this one.
  */
 function feeOnRow(
-  deps: SipaDepositSyncDeps,
-  stored: SIPADepositRecord | null,
-  intent: SIPADepositRecord["intent"],
+  deps: PassDeps,
+  stored: SipaDeposit | null,
+  intent: SipaDeposit["intent"],
   row: SipaRow | undefined,
   fresh: string | undefined,
 ): string | undefined {

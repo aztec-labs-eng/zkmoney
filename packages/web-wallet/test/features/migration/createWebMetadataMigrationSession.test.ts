@@ -13,7 +13,6 @@ vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
-  SIPADepositStore: { get: () => ({}) },
   BalanceStorage: { get: () => ({}) },
   WalletSyncCoordinator: {},
   BROADCASTS_STORAGE_KEY: "broadcasts",
@@ -81,6 +80,7 @@ async function compose(): Promise<Run> {
   const run = await createWebMetadataMigration({
     wallet: {} as never,
     account,
+    deposits: { get: async () => undefined },
     contractService: {} as never,
     toTokenService: {} as never,
     historic: tuple,

@@ -237,6 +237,7 @@ vi.mock("@aztec-labs/foundation/eth-address", () => ({
 
 import * as sdk from "@obsidion/sdk"
 import { observeSipas } from "../../src/oxide/sipaObservation"
+import type { Write } from "../../src/engine/database"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 import type { SipaFundingToken } from "../../src/oxide/sipaFunding"
 import type { SipaRow } from "../../src/oxide/sipaRows"
@@ -244,8 +245,11 @@ import { isStuckSweep, STUCK_SWEEP_MS } from "../../src/core/services/deposits/s
 import {
   directDepositKey,
   isUnfundedSipaDeposit,
+  sipaDepositTransition,
   sipaSweepsReceived,
-} from "../../src/core/services/deposits/SIPADepositStore"
+  type SipaDeposit,
+  type SipaDepositEvent,
+} from "../../src/engine/sipaDeposits"
 
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
@@ -307,41 +311,63 @@ function intentHashOf(commitment: ReturnType<typeof fr>): Buffer {
   return keccak256(commitment.toBuffer())
 }
 
+/**
+ * The pass's store over a map of records, each event applied through the real transition, and its
+ * database over `cursor` (or `cursors`, per portal). A rejected `applyAll` fails the pass's commit.
+ */
 function makeStore() {
   const records = new Map<string, Record<string, unknown>>()
-  return {
+  const store = {
     records,
-    get: vi.fn((address: string) => records.get(address.toLowerCase()) ?? null),
-    list: vi.fn(() => Array.from(records, ([sipaAddress, r]) => ({ sipaAddress, ...r }))),
-    upsert: vi.fn(
-      async (
-        address: string,
-        patch: Record<string, unknown>,
-        fallback?: Record<string, unknown>,
-      ) => {
-        const key = address.toLowerCase()
-        const existing = records.get(key)
-        const next = existing ? { ...existing, ...patch } : { ...(fallback ?? {}), ...patch }
-        records.set(key, next)
-        return next
-      },
-    ),
-    remove: vi.fn(async (address: string) => {
-      records.delete(address.toLowerCase())
-    }),
     cursor: undefined as bigint | undefined,
-    observedThrough: vi.fn(async function (this: { cursor?: bigint }) {
-      return this.cursor
+    /** Cursors by portal, or by `portal/recipient` once `byRecipientCursor`. */
+    cursors: undefined as Map<string, bigint> | undefined,
+    byRecipientCursor: false,
+    // A shorthand record that names no recipient reads as every recipient's.
+    byRecipient: vi.fn(async (recipient: string) =>
+      Array.from(
+        records,
+        ([sipaAddress, r]) => ({ sipaAddress, ...r } as unknown as SipaDeposit),
+      ).filter(
+        (r) =>
+          !r.recipientL2Address || r.recipientL2Address.toLowerCase() === recipient.toLowerCase(),
+      ),
+    ),
+    get: vi.fn(async (address: string) => {
+      const held = records.get(address.toLowerCase())
+      return held && ({ sipaAddress: address.toLowerCase(), ...held } as unknown as SipaDeposit)
     }),
-    setObservedThrough: vi.fn(async function (
-      this: { cursor?: bigint },
-      _portal: string,
-      _recipient: string,
-      block: bigint,
-    ) {
-      this.cursor = block
+    applyAll: vi.fn(async (events: readonly (readonly [string, SipaDepositEvent])[]) => {
+      for (const [address, event] of events) {
+        const key = address.toLowerCase()
+        const held = records.get(key)
+        const record = held && ({ sipaAddress: key, ...held } as unknown as SipaDeposit)
+        const next = sipaDepositTransition(record, event, Date.now())
+        if (next === null) records.delete(key)
+        else if (next) records.set(key, next as unknown as Record<string, unknown>)
+      }
+      return []
     }),
+    db: {
+      get: async (key: string) =>
+        (store.cursors ? store.cursors.get(cursorOf(key)) : store.cursor)?.toString(),
+      write: async <T>(fn: (w: Write) => Promise<T>): Promise<T> => {
+        const puts = new Map<string, string>()
+        const result = await fn({ put: (k: string, v: string) => puts.set(k, v) } as never)
+        for (const [key, value] of puts) {
+          if (store.cursors) store.cursors.set(cursorOf(key), BigInt(value))
+          else store.cursor = BigInt(value)
+        }
+        return result
+      },
+    },
   }
+  /** `acct/sipaCursor/<portal>/<recipient>` as the fake keys it. */
+  const cursorOf = (key: string) => {
+    const [, , portal, recipient] = key.split("/")
+    return store.byRecipientCursor ? `${portal}/${recipient}` : portal!
+  }
+  return store
 }
 
 const DAI = {
@@ -378,6 +404,7 @@ function makeDeps(store = makeStore()) {
     networkId: "0x00000000000000000000000000000000000000e1",
     tokenServiceFor: vi.fn(async () => tokenService),
     store,
+    db: store.db,
     tuple: TUPLE,
     recipient: { toString: () => RECIPIENT_HEX } as never,
     stealthPublicKey: { x: 1n, y: 2n },
@@ -533,13 +560,7 @@ describe("syncSipaDeposits", () => {
     it("reads a row's history afresh while its portal has no cursor, and then moves every row's", async () => {
       const { deps, store } = twoRows()
       const cursors = new Map<string, bigint>([[TUPLE.portal.toLowerCase(), HEAD - 10n]])
-      const perPortal = {
-        ...store,
-        observedThrough: vi.fn(async (portal: string) => cursors.get(portal.toLowerCase())),
-        setObservedThrough: vi.fn(async (portal: string, _recipient: string, block: bigint) => {
-          cursors.set(portal.toLowerCase(), block)
-        }),
-      }
+      store.cursors = cursors
       store.records.set(SIPA_A, {
         phase: "resolved",
         messageSecret: SECRET_A.toString(),
@@ -552,7 +573,7 @@ describe("syncSipaDeposits", () => {
       mocks.fetchSipaEvents.mockResolvedValue([])
       mocks.readSweepEvents.mockResolvedValue([])
 
-      await syncSipaDeposits({ ...deps, store: perPortal as never, historyStartBlock })
+      await syncSipaDeposits({ ...deps, historyStartBlock })
 
       expect(historyStartBlock).toHaveBeenCalled()
       expect(cursors.get(TUPLE.portal.toLowerCase())).toBe(HEAD)
@@ -562,13 +583,7 @@ describe("syncSipaDeposits", () => {
     it("gives a new row's portal no cursor while its history start fails, so the next pass reads it again", async () => {
       const { deps, store } = twoRows()
       const cursors = new Map<string, bigint>([[TUPLE.portal.toLowerCase(), HEAD - 10n]])
-      const perPortal = {
-        ...store,
-        observedThrough: vi.fn(async (portal: string) => cursors.get(portal.toLowerCase())),
-        setObservedThrough: vi.fn(async (portal: string, _recipient: string, block: bigint) => {
-          cursors.set(portal.toLowerCase(), block)
-        }),
-      }
+      store.cursors = cursors
       store.records.set(SIPA_A, {
         phase: "resolved",
         messageSecret: SECRET_A.toString(),
@@ -582,7 +597,6 @@ describe("syncSipaDeposits", () => {
 
       await syncSipaDeposits({
         ...deps,
-        store: perPortal as never,
         historyStartBlock: async () => {
           throw new Error("rpc down")
         },
@@ -592,7 +606,7 @@ describe("syncSipaDeposits", () => {
       expect(cursors.has(SUSDS_PORTAL.toLowerCase())).toBe(false)
 
       const historyStartBlock = vi.fn(async () => 5n)
-      await syncSipaDeposits({ ...deps, store: perPortal as never, historyStartBlock })
+      await syncSipaDeposits({ ...deps, historyStartBlock })
 
       expect(historyStartBlock).toHaveBeenCalled()
       expect(cursors.get(SUSDS_PORTAL.toLowerCase())).toBe(HEAD)
@@ -730,7 +744,7 @@ describe("syncSipaDeposits", () => {
       mocks.readSweepEvents.mockResolvedValue([])
       holds(SUSDS.address, 2n * 10n ** 18n)
 
-      await syncSipaDeposits({ ...deps, store: store as never })
+      await syncSipaDeposits({ ...deps, store: store as never, db: store.db })
 
       const record = store.records.get(SIPA_A)!
       expect(record).toMatchObject({ tokenSymbol: "sUSDS", tokenDecimals: 18 })
@@ -764,7 +778,7 @@ describe("syncSipaDeposits", () => {
         return 100n
       })
 
-      await syncSipaDeposits({ ...deps, store: store as never })
+      await syncSipaDeposits({ ...deps, store: store as never, db: store.db })
 
       expect(susdsService.claimSweptDeposit).toHaveBeenCalledOnce()
       const record = store.records.get(SIPA_A)!
@@ -839,7 +853,7 @@ describe("syncSipaDeposits", () => {
       )
 
       try {
-        await syncSipaDeposits({ ...deps, store: store as never })
+        await syncSipaDeposits({ ...deps, store: store as never, db: store.db })
       } finally {
         balances.mockImplementation(original)
       }
@@ -1916,7 +1930,7 @@ describe("syncSipaDeposits", () => {
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockImplementation(async () => {
       // `runSipaRecovery` settling the record inside the awaits this write straddles.
-      await store.upsert(SIPA_A, { phase: "recovered", recoveryTxHash: TX_HASH })
+      await store.applyAll([[SIPA_A, { type: "recoverySent", txHash: TX_HASH, confirmed: true }]])
       return { balance: 0n, scaledBalance: 0n, fee: 100n, sweepable: false }
     })
 
@@ -2057,11 +2071,6 @@ describe("syncSipaDeposits", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(store.upsert).not.toHaveBeenCalledWith(
-      SIPA_A,
-      expect.objectContaining({ messageSecret: expect.anything() }),
-      expect.anything(),
-    )
     expect(store.records.get(SIPA_A)).toMatchObject({
       messageSecret: "0xoldsecret",
       recipientHash: "0xoldhash",
@@ -2538,11 +2547,11 @@ describe("syncSipaDeposits observation windows", () => {
     mocks.readSipaFundingStatus.mockResolvedValue(empty)
     // The first pass backfills what discovery derives; the next has nothing to write.
     await syncSipaDeposits(deps)
-    store.upsert.mockClear()
+    store.applyAll.mockClear()
 
     await syncSipaDeposits(deps)
 
-    expect(store.upsert).not.toHaveBeenCalled()
+    expect(store.applyAll.mock.calls.flatMap(([events]) => events)).toEqual([])
     expect(store.cursor).toBe(HEAD)
   })
 
@@ -2822,21 +2831,18 @@ describe("syncSipaDeposits observation windows", () => {
     ])
   })
 
-  it("writes strictly, and holds the cursor when a record write does not land", async () => {
+  it("commits its records with the cursor, and neither when the commit does not land", async () => {
     const { deps, store } = makeDeps()
     mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: HEAD - 5n, txHash: TX_HASH },
     ])
-    const upsert = store.upsert.getMockImplementation()!
-    store.upsert.mockImplementation(async (address, patch, fallback, opts) => {
-      if ((patch as { phase?: string }).phase === "claimed") throw new Error("quota exceeded")
-      return upsert(address, patch, fallback, opts)
-    })
+    store.applyAll.mockRejectedValueOnce(new Error("quota exceeded"))
 
-    await syncSipaDeposits(deps)
+    expect(await syncSipaDeposits(deps)).toMatchObject({ complete: false })
 
-    expect(store.upsert.mock.calls.every((c) => (c[3] as { strict?: boolean })?.strict)).toBe(true)
+    expect(store.applyAll).toHaveBeenCalledOnce()
+    expect(store.records.size).toBe(0)
     expect(store.cursor).toBeUndefined()
   })
 
@@ -3734,18 +3740,13 @@ describe("syncSipaDeposits balance refresh", () => {
 
   it("keeps the cursor where it was when a claim's record never lands", async () => {
     const store = makeStore()
-    const upsert = store.upsert.getMockImplementation()!
-    store.upsert.mockImplementation(async (address, patch, fallback) => {
-      if (patch.phase === "claimed") throw new Error("tab closed")
-      return upsert(address, patch, fallback)
-    })
+    store.applyAll.mockRejectedValueOnce(new Error("tab closed"))
     const { deps } = makeDeps(store)
     sweptEvent()
 
     await syncSipaDeposits(deps)
 
-    expect(store.records.get(SIPA_A)?.lastScannedBlock).toBeUndefined()
-    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
+    expect(store.cursor).toBeUndefined()
   })
 
   it("completes a pass whose refresh rejects", async () => {
@@ -4501,19 +4502,10 @@ describe("syncSipaDeposits per-recipient passes", () => {
 
   /** A store that keeps one cursor per portal and recipient, as the real one does. */
   function cursorStore() {
-    const base = makeStore()
-    const cursors = new Map<string, bigint>()
-    return {
-      ...base,
-      cursors,
-      observedThrough: vi.fn(async (portal: string, recipient: string) =>
-        cursors.get(`${portal}/${recipient}`.toLowerCase()),
-      ),
-      setObservedThrough: vi.fn(async (portal: string, recipient: string, block: bigint) => {
-        cursors.set(`${portal}/${recipient}`.toLowerCase(), block)
-      }),
-      adoptObservedThrough: vi.fn(async () => undefined),
-    }
+    const store = makeStore()
+    store.cursors = new Map<string, bigint>()
+    store.byRecipientCursor = true
+    return store as typeof store & { cursors: Map<string, bigint> }
   }
 
   function passFor(recipient: string, store: ReturnType<typeof cursorStore>) {
@@ -4581,22 +4573,6 @@ describe("syncSipaDeposits per-recipient passes", () => {
       expect(store.cursors.get(cursorKey(OTHER_RECIPIENT_HEX))).toBe(HEAD)
     },
   )
-
-  it("asks the store to hand the portal-only cursor to the recipient it designates, before reading cursors", async () => {
-    const store = cursorStore()
-    mocks.fetchSipaEvents.mockResolvedValue([])
-
-    await syncSipaDeposits({ ...passFor(RECIPIENT_HEX, store).deps, adoptLegacyCursor: true })
-
-    expect(store.adoptObservedThrough).toHaveBeenCalledWith(PORTAL, RECIPIENT_HEX)
-    expect(store.adoptObservedThrough.mock.invocationCallOrder[0]).toBeLessThan(
-      store.observedThrough.mock.invocationCallOrder[0]!,
-    )
-
-    await syncSipaDeposits(passFor(OTHER_RECIPIENT_HEX, store).deps)
-
-    expect(store.adoptObservedThrough).toHaveBeenCalledTimes(1)
-  })
 
   it.each([
     ["the recorded recipient first", true],
@@ -4934,7 +4910,8 @@ describe("a direct deposit's announcement", () => {
     expect(mocks.computeAccountSIPAAddress).not.toHaveBeenCalled()
     expect(store.records.size).toBe(1)
     // The same pass reads it with every SIPA, by its commitment alone.
-    expect(vi.mocked(observeSipas).mock.calls[0]![1].subjects).toEqual([
+    const subjects = vi.mocked(observeSipas).mock.calls[0]![1].subjects
+    expect(subjects.map((s) => ({ ...s, address: s.address.toLowerCase() }))).toEqual([
       expect.objectContaining({ address: KEY, commitment: COMMITMENT, direct: true }),
     ])
   })
@@ -4978,9 +4955,9 @@ describe("a direct deposit's announcement", () => {
     mocks.fetchSipaEvents.mockResolvedValue([
       sipaEvent(SECRET_A, `0x${marker(COMMITMENT).toString("hex")}`),
     ])
-    store.upsert.mockRejectedValueOnce(new Error("quota exceeded"))
+    store.applyAll.mockRejectedValueOnce(new Error("quota exceeded"))
 
-    expect(await syncSipaDeposits(deps)).toMatchObject({ failed: 0, complete: false })
+    expect(await syncSipaDeposits(deps)).toMatchObject({ complete: false })
     expect(store.records.has(KEY)).toBe(false)
   })
 
@@ -5011,7 +4988,7 @@ describe("a direct deposit's announcement", () => {
       direct: { recipientCommitment: COMMITMENT, executor: SIPA_C },
     })
     // The announcement writes nothing over it: only the pass's own read window is noted.
-    expect(store.upsert.mock.calls.some(([, patch]) => "replayed" in patch)).toBe(false)
+    expect(store.records.get(KEY)?.replayed).toBeUndefined()
   })
 
   it("dates a replayed direct deposit by its deposit's block, not by when this browser found it", async () => {
@@ -5139,11 +5116,7 @@ describe("syncSipaDeposits complete", () => {
   it("is cleared when a record write does not land and the cursor holds", async () => {
     const { deps, store } = makeDeps()
     mocks.readSweepEvents.mockResolvedValue([sweep])
-    const upsert = store.upsert.getMockImplementation()!
-    store.upsert.mockImplementation(async (address, patch, fallback) => {
-      if (patch.phase === "claimed") throw new Error("quota exceeded")
-      return upsert(address, patch, fallback)
-    })
+    store.applyAll.mockRejectedValueOnce(new Error("quota exceeded"))
 
     expect(await syncSipaDeposits(deps)).toMatchObject({ complete: false })
     expect(store.cursor).toBeUndefined()
@@ -5248,17 +5221,10 @@ describe("syncSipaDeposits complete", () => {
       SIPA_A,
       observedRecord({ phase: "claimed", inboxIndex: "7", claimedInboxIndexes: ["7"] }),
     )
-    const upsert = store.upsert.getMockImplementation()!
-    store.upsert.mockImplementation(async (address, patch, fallback) => {
-      if ("sweeps" in patch) throw new Error("quota exceeded")
-      return upsert(address, patch, fallback)
-    })
+    store.applyAll.mockRejectedValueOnce(new Error("quota exceeded"))
     mocks.readSweepEvents.mockResolvedValue([sweep])
 
-    expect(await syncSipaDeposits(makeDeps(store).deps)).toMatchObject({
-      failed: 0,
-      complete: false,
-    })
+    expect(await syncSipaDeposits(makeDeps(store).deps)).toMatchObject({ complete: false })
   })
 
   it("is cleared when the balance refresh fails", async () => {

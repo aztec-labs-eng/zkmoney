@@ -49,8 +49,6 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return { ...address, txHash: TX_HASH as `0x${string}` }
     },
     tokenMeta: async () => ({ address: DEMO_L1_TOKEN, symbol: "DAI", decimals: 18 }),
-    records: () => real.records(),
-    subscribe: (listener) => real.subscribe(listener),
     warm: () => real.warm(),
     sync: (...args) => real.sync(...args),
     observe: (...args) => real.observe(...args),

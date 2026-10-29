@@ -34,12 +34,11 @@ import {
   runSipaRecovery,
   STUCK_SWEEP_MS,
   sipaDeployArgCandidates,
-  SIPADepositStore,
-  type SIPADepositRecord,
+  type SipaDeposit,
+  type SipaDeposits,
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
   isNativeEth,
-  isSettledSipaPhase,
   NATIVE_ETH,
   type SipaFundingToken,
 } from "@obsidion/front-core"
@@ -64,7 +63,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { getL1Clients } from "./l1Wallet"
 import { EmptyDepositError } from "./depositReadErrors"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
@@ -73,7 +72,6 @@ import { recoveryProbeTokens } from "./loadDepositFacts"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
-
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
@@ -98,7 +96,7 @@ export interface RecoveryDeps {
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "get" | "upsert" | "update">
+  store: Pick<SipaDeposits, "apply">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
@@ -116,10 +114,7 @@ export interface RecoveryDeps {
  * sweep has to move a token left at an address the recovery deploys. A token without a balance is
  * left out, because its recovery call reverts on the empty balance.
  */
-export async function recoverSipaDeposit(
-  record: SIPADepositRecord,
-  deps: RecoveryDeps,
-): Promise<Hex> {
+export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) {
     throw new Error(
       "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
@@ -178,14 +173,12 @@ export async function recoverSipaDeposit(
   let kept = false
   const store: RecoveryDeps["store"] = stranded
     ? {
-        get: (sipa) => deps.store.get(sipa),
-        update: (sipa, patch) => deps.store.update(sipa, patch),
-        upsert: async (sipa, patch) =>
-          (await deps.store.update(sipa, (current) => {
-            if (!isSettledSipaPhase(current.phase)) return patch
-            kept = true
-            return null
-          })) ?? record,
+        async apply(sipa, event) {
+          const unsettled = event.type === "recoverySent" ? { ...event, ifUnsettled: true } : event
+          const next = await deps.store.apply(sipa, unsettled)
+          kept ||= !next
+          return next
+        },
       }
     : deps.store
   const hash = await runRecovery(moved, [token.address, ...others], { ...deps, store })
@@ -201,7 +194,7 @@ export async function recoverSipaDeposit(
 }
 
 async function runRecovery(
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   tokens: [Address, ...Address[]],
   deps: RecoveryDeps,
 ) {
@@ -322,7 +315,7 @@ export interface RecoverDepositOptions {
 
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
 export async function recoverDeposit(
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
@@ -397,7 +390,7 @@ export async function recoverDeposit(
     readEthBalance: (address) => publicClient.getBalance({ address }),
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
-    store: SIPADepositStore.get(new WebStorageAdapter()),
+    store: session().sipaDeposits,
     stealthKey: webStealthKey,
     accountInitCode,
     stranded: opts.stranded,
@@ -413,7 +406,7 @@ export async function recoverDeposit(
  */
 async function recoveryDeployment(
   publicClient: PublicClient,
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
@@ -464,9 +457,7 @@ async function recoveryDeployment(
  * commits to the registration intent (registration implementation, non-resweepable), which the
  * pending record does not persist — it is re-derived from the unlocked master secret.
  */
-async function registrationCandidate(
-  record: SIPADepositRecord,
-): Promise<SipaRecoverCandidate | null> {
+async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
@@ -495,7 +486,7 @@ async function registrationCandidate(
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
 export interface StrandedToken {
-  record: SIPADepositRecord
+  record: SipaDeposit
   token: SipaFundingToken
   balance: string
 }
@@ -506,11 +497,7 @@ export async function readStrandedToken(
   networkId: string,
 ): Promise<StrandedToken> {
   const config = getConfig()
-  const store = SIPADepositStore.get(new WebStorageAdapter())
-  const stored = async () => {
-    await store.load()
-    return store.get(sipa)
-  }
+  const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true

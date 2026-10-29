@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useRef } from "react"
-import { SIPADepositStore, useCachedRecords, useResource } from "@obsidion/front-core"
+import { useEffect, useRef } from "react"
+import { useResource, useStore } from "@obsidion/front-core"
 import type {
   After,
   Milestones,
   ResolverPaymentWatcher,
-  SIPADepositRecord,
+  SipaDeposit,
   SipaDepositSyncResult,
 } from "@obsidion/front-core"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { fireEvent } from "../../lib/analytics"
 import { notePassLanded, observeDeposits } from "./depositPasses"
@@ -32,10 +31,10 @@ const IDLE_SYNC_INTERVAL_MS = 60_000
  * are ever emitted.
  */
 export function newlyClaimedRecords(
-  records: SIPADepositRecord[],
+  records: readonly SipaDeposit[],
   seen: Set<string>,
-): SIPADepositRecord[] {
-  const fresh: SIPADepositRecord[] = []
+): SipaDeposit[] {
+  const fresh: SipaDeposit[] = []
   for (const r of records) {
     if (r.phase !== "claimed" || seen.has(r.sipaAddress)) continue
     seen.add(r.sipaAddress)
@@ -55,7 +54,7 @@ export function newlyClaimedRecords(
  */
 export function createClaimSweepReporter(
   since: number = Date.now(),
-): (records: SIPADepositRecord[]) => SIPADepositRecord[] {
+): (records: readonly SipaDeposit[]) => SipaDeposit[] {
   const seen = new Set<string>()
   return (records) =>
     newlyClaimedRecords(records, seen).filter((r) => r.endTime !== undefined && r.endTime >= since)
@@ -139,8 +138,7 @@ export function useSipaDeposits(milestones: Pick<Milestones, "after" | "progress
   const tokenService = useResource(useSession().token)
   const gateway = getSipaDepositGateway()
 
-  const store = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(store)
+  const { records } = useStore(useSession().sipaDeposits.view)
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
   const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)

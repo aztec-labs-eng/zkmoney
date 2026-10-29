@@ -59,7 +59,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 
 import { computeStealthRecipientHash, deriveRecoveryAddress } from "@obsidion/sdk"
-import { SIPADepositStore } from "../src/core/services/deposits/SIPADepositStore"
+import { openDatabase, type Database } from "../src/engine/database"
+import { memoryBackend } from "../src/engine/memoryBackend"
+import { createSipaDeposits, type SipaDeposits } from "../src/engine/sipaDeposits"
 import { computeSIPAAddress } from "../src/core/services/deposits/sipa/sipaAddress"
 import { deriveStealthKey } from "../src/oxide/oxideAccountKeys"
 import { syncSipaDeposits } from "../src/oxide/sipaClaims"
@@ -385,29 +387,15 @@ afterAll(() => {
 
 // ── Runs ──────────────────────────────────────────────────────────────────────
 
-class MemoryStorage {
-  data = new Map<string, string>()
-  async getItem(key: string) {
-    return this.data.get(key) ?? null
-  }
-  async setItem(key: string, value: string) {
-    this.data.set(key, value)
-  }
-  async removeItem(key: string) {
-    this.data.delete(key)
-  }
-  async clear() {
-    this.data.clear()
-  }
-}
+type Saved = { store: SipaDeposits; db: Database }
 
 async function freshStore(seed?: Record<string, string>) {
-  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
-  const storage = new MemoryStorage()
-  for (const [key, value] of Object.entries(seed ?? {})) storage.data.set(key, value)
-  const store = SIPADepositStore.get(storage)
-  await store.load()
-  return { store, storage }
+  const backend = memoryBackend()
+  for (const [key, value] of Object.entries(seed ?? {})) backend.entries.set(key, value)
+  const db = openDatabase(backend)
+  const store = createSipaDeposits({ db, account: true })
+  await store.ready
+  return { saved: { store, db }, storage: backend.entries }
 }
 
 /** Every deposit was claimed on another device; the one still unswept has nothing to claim. */
@@ -437,12 +425,6 @@ const node = {
   },
 }
 
-/** The previous pipeline rescans a settled SIPA once its 5-minute slow-lane interval passes. */
-async function slowLaneTurn(store: SIPADepositStore) {
-  for (const record of store.list())
-    await store.upsert(record.sipaAddress, { phase: record.phase, lastScanAt: 0 } as never)
-}
-
 type Row = {
   label: string
   layout: string
@@ -456,7 +438,7 @@ type Row = {
 const rows: Row[] = []
 
 async function pass(
-  store: SIPADepositStore,
+  { store, db }: Saved,
   layout: string,
   n: number,
   opts: { observeOnly?: boolean } = {},
@@ -479,6 +461,7 @@ async function pass(
       await sleep(LATENCY_MS)
     },
     store,
+    db,
     tuple: TUPLE,
     recipient: RECIPIENT,
     stealthPublicKey: STEALTH,
@@ -493,6 +476,7 @@ async function pass(
       },
     ],
     l1ChainId: 1,
+    networkId: "0x00000000000000000000000000000000000000e1",
     historyStartBlock: async () => DEPLOYED,
     ...opts,
   } as never)
@@ -523,15 +507,14 @@ describe(`SIPA deposit sync, ${
 } SIPAs, ${LATENCY_MS} ms per L1 request and L2 call`, () => {
   it("runs every storage layout", async () => {
     const fresh = await freshStore()
-    await pass(fresh.store, "fresh device (empty storage)", 1)
-    await pass(fresh.store, "fresh device (empty storage)", 2)
-    await slowLaneTurn(fresh.store)
-    await pass(fresh.store, "fresh device (empty storage), slow-lane turn", 3)
-    await pass(fresh.store, "watched tick, no new block", 4, { observeOnly: true })
+    await pass(fresh.saved, "fresh device (empty storage)", 1)
+    await pass(fresh.saved, "fresh device (empty storage)", 2)
+    await pass(fresh.saved, "fresh device (empty storage), steady", 3)
+    await pass(fresh.saved, "watched tick, no new block", 4, { observeOnly: true })
     if (process.env.SIPA_BENCH_STATE_OUT) {
       writeFileSync(
         process.env.SIPA_BENCH_STATE_OUT,
-        JSON.stringify(Object.fromEntries(fresh.storage.data)),
+        JSON.stringify(Object.fromEntries(fresh.storage)),
       )
     }
     if (process.env.SIPA_BENCH_STATE_IN) {
@@ -540,8 +523,8 @@ describe(`SIPA deposit sync, ${
         string
       >
       const previous = await freshStore(seed)
-      await pass(previous.store, "previous pipeline's storage", 1)
-      await pass(previous.store, "previous pipeline's storage", 2)
+      await pass(previous.saved, "previous pipeline's storage", 1)
+      await pass(previous.saved, "previous pipeline's storage", 2)
     }
     if (process.env.SIPA_BENCH_OUT)
       writeFileSync(process.env.SIPA_BENCH_OUT, JSON.stringify(rows, null, 2))

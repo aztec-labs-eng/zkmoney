@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core"
 import { failureCode } from "../../../../src/lib/analytics"
 import {
   createClaimSweepReporter,
@@ -8,7 +8,7 @@ import {
   settlesBootBalance,
 } from "../../../../src/features/deposit/useSipaDeposits"
 
-function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
+function record(over: Partial<SipaDeposit>): SipaDeposit {
   return {
     sipaAddress: "0xaaaa",
     recipientL2Address: "0x1",
@@ -22,7 +22,7 @@ function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
     startTime: 1_000,
     endTime: 61_000,
     ...over,
-  } as SIPADepositRecord
+  } as SipaDeposit
 }
 
 describe("newlyClaimedRecords", () => {

@@ -35,13 +35,6 @@ const h = vi.hoisted(() => ({
   balance: 0n,
   /** The relayer's sweep fee; undefined while unread. */
   sweepFee: undefined as bigint | undefined,
-  /** The pending-deposit observer; none unless a test states a processing reason. */
-  observer: undefined as { stateFor: () => unknown; subscribe: () => () => void } | undefined,
-}))
-
-vi.mock("../../../../src/features/deposit/sipaProcessing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/deposit/sipaProcessing")>()),
-  sipaProcessingObserver: () => h.observer,
 }))
 
 vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
@@ -274,14 +267,25 @@ describe("SecureNameNoticeCard", () => {
       "Waiting for capacity.",
     ],
   ])("promises no short wait %s", async (_, state, status) => {
-    h.observer = state && { stateFor: () => state, subscribe: () => () => {} }
+    const { memoryStore } = await import("@obsidion/front-core")
+    const open = switchSession(activeNamespace())
+    // The session's pending-deposit observer, stating the reason a test gives.
+    const observe = (value: unknown) =>
+      Object.defineProperty(open, "sipaObserver", { configurable: true, value })
+    observe(
+      state && {
+        stateFor: () => state,
+        states: memoryStore(new Map()).readonly,
+        capacityKeyFor: () => undefined,
+      },
+    )
     try {
       await railSweeping()
       expect(container.textContent).toContain("Claiming @taga")
       expect(container.textContent).toContain(status)
       expect(container.textContent).not.toContain("only takes a moment")
     } finally {
-      h.observer = undefined
+      observe(undefined)
     }
   })
   it("asks without a figure when nothing is waived, and holds once the deposit is seen", async () => {

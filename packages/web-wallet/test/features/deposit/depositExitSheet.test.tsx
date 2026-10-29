@@ -11,7 +11,7 @@ import {
   ScreeningProvider,
   type AddressScreener,
   type PendingRegistrationRecord,
-  type SIPADepositRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
@@ -75,7 +75,6 @@ vi.mock("../../../src/features/deposit/sipaProcessing", () => ({
     shown: h.processing.current,
     capacityKey: h.capacityKey.current,
   }),
-  sipaProcessingObserver: () => h.observer,
 }))
 // About limits reads its bucket from the shared registry; these fake stores record which bucket was asked for.
 const capacity = vi.hoisted(() => ({
@@ -193,9 +192,9 @@ const stuck = {
   tokenSymbol: "DAI",
   phase: "sweeping",
   startTime: STARTED_AT,
-} as SIPADepositRecord
+} as SipaDeposit
 
-beforeEach(() => void openTestSession())
+beforeEach(() => void openTestSession({ sipaObserver: h.observer }))
 afterEach(closeSession)
 
 describe("waitedLabel", () => {
@@ -965,7 +964,7 @@ describe("DepositExitModal — a USDC row's deposit", () => {
       tokenSymbol: "USDC",
       tokenAddress: ROW_USDC,
       tokenDecimals: 6,
-    } as SIPADepositRecord
+    } as SipaDeposit
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -995,7 +994,7 @@ describe("DepositExitModal — a USDC row's deposit", () => {
       phase: "recoverable",
       amount: "3000",
       fee: "250000000000000000",
-    } as SIPADepositRecord
+    } as SipaDeposit
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
