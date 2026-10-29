@@ -246,7 +246,7 @@ This turns the layer rule from "shared front-end library" (which nothing shares)
 
 Gateways disappear. Domain services take a `Session` (§4.6) as an argument, instead of importing singletons and `getConfig()`.
 
-Before porting anything under `front-core/src/oxide`, check which parts are generic Oxide client logic. Those parts go upstream per the CLAUDE.md rule; only the wallet-specific parts move into the engine.
+Before porting anything under `front-core/src/oxide`, check which parts are generic Oxide client logic. Those parts go upstream per the AGENTS.md rule; only the wallet-specific parts move into the engine.
 
 ### 4.2 Generations
 
@@ -512,7 +512,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 - **Each screen or component gets a colocated `Foo.copy.ts`**: a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
 - **Components contain no literals:** `react/jsx-no-literals`, plus a rule covering the `title`, `label`, `placeholder` and `aria-label` props.
-- **`pnpm copy:lint` enforces the CLAUDE.md style rules:** "funds" not "money" outside the brand, US spelling, "reverted".
+- **`pnpm copy:lint` enforces the AGENTS.md style rules:** "funds" not "money" outside the brand, US spelling, "reverted".
 - **`pnpm copy:extract` emits one table** of key, string and file for review.
 - **Non-engineers edit `*.copy.ts` in the GitHub web editor.** The typecheck catches a missing interpolation argument.
 - **Copy is never asserted in tests.**
@@ -539,7 +539,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 - **Required tables:** every `<record>Transition` is tested as every event against every state. Every task has a start, hide, stop, restart and show table. Every source a screen waits on has a test where it arrives late.
 - **Every write path has a failed-save test:** a save that fails produces no action, and the retry that lands does (`diskKv` with `fail(true)`).
 - **e2e reads the screen, never storage.** An e2e assertion never changes to make a test pass.
-- **Upstream drift tests are the only allowed reads outside the package**, per CLAUDE.md.
+- **Upstream drift tests are the only allowed reads outside the package**, per AGENTS.md.
 - **Any suite not in CI is deleted.**
 - **A fix commit adds a test at the lowest layer that would have caught the bug,** and the test fails without the fix.
 

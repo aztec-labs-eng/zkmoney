@@ -4,7 +4,7 @@ Leaf-level workspace package for dependency-free, platform-neutral foundations s
 
 ## What belongs here
 
-Shared type aliases and constants belong here, along with narrowly scoped domain foundations that are cross-layer, platform-neutral, dependency-free, and cohesive with a named subpath. `./oxide`, for example, owns the manifest parser, pinned-entry policy, and fetch seam used by frontend and backend consumers. Generic helpers and code that needs a workspace or runtime dependency belongs one layer up — see the root `CLAUDE.md` "Package Layering" section for the full ruleset.
+Shared type aliases and constants belong here, along with narrowly scoped domain foundations that are cross-layer, platform-neutral, dependency-free, and cohesive with a named subpath. `./oxide`, for example, owns the manifest parser, pinned-entry policy, and fetch seam used by frontend and backend consumers. Generic helpers and code that needs a workspace or runtime dependency belongs one layer up — see the root `AGENTS.md` "Package Layering" section for the full ruleset.
 
 ## Why
 

@@ -20,7 +20,7 @@ export { OxideManifestValidationError, extractPinnedOxideEnvTuple }
 // never attestation sources — their enclaves may be dead.
 //
 // Layering note: a pure HTTP client would normally live in front-core per
-// CLAUDE.md's decision tree. It lives here because ContractService (contracts
+// AGENTS.md's decision tree. It lives here because ContractService (contracts
 // layer) consumes the tuple for its read-time address overlay, and front-core
 // sits ABOVE contracts. Do not treat this as precedent for other HTTP clients.
 //

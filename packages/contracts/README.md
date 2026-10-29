@@ -31,7 +31,7 @@ What does NOT belong here:
 - Pure type aliases or runtime-free constants used by 2+ packages →
   `@obsidion/core` (the leaf).
 
-See the root `CLAUDE.md` "Package Layering" section for the full rule
+See the root `AGENTS.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.
 
 ## Paylink recompilation (`pnpm recompile:paylinks`)

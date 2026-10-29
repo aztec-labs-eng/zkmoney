@@ -1,5 +1,5 @@
 # Prose docs are deliberately NOT hard-wrapped — paragraphs are single long lines and the editor
-# soft-wraps them (see CLAUDE.md "Style"). `proseWrap: always` at printWidth 100 would rewrap all of
+# soft-wraps them (see AGENTS.md "Style"). `proseWrap: always` at printWidth 100 would rewrap all of
 # it, and prettier additionally re-aligns the wide service tables into unreadable shapes.
 docs/sandbox-e2e-runbook.md
 docs/ci-shared-e2e.md

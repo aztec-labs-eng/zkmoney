@@ -19,7 +19,7 @@ Stop, and report back without implementing, when any of these applies:
 - A change would alter user-visible behavior, stored data meaning, analytics event names or `flow` values, or an e2e assertion, and the task does not approve it.
 - A design choice is not settled by this preamble or the task.
 - An invariant below seems to block the refactor. Do not work around it.
-- You would need to copy, port or patch `@oxide/*` or `@aztec/*` logic. Upstream it instead (CLAUDE.md rule).
+- You would need to copy, port or patch `@oxide/*` or `@aztec/*` logic. Upstream it instead (AGENTS.md rule).
 - An environment failure (build outputs, sandbox, OPFS) is not caused by your change. Report it; do not repair it.
 
 ## Architecture rules for new and converted code
@@ -64,7 +64,7 @@ Stop, and report back without implementing, when any of these applies:
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
 - A component lives in its own folder: `Foo/Foo.tsx`, `Foo/Foo.module.css` for the rules only it uses, and `Foo/Foo.copy.ts`. Importers import `./Foo/Foo`; there are no barrel `index.ts` files. A rule or string several components share stays in the nearest shared sheet or copy file.
 
-**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
+**Comments:** terse, and they describe the system as it is now (AGENTS.md "Code comments"). Line width is 100. US spelling.
 
 **Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds, on a lint list or not. Each rule above has these checks:
 
@@ -163,7 +163,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 **Product and copy**
 - Copy moves verbatim. Every existing string is human-vetted, so never reword it. New strings for new states are marked proposed.
-- CLAUDE.md style applies: "funds", not "money"; US spelling; an undone transaction is "reverted".
+- AGENTS.md style applies: "funds", not "money"; US spelling; an undone transaction is "reverted".
 - Background work shows in the notification area. Follow the Figma mockups and add no new surfaces.
 
 ## Tests
@@ -189,7 +189,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
 - Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
 - PRs are drafts (`gh pr create --draft`).
-- Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
+- Rewrite the AGENTS.md sections your change invalidates, in the same PR.
 
 ## Report back with
 

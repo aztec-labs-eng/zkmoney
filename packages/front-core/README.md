@@ -36,5 +36,5 @@ What it does NOT do is originate contract method calls of its own —
 no `contract.methods.X()` lives in this package. If a future PR adds
 one, that code belongs in `@obsidion/sdk`, not here.
 
-See the root `CLAUDE.md` "Package Layering" section for the full rule
+See the root `AGENTS.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.
