@@ -60,13 +60,15 @@
   "oxideSourceRoots": [
     "l1-contracts",
     "noir-projects/broadcaster_contract",
-    "noir-projects/frozen_deposit_refund",
+    "noir-projects/frozen_deposits_refund",
     "noir-projects/frozen_notes_refund",
     "noir-projects/name_notification_test_contract",
     "noir-projects/oxide_lib",
     "noir-projects/oxide_token_contract",
     "noir-projects/oxide_token_lib",
     "noir-projects/passkey_test_account_contract",
+    "noir-projects/pinned-noir-artifacts.json",
+    "noir-projects/pinned-noir-artifacts.tar.gz",
     "noir-projects/refund_lib",
     "noir-projects/resolver_circuit",
     "noir-projects/unprocessed_deposit_refund"
