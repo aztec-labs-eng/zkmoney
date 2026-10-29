@@ -23,8 +23,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useAssetContext,
-  useAztecContext,
   useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
@@ -50,6 +48,8 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Transaction,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../features/actionGate"
 import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
@@ -86,6 +86,7 @@ import { linkFragmentOf, txNoteFor, txRowView, type ActivityRowView } from "../s
 import copy from "./ActivityRow.copy"
 import { exitTitle } from "./ActivityRow"
 import { useFeed } from "./useFeed"
+import { useSession } from "../../platform/session"
 
 type TxItem = Extract<FeedItem, { kind: "tx" }>
 
@@ -176,7 +177,7 @@ const HostContext = createContext<ActivityHost | null>(null)
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
-  if (!host) throw new Error("useActivityHost needs an ActivityDetailHost")
+  if (!host) throw new WalletError("invariant", "useActivityHost needs an ActivityDetailHost")
   return host
 }
 
@@ -216,8 +217,8 @@ export function ActivityDetailHost({
   const navigate = useNavigate()
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
-  const { tokenService } = useAssetContext()
-  const { obsidionWallet } = useAztecContext()
+  const tokenService = useResource(useSession().token)
+  const obsidionWallet = useResource(useSession().wallet)
   const { contacts } = useContactsDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()

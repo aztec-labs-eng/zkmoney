@@ -14,12 +14,14 @@ const h = vi.hoisted(() => ({
   contractService: null as unknown,
   node: null as unknown,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.node ? { node: h.node } : undefined }),
 }))
 
 const { ContractAddressesModal } = await import("../../../src/ui/ContractAddressesModal")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
 
 const addr = (hex: string) => ({ toString: () => hex })
 const L2 = {
@@ -72,6 +74,8 @@ const onClose = vi.fn()
 const writeText = vi.fn(async () => {})
 
 async function mount() {
+  closeSession()
+  openTestSession({ wallet: h.node ? { node: h.node } : undefined })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)

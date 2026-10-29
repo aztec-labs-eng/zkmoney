@@ -84,8 +84,10 @@ describe("detail sheet hero badge", () => {
 
   beforeAll(seedBootConfig)
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const { openTestSession } = await import("../../support/session")
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

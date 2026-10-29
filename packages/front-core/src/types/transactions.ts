@@ -35,7 +35,7 @@ export type BaseTransaction = {
   description?: string
   /** The user's source flow (`"send"`, `"withdraw"`, `"paylink-create"`, …). */
   kind?: OriginalFlowKind
-  /** Network the row was created on (rollup L1 address). Unset only pre-boot. */
+  /** Network the row was created on: see `OnNetwork`. */
   networkId?: string
   // Reorg anchors: block inclusion data, re-writable on re-inclusion.
   blockNumber?: number

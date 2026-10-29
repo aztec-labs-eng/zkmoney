@@ -26,7 +26,7 @@ let identity: { handle: string; address: string } | null = null
 
 // Stable identities: the screen memoizes its status deps off these.
 const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)
-const aztec = { obsidionWallet: { node: {} }, rollupAddress: ROLLUP_ADDRESS }
+const aztec = { obsidionWallet: { node: {}, networkId: ROLLUP_ADDRESS } }
 const contracts = { contractService: {} }
 
 const linkShape = (fragment: string, status = "unclaimed") => ({
@@ -45,7 +45,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => aztec,
   useContractServiceContext: () => contracts,
   NETWORK_STORAGE_KEY: "obsidion_network",
 }))
@@ -97,6 +96,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../../../src/features/paylink/LinkViewScreen")
+const { openTestSession } = await import("../../support/session")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 describe("LinkViewScreen", () => {
@@ -121,7 +121,8 @@ describe("LinkViewScreen", () => {
     sessionStorage.clear()
     resolveViewLink = undefined
     identity = { handle: "creator", address: "0xself" }
-    aztec.rollupAddress = ROLLUP_ADDRESS
+    aztec.obsidionWallet.networkId = ROLLUP_ADDRESS
+    openTestSession({ wallet: aztec.obsidionWallet })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -251,7 +252,7 @@ describe("LinkViewScreen", () => {
 
   it("holds link_opened until the rollup address hydrates", async () => {
     identity = null
-    aztec.rollupAddress = ""
+    aztec.obsidionWallet.networkId = ""
     await render()
     expect(emitLinkOpened).not.toHaveBeenCalled()
   })

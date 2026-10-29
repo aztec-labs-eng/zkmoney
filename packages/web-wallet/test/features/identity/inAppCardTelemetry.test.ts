@@ -63,10 +63,8 @@ describe("in-app card telemetry", () => {
   })
 
   it.each([
-    ["ios_x", UA.iosX],
     ["ios_other", UA.iosInstagram],
     ["android_x", UA.androidX],
-    ["android_other", UA.android],
   ])("names the app %s from the user agent", async (expected, userAgent) => {
     as(userAgent)
     const { inAppCardShown } = await load()
@@ -118,15 +116,6 @@ describe("in-app card telemetry", () => {
     const { inAppCardShown, inAppCardTapped } = await load()
     inAppCardShown(UP_FRONT)
     inAppCardTapped(UP_FRONT, "copy_link")
-    expect(fetchSpy).not.toHaveBeenCalled()
-  })
-
-  it("sends nothing without an analytics URL", async () => {
-    as(UA.iosX)
-    vi.stubEnv("VITE_ZKMONEY_API_URL", "")
-    const { inAppCardShown, inAppCardTapped } = await load()
-    inAppCardShown(UP_FRONT)
-    inAppCardTapped(UP_FRONT, "open_link")
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 

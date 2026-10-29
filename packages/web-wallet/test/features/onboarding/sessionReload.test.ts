@@ -6,9 +6,11 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 import { reloadIfSessionSwitched } from "../../../src/features/onboarding/sessionReload"
 import { setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { loadWalletIdentity, saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
-import { closeSession, openSession } from "../../../src/platform/session"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import {
+  loadWalletIdentity,
+  saveWalletIdentity,
+} from "../../../src/features/identity/walletIdentity"
+import { closeSession, switchSession } from "../../../src/platform/session"
 
 const address = `0x${"ab".repeat(32)}`
 
@@ -50,7 +52,7 @@ describe("reloadIfSessionSwitched", () => {
 
   // Last: from here on this page has served "acct-a".
   it("reloads a passkey reuse that committed another account than the page serves", async () => {
-    openSession({ id: "acct-a", prefix: "a." }, openDatabase(memoryBackend()))
+    switchSession({ id: "acct-a", prefix: "a." })
     setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
@@ -59,10 +61,10 @@ describe("reloadIfSessionSwitched", () => {
   })
 
   it("reloads a sign-in after a dropped key when the page served another account", async () => {
-    openSession({ id: "acct-a", prefix: "a." }, openDatabase(memoryBackend()))
+    switchSession({ id: "acct-a", prefix: "a." })
     // The dropped key: the page falls back to the anonymous namespace.
     closeSession()
-    openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
+    switchSession({ id: null, prefix: "" })
     setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)

@@ -24,6 +24,7 @@ import {
   refundInFlightVersion,
   truncateMiddle,
   type PaylinkRowStatusLabel,
+  useResource,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -40,12 +41,7 @@ import { Modal } from "../Modal"
 import { usdFigure } from "../format"
 import { useL2TxUrl } from "../useL2TxUrl"
 import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
-import {
-  creatorLinkAction,
-  getActiveNetworkId,
-  isOtherRollupLink,
-  type CreatorLinkAction,
-} from "@obsidion/front-core"
+import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
 import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -56,6 +52,7 @@ import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, type ActivityRowView } from "./activityView"
 import { StatusWithReason } from "./DepositStatusValue"
+import { useSession } from "../../platform/session"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
@@ -98,6 +95,7 @@ export function TxDetailModal({
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
+  const networkId = useResource(useSession().wallet)?.networkId
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause()
 
@@ -155,7 +153,7 @@ export function TxDetailModal({
             : null,
         refundStatus: row.refundStatus,
         refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
-        retired: isOtherRollupLink(row.paylinkRow, getActiveNetworkId()),
+        retired: isOtherRollupLink(row.paylinkRow, networkId),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined

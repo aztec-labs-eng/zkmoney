@@ -86,7 +86,7 @@ function harness(
       ),
     ),
   }
-  const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
+  const milestones = { mark: vi.fn() }
   const activity = seededActivity()
   const coordinator = new WalletSyncCoordinator({
     source,
@@ -102,14 +102,16 @@ function harness(
     },
     transactions: transactions.readonly,
     withdrawals: withdrawals.readonly,
-    boot,
+    milestones,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  const runtime = startRuntime([transferScanTask((pass) => coordinator.pass(ctx, pass))], {
+  const scan = transferScanTask({}, (pass) => coordinator.pass(ctx, pass))
+  const runtime = startRuntime([scan], {
     db: openDatabase(memoryBackend()),
-    whenReady: async () => {},
+    milestones: { after: async () => true, reached: () => false },
+    visible: memoryStore(true).readonly,
   })
-  const wake = () => runtime.wake("transferScan")
+  const wake = () => runtime.wake(scan)
   const detach = coordinator.attach({ wake, live: () => true })
   const stop = () => {
     runtime.stop()
@@ -121,7 +123,7 @@ function harness(
     start: wake,
     wake,
     stop,
-    boot,
+    milestones,
     coordinator,
     ctx,
     writes,
@@ -349,25 +351,34 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("settles the boot notes stage on its first published balance only", async () => {
+  it("marks the first balance on its first published balance only", async () => {
     const h = harness({ balance: () => 5n })
     h.source.headBlock.mockRejectedValueOnce(new Error("node down"))
     await h.start()
     expect(h.writes).toEqual([])
-    expect(h.boot.notesSynced).not.toHaveBeenCalled()
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("firstBalance")
     await h.wake()
     expect(h.writes).toHaveLength(1)
-    expect(h.boot.notesSynced).toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("firstBalance")
     h.stop()
   })
 
-  it("settles the boot history stage only on a pass that read up to head", async () => {
+  it("fails the pass when marking the first balance throws", async () => {
+    const h = harness({ balance: () => 5n })
+    h.milestones.mark.mockImplementation(() => {
+      throw new Error("mark failed")
+    })
+    expect(await h.coordinator.pass(h.ctx, { full: true })).toBe(false)
+    h.stop()
+  })
+
+  it("marks the history at head only on a pass that read up to head", async () => {
     const h = harness()
     h.source.readSnapshot.mockRejectedValueOnce(
       new Error("PXE anchor changed during wallet snapshot; retry the read"),
     )
     await h.start()
-    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("historyAtHead")
 
     // PXE behind head: the balance publishes, the history does not count as read.
     h.source.readSnapshot.mockResolvedValueOnce({
@@ -376,11 +387,11 @@ describe("WalletSyncCoordinator", () => {
       anchorBlock: 60,
     })
     await h.wake()
-    expect(h.boot.notesSynced).toHaveBeenCalled()
-    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("firstBalance")
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("historyAtHead")
 
     await h.wake()
-    expect(h.boot.historyReplayed).toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("historyAtHead")
     h.stop()
   })
 

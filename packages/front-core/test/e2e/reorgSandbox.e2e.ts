@@ -21,7 +21,6 @@ import {
   type ConfirmationOutcome,
 } from "../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
-import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -124,7 +123,7 @@ describe("reorg e2e (sandbox)", () => {
 
   const txHashObjs = new Map<string, unknown>()
   const outcomes: ConfirmationOutcome[] = []
-  const activeMonitors = new Set<ReorgMonitor>()
+  const activeMonitors = new Set<PausableSerialTask>()
   let nonceHealer: PausableSerialTask
 
   const receiptNode = {
@@ -152,20 +151,24 @@ describe("reorg e2e (sandbox)", () => {
       }
     },
   }
-  const startMonitor = (graceWindowMs: number): ReorgMonitor => {
+  /** Passes every 400 ms, one at a time, against a sandbox the test drives. */
+  const startMonitor = (graceWindowMs: number): PausableSerialTask => {
     const monitor = new ReorgMonitor({
-      node: receiptNode,
       transactionStorage: storage,
-      pollIntervalMs: 400,
       graceWindowMs,
+      onOutcome: (o) => {
+        outcomes.push(o)
+        console.log("[reorg e2e] outcome", JSON.stringify(o))
+      },
     })
-    monitor.subscribe((o) => {
-      outcomes.push(o)
-      console.log("[reorg e2e] outcome", JSON.stringify(o))
-    })
-    monitor.start()
-    activeMonitors.add(monitor)
-    return monitor
+    const passes = new PausableSerialTask(
+      () => monitor.runPass({ node: receiptNode, networkId: rollupAddress }).then(() => {}),
+      400,
+      (error) => console.warn("[reorg e2e] pass failed", error),
+    )
+    passes.start()
+    activeMonitors.add(passes)
+    return passes
   }
 
   const tokenInTx = (amount: number): TokenInTxService => ({
@@ -290,14 +293,10 @@ describe("reorg e2e (sandbox)", () => {
 
     const info = await node.getNodeInfo()
     rollupAddress = String(info.l1ContractAddresses.rollupAddress)
-    setActiveNetworkId(rollupAddress)
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
-    storage = createActivity({
-      db: openDatabase(memoryBackend()),
-      networkId: () => rollupAddress,
-    })
+    storage = createActivity({ db: openDatabase(memoryBackend()) })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
@@ -310,8 +309,8 @@ describe("reorg e2e (sandbox)", () => {
     nonceHealer.start()
   })
 
-  afterEach(() => {
-    for (const monitor of activeMonitors) monitor.stop()
+  afterEach(async () => {
+    await Promise.all([...activeMonitors].map((monitor) => monitor.stop()))
     activeMonitors.clear()
   })
 
@@ -323,6 +322,7 @@ describe("reorg e2e (sandbox)", () => {
     if (kind === "send") {
       await storage.insertPending({
         id: hash,
+        networkId: rollupAddress,
         action: "send",
         token: tokenInTx(25),
         amountAtomic: 25n,
@@ -342,6 +342,7 @@ describe("reorg e2e (sandbox)", () => {
           token: tokenInTx(25),
           timestamp: Date.now(),
           blockNumber,
+          networkId: rollupAddress,
         }),
       )
     }
@@ -567,7 +568,7 @@ describe("reorg e2e (sandbox)", () => {
     expect(row.blockHash).not.toBe(anchorHash)
     expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: false, reorgEpoch: 1 })
     expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([])
-    monitor.stop()
+    await monitor.stop()
   }
 
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
@@ -618,7 +619,7 @@ describe("reorg e2e (sandbox)", () => {
       `reorg:failed:${tx.hash}:1`,
       `reorg:reconfirmed:${tx.hash}:1`,
     ])
-    monitor.stop()
+    await monitor.stop()
   }
 
   it("sender payment reorged: demotes with epoch fence, no premature alert, quiet re-confirm when re-included", async () => {

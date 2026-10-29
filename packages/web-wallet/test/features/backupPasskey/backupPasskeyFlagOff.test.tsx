@@ -52,8 +52,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
-  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
@@ -87,6 +85,7 @@ import {
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { OWNER, makeFlowDeps, receipt, sent, signedRecord, word } from "../../support/backupAdd"
+import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
@@ -115,6 +114,7 @@ const entry = () => byTestId("backup-add")
 const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
+  openTestSession({ wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   h.depsBuilt = 0

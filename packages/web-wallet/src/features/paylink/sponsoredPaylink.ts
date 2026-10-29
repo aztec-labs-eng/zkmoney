@@ -125,7 +125,7 @@ import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
-  ensureWithdrawalTracker,
+  wakeWithdrawalTracker,
   planSwapLeg,
   runBurn,
   swapRecordFields,
@@ -281,6 +281,7 @@ export async function startPaylinkRow(
   await session().activity.insertPending({
     id: operationId,
     operationId,
+    networkId: deps.wallet.networkId,
     action,
     emailPaymentAction: action,
     flavor: opts?.flavor ?? "direct",
@@ -336,11 +337,7 @@ type PaylinkRowFields = Partial<
 >
 
 function patchPaylinkRow(operationId: string, fields: PaylinkRowFields, w?: Write) {
-  return session().activity.patch(
-    operationId,
-    (row) => ({ ...row, ...fields }) as Transaction,
-    w,
-  )
+  return session().activity.patch(operationId, (row) => ({ ...row, ...fields } as Transaction), w)
 }
 
 /** Saves a prepared link on its row before signing, so a funded link keeps its refund details. */
@@ -429,7 +426,9 @@ async function createRow(
   const rows = await loadRecords(activity.query("link", secret.toLowerCase()))
   const id = rows.find(createRowMatcher(secret, flavor, account))?.id
   const row = id === undefined ? undefined : await activity.get(id, w)
-  return row && createRowMatcher(secret, flavor, account)(row) ? (row as PaylinkTransaction) : undefined
+  return row && createRowMatcher(secret, flavor, account)(row)
+    ? (row as PaylinkTransaction)
+    : undefined
 }
 
 /** When this account created the link, flip its PAY row to claimed. */
@@ -1258,6 +1257,7 @@ async function seedRegistrationBurn(
   await store.create({
     localId,
     operationId,
+    networkId: deps.wallet.networkId,
     recipient: getAddress(slice.l1Recipient.toString()),
     recipientProvenance: "saved-recipient",
     source: "paylink",
@@ -1277,10 +1277,6 @@ async function seedRegistrationBurn(
   })
   // The claim's own tracker announces the batch.
   const submission = trackWithdrawalSubmission(store, localId, operationId, { announce: false })
-  const arm = (record: WithdrawalRecord) =>
-    ensureWithdrawalTracker(deps.wallet)
-      .then((tracker) => tracker?.watch(record))
-      .catch((e) => console.warn("registration burn: watcher arm failed, resumed on next load", e))
   return {
     /** Saves the burn's hash on its record; rejects when it did not persist. */
     stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
@@ -1293,7 +1289,7 @@ async function seedRegistrationBurn(
         const pending = await submission.recover(deps.wallet.node)
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
-          await arm(pending)
+          wakeWithdrawalTracker()
           return broadcast
         }
         const message =
@@ -1318,22 +1314,22 @@ async function seedRegistrationBurn(
         const receipt = await deps.wallet.node
           .getTxReceipt(TxHash.fromString(txHash))
           .catch(() => undefined)
-        const record =
-          receipt?.blockNumber !== undefined
-            ? await store.apply(localId, {
-                type: "mined",
-                l2TxHash: txHash,
-                blockNumber: receipt.blockNumber,
-                rawAmount: slice.amount.toString(),
-                relayerTip: slice.relayerTip.toString(),
-              })
-            : await store.apply(localId, {
-                type: "patch",
-                fields: { phase: "submitting", l2TxHash: txHash as Hex },
-              })
-        if (receipt?.blockNumber !== undefined) void recordBurnDuration(durationMs)
-        const armed = record ?? (await store.get(localId))
-        if (armed) await arm(armed)
+        if (receipt?.blockNumber !== undefined) {
+          await store.apply(localId, {
+            type: "mined",
+            l2TxHash: txHash,
+            blockNumber: receipt.blockNumber,
+            rawAmount: slice.amount.toString(),
+            relayerTip: slice.relayerTip.toString(),
+          })
+          void recordBurnDuration(durationMs)
+        } else {
+          await store.apply(localId, {
+            type: "patch",
+            fields: { phase: "submitting", l2TxHash: txHash as Hex },
+          })
+        }
+        wakeWithdrawalTracker()
       } catch (e) {
         console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
       }

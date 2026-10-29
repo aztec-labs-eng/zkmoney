@@ -216,7 +216,7 @@ function recordBootOrder() {
   ;(window as { bootOrder?: BootOrder }).bootOrder = order
   const log = console.log
   console.log = (...args: unknown[]) => {
-    if (order.settled === undefined && String(args[0]).includes("[bootPriority] balance settled"))
+    if (order.settled === undefined && String(args[0]).includes("[boot] balance settled"))
       order.settled = performance.now()
     log(...args)
   }
@@ -309,7 +309,7 @@ function consoleLines(page: Page): string[] {
   page.on("console", (message) => {
     const line = message.text()
     if (
-      /\[savings|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[bootPriority\]|\[sipa/.test(
+      /\[savings|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[boot\]|\[sipa/.test(
         line,
       )
     )

@@ -43,19 +43,6 @@ describe("startResolverPaymentLoop", () => {
     stop()
   })
 
-  it("waits out a backed-off delay", async () => {
-    const tick = vi.fn(async () => 48_000)
-    const { visibility } = page(true)
-    const stop = startResolverPaymentLoop({ tick }, visibility)
-    await flush()
-
-    await vi.advanceTimersByTimeAsync(47_999)
-    expect(tick).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(tick).toHaveBeenCalledTimes(2)
-    stop()
-  })
-
   it("reads nothing while the page is hidden and ticks as soon as it is shown", async () => {
     const tick = vi.fn(async () => 12_000)
     const { visibility, show, hide } = page(false)

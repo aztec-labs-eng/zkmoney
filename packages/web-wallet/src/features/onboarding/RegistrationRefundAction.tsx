@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react"
 import {
-  useAztecContext,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
+import { errorCopy } from "../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -17,6 +19,7 @@ import { reloadIfSessionSwitched } from "./sessionReload"
 import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { askedTotal } from "./registrationAsk"
 import { formatDepositDue } from "./steps/DepositTermsRows"
+import { useSession } from "../../platform/session"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
@@ -35,7 +38,7 @@ export function RegistrationRefundAction({
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
@@ -54,15 +57,20 @@ export function RegistrationRefundAction({
     setError(undefined)
     setRefusal(undefined)
     try {
-      if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
+      if (!obsidionWallet) throw new WalletError("wallet.notReady")
       const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else setDeposit(await prepareRegistrationRefund(record, getConfig()))
+      else
+        setDeposit(await prepareRegistrationRefund(record, getConfig(), obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
-      else setError(err instanceof Error ? err.message : "Recovery could not continue. Try again.")
+      else
+        setError(
+          errorCopy(err) ??
+            (err instanceof Error ? err.message : "Recovery could not continue. Try again."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+        )
     } finally {
       setBusy(false)
     }

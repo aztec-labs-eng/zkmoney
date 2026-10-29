@@ -1,12 +1,11 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, describe, expect, it } from "vitest"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { signOut } from "../../../src/features/identity/signOut"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
   closeSession,
   followSavedSession,
-  openSession,
+  switchSession,
   openedSession,
 } from "../../../src/platform/session"
 import {
@@ -154,7 +153,7 @@ describe("session commit against the wallet database", () => {
 
   it("removes what it saved when its attempt is cancelled mid-save, and opens no session", async () => {
     const { service, input } = await setup(followSavedSession)
-    const anonymous = openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
+    const anonymous = switchSession({ id: null, prefix: "" })
     let live = true
     const held = holdNextWrite()
     const commit = service.commitSecret(input, () => live)

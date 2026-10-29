@@ -80,8 +80,10 @@ describe("TxDetailModal", () => {
 
   beforeAll(seedBootConfig)
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const { openTestSession } = await import("../../support/session")
+    openTestSession()
     h.deps = undefined
     h.chainNow = undefined
     container = document.createElement("div")

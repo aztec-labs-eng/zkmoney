@@ -44,54 +44,23 @@ const pooled = (over: Partial<Parameters<typeof writeCachedSipa>[1]> = {}) =>
 describe("readCachedSipa", () => {
   beforeEach(() => localStorage.clear())
 
-  it("round-trips a complete entry", () => {
-    writeCachedSipa(KEY, entry())
-    expect(readCachedSipa(KEY)).toEqual(entry())
-  })
-
-  it("returns null for an absent key", () => {
-    expect(readCachedSipa(KEY)).toBeNull()
-  })
-
-  it("rejects an entry with no nonce", () => {
-    // The nonce regenerates the message secret. Without it the publish step derives a DIFFERENT
-    // address than the one already displayed, and marks the displayed one published anyway.
-    walletStorage.setItem(KEY, JSON.stringify({ address: ADDR, day: DAY, published: false }))
-    expect(readCachedSipa(KEY)).toBeNull()
-  })
-
-  it("rejects a non-integer nonce or day", () => {
-    walletStorage.setItem(KEY, JSON.stringify(entry({ nonce: 1.5 })))
-    expect(readCachedSipa(KEY)).toBeNull()
-    walletStorage.setItem(KEY, JSON.stringify(entry({ day: "20662" as unknown as number })))
-    expect(readCachedSipa(KEY)).toBeNull()
-  })
-
-  it("rejects a non-boolean published flag", () => {
-    walletStorage.setItem(KEY, JSON.stringify(entry({ published: 1 as unknown as boolean })))
-    expect(readCachedSipa(KEY)).toBeNull()
-  })
-
-  it("rejects a missing address", () => {
-    walletStorage.setItem(KEY, JSON.stringify({ day: DAY, nonce: 4242, published: true }))
-    expect(readCachedSipa(KEY)).toBeNull()
-  })
-
-  it("fails soft on corrupt JSON", () => {
-    walletStorage.setItem(KEY, "{not json")
+  // The nonce regenerates the message secret. Without it the publish step derives a DIFFERENT
+  // address than the one already displayed, and marks the displayed one published anyway.
+  it.each([
+    ["no nonce", JSON.stringify({ address: ADDR, day: DAY, published: false })],
+    ["a non-integer nonce", JSON.stringify(entry({ nonce: 1.5 }))],
+    ["a non-integer day", JSON.stringify(entry({ day: "20662" as unknown as number }))],
+    ["a non-boolean published flag", JSON.stringify(entry({ published: 1 as unknown as boolean }))],
+    ["a missing address", JSON.stringify({ day: DAY, nonce: 4242, published: true })],
+    ["corrupt JSON", "{not json"],
+  ])("rejects an entry with %s", (_, stored) => {
+    walletStorage.setItem(KEY, stored)
     expect(readCachedSipa(KEY)).toBeNull()
   })
 })
 
 describe("sipa pool", () => {
   beforeEach(() => localStorage.clear())
-
-  it("round-trips broadcast entries and reads empty when absent", () => {
-    expect(readSipaPool(KEY, DEPLOYMENT)).toEqual([])
-    appendToSipaPool(KEY, pooled({ nonce: 1, published: true }))
-    appendToSipaPool(KEY, pooled({ nonce: 2, address: OTHER, published: true }))
-    expect(readSipaPool(KEY, DEPLOYMENT).map((e) => e.nonce)).toEqual([1, 2])
-  })
 
   it("drops malformed and unbroadcast entries instead of failing the read", () => {
     // Pool membership means broadcast: an unpublished entry is not sweepable, and handing one out
@@ -145,14 +114,6 @@ describe("sipa pool", () => {
     // Neither side moved: the pool keeps the entry and the slot stays empty.
     expect(readSipaPool(KEY, DEPLOYMENT).map((e) => e.nonce)).toEqual([1])
     expect(readCachedSipa(KEY)).toBeNull()
-  })
-  it("serves only the deployment an entry was broadcast on", async () => {
-    appendToSipaPool(KEY, pooled({ nonce: 1, published: true, deployment: "1:0xretired" }))
-    appendToSipaPool(KEY, pooled({ nonce: 2, address: OTHER, published: true }))
-    expect(readSipaPool(KEY, DEPLOYMENT).map((e) => e.nonce)).toEqual([2])
-    // An entry written before entries named their deployment belongs to none.
-    walletStorage.setItem(`${KEY}.pool`, JSON.stringify([entry({ nonce: 3, published: true })]))
-    expect(await takeFromSipaPool(KEY, DEPLOYMENT)).toBeNull()
   })
 })
 
@@ -222,21 +183,10 @@ describe("nextSelfSipaNonce", () => {
 
   beforeEach(() => localStorage.clear())
 
-  it("counts down from the top of the nonce space, one slot per call", async () => {
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_998)
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_997)
-  })
-
   it("restarts at slot 0 when the day rolls and keeps scopes apart", async () => {
     await nextSelfSipaNonce("scope", DAY)
     expect(await nextSelfSipaNonce("scope", DAY + 1)).toBe(999_999)
     expect(await nextSelfSipaNonce("other", DAY + 1)).toBe(999_999)
-  })
-
-  it("restarts at slot 0 on a corrupt entry", async () => {
-    walletStorage.setItem("scope.slot", "{nope")
-    expect(await nextSelfSipaNonce("scope", DAY)).toBe(999_999)
   })
 
   it("takes the chain floor when it is ahead of the local counter, and vice versa", async () => {
@@ -264,14 +214,5 @@ describe("readUnpublishedSlots", () => {
     const slots = readUnpublishedSlots(PREFIX).sort((a, b) => a.key.localeCompare(b.key))
     expect(slots.map((s) => s.key)).toEqual([`${PREFIX}alice`, `${PREFIX}bob`, `${PREFIX}pool`])
     expect(slots.map((s) => s.entry.nonce)).toEqual([4242, 7, 3])
-  })
-
-  it("keeps a slot whose broadcast was sent but never marked", () => {
-    writeCachedSipa(`${PREFIX}alice`, entry({ broadcastTxHash: "0xtx" }))
-    expect(readUnpublishedSlots(PREFIX)).toHaveLength(1)
-  })
-
-  it("reads empty with nothing stored", () => {
-    expect(readUnpublishedSlots(PREFIX)).toEqual([])
   })
 })

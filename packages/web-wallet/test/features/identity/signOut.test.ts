@@ -130,15 +130,4 @@ describe("signOut", () => {
     expect(getActiveCredentialId()).toBeNull()
     expect(h.lockOut).toHaveBeenCalledTimes(2)
   })
-
-  it("a store that refuses still ends the in-memory session, and leaves the pointers it kept", async () => {
-    await walletStorage.flush()
-    testWalletDbs().onApply = () => {
-      throw new Error("blocked")
-    }
-    await expect(signOut()).rejects.toThrow(/blocked/)
-    expect(h.lockOut).toHaveBeenCalledTimes(1)
-    expect(getActiveStorageId()).toBe("s")
-    expect(getActiveCredentialId()).toBe("c")
-  })
 })

@@ -1,19 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
-const h = vi.hoisted(() => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ peekAuthService: () => undefined }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
-vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", () => ({
-  hasOpeningBreadcrumb: () => false,
-  rememberUsertag: () => Promise.resolve(),
-}))
-vi.mock("../../../src/features/identity/admission", () => ({ clearAdmission: () => {} }))
-
+import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
-import { saveWalletIdentity, loadWalletIdentity } from "../../../src/features/identity/walletIdentity"
+import {
+  saveWalletIdentity,
+  loadWalletIdentity,
+} from "../../../src/features/identity/walletIdentity"
 import {
   getActiveCredentialId,
   getActiveStorageId,
@@ -26,13 +20,17 @@ import {
 describe("logout", () => {
   const assign = vi.fn()
   const stopPxe = vi.fn(async () => {})
+  const reports: ErrorModalPayload[] = []
+  let unsubscribe = () => {}
   beforeEach(() => {
     localStorage.clear()
     assign.mockClear()
     stopPxe.mockClear()
-    h.showReportableError.mockClear()
+    reports.length = 0
+    unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
     Object.defineProperty(window, "location", { value: { assign }, writable: true })
   })
+  afterEach(() => unsubscribe())
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
@@ -59,11 +57,12 @@ describe("logout", () => {
       throw new Error("blocked")
     }
     await logout(stopPxe)
-    expect(h.showReportableError).toHaveBeenCalledWith(
-      expect.any(Error),
-      "identity:logout",
-      expect.objectContaining({ message: expect.stringContaining("sign out") }),
-    )
+    expect(reports).toEqual([
+      expect.objectContaining({
+        context: "identity:logout",
+        detail: expect.stringContaining("blocked"),
+      }),
+    ])
     expect(stopPxe).not.toHaveBeenCalled()
     expect(assign).not.toHaveBeenCalled()
   })
@@ -74,11 +73,9 @@ describe("logout", () => {
 
     await logout(stopPxe)
 
-    expect(h.showReportableError).toHaveBeenCalledWith(
-      failure,
-      "identity:logout",
-      expect.objectContaining({ message: expect.stringContaining("sign out") }),
-    )
+    expect(reports).toEqual([
+      expect.objectContaining({ context: "identity:logout", detail: failure.stack }),
+    ])
     expect(assign).not.toHaveBeenCalled()
   })
 })
