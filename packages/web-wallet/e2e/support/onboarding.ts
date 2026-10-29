@@ -136,6 +136,7 @@ export async function onboard(
     .toBe(true)
   const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
+  await opts?.sweep?.(depositAddress)
   // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
   await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
@@ -143,7 +144,6 @@ export async function onboard(
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
   expect(address).toMatch(/^0x/)
-  await opts?.sweep?.(depositAddress)
   // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
   // mined L2 block — nothing mines on its own under --no-ticker, so mine one between reads. The
   // only genuine wait here is the relayer's poll cycle.

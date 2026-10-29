@@ -876,23 +876,18 @@ async function waitForSweep(
  * relayer picks it up, and waits for the `Sweep`.
  */
 async function sweepRegistrationByHand(page: Page, l1: PublicClient, sipa: Address) {
+  // Home holds the deposit sheet open while the tag is still being claimed.
+  await page.keyboard.press("Escape")
   await navigateTo(page, "Activity")
-  await page
-    .getByRole("button", { name: "Open registration deposit details" })
-    .click({ timeout: 180_000 })
-  const sweep = page.getByTestId("manual-sweep")
-  await sweep.click({ timeout: 180_000 })
-  // The first press asks for the L1 wallet.
-  const rabby = page.getByRole("button", { name: "Rabby Wallet" }).first()
-  if (
-    await rabby.waitFor({ timeout: 15_000 }).then(
-      () => true,
-      () => false,
-    )
-  ) {
-    await rabby.click()
-    await sweep.click({ timeout: 60_000 })
+  await page.getByRole("button", { name: "Open deposit details" }).click({ timeout: 180_000 })
+  await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
+  const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
+  const connect = sheet.getByRole("button", { name: "Connect wallet" })
+  if (await connect.isVisible().catch(() => false)) {
+    await connect.click()
+    await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
   }
+  await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
   await expect
     .poll(async () => (await sweeps(l1, sipa)).length, { timeout: 300_000, intervals: [2_000] })
     .toBe(1)
