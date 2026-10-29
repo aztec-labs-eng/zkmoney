@@ -405,7 +405,7 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 
 Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
 
-### 4.5 Task runtime (generalized `bootPriority`)
+### 4.5 Task runtime
 
 - **The runtime runs every background job.** A task declares its boot stage, cadence and backoff. The runtime owns timers, visibility, single flight, persisted backoff and the abort signal.
 - **Runs are idempotent.** Running one twice gives the same state.
@@ -447,15 +447,16 @@ runtime.wake("transferScan")                    // joins a run in flight
 
 - **The PXE runs one job at a time.** All PXE work goes through one lane, the user's transaction first and background work second: `ctx.pxe("user", …)`, `ctx.pxe("background", …)`.
 - **One user transaction at a time.** There is no transaction queue.
-- **Boot order is one table, `BOOT_ORDER`.** Each task names its stage, and every stage wait has a timeout.
+- **Boot order is the set of `after` declarations.** Each reader names the milestones it waits for, in order, and every wait has a bound that starts when the wait before it ends. Whoever reaches a milestone marks it. The sync indicator is a view over milestones.
 - **Boot is done when the app is operational:** the balance is settled and history is loaded.
 
-| Stage | Reached when | Waiting for it | Timeout |
+| Milestone | Reached when | Waiting for it | Bound |
 |---|---|---|---|
-| notes | first balance read | SIPA pass, Savings, broadcasts, reorg sync, XMTP | scan catch-up |
-| restore | notes while catching up, else settled | Savings moves, withdrawal rescan | none of its own |
-| settled | first SIPA pass done | paylink rescan, migration probe, registration discovery | 60 s after notes |
-| history | activity scan reached head | deposit pool fill | 60 s after settled |
+| `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, XMTP, migration probe | scan catch-up |
+| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration discovery; Savings moves and withdrawal rescan unless catching up | 60 s |
+| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration discovery | 60 s |
+| `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
+| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell | 60 s |
 
 ### 4.6 Session
 

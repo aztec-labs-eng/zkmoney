@@ -4,11 +4,11 @@ import {
   BalanceStorage,
   TokenStorage,
   WalletSyncCoordinator,
-  bootPriority,
   getTokenServiceFactory,
 } from "src/core"
 import { createBalances } from "src/engine/balances"
-import { memoryStore } from "src/engine/store"
+import { memoryStore, type ReadonlyStore } from "src/engine/store"
+import type { BalanceSync } from "src/engine/milestones"
 import { useStore } from "./useStore"
 import {
   TokenService,
@@ -65,7 +65,11 @@ export type UseAssetOptions = {
    *  this changes, so a per-render new object would reconnect every render.
    *  Omit to skip the TEE connect entirely. */
   teeSignerSource?: TeeSignerSource
+  /** The session's boot sync. */
+  sync?: ReadonlyStore<BalanceSync>
 }
+
+const NO_SYNC = memoryStore<BalanceSync>({ syncing: false, progress: null }).readonly
 
 export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
@@ -96,6 +100,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // A session's balances: the coordinator's writes to BalanceStorage, from cache on cold start,
   // named by the stored account and token rows. Every write to those lands in their stores.
   const network = currentNetwork?.type ?? null
+  const sync = options?.sync ?? NO_SYNC
   const balances = useMemo(
     () =>
       createBalances(
@@ -107,9 +112,9 @@ export const useAsset = (options?: UseAssetOptions) => {
           activeToken,
           decimalsChecked,
         },
-        bootPriority.balanceSync,
+        sync,
       ),
-    [network, activeToken, decimalsChecked],
+    [network, activeToken, decimalsChecked, sync],
   )
 
   // Initialize services and persist the wallet token's row

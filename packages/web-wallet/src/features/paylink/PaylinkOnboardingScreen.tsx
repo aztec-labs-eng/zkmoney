@@ -3,6 +3,7 @@ import { AssetProvider } from "@obsidion/front-core"
 import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen"
 import { pendingTicketRegistration } from "./ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
+import { useSession } from "../../platform/session"
 
 /**
  * The signup wizard with the paylink services a ticket-funded signup claims its link with. For a
@@ -26,8 +27,9 @@ export function ClaimRoute({
   assetOptions: ComponentProps<typeof AssetProvider>["assetOptions"]
 }) {
   const [ticketFunded] = useState(pendingTicketRegistration)
+  const { sync } = useSession().milestones
   return ticketFunded ? (
-    <AssetProvider assetOptions={assetOptions}>
+    <AssetProvider assetOptions={{ ...assetOptions, sync }}>
       <PaylinkOnboardingScreen />
     </AssetProvider>
   ) : (

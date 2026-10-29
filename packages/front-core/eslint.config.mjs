@@ -9,7 +9,12 @@ export default migrated({
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
   ],
-  react: ["src/hooks/useStore.ts", "src/hooks/useAsset.ts", "src/contexts/useSavingsContext.tsx"],
+  react: [
+    "src/hooks/useStore.ts",
+    "src/hooks/useAsset.ts",
+    "src/hooks/useAfter.ts",
+    "src/contexts/useSavingsContext.tsx",
+  ],
   tests: [
     "test/engine/**/*.ts",
     "test/hooks/useStore.test.tsx",

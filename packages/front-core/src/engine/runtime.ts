@@ -1,11 +1,11 @@
-import type { BootReader } from "../core/services/transactions/bootPriority"
 import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort } from "./errors"
+import type { After, Milestones } from "./milestones"
 import type { ReadonlyStore } from "./store"
 
 /**
- * Background work as declared tasks. A task waits for its boot stage, then runs one run at a
+ * Background work as declared tasks. A task waits for its milestones, then runs one run at a
  * time: once, or every `cadence` ms while the page is visible, and at once when woken. A failed
  * run backs off, and the backoff outlives a restart. Hiding the page aborts a periodic task's run
  * in flight; showing it runs the task at once, ahead of any backoff. A wake settles at once when
@@ -14,7 +14,7 @@ import type { ReadonlyStore } from "./store"
 
 export interface TaskDef {
   id: string
-  stage?: BootReader
+  after?: After
   /** Ms between runs while visible; paused while hidden. */
   cadence: number | "once"
   backoff?: { baseMs: number; maxMs: number }
@@ -32,7 +32,7 @@ export interface TaskCtx {
 export interface RuntimeDeps {
   /** Where backoff is kept. */
   db: Database
-  whenReady(stage: BootReader): Promise<void>
+  milestones: Pick<Milestones, "after">
   /** Absent: always visible. */
   visible?: ReadonlyStore<boolean>
 }
@@ -45,7 +45,7 @@ export interface Runtime {
 
 interface Slot {
   def: TaskDef
-  /** The stage was reached. */
+  /** Its milestones were reached. */
   gated: boolean
   held: boolean
   failures: number
@@ -95,6 +95,7 @@ export function within<T>(
 
 export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runtime {
   let stopped = false
+  const ended = new AbortController()
   const slots = new Map<string, Slot>(
     tasks.map((def) => {
       const flags = { gated: false, held: false, rerun: false, woken: true }
@@ -171,7 +172,7 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
   const gate = async (slot: Slot) => {
     const { def } = slot
     // Always yields, so a wake issued beside the start joins the first run.
-    await (def.stage && deps.whenReady(def.stage))
+    if (!(await (def.after ? deps.milestones.after(def.after, ended.signal) : true))) return
     // Read through the writer, so a save an earlier runtime queued lands first. A backoff that cannot
     // be read is none: the run goes ahead.
     const saved =
@@ -224,6 +225,7 @@ export function startRuntime(tasks: readonly TaskDef[], deps: RuntimeDeps): Runt
     stop() {
       if (stopped) return
       stopped = true
+      ended.abort()
       unsubscribe?.()
       for (const slot of slots.values()) {
         schedule(slot, undefined)

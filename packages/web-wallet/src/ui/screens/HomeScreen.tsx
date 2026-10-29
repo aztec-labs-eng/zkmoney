@@ -29,6 +29,7 @@ import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { useActionGuard } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
+import { useSession } from "../../platform/session"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -250,13 +251,14 @@ export function HomeScreen() {
 }
 
 function Home() {
+  const { milestones } = useSession()
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
     const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
     const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(warn), 4_000)
-    void discoverRegistrationDeposits(getConfig()).catch(warn)
+    void discoverRegistrationDeposits(getConfig(), milestones).catch(warn)
     return () => clearTimeout(timer)
-  }, [])
+  }, [milestones])
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()

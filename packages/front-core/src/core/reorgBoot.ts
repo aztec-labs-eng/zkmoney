@@ -8,7 +8,6 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
 import {
-  bootPriority,
   ReorgMonitor,
   SIPADepositStore,
   WithdrawalTrackingService,
@@ -17,12 +16,14 @@ import {
 import type { ReorgNodeLike } from "./services/chain/receiptTypes"
 import type { Activity } from "../engine/activity"
 import type { Withdrawals } from "../engine/withdrawals"
+import type { Milestones } from "../engine/milestones"
 
 export interface CreateReorgMonitorOptions {
   wallet: Pick<ObsidionWallet, "node" | "pxe">
   storage: IStorageAdapter
   activity: Activity
   withdrawals: Withdrawals
+  milestones: Pick<Milestones, "reached">
   onOutcome: ConfirmationListener
 }
 
@@ -31,6 +32,7 @@ export function createReorgMonitor({
   storage,
   activity,
   withdrawals,
+  milestones,
   onOutcome,
 }: CreateReorgMonitorOptions): ReorgMonitor {
   // Structural adapter: status/executionResult pass through as the @aztec enums; only branded
@@ -59,7 +61,7 @@ export function createReorgMonitor({
     // Until the first balance, the balance read's own sync brings note state up, and a sync here
     // would move the anchor that read checks.
     kickPxeSync: async () => {
-      if (bootPriority.isReady("reorgSync")) await wallet.pxe.sync()
+      if (milestones.reached("firstBalance")) await wallet.pxe.sync()
     },
     onOutcome,
   })

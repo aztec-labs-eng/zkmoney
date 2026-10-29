@@ -8,7 +8,8 @@ import { NetworkStorage } from "../../src/core/storages/NetworkStorage"
 import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
 import { seededActivity } from "../utils/activityFixture"
 import { createWithdrawals } from "../../src/engine/withdrawals"
-import { bootPriority } from "../../src/core/services/transactions/bootPriority"
+import { createCatchUp } from "../../src/engine/catchUp"
+import { createMilestones } from "../../src/engine/milestones"
 import { createReorgMonitor, type CreateReorgMonitorOptions } from "../../src/core/reorgBoot"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
@@ -31,7 +32,9 @@ function setup() {
     node: { getNodeInfo: vi.fn(), getTxReceipt: vi.fn() },
     pxe: { sync },
   } as unknown as CreateReorgMonitorOptions["wallet"]
+  const milestones = createMilestones({ catchUp: createCatchUp() })
   return {
+    milestones,
     monitor: createReorgMonitor({
       wallet,
       storage,
@@ -40,6 +43,7 @@ function setup() {
         db: openDatabase(memoryBackend()),
         networkId: () => undefined,
       }),
+      milestones,
       onOutcome: () => {},
     }),
     sync,
@@ -52,15 +56,13 @@ describe("createReorgMonitor PXE sync", () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it("skips the sync until the boot order lets it run", async () => {
-    const ready = vi.spyOn(bootPriority, "isReady").mockReturnValue(false)
-    const { monitor, sync } = setup()
+  it("skips the sync until the first balance is in", async () => {
+    const { monitor, sync, milestones } = setup()
 
     await monitor.runPass({ sideEffects: true })
-    expect(ready).toHaveBeenCalledWith("reorgSync")
     expect(sync).not.toHaveBeenCalled()
 
-    ready.mockReturnValue(true)
+    milestones.mark("firstBalance")
     await monitor.runPass({ sideEffects: true })
     expect(sync).toHaveBeenCalledTimes(1)
   })

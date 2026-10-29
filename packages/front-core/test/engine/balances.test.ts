@@ -5,7 +5,7 @@ import { AUTH_TYPE } from "@obsidion/sdk"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { BalanceStorage } from "../../src/core/storages/BalanceStorage"
 import { TokenStorage } from "../../src/core/storages/TokenStorage"
-import type { BalanceSync } from "../../src/core/services/transactions/bootPriority"
+import type { BalanceSync } from "../../src/engine/milestones"
 import {
   createBalances,
   exceedsBalance,

@@ -2,16 +2,16 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SavingsProvider,
-  bootPriority,
   isSavingsMovePending,
   needsVaultFigures,
   useAccountContext,
   useAssetContext,
+  useAfter,
   useAztecContext,
-  useBootReady,
   useCachedRecords,
   useContractServiceContext,
   useStore,
+  type After,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { createSavingsSource, getSavingsTuple, savingsRescanToken } from "./savingsGateway"
@@ -32,8 +32,13 @@ export const SAVINGS_REPLAY_RETRY_MS = 30_000
  * It also replays the moves this browser has no record of: their burns are rebuilt from both
  * tokens' `Withdraw` events (a move in burns Main's token, a move out Savings'), then a settle pass
  * stores their deposits. A rebuilt move's deposit can be unspent, so a device catching up does this
- * before its balance settles (`bootPriority`).
+ * before its balance settles: its replay is the `movesReplayed` milestone.
  */
+/** The Savings token and its position. */
+const LOOKUP_AFTER: After = { firstBalance: true }
+/** Moves rebuild what a replay needs: at the first balance on a catching-up device. */
+const MOVES_AFTER: After = { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } }
+
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -59,7 +64,8 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
       clearTimeout(retry)
     }
   }, [])
-  const ready = useBootReady("savings")
+  const { milestones, withdrawals } = useSession()
+  const ready = useAfter(milestones, LOOKUP_AFTER)
   const source = useMemo(
     () =>
       ready &&
@@ -91,7 +97,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     ],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
-  const { records: burns, hydrated: burnsLoaded } = useStore(useSession().withdrawals.list)
+  const { records: burns, hydrated: burnsLoaded } = useStore(withdrawals.list)
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
   const unadopted = burns.filter(
     (burn) =>
@@ -113,8 +119,8 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
         (isSavingsMovePending(move) || needsVaultFigures(move)),
     )
   useEffect(() => {
-    if (savings === null) bootPriority.movesReplayed()
-  }, [savings])
+    if (savings === null) milestones.mark("movesReplayed")
+  }, [savings, milestones])
   useEffect(() => {
     if (!source || !obsidionWallet || !obsidionAccount || !tokenService) return
     let cancelled = false
@@ -134,15 +140,15 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
         console.warn("[savings] replaying the moves failed, retrying:", err)
         if (!cancelled) retry = setTimeout(() => void attempt(), SAVINGS_REPLAY_RETRY_MS)
       })
-    void bootPriority
-      .whenReady("savingsMoves")
-      .then(() => (cancelled ? undefined : attempt()))
-      .finally(() => !cancelled && bootPriority.movesReplayed())
+    void milestones
+      .after(MOVES_AFTER)
+      .then((over) => (over && !cancelled ? attempt() : undefined))
+      .finally(() => !cancelled && milestones.mark("movesReplayed"))
     return () => {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [source, obsidionWallet, obsidionAccount, tokenService])
+  }, [source, obsidionWallet, obsidionAccount, tokenService, milestones])
   useEffect(() => {
     if (!source) return
     const pass = () =>

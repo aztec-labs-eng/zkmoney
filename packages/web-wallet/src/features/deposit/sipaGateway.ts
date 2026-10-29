@@ -84,7 +84,7 @@ import {
   UpgradeActivity,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
-  bootPriority,
+  type After,
   type BroadcastExecutor,
   type BroadcastJob,
   type BroadcastKind,
@@ -139,6 +139,15 @@ import { l2TokenService } from "../token/l2TokenService"
 import { readSipaDeployed } from "./sipaSweep"
 import { getSipaSweepRoutes } from "./sipaSweepRoutes"
 import { predictSipaCandidate } from "./sipaPredict"
+import { session } from "../../platform/session"
+
+/** A pool fill is a proof: it waits for the history read to head. */
+const POOL_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
 
 /** How long one read of the resolver deployments serves the watcher. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
@@ -1754,20 +1763,20 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await this.markOwedFunded()
 
     // The sync loop is the pool's heartbeat: fills it before the first Receive of a session and
-    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet). A fill is a
-    // proof, so it waits for the boot balance.
+    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).
     const tag = loadWalletIdentity()?.handle
     if (tag) {
-      void bootPriority
-        .whenReady("depositPool")
-        .then(() =>
-          this.refillPool(
-            wallet,
-            ContractService.getInstance(),
-            tuple,
-            this.addressCacheKey(tuple, tag),
-          ),
-        )
+      void session()
+        .milestones.after(POOL_AFTER)
+        .then(async (over) => {
+          if (over)
+            await this.refillPool(
+              wallet,
+              ContractService.getInstance(),
+              tuple,
+              this.addressCacheKey(tuple, tag),
+            )
+        })
     }
     return result
   }

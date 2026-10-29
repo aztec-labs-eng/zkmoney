@@ -14,8 +14,8 @@ const h = vi.hoisted(() => ({
   tuple: vi.fn(async (): Promise<unknown> => ({ portal: `0x${"71".repeat(20)}`, l2Token: "0x2b" })),
   rescan: vi.fn(async (_wallet: unknown, _tokens: unknown[]): Promise<unknown[]> => []),
   savingsToken: vi.fn(async (): Promise<unknown> => ({ label: "sUSDS" })),
-  // The replay's stage; most tests never reach it.
-  whenReady: vi.fn((_reader: string) => new Promise<void>(() => {})),
+  // The replay's wait; most tests never end it.
+  after: vi.fn((_after: unknown) => new Promise<boolean>(() => {})),
   movesReplayed: vi.fn(),
 }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
@@ -34,8 +34,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAccountContext: () => ctx.account,
   useAssetContext: () => ctx.asset,
   useContractServiceContext: () => ctx.contracts,
-  useBootReady: () => true,
-  bootPriority: { whenReady: h.whenReady, movesReplayed: h.movesReplayed },
+  useAfter: () => true,
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
@@ -79,10 +78,15 @@ let host: HTMLDivElement
 let root: Root
 beforeEach(async () => {
   vi.clearAllMocks()
-  h.whenReady.mockImplementation(() => new Promise<void>(() => {}))
+  h.after.mockImplementation(() => new Promise<boolean>(() => {}))
   h.rescan.mockImplementation(async () => [])
   await moves.load()
-  withdrawals = openSession(activeAccount()).withdrawals
+  const session = openSession(activeAccount())
+  withdrawals = session.withdrawals
+  vi.spyOn(session.milestones, "after").mockImplementation(h.after)
+  vi.spyOn(session.milestones, "mark").mockImplementation(
+    (m) => void (m === "movesReplayed" && h.movesReplayed()),
+  )
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -96,7 +100,9 @@ afterEach(() => {
 describe("WebSavingsProvider", () => {
   it("replays the moves at its boot stage: both tokens rescanned, then a pass, then boot told", async () => {
     let stage!: () => void
-    h.whenReady.mockImplementation(() => new Promise<void>((resolve) => (stage = resolve)))
+    h.after.mockImplementation(
+      () => new Promise<boolean>((resolve) => (stage = () => resolve(true))),
+    )
     let rebuilt!: () => void
     h.rescan.mockImplementation(
       (_wallet, tokens) =>
@@ -107,7 +113,10 @@ describe("WebSavingsProvider", () => {
     )
     await act(async () => root.render(<WebSavingsProvider>{null}</WebSavingsProvider>))
     await vi.waitFor(() => expect(h.settle).toHaveBeenCalledTimes(1))
-    expect(h.whenReady).toHaveBeenCalledWith("savingsMoves")
+    expect(h.after).toHaveBeenCalledWith({
+      firstBalance: true,
+      depositsReplayed: { whenCatchingUp: 0 },
+    })
     expect(h.rescan).not.toHaveBeenCalled()
 
     await act(async () => stage())
@@ -139,7 +148,7 @@ describe("WebSavingsProvider", () => {
     vi.useFakeTimers()
     try {
       vi.spyOn(console, "warn").mockImplementation(() => {})
-      h.whenReady.mockResolvedValue(undefined)
+      h.after.mockResolvedValue(true)
       h.savingsToken.mockRejectedValueOnce(new Error("node down"))
       await act(async () => root.render(<WebSavingsProvider>{null}</WebSavingsProvider>))
       await act(async () => void (await vi.advanceTimersByTimeAsync(0)))

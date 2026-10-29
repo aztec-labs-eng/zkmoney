@@ -1,5 +1,5 @@
 import { balanceScope, type BalanceRecord } from "src/core/storages/BalanceStorage"
-import type { BalanceSync } from "src/core/services/transactions/bootPriority"
+import type { BalanceSync } from "./milestones"
 import { isWalletTokenSymbol } from "src/utils/tokenIdentity"
 import type { Sourced } from "./legacyStore"
 import { memoryStore, derived, type ReadonlyStore } from "./store"

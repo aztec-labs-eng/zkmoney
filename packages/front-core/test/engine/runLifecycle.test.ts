@@ -75,7 +75,7 @@ const running: { runtime: Runtime; scan: TransferScan }[] = []
 function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
   const runtime = startRuntime([h.scan.task], {
     db: openDatabase(backend),
-    whenReady: async () => {},
+    milestones: { after: async () => true },
     visible: h.visible.readonly,
   })
   running.push({ runtime, scan: h.scan })

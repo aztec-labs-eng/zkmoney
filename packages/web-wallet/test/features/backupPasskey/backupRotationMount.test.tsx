@@ -14,7 +14,6 @@ vi.mock("@obsidion/front-core", async (actual) => ({
   ...(await actual<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: { tag: "wallet" } }),
   useAccountContext: () => ({ setObsidionAccount: boot.setAccount }),
-  useBootReady: () => true,
 }))
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
 vi.mock("../../../src/features/identity/walletIdentity", () => ({
@@ -43,6 +42,9 @@ import {
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
+const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+beforeEach(() => openSession(activeAccount()).milestones.mark("firstBalance"))
+afterEach(closeSession)
 
 let root: Root
 let container: HTMLDivElement

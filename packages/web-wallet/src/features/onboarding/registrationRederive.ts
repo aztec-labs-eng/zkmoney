@@ -7,11 +7,12 @@
 import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
 import {
-  bootPriority,
   composeWireNameHash,
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
+  type After,
+  type Milestones,
 } from "@obsidion/front-core"
 import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -75,6 +76,8 @@ export async function seedRederivedRegistrations(
 }
 
 const DISCOVERED_KEY = "webwallet.registration.rederived"
+/** A fresh device's search for registration addresses it has no record of waits for the settled balance. */
+const DISCOVERY_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
 
 /** This page load's run per wallet and name: Home remounts share it, and a failed one waits for a reload. */
 const runs = new Map<string, Promise<number>>()
@@ -86,7 +89,10 @@ const runs = new Map<string, Promise<number>>()
  * boot's deposit replay, once per page load until it finds an address: one handed out but not yet
  * paid is found when the payment lands.
  */
-export async function discoverRegistrationDeposits(config: WebWalletConfig): Promise<number> {
+export async function discoverRegistrationDeposits(
+  config: WebWalletConfig,
+  milestones: Pick<Milestones, "after">,
+): Promise<number> {
   const identity = loadWalletIdentity()
   const secret = await getAuthService()?.getSecretKey?.()
   if (!identity?.handle || !secret) return 0
@@ -94,7 +100,7 @@ export async function discoverRegistrationDeposits(config: WebWalletConfig): Pro
   if (walletStorage.getItem(key)) return 0
   let run = runs.get(key)
   if (!run) {
-    run = discover(config, secret, identity.handle, identity.address as Hex, key)
+    run = discover(config, milestones, secret, identity.handle, identity.address as Hex, key)
     runs.set(key, run)
   }
   return run
@@ -102,12 +108,13 @@ export async function discoverRegistrationDeposits(config: WebWalletConfig): Pro
 
 async function discover(
   config: WebWalletConfig,
+  milestones: Pick<Milestones, "after">,
   secret: Fr,
   handle: string,
   l2Address: Hex,
   key: string,
 ): Promise<number> {
-  await bootPriority.whenReady("registrationDiscovery")
+  if (!(await milestones.after(DISCOVERY_AFTER))) return 0
   const { env, publicClient } = await oxideEnvFor(config)
   const tokens = (await sipaFundingTokens(config, env.feeToken as Address, "registration")).map(
     (t) => t.address,
