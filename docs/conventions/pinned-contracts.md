@@ -32,7 +32,9 @@ A build never re-pins by itself. It fails and names the fix:
 - **`pinnedContracts.test.ts` fails.** You added a Noir package. Pin it.
 - **"bytes differ from pins.json".** A committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin.
 
-A dependency change, such as an aztec-nr fix, reaches a deployed artifact only after a re-pin.
+- **Oxide re-pinned the token or the broadcaster**, and you bumped `vendor/oxide` past that re-pin. The build fails with "`<package>/<file>`: Oxide re-pinned it". See [Oxide re-pins](#oxide-re-pins).
+
+A failure that says "bytes differ from pins.json" means a committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin to make it pass.
 
 ## Re-pin
 
@@ -45,6 +47,15 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 For an `upstream` entry, the same command compiles nothing: it records the sha256 and class id of Oxide's pin after a `vendor/oxide` bump. Run `pnpm codegen` afterwards to regenerate its TS wrapper.
 
 Re-pinning unchanged output gives identical bytes, so a re-pin with no source change produces no diff.
+
+## Oxide re-pins
+
+Oxide re-pins a package when its build output changes, with `noir-projects/pin.sh`. A `vendor/oxide` bump then brings the new pin into this repository:
+
+- **Token or broadcaster.** The build fails with "Oxide re-pinned it". The new artifact is a new class, so agree with Oxide whether to deploy it first. Then run `pnpm --filter @obsidion/contracts pin:contracts <package>` and `pnpm codegen`, and commit `pins.json`.
+- **Refund circuits and the two test contracts.** This repository records no sha256 for them and extracts whatever Oxide pins, so nothing fails here. A refund circuit whose verification key changed no longer matches the verifier of a portal already deployed, so ask Oxide before you bump past such a re-pin.
+
+A failure that says "vendor/oxide/noir-projects has no pinned-noir-artifacts.tar.gz and .json" means the vendor tree has no pin at all, for example a submodule at the wrong commit. Run `git submodule update vendor/oxide`. Do not re-pin.
 
 ## Aztec bumps
 
