@@ -3,7 +3,9 @@ import {
   type PendingRegistrationRecord,
   type SIPADepositRecord,
   useResource,
+  WalletError,
 } from "@obsidion/front-core"
+import { errorCopy } from "../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -55,7 +57,7 @@ export function RegistrationRefundAction({
     setError(undefined)
     setRefusal(undefined)
     try {
-      if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
+      if (!obsidionWallet) throw new WalletError("wallet.notReady")
       const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       if (restart) await onRestart(keys)
@@ -64,7 +66,11 @@ export function RegistrationRefundAction({
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
-      else setError(err instanceof Error ? err.message : "Recovery could not continue. Try again.")
+      else
+        setError(
+          errorCopy(err) ??
+            (err instanceof Error ? err.message : "Recovery could not continue. Try again."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+        )
     } finally {
       setBusy(false)
     }

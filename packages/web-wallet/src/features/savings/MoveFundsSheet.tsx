@@ -12,6 +12,7 @@ import {
   type SavingsMoveTiming,
   type SavingsPosition,
   type SavingsQuote,
+  WalletError,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -204,7 +205,7 @@ export function MoveFundsSheet({
           gross = burnAtomic + err.fee
         }
       }
-      throw new Error("Fee on top did not settle")
+      throw new WalletError("savings.feeUnsettled")
     }
     const timer = setTimeout(() => {
       priceMove()

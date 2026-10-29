@@ -17,6 +17,7 @@ import {
   REORG_MARGIN_MS,
   ReorgMonitor,
   type ConfirmationOutcome,
+  type ReorgChain,
   type ReorgMonitorDeps,
 } from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
@@ -121,16 +122,24 @@ function setup() {
   activity = createActivity({ db: openDatabase(memoryBackend()) })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
-  const deps: ReorgMonitorDeps = {
+  const deps: Deps = {
     node: chain.node,
+    networkId: NET,
     transactionStorage: activity,
     onOutcome: (o) => outcomes.push(o),
   }
   return { adapter, chain, outcomes, deps }
 }
 
-const runPass = (deps: ReorgMonitorDeps, opts?: { sideEffects?: boolean }) =>
-  new ReorgMonitor(deps).runPass(opts ?? { sideEffects: true })
+type Deps = ReorgMonitorDeps & ReorgChain
+
+/** A monitor whose passes read `deps`' chain. */
+function monitorOver(deps: Deps) {
+  const monitor = new ReorgMonitor(deps)
+  return { runPass: () => monitor.runPass(deps) }
+}
+
+const runPass = (deps: Deps) => monitorOver(deps).runPass()
 
 describe("ReorgMonitor.runPass", () => {
   beforeEach(() => resetSingletons())
@@ -342,48 +351,6 @@ describe("ReorgMonitor.runPass", () => {
     expect(chain.calls).toEqual([])
   })
 
-  it("the PXE sync kick runs after record writes and after the withdrawal re-check starts", async () => {
-    const { chain, deps } = setup()
-    await seedRow(TX, { status: "success", blockNumber: 42 })
-    chain.script(TX, { status: "dropped" })
-
-    const order: string[] = []
-    let statusAtSync: string | undefined
-    const summary = await runPass({
-      ...deps,
-      rerunWithdrawalFinalization: () => void order.push("l1-check"),
-      kickPxeSync: async () => {
-        order.push("sync")
-        statusAtSync = (await rowByHash(TX)).status
-      },
-    })
-
-    expect(order).toEqual(["l1-check", "sync"])
-    expect(statusAtSync).toBe("failed")
-    expect(summary.failed).toBe(1)
-  })
-
-  it("a pass without sideEffects skips the withdrawal re-check and the PXE kick", async () => {
-    const { chain, deps } = setup()
-    await seedRow(TX, { status: "success", blockNumber: 42 })
-    chain.script(TX, { status: "dropped" })
-
-    const order: string[] = []
-    await runPass(
-      {
-        ...deps,
-        rerunWithdrawalFinalization: () => void order.push("l1-check"),
-        kickPxeSync: async () => {
-          order.push("sync")
-        },
-      },
-      { sideEffects: false },
-    )
-
-    expect(order).toEqual([])
-    expect((await rowByHash(TX)).status).toBe("failed")
-  })
-
   it("reverted included receipt fails a confirmed row — never SUCCESS", async () => {
     const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
@@ -432,7 +399,7 @@ describe("ReorgMonitor.runPass", () => {
 
   it("demote then re-inclusion inside grace re-confirms quietly across passes", async () => {
     const { chain, outcomes, deps } = setup()
-    const monitor = new ReorgMonitor(deps)
+    const monitor = monitorOver(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
@@ -455,7 +422,7 @@ describe("ReorgMonitor.runPass", () => {
   it("grace expiry alerts once, then a late re-inclusion issues the corrective", async () => {
     const { chain, outcomes, deps } = setup()
     let clock = 1_000
-    const monitor = new ReorgMonitor({ ...deps, graceWindowMs: 500, now: () => clock })
+    const monitor = monitorOver({ ...deps, graceWindowMs: 500, now: () => clock })
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
@@ -486,17 +453,17 @@ describe("ReorgMonitor.runPass", () => {
     await seedRow(TX)
     chain.script(TX, { status: "dropped" })
     let clock = 1_000_000
-    const monitor = new ReorgMonitor({ ...deps, now: () => clock })
+    const monitor = monitorOver({ ...deps, now: () => clock })
 
-    await monitor.runPass({ sideEffects: true })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("pending")
     clock += 9_999
-    await monitor.runPass({ sideEffects: true })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("pending")
     expect(outcomes).toEqual([])
 
     clock += 1
-    await monitor.runPass({ sideEffects: true })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("failed")
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
   })
@@ -506,23 +473,23 @@ describe("ReorgMonitor.runPass", () => {
     await seedRow(TX)
     chain.script(TX, { status: "dropped" })
     let clock = 1_000_000
-    const monitor = new ReorgMonitor({ ...deps, now: () => clock })
-    await monitor.runPass({ sideEffects: true })
+    const monitor = monitorOver({ ...deps, now: () => clock })
+    await monitor.runPass()
 
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
     clock += 5_000
-    await monitor.runPass({ sideEffects: true })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("success")
     // A later dropped reading is a fresh episode, not the tail of the settled one.
     chain.script(TX, { status: "dropped" })
     clock += 200_000
-    await monitor.runPass({ sideEffects: true })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("failed")
   })
 
   it("a demoted row whose receipt reads dropped terminal-fails with the alert", async () => {
     const { chain, outcomes, deps } = setup()
-    const monitor = new ReorgMonitor(deps)
+    const monitor = monitorOver(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
     await monitor.runPass()
@@ -537,34 +504,6 @@ describe("ReorgMonitor.runPass", () => {
       { type: "demoted", txHash: TX },
       { type: "failed", txHash: TX, reorgEpoch: 1 },
     ])
-  })
-
-  it("requestPass triggers landing mid-pass coalesce into one trailing re-run", async () => {
-    const { deps } = setup()
-    await seedRow(TX, { status: "success", blockNumber: 42 })
-    let release!: () => void
-    const gate = new Promise<void>((r) => (release = r))
-    let passes = 0
-    const monitor = new ReorgMonitor({
-      ...deps,
-      node: {
-        async getTxReceipt() {
-          passes++
-          if (passes === 1) await gate
-          throw new Error("no receipt")
-        },
-      },
-    })
-
-    monitor.requestPass()
-    monitor.requestPass()
-    monitor.requestPass()
-    await vi.waitFor(() => expect(passes).toBe(1))
-
-    release()
-    await new Promise((r) => setTimeout(r, 0))
-    await new Promise((r) => setTimeout(r, 0))
-    expect(passes).toBe(2)
   })
 
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
@@ -615,7 +554,7 @@ describe("ReorgMonitor.runPass", () => {
     })
 
     let clock = 1_000_000
-    const monitor = new ReorgMonitor({
+    const monitor = monitorOver({
       ...deps,
       withdrawalStorage: withdrawals,
       sipaDepositStore: sipa,
@@ -678,13 +617,13 @@ describe("ReorgMonitor withdrawal burns", () => {
       rawAmount: "1000",
     })
     const clock = { now: 1_000_000 }
-    const deps: ReorgMonitorDeps = {
+    const deps: Deps = {
       ...base.deps,
       withdrawalStorage: withdrawals,
       now: () => clock.now,
     }
     const record = async () => (await withdrawals.get("wdraw_1"))!
-    return { ...base, deps, withdrawals, clock, record, monitor: new ReorgMonitor(deps) }
+    return { ...base, deps, withdrawals, clock, record, monitor: monitorOver(deps) }
   }
 
   it("a first dropped answer leaves the withdrawal tracking", async () => {
@@ -731,13 +670,13 @@ describe("ReorgMonitor withdrawal burns", () => {
     const { chain, deps, clock, record } = await setupWithdrawal()
     chain.script(BURN, { status: "dropped" })
 
-    await new ReorgMonitor(deps).runPass()
+    await monitorOver(deps).runPass()
     clock.now += BURN_SETTLE_MS - 1
-    await new ReorgMonitor(deps).runPass()
+    await monitorOver(deps).runPass()
     expect((await record()).phase).toBe("l2_mined")
 
     clock.now += 1
-    await new ReorgMonitor(deps).runPass()
+    await monitorOver(deps).runPass()
 
     expect((await record()).phase).toBe("failed")
   })
@@ -889,7 +828,7 @@ describe("ReorgMonitor withdrawal burns", () => {
         event.type === "revived" ? undefined : withdrawals.apply(key, event),
     }
 
-    const summary = await new ReorgMonitor({ ...deps, withdrawalStorage: refusing }).runPass()
+    const summary = await monitorOver({ ...deps, withdrawalStorage: refusing }).runPass()
 
     expect(summary?.reConfirmed).toBe(0)
     expect(outcomes).toEqual([])
@@ -947,7 +886,7 @@ describe("ReorgMonitor withdrawal burns", () => {
   it("a live withdrawal on another network is skipped", async () => {
     const { chain, deps, clock, record } = await setupWithdrawal({ networkId: "net-B" })
     chain.script(BURN, { status: "dropped" })
-    const monitor = new ReorgMonitor({ ...deps, networkId: "net-A" })
+    const monitor = monitorOver({ ...deps, networkId: "net-A" })
 
     await monitor.runPass()
     clock.now += BURN_SETTLE_MS
@@ -962,7 +901,7 @@ describe("ReorgMonitor withdrawal burns", () => {
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
 
-    await new ReorgMonitor({ ...deps, networkId: "net-A" }).runPass()
+    await monitorOver({ ...deps, networkId: "net-A" }).runPass()
 
     expect(chain.calls).toEqual([])
     expect((await record()).phase).toBe("failed")

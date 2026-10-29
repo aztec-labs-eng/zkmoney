@@ -579,7 +579,7 @@ describe("watchPayerApprovals", () => {
     const scan = () => activity.record(scannedRow(payment))
     await activity.ready
     backend.failing.commits = true
-    await expect(scan()).rejects.toThrow("commit failed")
+    await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(approve).not.toHaveBeenCalled()
     backend.failing.commits = false
     await scan()
@@ -603,7 +603,7 @@ describe("requests: writes", () => {
     const { requests } = await open(backend)
     await requests.add(request())
     backend.failing.commits = true
-    await expect(requests.decline(REQ)).rejects.toThrow("commit failed")
+    await expect(requests.decline(REQ)).rejects.toMatchObject({ code: "unknown" })
     expect((await requests.get(REQ))?.status).toBe("pending")
     expect(requests.view.get()[0].status).toBe("pending")
   })

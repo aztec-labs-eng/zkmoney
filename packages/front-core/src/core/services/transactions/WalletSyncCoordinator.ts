@@ -21,6 +21,7 @@ import type { WithdrawalRecord } from "../bridge/types"
 import type { ReadonlyStore } from "../../../engine/store"
 import type { RecordSet } from "../../../engine/persistentStore"
 import type { Milestones } from "../../../engine/milestones"
+import { WalletError } from "../../../engine/errors"
 import {
   TransferEventScanner,
   type TransferEventScannerOptions,
@@ -255,7 +256,7 @@ export class WalletSyncCoordinator {
   ): Promise<boolean> {
     const { store, scope, tokenAddress } = this.opts.balance
     if (balances?.[tokenAddress] === undefined)
-      throw new Error("Wallet snapshot omitted its balance")
+      throw new WalletError("balance.unread", "wallet snapshot omitted its balance")
     let stored = false
     for (const [token, value] of Object.entries(balances)) {
       const wrote = await store.updateBalance(scope, token, value, anchor, {

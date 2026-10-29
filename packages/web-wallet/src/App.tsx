@@ -74,7 +74,6 @@ import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
-import { ReorgMonitorMount } from "./features/notifications/ReorgMonitorMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./platform/session"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
@@ -290,7 +289,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      <ReorgMonitorMount />
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}

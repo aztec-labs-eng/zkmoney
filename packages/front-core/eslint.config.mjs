@@ -2,6 +2,7 @@ import { migrated } from "@obsidion/lint-config"
 
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
+  copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",
     "src/core/paymentRequest/requestLinkMint.ts",

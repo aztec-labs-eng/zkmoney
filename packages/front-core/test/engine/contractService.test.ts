@@ -125,9 +125,7 @@ describe("contractServiceResource", () => {
     await flush()
     expect(service.get()).toMatchObject({
       status: "failed",
-      error: expect.objectContaining({
-        message: expect.stringMatching(/snapshot is for network "sandbox".*wallet is on "testnet"/),
-      }),
+      error: expect.objectContaining({ code: "invariant" }),
       retryAt: expect.any(Number),
     })
     expect(singleton.constructions).toHaveLength(0)

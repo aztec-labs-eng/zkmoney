@@ -357,7 +357,7 @@ describe("saving", () => {
     const backend = memoryBackend()
     const n = await open(backend)
     backend.failing.commits = true
-    await expect(n.record(reclaimable())).rejects.toThrow("commit failed")
+    await expect(n.record(reclaimable())).rejects.toMatchObject({ code: "unknown" })
     expect(await n.has(reclaimable().id)).toBe(false)
     backend.failing.commits = false
     await n.record(reclaimable())
@@ -380,7 +380,7 @@ describe("saving", () => {
     })
     const stop = watchNotifications(sources.readonly, memoryStore(NOW).readonly, n)
     backend.failing.commits = true
-    await expect(n.record(reclaimable())).rejects.toThrow("commit failed")
+    await expect(n.record(reclaimable())).rejects.toMatchObject({ code: "unknown" })
     backend.failing.commits = false
     await n.observe([], [], NOW, true)
     expect(await n.has(reclaimable().id)).toBe(false)
@@ -606,7 +606,7 @@ describe("watchNotifications", () => {
         }),
       )
     backend.failing.commits = true
-    await expect(scan()).rejects.toThrow("commit failed")
+    await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(n.state.get().size).toBe(0)
     backend.failing.commits = false
     await scan()
@@ -645,7 +645,7 @@ describe("watchNotifications", () => {
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", activity)).rejects.toThrow("commit failed")
+    await expect(demotePaylinkClaim("0xp", activity)).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
     expect(await demotePaylinkClaim("0xp", activity)).toBe(true)

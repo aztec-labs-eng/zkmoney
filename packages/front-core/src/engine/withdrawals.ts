@@ -6,7 +6,7 @@ import {
 } from "../core/services/bridge/types"
 import type { OnNetwork } from "../types/networkStamp"
 import type { Database, Write } from "./database"
-import type { ErrorCode, Failure } from "./errors"
+import { WalletError, type ErrorCode, type Failure } from "./errors"
 import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
 import type { Loaded } from "./recordSource"
 import { derived, type ReadonlyStore } from "./store"
@@ -202,7 +202,8 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
    * store already wins.
    */
   const migrate = async (from: number | undefined, w: Write): Promise<void> => {
-    if (from !== undefined) throw new Error(`withdrawals: unknown version ${from}`)
+    if (from !== undefined)
+      throw new WalletError("invariant", `withdrawals: unknown version ${from}`)
     // A withdrawal can be funds in flight: every record carries over. The blob stays for a rollback.
     const records = decodeWithdrawals(await w.get(KEY_WITHDRAWALS))
     const saved = await w.getMany(records.map(([id]) => `${PREFIX}/${id}`))

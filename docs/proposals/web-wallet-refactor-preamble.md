@@ -65,7 +65,23 @@ Stop, and report back without implementing, when any of these applies:
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
-**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint enforces the rules above and the repo's Prettier format in one run, inside the package's `typecheck`. Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
+**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds, on a lint list or not. Each rule above has these checks:
+
+| Rule | Check |
+| --- | --- |
+| Errors: throw `WalletError(code)`, no `err.message` in UI state | lint throw rule + `slice-check` |
+| No swallowed errors, no empty `catch` | lint |
+| Copy and JSX literals | `slice-check` (lint pending, ZKM-1652) |
+| No copy in tests | `copyFreeTests` + `slice-check` |
+| No `vi.mock` | lint + `slice-check` |
+| No timers in components or hooks | `slice-check` |
+| Engine: no React, no event emitters, no floating promises | lint |
+| Hooks rules | lint |
+| Prettier format | lint |
+
+A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
+
+Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
 
 **Review findings**
 - Every review finding gets a fix or a reasoned reply.
@@ -169,6 +185,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
 - Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
+- Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 
@@ -179,3 +196,4 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 3. Every invariant above your change touched, and how it is preserved.
 4. Any behavior change. It must match one the task approves; otherwise you should have stopped.
 5. What failed or was not run, with the output.
+6. The `slice-check` output (zero hits, or each `slice-check-ignore` with its reason), and any check this slice added.

@@ -69,9 +69,6 @@ vi.mock("../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
   ticketSignupResumable: () => false,
 }))
-vi.mock("../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
-}))
 vi.mock("../../../src/ui/NotificationsPanel", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/ui/NotificationsPanel")>()),
   useNotificationList: () => ({

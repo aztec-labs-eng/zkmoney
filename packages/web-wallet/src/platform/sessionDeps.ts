@@ -3,6 +3,7 @@ import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
+  SIPADepositStore,
   TokenStorage,
   contractServiceResource,
   createOxideTeeSignerSource,
@@ -139,6 +140,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
       return activeTabSince()
     },
     withdrawalRails: () => withdrawalRails(getConfig()),
+    sipaDeposits: SIPADepositStore.get(webStorage),
     ...(namespace.id
       ? {
           sipaObserver: sipaProcessingObserver(),

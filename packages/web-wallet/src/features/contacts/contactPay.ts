@@ -22,6 +22,7 @@ import {
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
+  WalletError,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
@@ -30,7 +31,7 @@ import { session } from "../../platform/session"
 import {
   getXmtpSender,
   getXmtpUiState,
-  xmtpUnavailableMessage,
+  xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
@@ -70,7 +71,8 @@ export async function recipientUpgraded(tag: string): Promise<boolean> {
 async function resolveContact(tag: string) {
   const resolved = await resolveTagForCommit(tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
-  if (resolved.status !== "resolved") throw new Error(`@${tag} is no longer registered`)
+  if (resolved.status !== "resolved")
+    throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved
 }
 
@@ -135,7 +137,7 @@ async function sendToContactFlow(
     args.expectedL2Address &&
     resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
   ) {
-    throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
+    throw new WalletError("contact.requestMismatch", `@${args.tag}`, { data: { tag: args.tag } })
   }
   const contact = { name: args.tag, address: resolved.l2Address, verified: true, tag: args.tag }
   let added = false
@@ -214,7 +216,8 @@ async function sendResolved(
         memo: args.note,
         // A missing row saved nothing, so the send must not go out.
         onTxHash: async (txHash) => {
-          if (!(await activity.setHash(operationId, txHash))) throw new Error("send row missing")
+          if (!(await activity.setHash(operationId, txHash)))
+            throw new WalletError("invariant", "send row missing")
         },
       },
     )
@@ -253,7 +256,7 @@ export async function requestFromContact(
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
-    throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
+    throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -271,12 +274,9 @@ export async function requestFromContact(
     networkId: deps.wallet.networkId,
     note: args.note,
   })
-  if (status.status !== "sent") {
-    throw new Error(
-      status.status === "skipped"
-        ? "This contact can't receive requests yet"
-        : `Request delivery failed: ${status.reason}`,
-    )
+  if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
+  if (status.status === "failed") {
+    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
   }
 
   await session().requests.add({

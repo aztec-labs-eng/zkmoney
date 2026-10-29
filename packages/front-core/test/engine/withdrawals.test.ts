@@ -14,6 +14,7 @@ import {
 } from "../../src/engine/withdrawals"
 
 const HASH = `0x${"ab".repeat(32)}` as const
+const NO_CREDENTIAL = "Passkey assertion returned no credential"
 
 const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> => ({
   localId: "wdraw_a",
@@ -145,14 +146,14 @@ describe("withdrawals: the migration at open", () => {
         "This withdrawal was interrupted before it finished. The amount is still in your balance.",
       ),
       text("b", "Withdrawal transaction dropped in a reorg"),
-      text("c", "Passkey assertion returned no credential"),
+      text("c", NO_CREDENTIAL),
     ])
     backend.entries.set(KEY_WITHDRAWALS, JSON.stringify(blob))
     const store = open(backend)
     expect((await store.get("a"))?.failure).toEqual({ code: "withdrawal.interrupted" })
     expect((await store.get("b"))?.failure).toEqual({ code: "withdrawal.reorged" })
     expect(await store.get("c")).toMatchObject({
-      failure: { code: "withdrawal.failed", detail: "Passkey assertion returned no credential" },
+      failure: { code: "withdrawal.failed", detail: NO_CREDENTIAL },
     })
     expect(await store.get("c")).not.toHaveProperty("error")
   })

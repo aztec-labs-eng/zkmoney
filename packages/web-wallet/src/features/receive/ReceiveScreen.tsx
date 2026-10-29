@@ -14,6 +14,7 @@ import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
@@ -133,7 +134,9 @@ export function ReceiveScreen() {
       if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
-        setSendError(e instanceof Error ? e.message : "Couldn't send the request")
+        setSendError(
+          errorCopy(e) ?? (e instanceof Error ? e.message : "Couldn't send the request"), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+        )
       }
       setSending(undefined)
     }

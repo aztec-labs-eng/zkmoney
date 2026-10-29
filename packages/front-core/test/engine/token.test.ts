@@ -1,15 +1,15 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegisteredTeeSigner, TokenService } from "@obsidion/sdk"
 import { createBalances } from "../../src/engine/balances"
-import { fixed, resource, valueOf, type Resource } from "../../src/engine/resource"
+import { fixed, valueOf, type Resource } from "../../src/engine/resource"
 import { derived, memoryStore } from "../../src/engine/store"
 import { teeSignerResource, tokenResource } from "../../src/engine/token"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
+import { fakeClock, flush, later } from "./taskTable"
 
-const flush = () => vi.advanceTimersByTimeAsync(0)
 const signer = (registry: string) =>
   ({ teeRegistry: { toString: () => registry } } as unknown as RegisteredTeeSigner)
 const SIGNER = signer("0xtee-registry")
@@ -30,21 +30,14 @@ function fakeSource(overrides: Partial<TeeSignerSource> = {}) {
   return { source, emit: () => [...listeners].forEach((l) => l()) }
 }
 
-function fakeToken(decimals = 18) {
-  const info = { address: TOKEN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals }
+function fakeToken() {
+  const info = { address: TOKEN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
   return {
     setTeeSigner: vi.fn(),
     fetchTokenInformation: vi.fn(async () => info),
     metadata: info,
     tokenAddressOrNull: { toString: () => TOKEN },
   }
-}
-
-/** An input the test makes ready when it chooses. */
-function late<T>(name: string) {
-  let resolve!: (value: T) => void
-  const value = new Promise<T>((r) => (resolve = r))
-  return { r: resource(name, { from: [], backoff: "manual" }, () => value), set: resolve }
 }
 
 function setup(
@@ -67,17 +60,11 @@ function setup(
   return { token, tokens, create }
 }
 
-describe("teeSignerResource", () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-  })
+fakeClock()
 
-  it("connects nothing before it is demanded", async () => {
+describe("teeSignerResource", () => {
+  it("connects nothing before it is demanded, then logs the connect with the source's label", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
     const { source } = fakeSource()
     const tee = teeSignerResource(source)
     await flush()
@@ -85,13 +72,6 @@ describe("teeSignerResource", () => {
     tee.demand()
     await flush()
     expect(valueOf(tee)).toBe(SIGNER)
-  })
-
-  it("logs the connect with the source's label", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {})
-    const tee = teeSignerResource(fakeSource().source)
-    tee.demand()
-    await flush()
     expect(log).toHaveBeenCalledWith(
       "[teeSigner] connected",
       expect.objectContaining({ teeRegistry: "0xtee-registry", source: "fake-source" }),
@@ -131,9 +111,7 @@ describe("teeSignerResource", () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(tee.get()).toMatchObject({
       status: "failed",
-      error: expect.objectContaining({
-        message: expect.stringContaining("timed out after 60000ms"),
-      }),
+      error: expect.objectContaining({ code: "timeout" }),
     })
     await vi.advanceTimersByTimeAsync(4_000)
     expect(valueOf(tee)).toBe(SIGNER)
@@ -170,14 +148,7 @@ describe("teeSignerResource", () => {
 
   it("connects with no account behind it: a link's visitor cashing out", async () => {
     const tee = teeSignerResource(fakeSource().source)
-    const { token, create } = setup(
-      tee,
-      resource(
-        "account",
-        { from: [], backoff: "manual" },
-        async (): Promise<object | undefined> => undefined,
-      ),
-    )
+    const { token, create } = setup(tee, later<object>("account").resource)
     tee.demand()
     token.demand()
     await flush()
@@ -187,15 +158,6 @@ describe("teeSignerResource", () => {
 })
 
 describe("tokenResource", () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-  })
-
   it("builds nothing before it is demanded", async () => {
     const { token, create } = setup(fixed("teeSigner", SIGNER))
     await flush()
@@ -206,27 +168,24 @@ describe("tokenResource", () => {
   })
 
   it("builds once a late account arrives, and hands it the signer connected before", async () => {
-    const account = late<object>("account")
-    const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.r)
+    const account = later<object>("account")
+    const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
     token.demand()
     await flush()
     expect(token.get().status).toBe("pending")
-    account.set({})
+    account.ready({})
     await flush()
     expect(tokens[0].fetchTokenInformation).toHaveBeenCalled()
     expect(tokens[0].setTeeSigner).toHaveBeenCalledWith(SIGNER)
   })
 
   it("gives the signer only to the current token", async () => {
-    const account = memoryStore<object>({})
-    const accountResource = resource("account", { from: [], backoff: "manual" }, async () =>
-      account.get(),
-    )
-    const { token, tokens } = setup(fixed("teeSigner", SIGNER), accountResource)
+    const account = later<object>("account")
+    account.ready({})
+    const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
     token.demand()
     await flush()
-    account.set({})
-    accountResource.retry()
+    account.ready({})
     await flush()
     expect(tokens).toHaveLength(2)
     expect(tokens[0].setTeeSigner).toHaveBeenLastCalledWith(undefined)

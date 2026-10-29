@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { fixed, resource, valueOf, type Resource } from "../../src/engine/resource"
+import { fakeClock, flush, later } from "./taskTable"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -8,69 +9,40 @@ function deferred<T>() {
   const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)))
   return { promise, resolve, reject }
 }
-const flush = () => vi.advanceTimersByTimeAsync(0)
 const status = (r: Resource<unknown>) => r.get().status
 
-/** An input whose value the test sets, ready or pending. */
-function input<T>(name: string) {
-  let next = deferred<T>()
-  let builds = 0
-  const r = resource(name, { from: [], backoff: "manual" }, () => (builds++, next.promise))
-  return {
-    r,
-    builds: () => builds,
-    set(value: T) {
-      next.resolve(value)
-    },
-    /** A new value: the input rebuilds. */
-    async change(value: T) {
-      next = deferred<T>()
-      r.retry()
-      next.resolve(value)
-      await flush()
-    },
-  }
-}
-
 describe("resource", () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-  })
+  fakeClock()
 
   it("builds once its inputs are ready, however late they arrive", async () => {
-    const a = input<number>("a")
-    const sum = resource("sum", { from: [a.r], backoff: "manual" }, async ([n]) => n + 1)
+    const a = later<number>("a")
+    const sum = resource("sum", { from: [a.resource], backoff: "manual" }, async ([n]) => n + 1)
     await flush()
     expect(status(sum)).toBe("pending")
-    a.set(1)
+    a.ready(1)
     await flush()
     expect(valueOf(sum)).toBe(2)
   })
 
   it("rebuilds when an input's value changes, aborting the build in flight and releasing the value", async () => {
-    const a = input<number>("a")
+    const a = later<number>("a")
     const builds: { n: number; signal: AbortSignal; done: ReturnType<typeof deferred<number>> }[] =
       []
-    const r = resource("r", { from: [a.r], backoff: "manual" }, ([n], { signal }) => {
+    const r = resource("r", { from: [a.resource], backoff: "manual" }, ([n], { signal }) => {
       const done = deferred<number>()
       builds.push({ n, signal, done })
       return done.promise
     })
-    a.set(1)
+    a.ready(1)
     await flush()
     builds[0].done.resolve(10)
     await flush()
     expect(valueOf(r)).toBe(10)
 
-    await a.change(2)
+    a.ready(2)
     expect(builds[0].signal.aborted).toBe(true)
     expect(status(r)).toBe("pending")
-    await a.change(3)
+    a.ready(3)
     expect(builds[1].signal.aborted).toBe(true)
     builds[1].done.resolve(20) // late: dropped
     builds[2].done.resolve(30)
@@ -151,32 +123,34 @@ describe("resource", () => {
   })
 
   it("follows another resource for the value's life", async () => {
-    const signer = input<string>("signer")
+    const signer = later<string>("signer")
     const seen: (string | undefined)[] = []
-    const a = input<number>("a")
-    const r = resource("r", { from: [a.r], backoff: "manual" }, async ([n], { follow }) => {
-      follow(signer.r, (s) => seen.push(s))
+    const a = later<number>("a")
+    const r = resource("r", { from: [a.resource], backoff: "manual" }, async ([n], { follow }) => {
+      follow(signer.resource, (s) => seen.push(s))
       return n
     })
-    a.set(1)
+    a.ready(1)
     await flush()
-    signer.set("s1")
+    signer.ready("s1")
     await flush()
-    await a.change(2)
+    a.ready(2)
+    await flush()
     expect(seen).toEqual([undefined, "s1", undefined, "s1"])
     r.close()
     expect(seen.at(-1)).toBeUndefined()
   })
 
   it("closes: aborts the build, releases the value and builds nothing more", async () => {
-    const a = input<number>("a")
+    const a = later<number>("a")
     const build = vi.fn(async ([n]: readonly [number]) => n)
-    const r = resource("r", { from: [a.r], backoff: "manual" }, build)
-    a.set(1)
+    const r = resource("r", { from: [a.resource], backoff: "manual" }, build)
+    a.ready(1)
     await flush()
     r.close()
     expect(status(r)).toBe("pending")
-    await a.change(2)
+    a.ready(2)
+    await flush()
     expect(build).toHaveBeenCalledTimes(1)
   })
 

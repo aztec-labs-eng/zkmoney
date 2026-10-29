@@ -61,7 +61,7 @@ import type {
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
 import { syncCatchUp, type CatchUp } from "src/engine/catchUp"
-import { bestEffort } from "src/engine/errors"
+import { bestEffort, WalletError } from "src/engine/errors"
 import type { Database, Write } from "src/engine/database"
 import { within } from "src/engine/runtime"
 import { logger } from "src/utils/logger"
@@ -480,7 +480,8 @@ export class TransferEventScanner {
       "blockTimestampMs",
       signal,
     )
-    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
+    if (timestamp === undefined)
+      throw new WalletError("scan.incomplete", `block ${event.blockNumber} time unavailable`)
     return timestamp
   }
 

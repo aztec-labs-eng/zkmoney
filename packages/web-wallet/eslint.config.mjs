@@ -2,6 +2,7 @@ import { migrated } from "@obsidion/lint-config"
 
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
+  copyFreeTests: true,
   react: [
     "src/**/*.copy.ts",
     "src/ActiveTabGate.tsx",
@@ -26,7 +27,6 @@ export default migrated({
     "src/features/migration/residualNotes.ts",
     "src/features/migration/sourceFrozenEscrows.ts",
     "src/features/notifications/PaylinkClaimMount.tsx",
-    "src/features/notifications/ReorgMonitorMount.tsx",
     "src/features/notifications/notifications.ts",
     "src/features/onboarding/RegistrationDepositDetailModal.tsx",
     "src/features/onboarding/RegistrationRefundAction.tsx",

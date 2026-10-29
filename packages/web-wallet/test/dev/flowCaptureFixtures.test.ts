@@ -9,7 +9,7 @@ import { fixtureState, operation } from "../../scripts/ui-capture/fixtures/contr
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
-import type { SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
+import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
 import { getSipaDepositGateway } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
@@ -280,7 +280,7 @@ describe("capture service boundary contracts", () => {
   })
 
   it("refuses an email link before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("Email-locked payment links aren't supported")
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow(EmailPaylinkUnsupportedError)
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })
