@@ -16,7 +16,7 @@ import initACVM, {
 import initABI, { abiEncode } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { getZkJwtVkey, type JwtInput } from "@obsidion/sdk"
+import { getZkJwtVkey, zkJwtInputMap, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
 import { barretenbergWasm } from "../../platform/bbWasmPath"
@@ -41,26 +41,6 @@ let wasmReady: Promise<void> | null = null
 function initWasm(): Promise<void> {
   wasmReady ??= Promise.all([initACVM(), initABI()]).then(() => undefined)
   return wasmReady
-}
-
-/** The circuit's `main(jwt, caller)` parameters as an ABI InputMap — the Prover.toml layout
- * (`renderZkJwtProverToml` in the sdk test utils) as JS values. */
-function zkJwtInputMap(input: JwtInput, caller: string) {
-  return {
-    caller: Fr.fromHexString(caller).toString(),
-    jwt: {
-      base64_decode_offset: input.base64_decode_offset,
-      signature_limbs: input.signature_limbs.map((x) => "0x" + BigInt(x).toString(16)),
-      public_key_e: "0x" + BigInt(input.public_key_e).toString(16),
-      public_key_limbs: input.public_key_limbs.map((x) => "0x" + BigInt(x).toString(16)),
-      public_key_redc_limbs: input.public_key_redc_limbs.map((x) => "0x" + BigInt(x).toString(16)),
-      nonce_preimage: "0x" + input.nonce_preimage.toString(16).padStart(64, "0"),
-      header_and_payload: {
-        len: input.header_and_payload.len,
-        storage: input.header_and_payload.storage,
-      },
-    },
-  }
 }
 
 async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string): Promise<ZkJwtProofResult> {
