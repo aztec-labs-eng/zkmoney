@@ -87,7 +87,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           error={invalid(token)}
         />
         <label className="ww-pay__protect">
-          <span>Address from the previous version (v5)</span>
+          <span>This address is from before v6, the current version</span>
           <GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />
         </label>
         {error && (
