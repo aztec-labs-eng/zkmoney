@@ -8291,6 +8291,42 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-shell .ww-survey__chip[data-active] {
   background: linear-gradient(90deg, #9c04ff, #0693ff);
 }
+.ww-survey__stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-survey__segments {
+  display: flex;
+  gap: 6px;
+}
+.ww-survey__segments > span {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background 0.2s ease;
+}
+.ww-survey__segments > span[data-done] {
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+}
+.ww-survey__count {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-survey__step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: ww-fade-in 0.2s ease;
+}
+.ww-survey__question {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
 .ww-survey__followup {
   display: flex;
   flex-direction: column;

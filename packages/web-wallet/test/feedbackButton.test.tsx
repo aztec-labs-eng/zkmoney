@@ -70,18 +70,31 @@ describe("FeedbackSheet", () => {
     expect(container.textContent).not.toContain("$50–$100")
   })
 
-  it("sends answers with the tip tag and follow-up contact", async () => {
+  it("steps through one question at a time and sends the answers", async () => {
     await show()
-    expect(container.textContent).toContain("$50–$100")
-    expect(container.querySelector<HTMLInputElement>("input[placeholder='@yourtag']")!.value).toBe(
-      "@alice",
-    )
-    const send = button("Send answers")
-    expect(send.disabled).toBe(true)
-
+    expect(container.textContent).toContain("Question 1 of 5")
+    expect(button("Next").disabled).toBe(true)
     await click(button("Trying Aztec"))
-    expect(send.disabled).toBe(false)
+    await click(button("Next"))
+
+    expect(container.textContent).toContain("Question 2 of 5")
+    expect(button("Trying Aztec")).toBeUndefined()
+    await click(byLabel("Back")!)
+    expect(button("Trying Aztec").getAttribute("aria-pressed")).toBe("true")
+    await click(button("Next"))
+    expect(button("Next").disabled).toBe(true)
     await click(button("Private payments to friends"))
+    await click(button("Next"))
+
+    await type(byLabel("How is the app working for you today?") as HTMLTextAreaElement, "Fast")
+    await click(button("Next"))
+    await click(button("Skip"))
+
+    expect(container.textContent).toContain("Question 5 of 5")
+    expect(container.textContent).toContain("$50–$100")
+    expect((byLabel("Send my tip to") as HTMLInputElement).value).toBe("@alice")
+    const send = button("Send answers")
+    expect(send.disabled).toBe(false)
     await click(button("Telegram"))
     expect(send.disabled).toBe(true)
     await type(byLabel("Your Telegram username") as HTMLInputElement, "@alice_tg")
@@ -93,11 +106,14 @@ describe("FeedbackSheet", () => {
         kind: "survey",
         reason: ["Trying Aztec"],
         keep: ["Private payments to friends"],
+        today: "Fast",
+        text: "",
         tipTag: "@alice",
         contact: { channel: "telegram", handle: "@alice_tg" },
       }),
     )
     expect(container.textContent).toContain("We'll reach out on Telegram.")
+    expect(byLabel("Back")).toBeNull()
     expect(deviceStorage.getItem(SURVEY_DONE_KEY)).toBe("true")
   })
 })
