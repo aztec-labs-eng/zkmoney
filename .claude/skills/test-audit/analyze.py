@@ -8,9 +8,12 @@
       Prints covered bytes before and after, and any byte ranges the deletions lost. Exits 1 on a loss.
 
 Coverage is V8 byte ranges of the transformed module, keyed by source path. A test is redundant
-when other tests execute every byte it executes. The greedy pass returns a jointly removable set.
+when other tests, or a file's setup and teardown, execute every byte it executes. The greedy pass
+returns a jointly removable set. Both commands count the "(setup)" records; neither lists them.
 """
 import bisect, collections, glob, json, os, sys
+
+SETUP = "(setup)"
 
 
 def segments(ranges):
@@ -53,7 +56,12 @@ def covered_bytes(recs):
 
 def report(out, pkg, review):
     recs = load(out)
-    segs = [{sc["url"]: segments(sc["r"]) for sc in r["scripts"]} for r in recs]
+    segs = []
+    for r in recs:
+        d = collections.defaultdict(list)
+        for sc in r["scripts"]:  # a module loaded twice in one worker appears twice
+            d[sc["url"]] += segments(sc["r"])
+        segs.append(d)
     bounds = collections.defaultdict(set)
     for d in segs:
         for u, sg in d.items():
@@ -87,7 +95,8 @@ def report(out, pkg, review):
         print("never loaded by any test:\n  " + "\n  ".join(never))
 
     cnt, removed = collections.Counter(count), []
-    order = sorted(range(len(recs)), key=lambda i: (sum(count[x] == 1 for x in U[i]), len(U[i])))
+    tests = [i for i in range(len(recs)) if recs[i]["test"] != SETUP]
+    order = sorted(tests, key=lambda i: (sum(count[x] == 1 for x in U[i]), len(U[i])))
     for i in order:
         if all(cnt[x] > 1 for x in U[i]):
             removed.append(i)
@@ -95,7 +104,7 @@ def report(out, pkg, review):
                 cnt[x] -= 1
 
     key = lambda i: f'{recs[i]["file"]} :: {recs[i]["test"]}'
-    tot = collections.Counter(r["file"] for r in recs)
+    tot = collections.Counter(recs[i]["file"] for i in tests)
     byfile = collections.defaultdict(list)
     for i in removed:
         dom = sorted((key(j) for j in range(len(recs)) if j != i and U[i] <= U[j]),
@@ -108,7 +117,7 @@ def report(out, pkg, review):
     for i in removed:
         removable[recs[i]["file"]].append(recs[i]["test"])
     json.dump(removable, open(f"{review}/removable.json", "w"), indent=1)
-    print(f"\ntests: {len(recs)}; coverage-redundant (jointly removable): {len(removed)}")
+    print(f"\ntests: {len(tests)}; coverage-redundant (jointly removable): {len(removed)}")
     for f in sorted(tot, key=lambda f: -len(byfile[f])):
         print(f"  {len(byfile[f]):3}/{tot[f]:<3} {f}")
         if byfile[f]:
@@ -116,9 +125,13 @@ def report(out, pkg, review):
 
 
 def compare(before, after):
-    b, _ = covered_bytes(load(before))
-    a, _ = covered_bytes(load(after))
-    print(f"tests before {len(load(before))}, after {len(load(after))}")
+    rb, ra = load(before), load(after)
+    if not rb or not ra:
+        sys.exit(f"no coverage records in {before if not rb else after}: the run measured nothing")
+    b, _ = covered_bytes(rb)
+    a, _ = covered_bytes(ra)
+    n = lambda recs: sum(r["test"] != SETUP for r in recs)
+    print(f"tests before {n(rb)}, after {n(ra)}")
     print(f"covered bytes before {sum(map(len, b.values()))}, after {sum(map(len, a.values()))}")
     lost_any = False
     for u in sorted(b):

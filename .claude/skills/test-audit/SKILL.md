@@ -19,7 +19,13 @@ Keep scratch data in the session scratchpad (`$S` below). The scripts beside thi
 
 Read the package's `package.json` scripts and `vitest*.config.ts` files. List each suite, its file suffix, and what it needs (`.pg` needs Docker, `.anvil` needs Foundry, `.sandbox` needs a running Aztec sandbox). Measure every suite whose environment is available now, and name the ones you skip.
 
-Done when you have a list of `vitest` configs to measure, plus the reason for each one you skip.
+Then measure churn, before step 2 moves any file. `git log --follow` cannot follow an uncommitted move, so a moved file shows no history:
+
+```bash
+python3 -I .claude/skills/test-audit/churn.py <pkg> > $S/churn.txt
+```
+
+Done when you have a list of `vitest` configs to measure, the reason for each one you skip, and `$S/churn.txt`.
 
 ## 2. Mirror src in folders
 
@@ -34,14 +40,15 @@ Build the package's workspace dependencies first (`pnpm build:<target>`, or `pnp
 ```bash
 .claude/skills/test-audit/run-pertest.sh <pkg> $S/before vitest.config.ts vitest.pg.config.ts
 python3 -I .claude/skills/test-audit/analyze.py report $S/before <pkg> $S/review
-python3 -I .claude/skills/test-audit/churn.py <pkg>
 ```
+
+`run-pertest.sh` exits 1 when a suite fails or times out, and 2 when a suite records nothing. Exit 2 means the suite was not measured: fix the cause and run again.
 
 Done when every measured suite is green, or each red test is explained and the user knows about it. Fix nothing yet.
 
 ## 4. Classify the redundant tests
 
-`analyze.py report` writes one review list per test file. Split those lists into three or four groups by `src` area, and send each group to a subagent in parallel. Give it the brief at `.claude/skills/test-audit/reviewer-brief.md`, its file list, and the churn rows for those files. Before you act on a claim from a subagent's report, check it in the code. The reports have been wrong about which package owns a rule.
+`analyze.py report` writes one review list per test file. Split those lists into three or four groups by `src` area, and send each group to a subagent in parallel. Give it the brief at `.claude/skills/test-audit/reviewer-brief.md`, its file list, and the rows of `$S/churn.txt` for those files. Before you act on a claim from a subagent's report, check it in the code. The reports have been wrong about which package owns a rule.
 
 Done when every listed test has a verdict.
 
@@ -66,7 +73,7 @@ Done when each remaining mock has a reason.
 python3 -I .claude/skills/test-audit/analyze.py compare $S/before $S/after
 ```
 
-Done when the suites are green and `compare` exits 0 with equal covered bytes. A `LOST` range means a deleted test added coverage: restore it. Then run each suite once with its normal config.
+Done when the suites are green and `compare` exits 0 with equal covered bytes. The totals include each file's imports, `beforeAll` and `afterAll`. A `LOST` range means a deleted test added coverage, or a file lost its last test and its `beforeAll` stopped running: restore the test. Then run each suite once with its normal config.
 
 ## 8. Report
 

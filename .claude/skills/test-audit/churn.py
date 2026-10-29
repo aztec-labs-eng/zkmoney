@@ -17,12 +17,13 @@ def commits(*paths, follow=False):
 
 
 rows = []
-for f in sorted(glob.glob("test/**/*.test.ts", recursive=True) + glob.glob("src/**/*.test.ts", recursive=True)):
+for f in sorted(glob.glob("test/**/*.test.ts*", recursive=True) + glob.glob("src/**/*.test.ts*", recursive=True)):
     deps = set()
     for m in re.findall(r'from "(\.[^"]*)"|import\("(\.[^"]*)"\)', open(f).read()):
         rel = m[0] or m[1]
         p = os.path.normpath(os.path.join(os.path.dirname(f), rel))
-        for cand in (p, re.sub(r"\.js$", ".ts", p), re.sub(r"\.js$", ".tsx", p)):
+        base = re.sub(r"\.js$", "", p)  # "./x.js" and extensionless "./x" both name x.ts
+        for cand in (p, base + ".ts", base + ".tsx", base + "/index.ts", base + "/index.tsx"):
             if os.path.isfile(cand) and "/test/" not in f"/{cand}" and ".test." not in cand:
                 deps.add(cand)
     t = commits(f, follow=True)

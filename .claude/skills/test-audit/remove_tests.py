@@ -10,7 +10,7 @@ or titles with escapes.
 """
 import json, re, sys
 
-IT = re.compile(r"\s*(it|test)(\.\w+)*\(")
+IT = re.compile(r"\s*(it|test)(\.\w+)*(<.*?>)?\(")  # with type arguments, as in it.each<Row>(
 COMMENT = re.compile(r"\s*(//|\*|/\*\*)")
 
 deletions = json.load(open(sys.argv[1]))

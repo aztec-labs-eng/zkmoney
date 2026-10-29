@@ -18,17 +18,20 @@ const fullName = (t: any): string =>
 const own = (url: string) =>
   url.includes(ROOT) && !url.includes("/node_modules/") && !/\/test\/|\.test\./.test(url)
 
-beforeEach(async () => {
-  await session.post("Profiler.takePreciseCoverage") // resets the counters
-})
-
-afterEach(async (ctx: any) => {
-  const { result } = await session.post("Profiler.takePreciseCoverage")
+async function record(file: string, test: string) {
+  const { result } = await session.post("Profiler.takePreciseCoverage") // also resets the counters
   const scripts = result
     .filter((s: any) => own(s.url))
     .map((s: any) => ({
       url: s.url.slice(s.url.indexOf(ROOT) + ROOT.length),
       r: s.functions.flatMap((f: any) => f.ranges.map((r: any) => [r.startOffset, r.endOffset, r.count])),
     }))
-  appendFileSync(OUT, JSON.stringify({ file: ctx.task.file.name, test: fullName(ctx.task), scripts }) + "\n")
-})
+  appendFileSync(OUT, JSON.stringify({ file, test, scripts }) + "\n")
+}
+
+// Imports, beforeAll and afterAll run outside any test. They are recorded as "(setup)", which
+// counts toward coverage but is never a deletion candidate. Vitest runs after-hooks in reverse
+// order, so this afterAll runs after the test file's own.
+beforeEach(async (ctx: any) => record(ctx.task.file.name, "(setup)"))
+afterEach(async (ctx: any) => record(ctx.task.file.name, fullName(ctx.task)))
+afterAll(async (suite: any) => record((suite.file ?? suite).name, "(setup)"))
