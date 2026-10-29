@@ -130,7 +130,7 @@ pnpm codegen               # Re-run codegen alone
 cd packages/core && pnpm build                 # Build dependency-free shared foundations (fast; no upstream)
 pnpm build:contracts                            # From a clean checkout: build core → contracts
 pnpm --filter @obsidion/contracts pin:contracts <pkg>  # Re-pin a Noir package's committed artifact (deployed ones get a new class id; docs/conventions/pinned-contracts.md)
-pnpm --filter @obsidion/oxide-build build:refund-circuits  # Compile Oxide's refund circuits (pinned Aztec toolchain; frozen-source refunds)
+pnpm --filter @obsidion/oxide-build build:refund-circuits  # Extract Oxide's pinned refund circuits; fails without the pins (frozen-source refunds)
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
 pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests

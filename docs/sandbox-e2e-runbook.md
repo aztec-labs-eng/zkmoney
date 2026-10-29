@@ -67,7 +67,7 @@ Each step names the terminal it runs in:
    ```shell
    rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node packages/oxide-build/scripts/build-oxide-tee.mjs
    ```
-3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
+3. [A] Frozen-source refunds only (§6b, §6c): every build extracts Oxide's pinned refund circuits. This command fails when a circuit has no pin, where a plain build stubs it, and the wallet refuses to prove with a stub.
    ```shell
    pnpm --filter @obsidion/oxide-build build:refund-circuits
    ```
@@ -293,7 +293,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | `fund:sipa` keeps sending empty txs and the wallet never credits | funded an address the wallet isn't waiting on | fund the address from the wallet's copy button |
 | Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account ran out of fee juice | [A] `pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-resolver` |
 | Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` | the claim expired (`RegistrationController__TermsExpired()`); the ticker runs the chain clock fast | claims are signed with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`); on an older stack, restart and onboard again |
-| The wallet refuses to prove a refund (stub circuit) | refund circuits not compiled | §2b step 3 |
+| The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | §2b step 3 |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |

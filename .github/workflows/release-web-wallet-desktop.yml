@@ -161,8 +161,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The dependency build compiles the refund circuits, so Aztec is installed even when every
-      # contract restored.
+      # Installed on an Aztec cache miss, even when every contract restored.
       - name: Install Foundry (needed by Aztec installer)
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1

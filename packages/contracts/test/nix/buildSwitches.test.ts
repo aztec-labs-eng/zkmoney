@@ -223,6 +223,48 @@ describe("build_contracts.sh", () => {
     })
   })
 
+  describe("with the Oxide token pinned upstream", () => {
+    const upstream = "vendor/oxide/noir-projects/oxide_token_contract/pinned"
+    const file = "oxide_token_contract-OxideToken.json"
+    const pin = (sha256: string) =>
+      write(
+        pins,
+        JSON.stringify({
+          oxide_token_contract: {
+            dir: "vendor/oxide/noir-projects/oxide_token_contract",
+            upstream,
+            artifacts: { [file]: { sha256, classId: "0x1" } },
+          },
+        }),
+      )
+
+    beforeAll(() => write(`${upstream}/${file}`, '{"oxide":true}'))
+    afterAll(() => {
+      write(pins, "{}")
+      rmSync(join(fixture, upstream), { recursive: true, force: true })
+    })
+
+    it("extracts Oxide's pin instead of compiling it", () => {
+      pin(createHash("sha256").update('{"oxide":true}').digest("hex"))
+      const result = build({})
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.calls).not.toContain(
+        "aztec compile --silence-warnings --inliner-aggressiveness 0",
+      )
+      expect(readFileSync(join(artifacts(), `target/oxide_token_contract/${file}`), "utf8")).toBe(
+        '{"oxide":true}',
+      )
+    })
+
+    it("refuses to build when Oxide re-pinned it", () => {
+      pin("stale")
+      const result = build({})
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(`oxide_token_contract/${file}: Oxide re-pinned it`)
+      expect(result.calls).toEqual([])
+    })
+  })
+
   it.each(["CI", "GITHUB_ACTIONS"])("refuses ENABLE_NIX=1 when %s is set", (flag) => {
     const result = nix({ [flag]: "true" })
     expect(result.status).toBe(1)

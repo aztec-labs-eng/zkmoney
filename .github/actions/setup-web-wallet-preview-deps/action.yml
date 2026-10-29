@@ -69,7 +69,7 @@ runs:
         AZTEC_VERSION: ${{ inputs.aztec-version }}
       run: node .github/scripts/noir-cache.mjs restore
 
-    # The dependency build compiles the refund circuits, so it needs the toolchain too.
+    # A dependency-cache miss builds with the toolchain on PATH.
     - if: steps.noir.outputs.all-hit != 'true' || steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-aztec
       with:

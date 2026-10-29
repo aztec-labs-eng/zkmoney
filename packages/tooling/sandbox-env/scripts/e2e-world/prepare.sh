@@ -8,7 +8,6 @@ SANDBOX_ENV_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 REPO_ROOT=$(cd "$SANDBOX_ENV_DIR/../../.." && pwd)
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
 AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
-AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/e2e-world-prepare-logs}"
 mkdir -p "$LOG_DIR"
 say() { echo "[e2e-world prepare] $*"; }
@@ -23,21 +22,14 @@ BUILT_ARTIFACTS=(
 for artifact in "${BUILT_ARTIFACTS[@]}"; do
   [ -f "$artifact" ] || { echo "missing $artifact; run \`pnpm build-contracts\`"; exit 1; }
 done
-say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
+say "materializing @oxide/noir-contracts.js (pinned artifacts + codegen + tsc)"
 NOIR_PROJECTS="$REPO_ROOT/vendor/oxide/noir-projects"
 for artifact in "${BUILT_ARTIFACTS[@]}"; do
   pkg=$(basename "$(dirname "$artifact")")
   mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
 done
-COMPILE_PIDS=()
-for pkg in passkey_test_account_contract name_notification_test_contract; do
-  { PATH="$AZTEC_BIN_DIR:$PATH" "$NOIR_PROJECTS/bootstrap.sh" "$pkg" > "$LOG_DIR/noir-compile-$pkg.log" 2>&1 ||
-    { echo "oxide L2 compile of $pkg failed (see $LOG_DIR/noir-compile-$pkg.log)"; exit 1; }; } &
-  COMPILE_PIDS+=("$!")
-done
-compile_failed=0
-for pid in "${COMPILE_PIDS[@]}"; do wait "$pid" || compile_failed=1; done
-[ "$compile_failed" = 0 ] || exit 1
+node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
+  name_notification_test_contract
 # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
 # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
 # to resolve — reach into the store.
