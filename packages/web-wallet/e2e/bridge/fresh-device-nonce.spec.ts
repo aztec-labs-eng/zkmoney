@@ -8,7 +8,6 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
-  walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import {
@@ -45,20 +44,22 @@ interface Derivation {
   published: boolean
 }
 
-/** Every derivation this origin holds: the handed-out slot entry plus the pre-broadcast pool. */
+/** Every address this origin derived for itself, published once its broadcast landed. */
 async function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
-  return Object.values(await walletEntries(page, "webwallet.sipa.address.")).flatMap((raw) => {
-    const parsed = JSON.parse(raw) as Derivation | Derivation[] | null
-    return Array.isArray(parsed) ? parsed : parsed ? [parsed] : []
-  })
+  return (await depositRecords(page)).flatMap((r) =>
+    r.slot
+      ? [{ address: r.sipaAddress, ...r.slot, published: r.broadcast?.state === "landed" }]
+      : [],
+  )
 }
 
-/** The per-account slot counter, `{ day, next }`, or null on a device that never derived. */
+/** The next slot of the latest day this device derived on, or null on a device that never did. */
 async function slotCounter(page: import("@playwright/test").Page) {
-  const [raw] = Object.entries(await walletEntries(page, "webwallet.sipa."))
-    .filter(([k]) => k.endsWith(".slot"))
-    .map(([, v]) => v)
-  return raw ? (JSON.parse(raw) as { day: number; next: number }) : null
+  const derived = await derivations(page)
+  if (derived.length === 0) return null
+  const day = Math.max(...derived.map((d) => d.day))
+  const next = Math.max(...derived.filter((d) => d.day === day).map((d) => slotOf(d.nonce))) + 1
+  return { day, next }
 }
 
 test("a fresh device skips every deposit slot this account already broadcast today", async ({

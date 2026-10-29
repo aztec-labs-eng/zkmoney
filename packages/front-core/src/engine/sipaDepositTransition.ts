@@ -166,6 +166,7 @@ function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaD
     filled.recoveryAddress = fields.recoveryAddress
   if (!record.origin && fields.origin) filled.origin = fields.origin
   if (!record.intent && fields.intent) filled.intent = fields.intent
+  if (!record.slot && fields.slot) filled.slot = fields.slot
   if (event.type === "seeded" && record.registrationFee === undefined && fields.registrationFee)
     filled.registrationFee = fields.registrationFee
   if (event.type === "directBatch" && record.direct && record.direct.expected === undefined)
@@ -221,9 +222,11 @@ function markFunded(job: SipaBroadcast, at: number): SipaBroadcast {
   return { ...job, fundedAt: at, retryAt: job.state === "queued" ? undefined : job.retryAt }
 }
 
-/** The user saw the address: a pool broadcast becomes theirs, with none of the pool's failures. */
+/**
+ * The user saw the address: a pool broadcast, landed or not, becomes theirs and leaves the pool,
+ * with none of the pool's failures.
+ */
 function markShown(job: SipaBroadcast, at: number): SipaBroadcast {
-  if (job.state === "landed") return job
   if (job.kind === "pool")
     return { ...job, shownAt: job.shownAt ?? at, kind: "deposit", failures: 0, retryAt: undefined }
   return job.shownAt === undefined ? { ...job, shownAt: at } : job

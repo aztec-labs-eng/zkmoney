@@ -213,6 +213,8 @@ export interface SipaDeposit {
   walletAddress?: string
   walletProvider?: string
   walletImageUrl?: string
+  /** Set on an address this wallet derived for itself. */
+  slot?: SipaSlot
   /** The address's broadcast, owed by this wallet until it lands. */
   broadcast?: SipaBroadcast
 }
@@ -226,15 +228,17 @@ export type BroadcastKind = "registration" | "deposit" | "pool"
 /** What the executor rebuilds the broadcast from. Nothing secret: the keys re-derive the rest. */
 export type BroadcastSource =
   | { type: "registration"; account: string }
-  | {
-      type: "slot"
-      cacheKey: string
-      day: number
-      nonce: number
-      /** A pool fill's deployment (`sipaPoolDeployment`); a fill of a retired one is never broadcast. */
-      deployment?: string
-    }
+  /** A self-derived address: the record's `slot` rebuilds it. */
+  | { type: "slot" }
   | { type: "rotation"; owner: string }
+
+/** The `(day, nonce)` a self-derived address comes from; nothing secret, the keys re-derive it. */
+export interface SipaSlot {
+  day: number
+  nonce: number
+  /** A pool fill's deployment (`sipaPoolDeployment`): only that deployment's relayer knows it. */
+  deployment?: string
+}
 
 /**
  * `queued`: owed, and waiting for its turn or its retry time. `proving`: a page is building it.
@@ -464,6 +468,78 @@ export function decodeBroadcasts(
   })
 }
 
+/** `record` with a version 2 slot broadcast's `(day, nonce)` moved onto its `slot`. */
+function withSlotSource(record: SipaDeposit): SipaDeposit {
+  const source = record.broadcast?.source as (BroadcastSource & Partial<SipaSlot>) | undefined
+  if (source?.type !== "slot" || source.day === undefined || source.nonce === undefined)
+    return record
+  const { day, nonce, deployment } = source
+  return {
+    ...record,
+    slot: record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) },
+    broadcast: { ...record.broadcast!, source: { type: "slot" } },
+  }
+}
+
+/** An address older builds kept outside the records: the view's slot, or a pool entry. */
+interface LegacySlot extends SipaSlot {
+  address: string
+  published: boolean
+  broadcastTxHash?: string
+  pooled: boolean
+}
+
+const isLegacySlot = (v: unknown): v is Omit<LegacySlot, "pooled"> =>
+  isObject(v) &&
+  typeof v.address === "string" &&
+  Number.isInteger(v.day) &&
+  Number.isInteger(v.nonce) &&
+  typeof v.published === "boolean"
+
+/** The slots and pool entries of older builds' saved values: an entry that is not one is skipped. */
+export function decodeSlots(values: readonly string[]): LegacySlot[] {
+  return values.flatMap((raw) => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return []
+    }
+    const pooled = Array.isArray(parsed)
+    const entries = (pooled ? parsed : [parsed]) as unknown[]
+    return entries.flatMap((v) => (isLegacySlot(v) ? [{ ...v, pooled }] : []))
+  })
+}
+
+/**
+ * A held record with what an older build kept of its address: its slot, a landed pool broadcast
+ * for a pool entry, and an owed one for an address shown and never published.
+ */
+function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDeposit {
+  const { day, nonce, deployment } = legacy
+  const slot = record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) }
+  if (record.broadcast || (legacy.published && !legacy.pooled)) return { ...record, slot }
+  const job: SipaBroadcast = legacy.pooled
+    ? {
+        kind: "pool",
+        source: { type: "slot" },
+        state: "landed",
+        createdAt: at,
+        landedAt: at,
+        failures: 0,
+      }
+    : {
+        kind: "deposit",
+        source: { type: "slot" },
+        state: legacy.broadcastTxHash ? "sent" : "queued",
+        createdAt: at,
+        shownAt: at,
+        failures: 0,
+        ...(legacy.broadcastTxHash ? { txHash: legacy.broadcastTxHash } : {}),
+      }
+  return { ...record, slot, broadcast: job }
+}
+
 export interface SipaDepositsDeps {
   /** The account's database. */
   db: Database
@@ -471,7 +547,12 @@ export interface SipaDepositsDeps {
    * The page's database, where older builds kept every namespace's broadcasts under
    * `BROADCASTS_STORAGE_KEY`, and the namespace's id (`null` for a page with no account).
    */
-  legacy?: { db: Pick<Reads, "get">; scope: string | null }
+  legacy?: {
+    db: Pick<Reads, "get">
+    scope: string | null
+    /** Where older builds kept the address each view held and the pool, one value per key. */
+    slots?: Pick<Database, "range">
+  }
   /** Whether the namespace is an account's: a page with no account takes no registration seed. */
   account: boolean
 }
@@ -500,6 +581,11 @@ export interface SipaDeposits {
   stampSweepRows(networkId: string, pinned: SipaSweepRow): Promise<SipaDeposit[]>
   /** Owes the address's broadcast; an address with no record gets one holding just the broadcast. */
   oweBroadcast(address: string, owed: OwedBroadcast): Promise<SipaDeposit | undefined>
+  /**
+   * Hands out the first of `candidates` still in the pool, in one write: it reads shown from then
+   * on, so no other view takes it.
+   */
+  handOut(candidates: readonly string[], at: number): Promise<SipaDeposit | undefined>
 }
 
 export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
@@ -507,31 +593,50 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   /**
    * Version 1 carries every legacy record forward: several exist only on this device. Version 2
    * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
+   * Version 3 moves each held address's legacy slot or pool entry onto its record.
    */
   const migrate = async (from: number | undefined, w: Write): Promise<void> => {
-    if (from !== undefined && from !== 1)
+    if (from !== undefined && from !== 1 && from !== 2)
       throw new WalletError("invariant", `sipaDeposits: unknown version ${from}`)
-    if (from === undefined) {
-      const records = decodeSipaDeposits(await w.get(KEY_SIPA_DEPOSITS))
-      const saved = await w.getMany(records.map(([id]) => `${PREFIX}/${id}`))
-      records.forEach(([id, record], i) => {
-        if (saved[i] === undefined) w.put(`${PREFIX}/${id}`, encodeRecord(record))
-      })
+    const held = new Set(
+      (await db.range(`${PREFIX}/`)).map(([key]) => key.slice(PREFIX.length + 1)),
+    )
+    const read = async (id: string) => {
+      const raw = await w.get(`${PREFIX}/${id}`)
+      return raw === undefined ? undefined : (decodeRecord(raw) as SipaDeposit)
     }
-    if (!deps.legacy) return
-    const { db: page, scope } = deps.legacy
-    const jobs = decodeBroadcasts(await page.get(BROADCASTS_STORAGE_KEY), scope)
-    const saved = await w.getMany(jobs.map(([id]) => `${PREFIX}/${id}`))
-    jobs.forEach(([id, job], i) => {
-      const raw = saved[i]
-      const record = raw === undefined ? broadcastStub(id, job) : (decodeRecord(raw) as SipaDeposit)
-      if (raw === undefined || !record.broadcast)
-        w.put(`${PREFIX}/${id}`, encodeRecord({ ...record, broadcast: job }))
-    })
+    const save = (record: SipaDeposit) => {
+      const id = sipaDepositId(record.sipaAddress)
+      held.add(id)
+      w.put(`${PREFIX}/${id}`, encodeRecord(record))
+    }
+    if (from === undefined) {
+      for (const [id, record] of decodeSipaDeposits(await w.get(KEY_SIPA_DEPOSITS)))
+        if (!held.has(id)) save(record)
+    }
+    if (from !== 2 && deps.legacy) {
+      const { db: page, scope } = deps.legacy
+      for (const [id, job] of decodeBroadcasts(await page.get(BROADCASTS_STORAGE_KEY), scope)) {
+        const record = await read(id)
+        if (!record?.broadcast) save({ ...(record ?? broadcastStub(id, job)), broadcast: job })
+      }
+    }
+    for (const id of held) {
+      const record = await read(id)
+      const moved = record && withSlotSource(record)
+      if (moved && moved !== record) save(moved)
+    }
+    const slots = deps.legacy?.slots
+    if (!slots) return
+    const at = Date.now()
+    for (const legacy of decodeSlots((await slots.range("")).map(([, value]) => value))) {
+      const record = await read(sipaDepositId(legacy.address))
+      if (record) save(adoptSlot(record, legacy, at))
+    }
   }
   const store = persistentStore<SipaDeposit, "recipient">(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 3,
     id: (record) => sipaDepositId(record.sipaAddress),
     migrate,
     indexes: {
@@ -588,6 +693,15 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
       ])
       return next
     },
+    handOut: (candidates, at) =>
+      writing(undefined, async (w) => {
+        for (const address of candidates) {
+          if ((await store.get(sipaDepositId(address), w))?.broadcast?.kind !== "pool") continue
+          const [shown] = await applyAll([[address, { type: "shown", at }]], w)
+          return shown
+        }
+        return undefined
+      }),
     async stampSweepRows(networkId, pinned) {
       const due = (await loadRecords(store.view)).filter(
         (r) => (r.version ?? 1) < SIPA_DEPOSIT_RECORD_VERSION,

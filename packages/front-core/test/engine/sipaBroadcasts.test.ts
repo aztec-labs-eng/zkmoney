@@ -77,7 +77,7 @@ class FakeProver implements BroadcastExecutor {
 const address = (n: number) => `0x${n.toString(16).padStart(40, "0")}`
 const slot = (n: number, over: Partial<OwedBroadcast> = {}): OwedBroadcast => ({
   kind: "deposit",
-  source: { type: "slot", cacheKey: "k", day: 1, nonce: n },
+  source: { type: "slot" },
   ...over,
 })
 const registration: Pick<OwedBroadcast, "kind" | "source"> = {
