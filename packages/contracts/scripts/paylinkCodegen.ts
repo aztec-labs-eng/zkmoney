@@ -17,7 +17,7 @@ import {
   mkdirSync,
 } from "fs"
 import { resolve, join, dirname } from "path"
-import { execSync } from "child_process"
+import { execFileSync, execSync } from "child_process"
 import { tmpdir } from "os"
 import { fileURLToPath } from "url"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
@@ -295,6 +295,18 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
  */
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)
+  // The build extracts pinned packages, so re-pin the circuit and both paylinks before reading them.
+  execFileSync(
+    "node",
+    [
+      "packages/contracts/scripts/pinned-contracts.mjs",
+      "pin",
+      "zkJWT",
+      "paylink_email",
+      "paylink_direct",
+    ],
+    { cwd: repoRoot, stdio: "inherit" },
+  )
   await refreshZkJwtVkeyHash()
   const result = await compilePaylinks(["paylink_email", "paylink_direct"])
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
