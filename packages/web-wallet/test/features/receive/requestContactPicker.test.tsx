@@ -2,27 +2,11 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-const contacts = [
-  { id: "1", name: "sam", tag: "sam", address: "0x1", addressKind: "aztec-l2" },
-  { id: "2", name: "Bank", tag: "0xabc", address: "0xabc", addressKind: "ethereum-l1" },
-]
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContactsDirectory: () => ({ contacts }),
-}))
-vi.mock("../../../src/features/contacts/recentPeople", () => ({
-  recentPeople: (c: unknown[]) => c,
-}))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
-  loadWalletIdentity: () => ({ handle: "river" }),
-}))
-
-const { RequestContactPicker } = await import("../../../src/features/receive/RequestContactPicker")
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/platform/session"
-)
+import { ContactStorage } from "@obsidion/front-core"
+import { RequestContactPicker } from "../../../src/features/receive/RequestContactPicker"
+import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
+import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
+import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 
 describe("RequestContactPicker", () => {
   let container: HTMLDivElement
@@ -40,6 +24,15 @@ describe("RequestContactPicker", () => {
     })
 
   beforeEach(async () => {
+    ContactStorage.resetForTests()
+    const contacts = ContactStorage.get(new InMemoryStorageAdapter())
+    await contacts.addEntry({ name: "sam", tag: "sam", address: `0x${"1a".repeat(32)}` })
+    await contacts.addEntry({
+      name: "Bank",
+      address: `0x${"ab".repeat(20)}`,
+      addressKind: "ethereum-l1",
+    })
+    await saveWalletIdentity({ handle: "river", address: `0x${"2c".repeat(32)}`, claimedAt: 0 })
     switchSession(activeNamespace())
     onRequest.mockClear()
     container = document.createElement("div")
