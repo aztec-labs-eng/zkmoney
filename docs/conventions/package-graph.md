@@ -25,6 +25,12 @@ Committed-artifact freshness checks that need no environment are canonical packa
 
 Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
+## Compiler strictness
+
+Every package with a tsconfig extends `@obsidion/lint-config/tsconfig.strict.json`: `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax` and `isolatedModules`. A package can add a check. It must not turn one of these off. The packages share one set because a consumer that typechecks a dependency's source does so under its own options. `noUncheckedIndexedAccess` stays a per-package choice, so shared source must compile with it on and off.
+
+`verbatimModuleSyntax` also controls how esbuild and Vite transpile a file, including files outside a `tsconfig` `include`, such as Vite configs and tsx scripts. Import a type with `import type { A }`. `import { type A }` keeps a side-effect import of the module. A class that a file uses only as a type also needs `import type`: TypeScript does not flag it, and the import is emitted. Core sets `lib: ["ES2022"]` and types its fetch seam by shape, so a Node consumer without DOM types can compile it.
+
 ## The Oxide build boundary
 
 The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `packages/oxide-build/scripts/build-oxide-tee.mjs` implements it. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.

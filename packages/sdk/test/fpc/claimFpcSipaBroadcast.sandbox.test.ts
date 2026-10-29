@@ -25,11 +25,11 @@
  *     identical events downstream.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
@@ -58,7 +58,7 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"

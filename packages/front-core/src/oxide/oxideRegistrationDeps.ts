@@ -10,7 +10,6 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
   NamePortalAbi,
@@ -37,7 +36,7 @@ import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStor
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
-  Network,
+  type Network,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
@@ -48,7 +47,7 @@ import {
   type SipaK1Point,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import { logger } from "src/utils/logger"
+import { logger } from "../utils/logger"
 
 import { AccountStorage } from "../core/storages/AccountStorage"
 import type {
@@ -419,7 +418,7 @@ export function createRegistrationDepositReader(deps: {
       if (record?.sweeps?.length) return record.sweeps.map((s) => ({ txHash: s.sweepTxHash }))
       return record?.sweepTxHash ? [{ txHash: record.sweepTxHash }] : []
     },
-    floor: async (token, account) => {
+    floor: async (_token, account) => {
       const terms = deps.termsFor?.(account)
       const [schedule, sweep] = await Promise.all([
         terms

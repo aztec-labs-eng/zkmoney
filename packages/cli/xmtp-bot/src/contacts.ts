@@ -4,7 +4,7 @@
  * retired ens-gateway is not consulted.
  */
 
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import type { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import type { Contact } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
 import type { RegistryTagResolution } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"

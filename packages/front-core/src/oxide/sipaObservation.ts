@@ -13,7 +13,7 @@ import {
   type PortalDeposit,
   type TokenTransfer,
 } from "@obsidion/sdk"
-import { logger } from "src/utils/logger"
+import { logger } from "../utils/logger"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {

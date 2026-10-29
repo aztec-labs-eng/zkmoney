@@ -11,8 +11,8 @@
 
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { type AztecNode } from "@aztec-labs/aztec.js/node"
-import { type SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { TokenContract } from "@aztec-labs/noir-contracts.js/Token"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { setupTest, TIMEOUT } from "../utils/index.js"

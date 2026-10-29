@@ -11,12 +11,12 @@
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { readFileSync } from "fs"
@@ -30,7 +30,7 @@ import {
 } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import {
-  ContractService,
+  type ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   getSponsoredFPCInstance,

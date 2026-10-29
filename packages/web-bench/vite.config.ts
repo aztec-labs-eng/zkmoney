@@ -1,7 +1,7 @@
 import path from "path"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig, Plugin } from "vite"
-import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
+import { defineConfig, type Plugin } from "vite"
+import { nodePolyfills, type PolyfillOptions } from "vite-plugin-node-polyfills"
 
 // https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
 const nodePolyfillsFix = (options?: PolyfillOptions): Plugin => ({
