@@ -257,6 +257,70 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       }),
     )
 
+    // The unbroadcast registration's deposit, first after the cutover: 1 Choose counts it on A, and
+    // the upgrade refunds it to B.
+    stops.push(watchAnalyticsPrompt(stuckPage, analyticsPrompts))
+    await stuckPage.goto("/")
+    const choose = stuckPage.getByTestId("cutover-choose")
+    await expect(choose).toBeVisible({ timeout: 600_000 })
+    const stuckAmount = stuckDeposit!.args.amount
+    const chosenBalance = async () =>
+      Number(
+        (await choose.locator(".ww-cutover__balance-total").innerText()).replace(/[^0-9.]/g, ""),
+      )
+    await expect
+      .poll(async () => Math.abs((await chosenBalance()) - Number(formatUnits(stuckAmount, 18))), {
+        timeout: 300_000,
+      })
+      .toBeLessThan(0.02)
+    await stuckPage.getByTestId("cutover-upgrade").click({ timeout: 600_000 })
+    const moveFunds = stuckPage.getByTestId("cutover-move-funds")
+    // The record update and the deposit.
+    await expect(moveFunds).toContainText("Confirm with passkey twice", { timeout: 300_000 })
+    await stuckPage.screenshot({ path: logPath("stuck-registration.png") })
+    stamp(`@${stuckHandle}'s 1 Choose counts the deposit on A`)
+    const stuckFrom = await l1.getBlockNumber()
+    const stuckPromptsBefore = await assertionCount(stuckAuthenticator)
+    await moveFunds.getByTestId("cutover-confirm-upgrade").click()
+    await expect
+      .poll(
+        async () => {
+          // The run waits for a tap before each approval.
+          const usePasskey = stuckPage.getByTestId("cutover-use-passkey")
+          if (await usePasskey.isVisible()) await usePasskey.click()
+          const all = await runRecords(stuckPage)
+          return [all[portalB.toLowerCase()]?.phase, all[portalA.toLowerCase()]?.phase]
+        },
+        { timeout: 3_000_000, intervals: [5_000] },
+      )
+      .toEqual(["done", "done"])
+    expect((await assertionCount(stuckAuthenticator)) - stuckPromptsBefore).toBe(2)
+    // The run refunded the deposit at its inbox index.
+    expect(Object.values(await walletEntries(stuckPage)).join("\n")).toContain(
+      `"messageLeafIndex":"${stuckDeposit!.args.index}"`,
+    )
+    const stuckRefunds = await l1.getLogs({
+      address: portalA,
+      event: REFUND_EVENT,
+      fromBlock: stuckFrom,
+    })
+    expect(stuckRefunds.map((log) => [log.args.flow, log.args.executionAmount])).toEqual([
+      [FROZEN_DEPOSIT_REFUND, stuckAmount],
+    ])
+    const stuckRefundTx = stuckRefunds[0]!.transactionHash
+    const stuckMigrated = await l1.getLogs({
+      address: stuckRefunds[0]!.args.executor,
+      event: MIGRATED_EVENT,
+      fromBlock: stuckFrom,
+    })
+    expect(
+      stuckMigrated.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
+    ).toEqual([[stuckRefundTx, stuckAmount, 0n]])
+    await expect
+      .poll(() => recordedBalance(stuckPage, entryB.l2Token as string), { timeout: 300_000 })
+      .toBe(stuckAmount)
+    stamp(`@${stuckHandle}'s deposit refunded whole to B`)
+
     // The user comes back to the wallet, which now boots rollup 2 with no session there. OX-2165: it
     // signs in from the session rollup 1's database kept, with no prompt, and the analytics answer
     // carries over.
@@ -504,8 +568,10 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await expect(modal).toHaveCount(0)
     await navigateTo(page, "Home")
     stamp("Send opens once the upgrade is done")
-    const refundLogs = (flow: number) =>
-      l1.getLogs({ address: portalA, event: REFUND_EVENT, args: { flow }, fromBlock: 0n })
+    const refundLogs = async (flow: number) =>
+      (
+        await l1.getLogs({ address: portalA, event: REFUND_EVENT, args: { flow }, fromBlock: 0n })
+      ).filter((log) => log.transactionHash !== stuckRefundTx)
     const noteLogs = await refundLogs(FROZEN_NOTES_REFUND)
     const frozenLogs = await refundLogs(FROZEN_DEPOSIT_REFUND)
     const unprocessedLogs = await refundLogs(UNPROCESSED_DEPOSIT_REFUND)
@@ -539,6 +605,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
     )
       .flat()
+      .filter((log) => log.transactionHash !== stuckRefundTx)
       .sort(byPosition)
     expect(
       migratedOnB.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
@@ -629,64 +696,6 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(() => recordedBalance(emptyPage, entryB.l2Token as string), { timeout: 300_000 })
       .toBe(0n)
     stamp("the empty account's tag upgraded with one approval and no deposit")
-    // The unbroadcast registration's deposit: Home counts it on A, and the upgrade refunds it to B.
-    stops.push(watchAnalyticsPrompt(stuckPage, analyticsPrompts))
-    await stuckPage.goto("/")
-    const stuckModal = stuckPage.getByTestId("migration-detected-modal")
-    await expect(stuckPage.getByTestId("upgrade-banner")).toContainText(
-      "Upgrade to keep using zk.money",
-      { timeout: 600_000 },
-    )
-    const stuckAmount = stuckDeposit!.args.amount
-    await expect
-      .poll(async () => Math.abs((await walletBalance(stuckPage)) - dai(stuckAmount)), {
-        timeout: 300_000,
-      })
-      .toBeLessThan(0.02)
-    await openUpgrade(stuckPage)
-    // The record update and the deposit.
-    await expect(stuckModal).toContainText("Approvals 2", { timeout: 300_000 })
-    await stuckPage.screenshot({ path: logPath("stuck-registration.png") })
-    stamp(`@${stuckHandle}'s Home counts the deposit on A`)
-    const stuckFrom = await l1.getBlockNumber()
-    const stuckPromptsBefore = await assertionCount(stuckAuthenticator)
-    await stuckModal.getByRole("button", { name: "Upgrade now" }).click()
-    const mineStuck = pacedMiner()
-    await expect
-      .poll(
-        async () => {
-          await mineStuck()
-          const all = await runRecords(stuckPage)
-          return [all[portalB.toLowerCase()]?.phase, all[portalA.toLowerCase()]?.phase]
-        },
-        { timeout: 3_000_000, intervals: [5_000] },
-      )
-      .toEqual(["done", "done"])
-    expect((await assertionCount(stuckAuthenticator)) - stuckPromptsBefore).toBe(2)
-    // The run refunded the deposit at its inbox index.
-    expect(Object.values(await walletEntries(stuckPage)).join("\n")).toContain(
-      `"messageLeafIndex":"${stuckDeposit!.args.index}"`,
-    )
-    const stuckRefunds = await l1.getLogs({
-      address: portalA,
-      event: REFUND_EVENT,
-      fromBlock: stuckFrom,
-    })
-    expect(stuckRefunds.map((log) => [log.args.flow, log.args.executionAmount])).toEqual([
-      [FROZEN_DEPOSIT_REFUND, stuckAmount],
-    ])
-    const stuckMigrated = await l1.getLogs({
-      address: stuckRefunds[0]!.args.executor,
-      event: MIGRATED_EVENT,
-      fromBlock: stuckFrom,
-    })
-    expect(
-      stuckMigrated.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
-    ).toEqual([[stuckRefunds[0]!.transactionHash, stuckAmount, 0n]])
-    await expect
-      .poll(() => recordedBalance(stuckPage, entryB.l2Token as string), { timeout: 300_000 })
-      .toBe(stuckAmount)
-    stamp(`@${stuckHandle}'s deposit refunded whole to B`)
     expect(analyticsPrompts, "rollup 2 asked about analytics again").toHaveLength(0)
 
     if (process.env.QA_PAUSE) await page.pause()
@@ -891,7 +900,11 @@ async function sweepRegistrationByHand(page: Page, l1: PublicClient, sipa: Addre
   await expect
     .poll(async () => (await sweeps(l1, sipa)).length, { timeout: 300_000, intervals: [2_000] })
     .toBe(1)
-  await page.keyboard.press("Escape")
+  // The detail and its sheet close one Escape at a time.
+  await expect(async () => {
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
   await navigateTo(page, "Home")
 }
 
