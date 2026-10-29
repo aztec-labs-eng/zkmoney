@@ -141,7 +141,7 @@ cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
-> **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them; they assume declared dependency outputs already exist.
+> **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them. `build` assumes declared dependency outputs already exist. `typecheck`, `test` and the dev server read workspace libraries from source through the `source` export condition, so they need no dependency build except `@obsidion/contracts`, which exports only `dist` ([source resolution](./docs/conventions/package-graph.md#source-resolution)).
 >
 > **TYPECHECK RULE**: Run `pnpm build:backend` from the repository root if you modified more than 3 files across backend server services. This typechecks the full declared closure and every backend workspace package.
 

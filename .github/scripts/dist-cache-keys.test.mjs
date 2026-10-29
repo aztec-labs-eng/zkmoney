@@ -35,9 +35,12 @@ const assertKeyedOnTsconfigs = (key, packages) => {
     "the strictness base every package extends is missing",
   )
   for (const name of packages) {
-    const tsconfig = `packages/${name}/tsconfig.json`
-    if (!existsSync(`${repoRoot}${tsconfig}`)) continue
-    assert.ok(key.includes(`'${tsconfig}'`), `${tsconfig} is missing from the key`)
+    // A package that emits from tsconfig.build.json compiles under both files.
+    for (const file of ["tsconfig.json", "tsconfig.build.json"]) {
+      const tsconfig = `packages/${name}/${file}`
+      if (!existsSync(`${repoRoot}${tsconfig}`)) continue
+      assert.ok(key.includes(`'${tsconfig}'`), `${tsconfig} is missing from the key`)
+    }
   }
 }
 

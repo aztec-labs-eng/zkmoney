@@ -8,6 +8,7 @@ import DurationShardSequencer from "./test/setup/durationShards.js"
 // (manual only), and the email paylink and OIDC key registry suites (not run in CI). Files run
 // one at a time here; CI runs them side by side under vitest.sandbox.parallel.config.ts.
 export default defineConfig({
+  resolve: { conditions: ["source"] },
   test: {
     globals: true,
     environment: "node",

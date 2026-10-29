@@ -25,6 +25,15 @@ Committed-artifact freshness checks that need no environment are canonical packa
 
 Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
+## Source resolution
+
+A workspace library lists its TypeScript source under a `source` export condition, before `types`, `import` and `require`. Consumers typecheck, test and serve the dev server against that source, so a consumer's `typecheck` and `test` do not need the library's `dist`. Nothing that ships reads the condition: `vite build`, `tsc` emit and Node at runtime resolve `dist`.
+
+- A library has two tsconfigs. `tsconfig.build.json` emits `dist` and resolves its dependencies' `dist`. `tsconfig.json` extends it with `customConditions: ["source"]` and `noEmit`; `typecheck`, ESLint and editors read it. A `noEmit` consumer sets `customConditions` in its own `tsconfig.json`.
+- A Vitest config sets `resolve.conditions: ["source"]`. Vitest 2 runs Vite 5, which adds the list to its defaults and also uses it for SSR. Vitest 3 adds its own defaults to both environments, so it also needs `ssr.resolve.conditions: ["source"]`. Do not add Vite's `defaultServerConditions` there: their `module` condition selects ESM builds that Node cannot load, for example `@aws-sdk/core`'s `dist-es`.
+- A Vite 6+ app replaces Vite's default conditions when it sets the option, so its dev server sets `["source", ...defaultClientConditions]`. It does so only when `command === "serve"`, and its production bundle does not change.
+- `@obsidion/contracts` exports only `dist`, because its source is generated. Its consumers still need `pnpm build:contracts` before they typecheck or test.
+
 ## Compiler strictness
 
 Every package with a tsconfig extends `@obsidion/lint-config/tsconfig.strict.json`: `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax` and `isolatedModules`. A package can add a check. It must not turn one of these off. The packages share one set because a consumer that typechecks a dependency's source does so under its own options. `noUncheckedIndexedAccess` stays a per-package choice, so shared source must compile with it on and off.

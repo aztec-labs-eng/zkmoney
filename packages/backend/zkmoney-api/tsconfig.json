@@ -8,6 +8,8 @@
     "allowJs": true,
 
     "moduleResolution": "bundler",
+
+    "customConditions": ["source"],
     "allowImportingTsExtensions": true,
     "noEmit": true,
 
