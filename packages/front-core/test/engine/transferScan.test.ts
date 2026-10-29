@@ -8,6 +8,8 @@ import type {
   WalletBalanceRead,
 } from "@obsidion/sdk"
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
+import { createCatchUp } from "../../src/engine/catchUp"
+import { createMilestones } from "../../src/engine/milestones"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
 import {
@@ -166,12 +168,15 @@ describe("previousAccountScan task", () => {
     vi.useRealTimers()
   })
 
-  function start(previous: () => string | undefined | Promise<string | undefined>) {
+  function start(
+    previous: () => string | undefined | Promise<string | undefined>,
+    milestones?: Parameters<typeof sessions>[1],
+  ) {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
     const complete = { next: true }
     const token = later<TokenService>("token")
-    const h = sessions(startRuntime)
+    const h = sessions(startRuntime, milestones)
     h.tasks.push(
       previousAccountScan({
         wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
@@ -208,6 +213,22 @@ describe("previousAccountScan task", () => {
     const { passes, built } = start(() => undefined)
     await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
     expect([passes, built]).toEqual([[], []])
+  })
+
+  it("waits for the balance, both replays and the account's own history, as every history reader", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const { passes } = start(() => "0xprev", milestones)
+    milestones.mark("historyAtHead")
+    await flush()
+    expect(passes).toHaveLength(0)
+    // With no boot sync open, the first balance also reaches `movesReplayed`.
+    milestones.mark("firstBalance")
+    await flush()
+    expect(passes).toHaveLength(0)
+    milestones.mark("depositsReplayed")
+    await flush()
+    expect(passes).toHaveLength(1)
   })
 
   it("scans the previous account with the session's as its own, building one scanner each", async () => {

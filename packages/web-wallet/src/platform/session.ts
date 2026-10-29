@@ -68,7 +68,6 @@ import {
 } from "@obsidion/sdk"
 import { useEffect } from "react"
 import { TokenActionEnum } from "@obsidion/core/constants"
-import { loadPreviousAccountAddress } from "../features/backupPasskey/previousAccountAddress"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
@@ -205,7 +204,6 @@ const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
-  loadPreviousAccountAddress()
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)

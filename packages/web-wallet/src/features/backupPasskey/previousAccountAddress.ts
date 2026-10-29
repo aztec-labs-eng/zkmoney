@@ -8,8 +8,7 @@ let saved: string | undefined
 
 /**
  * The previous account the watcher last found, saved per account so the feed and the bell know it
- * from the first frame rather than once the watcher's search answers. A store of its own: the
- * session, which builds the bell, cannot import the watcher, which imports the session.
+ * from the first frame rather than once the watcher's search answers.
  */
 export const previousAccountAddress = store.readonly
 

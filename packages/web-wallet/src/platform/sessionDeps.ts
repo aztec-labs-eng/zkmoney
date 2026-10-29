@@ -24,6 +24,7 @@ import {
 } from "@obsidion/sdk"
 import { getConfig, getContractServiceOptions } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
+import { loadPreviousAccountAddress } from "../features/backupPasskey/previousAccountAddress"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { getOperationStore } from "../features/operations/operations"
@@ -121,6 +122,8 @@ async function seedTokenRow(token: TokenService) {
 }
 
 export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount): SessionDeps {
+  // The feed and the bell read the saved previous account from the session's first frame.
+  loadPreviousAccountAddress()
   const wallet = pageWallet()
   return {
     namespace,

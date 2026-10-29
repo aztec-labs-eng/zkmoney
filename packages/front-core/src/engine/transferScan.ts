@@ -13,7 +13,7 @@ import {
   type TransferScanPass,
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
-import { BOOT_WAIT_MS } from "./milestones"
+import { BOOT_WAIT_MS, type After } from "./milestones"
 import type { Resource } from "./resource"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
@@ -161,6 +161,14 @@ export function savingsLookup<W, A>(deps: {
  */
 export const PREVIOUS_ACCOUNT_SCAN_MS = 5 * 60_000
 
+/** As every history reader: its PXE syncs wait for the balance, the replays and the history. */
+const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
+
 type Scanner = Pick<TransferEventScanner, "pass">
 
 export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> } & {
@@ -184,7 +192,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   const { wallet, account, token, contractService } = deps
   return task("previousAccountScan", {
     needs: { wallet, account, token, contractService },
-    after: { historyAtHead: true },
+    after: PREVIOUS_ACCOUNT_SCAN_AFTER,
     every: PREVIOUS_ACCOUNT_SCAN_MS,
     backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run(ctx) {
