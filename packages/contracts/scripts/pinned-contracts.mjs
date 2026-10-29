@@ -210,7 +210,9 @@ async function pin(names) {
   for (const name of selected.filter((n) => pins[n]?.upstream)) {
     const { upstream } = pins[name]
     const artifacts = {}
-    for (const file of Object.keys(oxidePinFiles(upstream)).filter((f) => f.endsWith(".json"))) {
+    const files = Object.keys(oxidePinFiles(upstream)).filter((f) => f.endsWith(".json"))
+    if (!files.length) throw new Error(`${name}: Oxide pins no artifact for ${upstream}`)
+    for (const file of files) {
       const json = readOxidePin(upstream, file)
       artifacts[file] = { sha256: sha(json), classId: await classIdOf(json) }
       console.log(`pinned ${name}/${file} from Oxide, class ${artifacts[file].classId}`)
