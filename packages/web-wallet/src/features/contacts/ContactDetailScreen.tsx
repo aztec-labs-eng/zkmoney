@@ -4,17 +4,16 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
-  getActiveNetworkId,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  useAssetContext,
   useStore,
   type Contact,
   type SIPADepositRecord,
+  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -88,7 +87,8 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const { tokenService } = useAssetContext()
+  const tokenService = useResource(session.token)
+  const networkId = useResource(session.wallet)?.networkId
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [saved, setSaved] = useState(true)
   const [lookingUp, setLookingUp] = useState(false)
@@ -336,13 +336,13 @@ function ContactDetail() {
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
-      if (!broadcaster || !requesterTag || !tokenAddress) return
+      if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
         resolveXmtpAddress,
         requesterTag,
-        // The rollup address published at boot — the wire value peers compare on receive.
-        networkId: getActiveNetworkId()!,
+        // The wire value peers compare on receive.
+        networkId,
         token: {
           address: tokenAddress,
           symbol: walletAsset.symbol,

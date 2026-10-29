@@ -1,15 +1,13 @@
 /**
  * The L2→L1 withdrawal rail for the browser, composing the shared machinery
- * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store,
- * `WithdrawalTrackingService`, `resolveWithdrawalWiring`) over browser
- * collaborators. The burn is ClaimFPC-sponsored — web has no fee service, so
- * the FPC batch is the only fee rail — and finalization is oxide's headless
- * relayer: once the burn is mined this module only ARMS the chain watcher.
+ * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store and
+ * tracker, `resolveWithdrawalWiring`) over browser collaborators. The burn is
+ * ClaimFPC-sponsored — web has no fee service, so the FPC batch is the only fee
+ * rail — and finalization is oxide's headless relayer: once the burn is mined
+ * this module only wakes the session's withdrawal tracker.
  *
- * The tracker singleton needs the wallet's node plus an sdk
- * `L1WithdrawalFinalizationReader` over the tuple's portal; front-core
- * originates no contract call. It runs over the open session's store, and a
- * session that opens later gets a tracker of its own.
+ * The tracker reads the L1 through sdk readers over the tuple's portal
+ * ({@link withdrawalRails}); front-core originates no contract call.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -48,15 +46,18 @@ import {
   trackWithdrawalSubmission,
   withdrawalRecipients,
   bestEffort,
+  task,
+  within,
   withdrawalFailure,
+  type Resource,
+  type Task,
   type WithdrawalDeployment,
-  WithdrawalTrackingService,
   type AddressScreener,
   type FieldLike,
+  type TrackerRails,
   type WithdrawalRecord,
-  type Withdrawals,
 } from "@obsidion/front-core"
-import { getConfig, l1Transport } from "../../config/env"
+import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
@@ -67,7 +68,6 @@ import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
@@ -80,11 +80,7 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-/** The tracker over one session's store. */
-let trackerBoot: { store: Withdrawals; boot: Promise<WithdrawalTrackingService | null> } | undefined
-
-function l1Client() {
-  const config = getConfig()
+function l1Client(config: WebWalletConfig = getConfig()) {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
@@ -100,55 +96,41 @@ export async function currentDeployment(
     : undefined
 }
 
+let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
+
 /**
- * Boot (once per session) and resume the chain watcher over the session's store. Returns null
- * when the manifest lacks the oxide-rails coordinates — withdrawals are simply unavailable there.
- * A failed boot is not sticky; the next call retries.
+ * The tracker's L1 readers over the manifest tuple, built once per tuple; null when the tuple
+ * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
-export function ensureWithdrawalTracker(
-  wallet: ObsidionWallet,
-  store: Withdrawals = session().withdrawals,
-): Promise<WithdrawalTrackingService | null> {
-  if (trackerBoot?.store !== store) {
-    const boot = (async () => {
-      const config = getConfig()
-      const tuple = await getOxideTuple(config)
-      const wiring = resolveWithdrawalWiring(tuple)
-      if (!wiring) return null
-      const publicClient = l1Client() as unknown as ConstructorParameters<
-        typeof L1WithdrawalFinalizationReader
-      >[0]
-      const readerFor = (d: { portal: Hex }) =>
-        new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-      // Another session's boot took over while the manifest loaded.
-      if (trackerBoot?.store !== store) return null
-      WithdrawalTrackingService.reset()
-      const tracker = WithdrawalTrackingService.get({
-        // Slowed rather than stopped behind a hidden tab: an exit already burned on L2 has to keep
-        // advancing through its phases, or it sits unfinalized until someone looks at the wallet.
-        scheduler: slowWhenHidden(3),
-        store,
-        node: wallet.node,
-        finalizationReader: readerFor(wiring),
-        deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-        // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
-        readerForDeployment: readerFor,
-        // The swap leg watches the escrow itself; the factory comes off each record.
-        swapEscrowReader: new L1SwapEscrowReader(publicClient, {
-          dai: requireTupleField(tuple, "token") as Address,
-        }),
-        l1BlockAt: async (ms) =>
-          findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
-      })
-      await tracker.resumeAll()
-      return tracker
-    })()
-    const booted = (trackerBoot = { store, boot })
-    boot.catch(() => {
-      if (trackerBoot === booted) trackerBoot = undefined
-    })
+export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerRails | null> {
+  const tuple = await getOxideTuple(config)
+  if (rails?.tuple === tuple) return rails.value
+  const wiring = resolveWithdrawalWiring(tuple)
+  const publicClient = l1Client(config) as unknown as ConstructorParameters<
+    typeof L1WithdrawalFinalizationReader
+  >[0]
+  const readerFor = (d: { portal: Hex }) =>
+    new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
+  const value: TrackerRails | null = wiring && {
+    finalizationReader: readerFor(wiring),
+    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
+    // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
+    readerForDeployment: readerFor,
+    // The swap leg watches the escrow itself; the factory comes off each record.
+    swapEscrowReader: new L1SwapEscrowReader(publicClient, {
+      dai: requireTupleField(tuple, "token") as Address,
+    }),
+    l1BlockAt: async (ms) =>
+      findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
   }
-  return trackerBoot.boot
+  rails = { tuple, value }
+  return value
+}
+
+/** Runs the session's withdrawal tracker over the records now in its store. */
+export function wakeWithdrawalTracker(): void {
+  const open = session()
+  void open.wake(open.tasks.withdrawalTracker)
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -172,7 +154,7 @@ const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
  * Once per page load and token: rebuild the records this browser lost from the account's own
- * recovery events on every token it holds, Savings' included, and arm the watcher for them.
+ * recovery events on every token it holds, Savings' included, and wake the tracker for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. Resolves to the
  * records created.
@@ -203,6 +185,21 @@ export async function rescanWithdrawals(
   return rebuilt
 }
 
+/** Rebuilds Main's withdrawals once per session; not retried, as the Savings replay runs it again. */
+export function withdrawalRescan(
+  needs: { wallet: Resource<ObsidionWallet>; token: Resource<TokenService> },
+  rescan = rescanWithdrawals,
+): Task {
+  return task("withdrawalRescan", {
+    needs,
+    after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
+    every: "once",
+    async run({ wallet, token, signal }) {
+      await within(rescan(wallet, [{ tokenService: token }]), "withdrawalRescan", { signal })
+    },
+  })
+}
+
 async function rescanToken(
   wallet: ObsidionWallet,
   { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
@@ -231,6 +228,7 @@ async function rescanToken(
     store: session().withdrawals,
     tokenSymbol: token.symbol,
     tokenDecimals: token.decimals,
+    networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
     report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
       console.info(
@@ -241,13 +239,8 @@ async function rescanToken(
         } rebuilt (${savingsMoves} Savings moves)`,
       ),
   })
-  if (rebuilt.length === 0) return rebuilt
-  const tracker = await ensureWithdrawalTracker(wallet)
-  for (const record of rebuilt) await tracker?.watch(record)
   // Most rebuilt burns settled long ago; until a pass reads that, their rows show in progress.
-  tracker
-    ?.syncOnce()
-    .catch((err) => console.warn("[withdrawGateway] rebuilt withdrawals pass failed", err))
+  if (rebuilt.length > 0) wakeWithdrawalTracker()
   return rebuilt
 }
 
@@ -324,7 +317,7 @@ export interface BurnInput<R extends BurnResult> {
  * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
  * a burn it holds spends the same notes drops its seed and puts that earlier withdrawal back to
  * pending. One that never went out drops its seed on a cancel and is marked `failed` otherwise,
- * then rethrows. A mined burn is marked mined and armed on the tracker; nothing after the mine
+ * then rethrows. A mined burn is marked mined and wakes the tracker; nothing after the mine
  * fails the record, so callers keep their own bookkeeping off it too.
  */
 export async function runBurn<R extends BurnResult>(
@@ -334,7 +327,12 @@ export async function runBurn<R extends BurnResult>(
   const store = session().withdrawals
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId()
-  const record = await store.create({ ...input.record, localId, operationId: op.operationId })
+  const record = await store.create({
+    ...input.record,
+    localId,
+    operationId: op.operationId,
+    networkId: wallet.networkId,
+  })
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
   let result: R
   try {
@@ -347,10 +345,7 @@ export async function runBurn<R extends BurnResult>(
     if (conflict) {
       await bestEffort("unknown", store.remove(localId))
       const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
-      if (earlier)
-        await ensureWithdrawalTracker(wallet)
-          .then((tracker) => tracker?.watch(earlier))
-          .catch(() => {})
+      if (earlier) wakeWithdrawalTracker()
       throw new PendingTxConflictError(
         conflict,
         earlier
@@ -362,9 +357,7 @@ export async function runBurn<R extends BurnResult>(
     const pending = await submission.recover(wallet.node)
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
-      await ensureWithdrawalTracker(wallet)
-        .then((tracker) => tracker?.watch(pending))
-        .catch(() => {})
+      wakeWithdrawalTracker()
       return { record: pending }
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
@@ -399,14 +392,7 @@ export async function runBurn<R extends BurnResult>(
     op.leaveToChain(result.txHash)
     return { record: (await store.get(localId)) ?? record }
   }
-  // Oxide's relayer finalizes the burn regardless, and `OperationsMount` resumes the tracker on the
-  // next load.
-  try {
-    const tracker = await ensureWithdrawalTracker(wallet)
-    await tracker?.watch(mined)
-  } catch (err) {
-    console.warn("[withdrawGateway] burn mined; watcher arm failed (resumed on next load):", err)
-  }
+  wakeWithdrawalTracker()
   return { record: mined, result }
 }
 

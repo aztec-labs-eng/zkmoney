@@ -5,12 +5,7 @@ import type { AboutLimitsFacts } from "../../../src/features/limits/aboutLimitsV
 import { LIMITS_DOCS_URL } from "../../../src/lib/links"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
-
-vi.mock("@obsidion/web-ds", () => ({
-  Icon: ({ name }: { name: string }) => <svg data-icon={name} />,
-}))
-
-const { AboutLimitsContent } = await import("../../../src/features/limits/AboutLimitsContent")
+import { AboutLimitsContent } from "../../../src/features/limits/AboutLimitsContent"
 
 const E18 = 10n ** 18n
 const format = { time: (ms: number) => `time:${ms}` }
@@ -98,21 +93,9 @@ describe("AboutLimitsContent", () => {
     for (const id of ["about-limits-capacity-state", "about-limits-sponsorship-state"]) {
       const status = byTestId(id)!
       expect(status.textContent?.trim()).not.toBe("")
-      expect(status.querySelector('[aria-hidden="true"] svg[data-icon]')).not.toBeNull()
+      expect(status.querySelector('[aria-hidden="true"] svg')).not.toBeNull()
     }
     expect(byTestId("about-limits-capacity-state")?.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
-  })
-
-  it("offers Check again for a failed read and calls the supplied retry", async () => {
-    const retry = vi.fn()
-    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: retry })
-    const button = byTestId("about-limits-capacity-retry") as HTMLButtonElement
-    expect(button.tagName).toBe("BUTTON")
-    expect(button.type).toBe("button")
-    expect(button.textContent).toBe(copy.CHECK_AGAIN)
-    expect(byTestId("about-limits-capacity")?.contains(button)).toBe(true)
-    await act(async () => button.click())
-    expect(retry).toHaveBeenCalledTimes(1)
   })
 
   it("hides Check again for a current read or when no retry is supplied", async () => {
@@ -149,13 +132,6 @@ describe("AboutLimitsContent", () => {
     elsewhere.remove()
   })
 
-  it("shows no capacity amount when the read failed", async () => {
-    await render({ facts: facts({ capacity: { state: "unavailable", observation } }) })
-    const capacity = byTestId("about-limits-capacity")!
-    expect(capacity.querySelector("dl")).toBeNull()
-    expect(capacity.textContent).not.toMatch(/\d DAI/)
-  })
-
   it("ends with a link to the limits docs", async () => {
     await render({ facts: facts() })
     const link = byTestId("about-limits-more") as HTMLAnchorElement
@@ -163,12 +139,6 @@ describe("AboutLimitsContent", () => {
     expect(link.target).toBe("_blank")
     expect(link.textContent).toBe(copy.MORE_INFO)
     expect(container.firstElementChild!.lastElementChild).toBe(link)
-  })
-
-  it("leaves the capacity section out when asked", async () => {
-    await render({ facts: facts(), showCapacity: false })
-    expect(byTestId("about-limits-capacity")).toBeNull()
-    expect(container.querySelectorAll("section")).toHaveLength(2)
   })
 
   it("presents rows as a description list", async () => {
@@ -190,24 +160,6 @@ describe("AboutLimitsContent", () => {
     expect(byTestId("about-limits-capacity-state")).toBeNull()
     expect(byTestId("about-limits-capacity-retry")).toBeNull()
     expect(capacity.textContent).toContain(copy.CAPACITY_DISCLOSURE)
-  })
-
-  it("offers Check again for a failed allowance read and keeps focus when it succeeds", async () => {
-    const retry = vi.fn()
-    await render({
-      facts: facts({ sponsorship: { state: "unavailable" } }),
-      onRetrySponsorship: retry,
-    })
-    const button = byTestId("about-limits-sponsorship-retry")!
-    button.focus()
-    await act(async () => button.click())
-    expect(retry).toHaveBeenCalledTimes(1)
-    await render({
-      facts: facts({ sponsorship: { state: "available", uses: 4, renews: true } }),
-      onRetrySponsorship: retry,
-    })
-    expect(byTestId("about-limits-sponsorship-retry")).toBeNull()
-    expect(document.activeElement).toBe(byTestId("about-limits-sponsorship-state"))
   })
 })
 

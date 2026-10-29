@@ -23,12 +23,9 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   BalanceStorage,
   bestEffort,
-  bootPriority,
   checkSpentViaPaylinkService,
+  type After,
   dataKey,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   useSavingsPosition,
   useStore,
@@ -41,6 +38,8 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
+  useResource,
+  WalletSyncCoordinator,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -161,6 +160,8 @@ import {
 } from "./upgradeLock"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
+/** The probe of old versions waits for the v6 balance. */
+const PROBE_AFTER: After = { firstBalance: true }
 /** How long boot waits for the record check before it shows Home. */
 export const RECORD_CHECK_WAIT_MS = 3_000
 /** How long a failed read or release of the upgrade lock waits before it is tried again. */
@@ -197,11 +198,12 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, loadAssets, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const { balances } = useSession()
   const { contractService } = useContractServiceContext()
-  const { notifications } = useSession()
+  const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -343,8 +345,8 @@ export function MigrationDetectionMount() {
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.
   useEffect(() => {
-    if (!oldHoldings.pending) bootPriority.oldVersionsRead()
-  }, [oldHoldings.pending])
+    if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
+  }, [oldHoldings.pending, milestones])
   const savings = useSavingsPosition()
 
   // A source moves into the pinned deployment, or into the product of its asset.
@@ -421,8 +423,7 @@ export function MigrationDetectionMount() {
     // A retry's probe holds every Try again, as a re-probe does.
     setRefreshing(true)
     void (async () => {
-      await bootPriority.whenReady("migrationProbe")
-      if (cancelled) return
+      if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
       const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
       logStep("probe answer")
@@ -454,7 +455,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [obsidionWallet, obsidionAccount, checks])
+  }, [obsidionWallet, obsidionAccount, checks, milestones])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -530,7 +531,7 @@ export function MigrationDetectionMount() {
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
             if (shown) setResumeSource(null)
-            await loadAssets()
+            await WalletSyncCoordinator.refresh()
             await refresh()
             return
           }
@@ -682,7 +683,7 @@ export function MigrationDetectionMount() {
           Number(b.portal === resumeSource?.portal) - Number(a.portal === resumeSource?.portal),
       )
       for (const [read, tuple] of quoteOrder.entries()) {
-        if (!cancelled) bootPriority.oldVersionProgress(read, quoteOrder.length)
+        if (!cancelled) milestones.progress("oldVersions", read, quoteOrder.length)
         const portal = tuple.portal.toLowerCase()
         const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
         const quoting = !!r && holdsFunds(r)
@@ -762,6 +763,7 @@ export function MigrationDetectionMount() {
     current,
     tokenService,
     contractService,
+    milestones,
   ])
   const quoted = checked?.residuals === residuals ? checked : undefined
   const quoteOf = (r: HistoricResidualSummary) =>
@@ -1433,9 +1435,10 @@ export function MigrationDetectionMount() {
    * sends it. A queue saves it before any old version's run, so none saved means the tag needed none.
    */
   const registrationLead = async (signal: AbortSignal) => {
-    if ((following.get(current!.portal.toLowerCase()) ?? 0) > 0) return undefined
+    if (!obsidionAccount || (following.get(current!.portal.toLowerCase()) ?? 0) > 0)
+      return undefined
     const raw = await webStorage.getItem(
-      webMetadataMigrationKey(current!, current!, obsidionAccount!),
+      webMetadataMigrationKey(current!, current!, obsidionAccount),
     )
     if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
     return queueJob(current!, signal)
@@ -1599,7 +1602,7 @@ export function MigrationDetectionMount() {
           },
           async () => {
             const stopped = (record: MetadataMigrationRecord | null) => {
-              if (run.signal.aborted) throw new Error("Cancelled")
+              run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
                 throw new UpgradeStopped(record.error)
@@ -1645,7 +1648,7 @@ export function MigrationDetectionMount() {
         if (run.signal.aborted) return
         if (record?.phase === "done") {
           setResumeSource(null)
-          await loadAssets()
+          await WalletSyncCoordinator.refresh()
         }
       } finally {
         unsubscribe()

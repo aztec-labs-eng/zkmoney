@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Transaction } from "@obsidion/front-core"
+import type { OnNetwork, Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
   entries: [] as { tag?: string; address: string; autoAdded?: boolean }[],
@@ -20,10 +20,12 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: m.typeAhead,
   resolveTagForCommit: m.commit,
 }))
-vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({ addContact: m.addContact }))
+vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({
+  addContact: m.addContact,
+}))
 
 const { TagValidationError } = await import("@obsidion/front-core")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
@@ -38,7 +40,7 @@ beforeEach(() => {
   m.entries = []
   m.ownHandle = "me"
   m.addContact.mockResolvedValue({ success: true })
-  openSession(activeAccount())
+  switchSession(activeNamespace())
 })
 afterEach(closeSession)
 
@@ -64,7 +66,12 @@ describe("lookUpUnsavedContact", () => {
   it("opens a tag still on an older zk.money at the address its past transfers used", async () => {
     m.typeAhead.mockResolvedValue({ status: "staleRollup" })
     const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
-    await session().activity.insertPending({ ...sent, id: "row", timestamp: 1 } as Transaction)
+    await session().activity.insertPending({
+      ...sent,
+      id: "row",
+      timestamp: 1,
+      networkId: "0xnet",
+    } as OnNetwork<Transaction>)
     expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ADDRESS))
 
     await session().activity.remove("row")

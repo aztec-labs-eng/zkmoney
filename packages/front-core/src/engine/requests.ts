@@ -5,7 +5,7 @@ import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositSto
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import type { Database, Write } from "./database"
-import { bestEffort } from "./errors"
+import { bestEffort, WalletError } from "./errors"
 import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
 
@@ -220,7 +220,7 @@ export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): 
     id: (request) => request.id,
     async migrate(from, w) {
       if (from !== undefined && from !== 1 && from !== 2) {
-        throw new Error(`requests: unknown version ${from}`)
+        throw new WalletError("invariant", `requests: unknown version ${from}`)
       }
       const records =
         from === undefined ? legacyRequests((await w.get(REQUEST_STORAGE_KEY)) ?? null) : []

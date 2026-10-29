@@ -105,8 +105,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
-  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
@@ -163,6 +161,7 @@ import {
   sent,
   signedRecord,
 } from "../../support/backupAdd"
+import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
@@ -255,6 +254,7 @@ function listKeys(count: number) {
 }
 
 beforeEach(() => {
+  openTestSession({ wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   page.extension = "none"

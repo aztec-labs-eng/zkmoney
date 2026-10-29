@@ -3,7 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const h = vi.hoisted(() => ({
   open: vi.fn(),
-  openSession: vi.fn(),
+  switchSession: vi.fn(),
   otherGeneration: vi.fn(),
   isFrozen: vi.fn(),
   nodes: new Map<string, string>(),
@@ -22,7 +22,7 @@ vi.mock("../../src/features/token/oxideToken", () => ({
 vi.mock("../../src/platform/sourceRollupWallet", () => ({ openSourceRollupWallet: h.open }))
 vi.mock("../../src/platform/sourceGeneration", () => ({
   isOtherGeneration: h.otherGeneration,
-  openSourceGenerationSession: h.openSession,
+  openSourceGenerationSession: h.switchSession,
 }))
 
 const { isReadableSource, sourceChain } = await import(
@@ -57,12 +57,12 @@ describe("sourceChain", () => {
   it("opens another generation's rollup through that generation's session", async () => {
     h.nodes.set("0x" + "ab".repeat(20), "https://v5.rpc.example")
     h.otherGeneration.mockResolvedValue(true)
-    h.openSession.mockResolvedValue("session")
+    h.switchSession.mockResolvedValue("session")
     await expect(sourceChain(active, current, retired)).resolves.toEqual({
       kind: "generation",
       session: "session",
     })
-    expect(h.openSession).toHaveBeenCalledWith("https://v5.rpc.example", account)
+    expect(h.switchSession).toHaveBeenCalledWith("https://v5.rpc.example", account)
     expect(h.open).not.toHaveBeenCalled()
   })
 

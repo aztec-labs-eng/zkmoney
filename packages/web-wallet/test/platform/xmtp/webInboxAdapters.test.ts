@@ -73,7 +73,7 @@ const dbOf = new WeakMap<Activity, Database>()
 /** A fresh activity store over memory. */
 async function freshTxStorage(_storage: IStorageAdapter): Promise<Activity> {
   const db = openDatabase(memoryBackend())
-  const activity = createActivity({ db, networkId: () => undefined })
+  const activity = createActivity({ db })
   dbOf.set(activity, db)
   return activity
 }

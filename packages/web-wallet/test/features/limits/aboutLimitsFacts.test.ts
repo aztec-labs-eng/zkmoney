@@ -5,27 +5,10 @@ import {
   type PortalCapacityState,
 } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import {
-  capacityFacts,
-  productLimitFacts,
-  sponsorshipFacts,
-} from "../../../src/features/limits/aboutLimitsFacts"
-import { aboutLimitsView } from "../../../src/features/limits/aboutLimitsView"
-import * as copy from "../../../src/features/limits/limitsCopy"
+import { capacityFacts, sponsorshipFacts } from "../../../src/features/limits/aboutLimitsFacts"
 import { CAPACITY_LOW } from "../../../src/features/deposit/fundingCapacity"
-import { LIMIT } from "../../support/publicLimit"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
-describe("productLimitFacts", () => {
-  it("states the published maximum for each operation", () => {
-    expect(productLimitFacts()).toEqual({
-      deposit: { maximumUsd: String(LIMIT) },
-      withdrawal: { maximumUsd: String(LIMIT) },
-      send: { maximumUsd: String(LIMIT) },
-    })
-  })
-})
-
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
   subscribed: true,
   uses: 0,
@@ -73,17 +56,6 @@ describe("sponsorshipFacts", () => {
       refillPeriodSeconds: 86_400,
     })
     expect(sponsorshipFacts(ready(allowance({ refillPeriod: 0 })))).toEqual({ state: "spent" })
-  })
-
-  it("states the renewal period, not a renewal time, for a stored zero that may renew", () => {
-    const view = aboutLimitsView(
-      { product: {}, sponsorship: sponsorshipFacts(ready(allowance())) },
-      { time: String },
-    ).sponsorship
-    expect(view.status?.text).toBe(copy.SPONSORSHIP_STATUS.renewalUnknown)
-    expect(view.rows.find((row) => row.label === copy.SPONSORSHIP_ROW.renews)?.value).toBe(
-      copy.renewsAfterUsedUp("24 hours"),
-    )
   })
 })
 

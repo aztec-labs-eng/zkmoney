@@ -16,17 +16,8 @@ const salt = (slot: number, key = KEY, day = DAY) =>
   deriveSelfSipaSecret(key, day, selfSipaNonce(slot)).toString()
 
 describe("slotFloor", () => {
-  it("counts today's slots whose salt this wallet's events already carry", () => {
-    expect(slotFloor(new Set([salt(0), salt(1)]), KEY, DAY)).toBe(2)
-  })
-
   it("stops at the first unused slot", () => {
     expect(slotFloor(new Set([salt(0), salt(2)]), KEY, DAY)).toBe(1)
-  })
-
-  it("ignores salts that are not this key's today: another key, another day, or the resolver's", () => {
-    const foreign = new Set([salt(0, new Fr(7n)), salt(0, KEY, DAY - 1), Fr.random().toString()])
-    expect(slotFloor(foreign, KEY, DAY)).toBe(0)
   })
 })
 

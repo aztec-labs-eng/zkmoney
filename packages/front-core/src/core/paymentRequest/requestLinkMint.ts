@@ -9,27 +9,9 @@ import type { StoredRequest } from "../../engine/requests"
 import type { SipaOrigin } from "../services/deposits/SIPADepositStore"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000
-const MS_PER_HOUR = 60 * 60 * 1000
-const MS_PER_MIN = 60 * 1000
-
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
 function requestLinkUrl(baseUrl: string, tag: string, fragment: string): string {
   return `${baseUrl.replace(/\/$/, "")}/pay/${encodeURIComponent(tag)}#${fragment}`
-}
-
-/** "3 days" / "5 hours" / "5 mins" — coarsest unit that fits, singular below 2. */
-export function formatExpiryDuration(ms: number): string {
-  if (ms >= MS_PER_DAY) {
-    const days = Math.round(ms / MS_PER_DAY)
-    return `${days} ${days === 1 ? "day" : "days"}`
-  }
-  if (ms >= MS_PER_HOUR) {
-    const hours = Math.round(ms / MS_PER_HOUR)
-    return `${hours} ${hours === 1 ? "hour" : "hours"}`
-  }
-  const mins = Math.max(1, Math.round(ms / MS_PER_MIN))
-  return `${mins} ${mins === 1 ? "min" : "mins"}`
 }
 
 export interface MintRequestLinkArgs {

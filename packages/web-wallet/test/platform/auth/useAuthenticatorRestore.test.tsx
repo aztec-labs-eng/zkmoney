@@ -1,13 +1,13 @@
 /**
- * The wallet hands the auth service its address derivation and its stored account in the same
- * render front-core's account effect depends on, so a cached key proves out before that effect asks
- * for it: the read that follows returns the key with no ceremony.
+ * The page's wallet hands the auth service its address derivation and its stored account once it is
+ * up, so a cached key proves out before the account's unlock asks for it: the read that follows
+ * returns the key with no ceremony.
  */
-import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { fixed, resource } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ObsidionWallet } from "@obsidion/sdk"
 
 const ADDR = `0x${"aa".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
@@ -21,7 +21,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: h.wallet }),
   AccountStorage: {
     get: () => ({ getAccount: h.getAccount, addWebauthnAccount: h.addWebauthnAccount }),
   },
@@ -32,7 +31,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ rpId: "localhost", rpName: "zk.money" }),
 }))
 
-const { getAuthService, useAuthenticator, writeStoredSigner } = await import(
+const { bindWalletAuth, getAuthService, writeStoredSigner } = await import(
   "../../../src/platform/auth/useAuthenticator"
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
@@ -45,13 +44,6 @@ const {
   writeCachedMsk,
 } = await import("../../../src/platform/storage/activeStorage")
 
-function Probe() {
-  useAuthenticator()
-  return null
-}
-
-let container: HTMLDivElement
-let root: Root
 const msk = Fr.random()
 
 /** A session as a commit leaves it on disk. */
@@ -81,20 +73,22 @@ beforeEach(async () => {
   getAuthService().clear()
   h.wallet = undefined
   await seedSession()
-  container = document.createElement("div")
-  document.body.appendChild(container)
-  root = createRoot(container)
 })
 
-afterEach(() => {
-  act(() => root.unmount())
-  container.remove()
-})
-
-const render = () => act(async () => root.render(<Probe />))
+/** The page's wallet, up once a test sets `h.wallet`. */
+const render = async () =>
+  bindWalletAuth(
+    h.wallet
+      ? fixed("wallet", h.wallet as never)
+      : resource<[], ObsidionWallet>(
+          "wallet",
+          { from: [], backoff: "manual" },
+          async () => undefined,
+        ),
+  )
 
 // The service is a process singleton and keeps what the wallet injected; the no-wallet case runs first.
-describe("useAuthenticator and the cached key", () => {
+describe("bindWalletAuth and the cached key", () => {
   it("before the wallet exists nothing is injected and the read stays locked, cache kept", async () => {
     await render()
     expect(await getAuthService().getSecretKey()).toBeUndefined()

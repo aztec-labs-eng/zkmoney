@@ -23,22 +23,28 @@ vi.mock("../../../src/features/paylink/paylinkExit", () => ({
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
 // re-run the read effect on every render it caused.
 const CTX = {
-  account: { obsidionAccount: undefined },
-  asset: { tokenService: undefined, teeSigner: { _id: "signer" } as { _id: string } | undefined },
-  aztec: {
-    obsidionWallet: { _id: "wallet" } as { _id: string } | undefined,
-    rollupAddress: "0xrollup",
-  },
+  teeSigner: { _id: "signer" } as { _id: string } | undefined,
+  wallet: { _id: "wallet", networkId: "0xrollup" } as
+    | { _id: string; networkId: string }
+    | undefined,
   cs: { contractService: { _id: "cs" } },
 }
-vi.mock("@obsidion/front-core", () => ({
-  useAccountContext: () => CTX.account,
-  useAssetContext: () => CTX.asset,
-  useAztecContext: () => CTX.aztec,
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => CTX.cs,
 }))
 
-const { useLinkVoucher, useLinkWithdrawal } = await import("../../../src/features/paylink/usePaylinkDeps")
+const { useLinkVoucher, useLinkWithdrawal } = await import(
+  "../../../src/features/paylink/usePaylinkDeps"
+)
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+
+/** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
+const openSession = () => {
+  closeSession()
+  openTestSession({ wallet: CTX.wallet, teeSigner: CTX.teeSigner })
+}
 
 const link = (fragment: string, over: Record<string, unknown> = {}) =>
   ({ fragment, status: "unclaimed", flavor: "direct", ...over } as never)
@@ -51,8 +57,9 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
-  CTX.asset.teeSigner = { _id: "signer" }
-  CTX.aztec.obsidionWallet = { _id: "wallet" }
+  CTX.teeSigner = { _id: "signer" }
+  CTX.wallet = { _id: "wallet", networkId: "0xrollup" }
+  openSession()
   records.list = []
   linkVoucherUses.mockReset()
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
@@ -201,7 +208,8 @@ describe("the voucher uses a link's escrow holds", () => {
 
   it("does not report an error while the wallet is still booting", async () => {
     vi.useFakeTimers()
-    CTX.aztec.obsidionWallet = undefined
+    CTX.wallet = undefined
+    openSession()
     const h = harness((f) => useLinkVoucher(link(f)))
     h.render("frag-a")
     await act(async () => void vi.advanceTimersByTime(12_000))
@@ -212,7 +220,8 @@ describe("the voucher uses a link's escrow holds", () => {
   it.each(["direct", "email"])(
     "reads a %s voucher without an account or connected signer",
     async (flavor) => {
-      CTX.asset.teeSigner = undefined
+      CTX.teeSigner = undefined
+      openSession()
       linkVoucherUses.mockResolvedValue(1)
       const h = harness((f) => useLinkVoucher(link(f, { flavor })))
       await h.renderAsync("frag-a")

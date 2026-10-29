@@ -75,7 +75,7 @@ const { getBackupRotationStore, resetBackupRotationStoreForTests } = await impor
   "../../../src/features/backupPasskey/backupRotationStore"
 )
 
-const wallet = {} as never
+const wallet = { networkId: "0xnet" } as never
 const address = (n: number) => `0x${(0xd00 + n).toString(16).padStart(40, "0")}` as Address
 const CACHE_KEY = `webwallet.sipa.address.sandbox.${TUPLE.forwardingTable}.${L2_ADDRESS}.alice`
 
@@ -416,6 +416,7 @@ describe("deposit addresses on the broadcast ledger", () => {
     const store = SIPADepositStore.get(webStorage)
     await store.load()
     await store.upsert(paid.address, { phase: "resolved", amount: "5" }, {
+      networkId: "0xnet",
       recipientL2Address: L2_ADDRESS,
       messageSecret: "0x01",
       recipientHash: "0x02",

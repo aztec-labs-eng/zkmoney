@@ -1,4 +1,5 @@
 import { isHash, type Hex } from "viem"
+import { WalletError } from "./errors"
 import {
   WITHDRAWAL_RECORD_VERSION,
   WITHDRAWAL_TERMINAL_PHASES,
@@ -81,7 +82,10 @@ export function withdrawalTransition(
     case "mined":
       // A malformed hash would read as "burn not found" in every later lookup.
       if (!isHash(event.l2TxHash))
-        throw new Error(`withdrawal: l2TxHash is not a 32-byte hex hash (${event.l2TxHash})`)
+        throw new WalletError(
+          "invariant",
+          `withdrawal: l2TxHash is not a 32-byte hex hash (${event.l2TxHash})`,
+        )
       return {
         ...record,
         l2TxHash: event.l2TxHash,

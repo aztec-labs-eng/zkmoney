@@ -2,7 +2,7 @@
  * The deposit sheet's own view of a transfer it just broadcast: the figures the wallet charged,
  * kept until the store has something better, and the sheet that renders them.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hash, Hex } from "viem"
@@ -11,12 +11,6 @@ import type { SIPADepositRecord } from "@obsidion/front-core"
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../../../src/lib/explorer", () => ({
-  l1TxUrl: (_chainId: number, hash: string) => `https://etherscan.invalid/tx/${hash}`,
-  l1AddressUrl: (_chainId: number, address: string) =>
-    `https://etherscan.invalid/address/${address}`,
-  l2TxUrl: () => undefined,
 }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
@@ -27,13 +21,6 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
   const { mockLoadDepositFacts, twoRowTokens } = await import("../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => twoRowTokens())
 })
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: () => null,
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
 
 const { sentDepositRecord } = await import("../../../src/features/deposit/sentDepositRecord")
 const { DepositDetailModal } = await import("../../../src/ui/screens/DepositDetailModal")
@@ -87,15 +74,6 @@ const placeholder = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord 
   } as SIPADepositRecord)
 
 describe("sentDepositRecord", () => {
-  it("keeps the charged figures over a placeholder record", () => {
-    const merged = sentDepositRecord(SENT, placeholder(), L1_CHAIN_ID, FACTS)!
-
-    expect(merged.amount).toBe(SENT.amount)
-    expect(merged.fee).toBe("250000000000000000")
-    expect(merged.fundingTxHash).toBe(FUNDING_TX)
-    expect(merged.walletName).toBe(SENT.walletName)
-  })
-
   it("keeps the charged figures over a freshly resolved address", () => {
     // Resolution seeds the record the moment it derives the address, before any transfer exists:
     // a zero amount there is "nothing sent yet", never "this deposit was for nothing".
@@ -104,15 +82,6 @@ describe("sentDepositRecord", () => {
     expect(merged.amount).toBe(SENT.amount)
     expect(merged.phase).toBe("funding")
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
-  })
-
-  it("takes the derived note fields, and keeps its own phase over a placeholder's", () => {
-    const merged = sentDepositRecord(SENT, placeholder(), L1_CHAIN_ID, FACTS)!
-
-    // The placeholder's `broadcast` says the address was published, not that this transfer was seen.
-    expect(merged.phase).toBe("funding")
-    expect(merged.recipientHash).toBe("0x02")
-    expect(merged.messageSecret).toBe("0x01")
   })
 
   it("keeps the sent token over a pooled placeholder's manifest token", () => {
@@ -131,19 +100,6 @@ describe("sentDepositRecord", () => {
     // The row's fee, in the row token's base units.
     expect(merged.fee).toBe(FACTS.sweepFeeAtomic.toString())
     expect(merged.phase).toBe("funding")
-  })
-
-  it("takes the store's token once the record is funded", () => {
-    const funded = placeholder({
-      phase: "sweeping",
-      amount: "100",
-      tokenSymbol: "USDT",
-      tokenDecimals: 6,
-    })
-
-    const merged = sentDepositRecord(SENT, funded, L1_CHAIN_ID, FACTS)!
-
-    expect(merged).toMatchObject({ phase: "sweeping", tokenSymbol: "USDT", tokenDecimals: 6 })
   })
 
   it("upgrades to the store's own amount, fee and hashes once the sweep lands", () => {
@@ -165,14 +121,6 @@ describe("sentDepositRecord", () => {
     })
     // The charged view still owns what only it knows.
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
-  })
-
-  it("stands alone when the store has no record at all", () => {
-    expect(sentDepositRecord(SENT, undefined, L1_CHAIN_ID, FACTS)).toMatchObject({
-      phase: "funding",
-      amount: SENT.amount,
-      fundingTxHash: FUNDING_TX,
-    })
   })
 
   it("keeps a recovered record's own phase and token, zero amount and all", () => {

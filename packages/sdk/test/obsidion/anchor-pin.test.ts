@@ -19,7 +19,7 @@ function makeStubWallet() {
     executeUtility: vi.fn(async () => ({})),
     getSyncedBlockHeader: vi.fn(async () => header(0)),
   }
-  const wallet = new ObsidionWallet(stubPxe as never, {} as never)
+  const wallet = new ObsidionWallet(stubPxe as never, {} as never, "0xrollup")
   return { wallet, stubPxe }
 }
 

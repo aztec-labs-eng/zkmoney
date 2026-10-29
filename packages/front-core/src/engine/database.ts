@@ -1,3 +1,4 @@
+import { WalletError } from "./errors"
 import { batch } from "./store"
 
 /** One write: a value, or `null` for a removal. */
@@ -82,7 +83,7 @@ export function openDatabase(backend: DatabaseBackend): Database {
       const staged = new Map<string, string | null>()
       let open = true
       const live = () => {
-        if (!open) throw new Error("write used after it ended")
+        if (!open) throw new WalletError("invariant", "write used after it ended")
       }
       const stagedView = (prefix: string): Write => ({
         prefix,
