@@ -10,6 +10,7 @@
 #   ci-fast        Build, then test the packages the diff against $CI3_BASE affects (all without a base).
 #   ci-full        Build and test every package.
 #   ci-docker CMD  Run `./bootstrap.sh CMD` in the CI image, on a fresh clone of HEAD.
+#   ci-ec2 MODE    On a ci3 build instance (./ci.sh): fetch Oxide, then ci-docker ci-MODE.
 #
 # Env:
 #   CI3_BUILD_CACHE=1     Restore and save package outputs through ci3's cache (S3, or CACHE_LOCAL_DIR).
@@ -78,7 +79,12 @@ export -f contract_artifacts
 # Writes the Makefile and graph.json. With a base, the fast goal tests only what the planner selects.
 function generate {
   local plan_args=(--all)
-  [ -n "${CI3_BASE:-}" ] && plan_args=(--base "$CI3_BASE")
+  # A base the clone cannot reach fails open to every package, as the GitHub planner does.
+  if [ -n "${CI3_BASE:-}" ] && git merge-base "$CI3_BASE" HEAD &>/dev/null; then
+    plan_args=(--base "$CI3_BASE")
+  elif [ -n "${CI3_BASE:-}" ]; then
+    echo_stderr "No merge base with $CI3_BASE: testing every package."
+  fi
   mkdir -p $gen_dir
   node packages/tooling/ci-planner/ci-plan.mjs "${plan_args[@]}" --json >$gen_dir/plan.json
   node packages/tooling/ci-planner/ci3-makefile.mjs --out-dir $gen_dir --plan $gen_dir/plan.json
@@ -99,6 +105,7 @@ function build {
 }
 
 function test_cmds {
+  check_toolchains
   generate >/dev/null
   local out
   out=$(mktemp)
@@ -193,6 +200,24 @@ case "$cmd" in
     ;;
   ci-docker)
     ci_docker "$@"
+    ;;
+  ci-ec2)
+    # bootstrap_ec2 clones this repository and ci3 only. Oxide is private and needs its own token.
+    if [ -z "${OXIDE_SUBMODULE_PAT:-}" ]; then
+      echo_stderr "OXIDE_SUBMODULE_PAT is not set on the build instance: cannot fetch vendor/oxide."
+      exit 1
+    fi
+    OXIDE_PAT=$OXIDE_SUBMODULE_PAT GITHUB_ENV=/dev/null .github/scripts/init-oxide-submodule.sh
+    if [ -n "${PR_BASE_REF:-}" ]; then
+      # The instance clones one commit. Enough history usually holds the merge base; without it,
+      # generate falls back to every package.
+      git fetch -q --depth 200 origin "+refs/heads/$PR_BASE_REF:refs/remotes/origin/$PR_BASE_REF" || true
+      git fetch -q --deepen 200 origin || true
+      # A commit, not a ref: the Docker clone copies the objects but not remote-tracking refs.
+      export CI3_BASE=${CI3_BASE:-$(git rev-parse -q --verify "origin/$PR_BASE_REF" || true)}
+    fi
+    export CI3_BUILD_CACHE=${CI3_BUILD_CACHE:-1}
+    ci_docker ci-${1:?usage: bootstrap.sh ci-ec2 fast|full}
     ;;
   *)
     default_cmd_handler "$@"

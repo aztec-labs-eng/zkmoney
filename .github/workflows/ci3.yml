@@ -1,0 +1,65 @@
+# Runs the ci3 build on one ci3 EC2 build instance, beside the GitHub Actions CI. It is not a
+# required check. It runs only when the repository variable CI3_ENABLED is "true".
+name: CI3
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: ci3 mode
+        type: choice
+        options: [fast, full]
+        default: fast
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+# One group per branch: bootstrap_ec2 names the instance after the branch and replaces a running one.
+concurrency:
+  group: ci3-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  ci3:
+    name: ci3 (${{ inputs.mode || 'fast' }})
+    if: >-
+      vars.CI3_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.fork != true &&
+      (github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft'))))
+    runs-on: ubuntu-latest
+    # The build instance shuts itself down at AWS_SHUTDOWN_TIME (60 min fast, 75 min full).
+    timeout-minutes: 90
+    permissions:
+      id-token: write
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # bootstrap_ec2 fetches from origin to check that the commit is pushed.
+
+      - name: Init ci3 submodule
+        run: git submodule update --init --depth 1 ci3
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.CI3_AWS_OIDC_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: ci3-${{ github.run_id }}
+          role-duration-seconds: 9000
+
+      - name: Run ci3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
+          CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          JOB_ID: ci3-${{ inputs.mode || 'fast' }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref || github.ref_name }}
+        run: ./ci.sh ${{ inputs.mode || 'fast' }}

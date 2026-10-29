@@ -60,3 +60,14 @@ CACHE_LOCAL_DIR=$HOME/.cache/obsidion-ci3/cache CI3_BUILD_CACHE=1 \
 ```
 
 `./bootstrap.sh test_cmds` prints the test commands without running them.
+
+## Run it on a ci3 build instance
+
+`.github/workflows/ci3.yml` runs `./ci.sh fast` on pull requests, or `fast` or `full` by hand, when the repository variable `CI3_ENABLED` is `true`. It is not a required check. `ci.sh` starts a ci3 EC2 build instance through ci3's `bootstrap_ec2`, which runs `./bootstrap.sh ci-ec2 <mode>` in ci3's devbox container. `ci-ec2` fetches the Oxide submodule with `OXIDE_SUBMODULE_PAT`, then runs `ci-docker ci-<mode>` with the build cache on. A pull request's `fast` run selects packages from the diff against its base branch, and fails open to every package when the shallow clone has no merge base.
+
+The workflow needs these before it can run:
+
+- The AWS role, instance profile and security group, as the variables `CI3_AWS_OIDC_ROLE_ARN`, `CI3_INSTANCE_PROFILE_NAME` and `CI3_SECURITY_GROUP_ID`.
+- A way to pass `OXIDE_SUBMODULE_PAT` to the build instance. `bootstrap_ec2` forwards a fixed list of variables into the devbox, and the token is not on it.
+- A registry copy of the CI image. Without one, each build instance builds `ci3-local/Dockerfile` before the run.
+- A ci3 fix: `bootstrap_ec2` reads `CURRENT_VERSION` under `set -u`, and ci3 sets it only from `.release-please-manifest.json`, which this repository does not have.
