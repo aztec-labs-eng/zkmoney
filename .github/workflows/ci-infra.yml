@@ -19,6 +19,10 @@ name: CI — Infra
 
 on:
   workflow_call:
+    inputs:
+      raise_timeout:
+        type: boolean
+        default: false
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
 
@@ -36,7 +40,7 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.raise_timeout && 20 || 10 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -54,7 +58,7 @@ jobs:
   plan-staging-app:
     name: Plan — Staging App
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.raise_timeout && 20 || 10 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

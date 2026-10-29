@@ -80,11 +80,21 @@ jobs:
             const touched = (prefixes) =>
               files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
             const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
-            // A dispatch carries no labels, so the timeout override travels as an input. It is sent
-            // only when set: a branch whose workflows predate the input rejects any unknown input.
+            // A dispatch carries no labels, so the timeout override travels as an input. A branch whose
+            // workflows predate the input rejects it (422); that branch then runs at the base budgets.
             const raise = pr.labels.some((l) => l.name === 'ci-raise-timeout');
-            const inputs = raise ? { inputs: { raise_timeout: 'true' } } : {};
             for (const workflow_id of selected) {
+              const request = { owner, repo, workflow_id, ref: pr.head.ref };
               core.info(`Dispatching ${workflow_id} on ${pr.head.ref}${raise ? ' with raised timeouts' : ''}`);
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref, ...inputs });
+              if (!raise) {
+                await github.rest.actions.createWorkflowDispatch(request);
+                continue;
+              }
+              try {
+                await github.rest.actions.createWorkflowDispatch({ ...request, inputs: { raise_timeout: 'true' } });
+              } catch (error) {
+                if (error.status !== 422) throw error;
+                core.warning(`${workflow_id} on ${pr.head.ref} has no raise_timeout input; rebase to raise its timeouts.`);
+                await github.rest.actions.createWorkflowDispatch(request);
+              }
             }

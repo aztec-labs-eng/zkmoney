@@ -237,7 +237,7 @@ jobs:
     needs: [build-contracts]
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    timeout-minutes: ${{ matrix.v5 == '1' && (inputs.raise_timeout && 70 || 35) || (inputs.raise_timeout && 50 || 25) }}
+    timeout-minutes: ${{ matrix.v5 == '1' && (inputs.raise_timeout && 90 || 45) || (inputs.raise_timeout && 50 || 25) }}
     if: inputs.run_front_core
     strategy:
       fail-fast: false

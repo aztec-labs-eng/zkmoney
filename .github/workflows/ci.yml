@@ -146,6 +146,8 @@ jobs:
       contents: read
       pull-requests: write # upserts the plan comment
     uses: ./.github/workflows/ci-infra.yml
+    with:
+      raise_timeout: ${{ needs.plan.outputs.raise_timeout == 'true' }}
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
 
@@ -158,7 +160,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ needs.plan.outputs.raise_timeout == 'true' && 10 || 5 }}
     defaults:
       run:
         working-directory: packages/web-wallet-desktop
