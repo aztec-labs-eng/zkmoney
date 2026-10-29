@@ -2,9 +2,10 @@
 
   analyze.py report <out dir> <package dir> <review dir>
       Prints coverage per source file and the coverage-redundant tests per test file, and writes
-      one review list per test file into <review dir>.
+      one review list per test file plus removable.json (the only tests remove_tests.py deletes)
+      into <review dir>.
   analyze.py compare <before dir> <after dir>
-      Prints covered bytes before and after, and any byte ranges the deletions lost.
+      Prints covered bytes before and after, and any byte ranges the deletions lost. Exits 1 on a loss.
 
 Coverage is V8 byte ranges of the transformed module, keyed by source path. A test is redundant
 when other tests execute every byte it executes. The greedy pass returns a jointly removable set.
@@ -103,6 +104,10 @@ def report(out, pkg, review):
             f'- {recs[i]["test"]}\n    units={len(U[i])}; superset-covered by {len(dom)} tests, '
             f'e.g.: ' + " | ".join(dom[:4]))
     os.makedirs(review, exist_ok=True)
+    removable = collections.defaultdict(list)
+    for i in removed:
+        removable[recs[i]["file"]].append(recs[i]["test"])
+    json.dump(removable, open(f"{review}/removable.json", "w"), indent=1)
     print(f"\ntests: {len(recs)}; coverage-redundant (jointly removable): {len(removed)}")
     for f in sorted(tot, key=lambda f: -len(byfile[f])):
         print(f"  {len(byfile[f]):3}/{tot[f]:<3} {f}")
@@ -115,10 +120,13 @@ def compare(before, after):
     a, _ = covered_bytes(load(after))
     print(f"tests before {len(load(before))}, after {len(load(after))}")
     print(f"covered bytes before {sum(map(len, b.values()))}, after {sum(map(len, a.values()))}")
+    lost_any = False
     for u in sorted(b):
         lost = sorted(b[u] - a.get(u, set()))
         if lost:
+            lost_any = True
             print(f"LOST {u}: {len(lost)} bytes, first at offset {lost[0]}")
+    sys.exit(1 if lost_any else 0)
 
 
 if __name__ == "__main__":

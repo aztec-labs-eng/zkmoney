@@ -1,17 +1,26 @@
 """Delete named tests from Prettier-formatted Vitest files, then drop describes left empty.
 
-  remove_tests.py <deletions.json>
+  remove_tests.py <deletions.json> <removable.json>
 
 deletions.json maps a test file path to a list of `it` titles (the last segment of the
-"describe > it" name). Run from the package directory. Prints each title it cannot place:
-remove those by hand, usually `it.each` rows (edit the table) or titles with escapes.
+"describe > it" name). Run from the package directory. Refuses to delete anything when a title is
+not in removable.json (from analyze.py report): every deleted test must add no coverage.
+Prints each title it cannot place: remove those by hand, usually `it.each` rows (edit the table)
+or titles with escapes.
 """
 import json, re, sys
 
 IT = re.compile(r"\s*(it|test)(\.\w+)*\(")
 COMMENT = re.compile(r"\s*(//|\*|/\*\*)")
 
-for path, titles in json.load(open(sys.argv[1])).items():
+deletions = json.load(open(sys.argv[1]))
+removable = json.load(open(sys.argv[2]))
+bad = [f"{p} :: {t}" for p, ts in deletions.items() for t in ts
+       if t not in {n.split(" > ")[-1] for n in removable.get(p, [])}]
+if bad:
+    sys.exit("not coverage-redundant, nothing deleted:\n  " + "\n  ".join(bad))
+
+for path, titles in deletions.items():
     lines = open(path).read().split("\n")
     for title in titles:
         hits = [i for i, l in enumerate(lines) if json.dumps(title, ensure_ascii=False) in l]

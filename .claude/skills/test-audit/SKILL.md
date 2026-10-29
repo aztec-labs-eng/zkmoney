@@ -7,7 +7,7 @@ argument-hint: <package dir, e.g. packages/front-core>
 
 # Test audit
 
-The goal is **fewer tests**. Delete every test whose rule another test already asserts, and keep a test only for a rule no other test asserts. Coverage must not drop, and nothing gets deleted on coverage alone.
+The goal is **fewer tests**. Delete only tests that add no coverage: `analyze.py` lists them, and `remove_tests.py` refuses any other. Among those, delete every test whose rule another test already asserts, and keep a test only for a rule no other test asserts. Coverage must not drop.
 
 Change test files only. Do not add seams, `deps` parameters or other code to `src` to make a test easier to write or to remove a `vi.mock`. An audit that adds code and keeps most tests has failed.
 
@@ -47,9 +47,7 @@ Done when every listed test has a verdict.
 
 ## 5. Delete
 
-Write the DELETE verdicts to `$S/deletions.json` (test file to `it` titles) and run `remove_tests.py` from the package directory. Remove what it prints as `MANUAL` by hand: an `it.each` row means one row edited out of the table. Then remove the helpers, imports and fixtures that only the deleted tests used. Test files are often outside the package `tsconfig`, so check them with a temporary config in `$S` that extends the package's, includes `test/**/*.ts`, and sets `noUnusedLocals`. Compare its errors with the same check at `HEAD`; the tests may already have type errors of their own.
-
-A test that copies production code (a config, a constant table) instead of using it is a DELETE for that test, plus a replacement assertion against the real code if its rule is a KEEP.
+Write the DELETE verdicts to `$S/deletions.json` (test file to `it` titles) and run `remove_tests.py $S/deletions.json $S/review/removable.json` from the package directory. It deletes nothing if a title is not coverage-redundant. Remove what it prints as `MANUAL` by hand: an `it.each` row means one row edited out of the table. Then remove the helpers, imports and fixtures that only the deleted tests used. Test files are often outside the package `tsconfig`, so check them with a temporary config in `$S` that extends the package's, includes `test/**/*.ts`, and sets `noUnusedLocals`. Compare its errors with the same check at `HEAD`; the tests may already have type errors of their own.
 
 Done when the temporary type check reports no new errors and Prettier is clean on the changed files.
 
@@ -68,7 +66,7 @@ Done when each remaining mock has a reason.
 python3 -I .claude/skills/test-audit/analyze.py compare $S/before $S/after
 ```
 
-Done when the suites are green and `compare` reports equal covered bytes, or each `LOST` range is a deliberate trade the user agreed to. Then run each suite once with its normal config.
+Done when the suites are green and `compare` exits 0 with equal covered bytes. A `LOST` range means a deleted test added coverage: restore it. Then run each suite once with its normal config.
 
 ## 8. Report
 
@@ -79,7 +77,7 @@ Give the user:
 - the high-churn test files (ratio near 1 over many commits) and the cause: spec churn, exact-message matching, or schema reads;
 - if step 6 ran, the mocks swapped and those left with their reasons;
 - production bugs, drift and dead code the audit found but did not fix;
-- follow-ups that need a yes: merges into `it.each`, tests to move to their owning package, mocks that only a `src` seam could remove.
+- follow-ups that need a yes: merges into `it.each`, tests to move to their owning package, mocks that only a `src` seam could remove, tests that copy production code instead of using it.
 
 Delete `$S/before`, `$S/after` and `$S/review` before you finish.
 
