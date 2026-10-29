@@ -21,7 +21,7 @@ export const rootInputs = [
   "^\\.prettier",
   "^test/",
   "^ci3$",
-  "^ci3-local/",
+  "^ci3-local/(Dockerfile|build_package|test_cmds)$",
 ]
 
 export const defaultTestTimeout = "600s"

@@ -22,7 +22,7 @@ A package can declare extra inputs, extra outputs and a test timeout in its `pac
 
 ## Build cache
 
-With `CI3_BUILD_CACHE=1`, each package build is keyed by a content hash of the package, its workspace dependency closure, the root manifests and `ci3-local/`. A hit extracts the package's outputs instead of building. The outputs are `dist/`, `*.tsbuildinfo` and the paths the package declares, never other ignored files such as `.env` files. Contract artifacts and Oxide's forge output are one more artifact, keyed by the Noir sources and the Oxide pin. `scripts/bootstrap-worktree.sh none` fills them.
+With `CI3_BUILD_CACHE=1`, each package build is keyed by a content hash of the package, its workspace dependency closure, the root manifests, the CI image and the build and test scripts in `ci3-local/`. A hit extracts the package's outputs instead of building. The outputs are `dist/`, `*.tsbuildinfo` and the paths the package declares, never other ignored files such as `.env` files. Contract artifacts and Oxide's forge output are one more artifact, keyed by the Noir sources and the Oxide pin. `scripts/bootstrap-worktree.sh none` fills them.
 
 ci3 stores artifacts in S3 when the machine has AWS credentials. `CACHE_LOCAL_DIR=<dir>` adds a local cache. Without AWS credentials, ci3's `cache_upload` stops before it writes the local cache, so a developer machine without AWS uses the local cache only through `ci-docker`, which runs in ci3's instance-profile mode. The S3 bucket is ci3's `aztec-ci-artifacts`. The ci3 owners decide whether this repository uses it or a separate bucket.
 
