@@ -735,11 +735,14 @@ jobs:
             vendor/oxide/yarn-project/noir-contracts.js/codegenCache.json
             vendor/oxide/noir-projects/passkey_test_account_contract/target
             vendor/oxide/noir-projects/name_notification_test_contract/target
-          # The vendored sources and scripts ride OXIDE_SHA; the contract list and the steps live in
-          # sandbox-up.sh, and the lockfile pins the @aztec-labs/builder and tsc the codegen links.
+          # The key is the stamp's inputs and nothing else: OXIDE_SHA, the two copied artifacts, and
+          # AZTEC_VERSION for the builder sandbox-up links. A hit whose stamp disagrees rebuilds without
+          # saving, so every later run under that key would rebuild too. Bump the version when
+          # sandbox-up.sh changes the materialization itself.
           key:
-            oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
+            oxide-noir-contracts-v3-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{ hashFiles(
+            'packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json',
+            'packages/contracts/src/artifacts/target/broadcaster_contract/broadcaster_contract-Broadcaster.json') }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'

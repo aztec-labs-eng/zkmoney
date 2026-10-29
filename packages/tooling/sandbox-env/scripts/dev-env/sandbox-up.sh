@@ -283,6 +283,7 @@ for artifact in "${BUILT_ARTIFACTS[@]}"; do
 done
 # Stamped by vendor SHA and those artifacts: deploySandboxOxide deploys the Broadcaster THROUGH this package, so a
 # dest left over from an older pin or build silently deploys the old contract class even after a full sandbox wipe.
+# CI's noir-contracts.js cache key (ci-sandbox.yml) hashes the same inputs; change both together.
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
 NC_KEY="$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD) $(cat "${BUILT_ARTIFACTS[@]}" | cksum)"
 if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$NC_KEY" ]; then
