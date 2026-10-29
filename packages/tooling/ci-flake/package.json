@@ -1,0 +1,14 @@
+{
+  "name": "@obsidion/ci-flake",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs CI test units under ci3's flake retry and writes the flake report that flake triage reads.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:ci3": "node --test test/ci3/*.test.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "4.3.2"
+  }
+}

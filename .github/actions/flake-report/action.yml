@@ -1,0 +1,26 @@
+name: Flake report
+description: >-
+  Writes the flake report for the ci-flake units this job ran and uploads it with their attempt logs.
+  packages/tooling/ci-flake/README.md defines the report.
+inputs:
+  name:
+    description: Unique per job in the run, for example the job and matrix entry.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Write the flake report
+      shell: bash
+      env:
+        ARTIFACT: flake-report-${{ inputs.name }}-${{ github.run_attempt }}
+      run: node packages/tooling/ci-flake/src/cli.mjs report --out "$CI_FLAKE_DIR/report.json" --artifact "$ARTIFACT"
+
+    - name: Upload the flake report
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: flake-report-${{ inputs.name }}-${{ github.run_attempt }}
+        path: |
+          ${{ env.CI_FLAKE_DIR }}/report.json
+          ${{ env.CI_FLAKE_DIR }}/units/
+        retention-days: 30
+        if-no-files-found: warn

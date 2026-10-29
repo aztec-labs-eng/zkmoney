@@ -159,9 +159,14 @@ jobs:
         # seconds in packages/sdk/test/setup/sandbox-durations.json; change the count here and in
         # the run step together.
         index: [1, 2, 3, 4]
+    env:
+      CI_FLAKE_DIR: ${{ github.workspace }}/.ci-flake
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up ci3
+        run: .github/scripts/setup-ci3.sh
 
       - name: Init oxide submodule
         env:
@@ -206,13 +211,28 @@ jobs:
       # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
       # The email paylink and OIDC key registry suites do not run in CI. Everything else with the
       # suffix runs here.
+      - name: Test the ci3 flake wrapper
+        if: matrix.index == 1
+        run: pnpm --filter @obsidion/ci-flake test:ci3
+
+      # ci3 retries a shard once when every failed test is quarantined in .test_patterns.yml; the
+      # retry runs only the failed files.
       - name: Run sandbox tests
+        working-directory: packages/sdk
         run: >-
-          cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
+          node ../tooling/ci-flake/src/cli.mjs run --unit sdk-sandbox-${{ matrix.index }}
+          --runner vitest --timeout 1080 --
+          pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
           --exclude 'test/paylink/email/**'
           --exclude 'test/oidcKeyRegistry/**'
+
+      - name: Flake report
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/flake-report
+        with:
+          name: sdk-sandbox-${{ matrix.index }}
 
       - name: Stop background processes
         if: ${{ !cancelled() }}
@@ -243,9 +263,14 @@ jobs:
           - mode: v5-frozen
             frozen: "0"
             v5: "1"
+    env:
+      CI_FLAKE_DIR: ${{ github.workspace }}/.ci-flake
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set up ci3
+        run: .github/scripts/setup-ci3.sh
 
       - name: Init oxide submodule
         env:
@@ -355,9 +380,17 @@ jobs:
             export AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881
             export METADATA_SOURCE_NODE_URL=http://localhost:8080
           fi
-          pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
+          node ../tooling/ci-flake/src/cli.mjs run --unit metadata-migration-${{ matrix.mode }} \
+            --runner vitest --timeout ${{ matrix.v5 == '1' && 3480 || 1140 }} -- \
+            pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
         timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
+
+      - name: Flake report
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/flake-report
+        with:
+          name: metadata-migration-${{ matrix.mode }}
 
       - name: Upload sandbox and suite logs
         if: ${{ !cancelled() }}
@@ -646,9 +679,14 @@ jobs:
       # Eight lanes saturate this 8-vCPU runner: the phase took as long as with four, and suites
       # timed out. Eight pay off only on a larger runner.
       E2E_LANES: "4"
+      # The harness runs each suite as a ci-flake unit when this is set.
+      CI_FLAKE_DIR: ${{ github.workspace }}/.ci-flake
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up ci3
+        run: .github/scripts/setup-ci3.sh
 
       - name: Init oxide submodule
         env:
@@ -882,7 +920,9 @@ jobs:
         if: matrix.shard.name == 'migration'
         env:
           VITE_PROVER_ENABLED: "false"
-        run: pnpm test:e2e ${{ matrix.shard.specs }}
+        run: >-
+          node ../tooling/ci-flake/src/cli.mjs run --unit migration-e2e --runner playwright
+          --timeout 2400 -- pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
       - name: Stop sandbox services
@@ -890,6 +930,12 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: pnpm sandbox:down
+
+      - name: Flake report
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/flake-report
+        with:
+          name: web-wallet-e2e-${{ matrix.shard.name }}
 
       - name: Publish shared E2E summary
         if: ${{ !cancelled() && matrix.shard.mode }}

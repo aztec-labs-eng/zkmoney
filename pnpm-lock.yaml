@@ -331,6 +331,9 @@ importers:
 
   packages/ci/sandbox-front-core:
     dependencies:
+      '@obsidion/ci-flake':
+        specifier: workspace:*
+        version: link:../../tooling/ci-flake
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../../front-core
@@ -606,6 +609,9 @@ importers:
 
   packages/e2e-harness:
     devDependencies:
+      '@obsidion/ci-flake':
+        specifier: workspace:*
+        version: link:../tooling/ci-flake
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
@@ -1084,6 +1090,12 @@ importers:
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/tooling/ci-exporter: {}
+
+  packages/tooling/ci-flake:
+    dependencies:
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
 
   packages/tooling/ci-planner:
     dependencies:

@@ -1,5 +1,5 @@
 # How ci3 (the ci3 submodule) treats the tests whose command matches an entry's "regex".
-# The format matches aztec-labs-eng/aztec-node. No CI job runs tests through ci3 yet.
+# The format matches aztec-labs-eng/aztec-node.
 # If an optional error_regex is provided, the test's output must also match for the entry to apply.
 #   skip: true       Skip the test.
 #   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
@@ -7,8 +7,25 @@
 #   channel: "#..."  The Slack channel those posts go to.
 #   owners: [...]    Who those posts tag, by Slack member id (profile, three dots, copy member id).
 #                    Add each person once under names and refer to them by anchor.
+#
+# Quarantine entries (packages/tooling/ci-flake). CI runs each sandbox and E2E unit through ci3.
+# When a unit fails, ci-flake names each failed test `<unit> > <file> > <test name>` and matches the
+# name against the entries without retry: true. If every failed test matches, ci3 retries the unit
+# once: a pass marks the tests `flaked` and the job passes. A failure no entry matches fails the job.
+#   - regex: "^sdk-sandbox-\\d > packages/sdk/test/paylink/claim\\.sandbox\\.test\\.ts > claims "
+#     error_regex: "Timeout"     # optional; matched against the test's failure message
+#     owners: [*david]           # Slack ids, as above; ci3's Slack posts stay off for now
+#     github: [dbanks12]         # GitHub logins; flake triage assigns and pings them
+#     expires: 2026-11-30        # CI fails after this date until the test is fixed or removed
+#     issue: 1234                # optional; the GitHub issue that tracks the flake
 
 names:
   - david: &david "U03T2QRT1NW"
 
-tests: []
+tests:
+  # ci3's retry gate. ci-flake prints the matched line only when every failure in the attempt
+  # matches a quarantine entry below. It is not itself a quarantine entry.
+  - regex: "ci-flake/src/cli\\.mjs' attempt"
+    error_regex: "ci-flake: retry eligible"
+    retry: true
+    owners: [*david]

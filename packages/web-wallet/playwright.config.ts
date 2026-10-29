@@ -52,6 +52,10 @@ export default defineConfig({
           : "playwright-report",
       },
     ],
+    // CI's flake wrapper names each failed test from this report.
+    ...(process.env.CI_FLAKE_REPORT
+      ? [["json", { outputFile: process.env.CI_FLAKE_REPORT }] as const]
+      : []),
   ],
   use: {
     ...devices["Desktop Chrome"],
