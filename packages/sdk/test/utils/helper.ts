@@ -26,7 +26,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { PXE } from "@aztec-labs/pxe/server"
+import { PXE, type PXECreationOptions } from "@aztec-labs/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
@@ -66,15 +66,19 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
-export const setupTest = async (): Promise<TestSetupResult> => {
+export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
   // One store per vitest worker: files that run side by side must not open the same PXE.
   const rollup = (await node.getL1ContractAddresses()).rollupAddress
-  const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: sharedStack()
-      ? process.env.E2E_PXE_DIRECTORY!
-      : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
-  })
+  const wallet = await ObsidionWalletTest.create(
+    node,
+    {
+      dataDirectory: sharedStack()
+        ? process.env.E2E_PXE_DIRECTORY!
+        : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+    },
+    pxeOptions,
+  )
   const accountsData = sharedStack()
     ? Array.from({ length: 3 }, () => ({
         secret: Fr.random(),
