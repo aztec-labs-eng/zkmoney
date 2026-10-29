@@ -308,3 +308,23 @@ export async function fetchHistoricalResolverPublicKeys(
     ).values(),
   ]
 }
+
+/**
+ * Every (operator, key) pair the registry published over `range`. A registration address salted
+ * before the self-SIPA key names its signup operator and that operator's key of its day.
+ */
+export async function fetchHistoricalResolverKeys(
+  publicClient: PublicClient,
+  accountMetadataRegistry: Address,
+  range: { fromBlock: bigint; toBlock: bigint },
+): Promise<{ owner: Address; resolverPublicKey: SipaK1Point }[]> {
+  const history = await operatorHistory(publicClient, accountMetadataRegistry, range)
+  return [
+    ...new Map(
+      history.map(({ owner, entry: { publicKey } }) => [
+        `${owner.toLowerCase()}:${publicKey.x}:${publicKey.y}`,
+        { owner, resolverPublicKey: publicKey },
+      ]),
+    ).values(),
+  ]
+}

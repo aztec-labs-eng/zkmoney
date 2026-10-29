@@ -8,15 +8,29 @@ import { InboxContract } from "@aztec/ethereum/contracts"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { createLogger } from "@aztec/foundation/log"
 import { createArtifactCatalog } from "@obsidion/config-client"
-import { DEFAULT_CONTRACTS, PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  PaylinkActionEnum,
+  REGISTRATION_SIGNED_FEES,
+  TokenActionEnum,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  composeWireNameHash,
+  createOxideL1Reader,
+  createRegistrationSipaDeriver,
   creatorLinksFromRows,
   deploymentScanRange,
+  deriveBootstrapKey,
   deriveRefundableSipaSources,
+  deriveRegistrationAddress,
+  legacyRegistrationSalt,
   markPaylinkMigrated,
+  oxideEnvFromTuple,
   readSkyFactoryPortals,
   rebuildPaylinks,
+  resolveOxideAccountFactory,
   rebuildWithdrawals,
   SavingsMoveStorage,
   savingsRoute,
@@ -30,6 +44,7 @@ import {
   WithdrawalTrackingService,
   type IStorageAdapter,
   type PaylinkTransaction,
+  type RegistrationSipaSeed,
   type Transaction,
 } from "@obsidion/front-core"
 import {
@@ -59,13 +74,15 @@ import {
   type FrozenEscrow,
   type ObsidionAccount,
 } from "@obsidion/sdk"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { encodeDeploySIPA, OxidePortalContract } from "@oxide/l1-contracts"
 import type { L2BlockTag, L2TipId } from "@aztec/stdlib/block"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { TxHash } from "@aztec/stdlib/tx"
 import {
   createPublicClient,
   http,
+  parseAbi,
+  zeroAddress,
   type Address,
   type Chain,
   type Hex,
@@ -162,6 +179,48 @@ function takeTurn<T>(run: () => Promise<T>): Promise<T> {
 const fresh = <T, A>(store: { prototype: T }, arg: A): T =>
   new (store as unknown as new (arg: A) => T)(arg)
 
+const memoryStorage = (items: Map<string, string>): IStorageAdapter => ({
+  getItem: async (key) => items.get(key) ?? null,
+  setItem: async (key, value) => void items.set(key, value),
+  removeItem: async (key) => void items.delete(key),
+  clear: async () => items.clear(),
+})
+
+const REGISTRY_ABI = parseAbi([
+  "function registrationController() view returns (address)",
+  "function REGISTRATION_FEE() view returns (uint256)",
+  "function beneficiaries(uint256) view returns (address)",
+  "function nextBeneficiaryId() view returns (uint256)",
+])
+
+/** v5's `scheduleSource`: the registry's controller, or the registry itself before the split. */
+async function scheduleSource(client: PublicClient, registry: Address): Promise<Address> {
+  const controller = await client
+    .readContract({ address: registry, abi: REGISTRY_ABI, functionName: "registrationController" })
+    .catch(() => zeroAddress)
+  return controller === zeroAddress ? registry : controller
+}
+
+/** Every fee beneficiary the controller allowlisted. v5 committed the preferred one or the newest. */
+async function allowlistedBeneficiaries(client: PublicClient, source: Address): Promise<Address[]> {
+  const next = await client.readContract({
+    address: source,
+    abi: REGISTRY_ABI,
+    functionName: "nextBeneficiaryId",
+  })
+  const all = await Promise.all(
+    Array.from({ length: Number(next) }, (_, id) =>
+      client.readContract({
+        address: source,
+        abi: REGISTRY_ABI,
+        functionName: "beneficiaries",
+        args: [BigInt(id)],
+      }),
+    ),
+  )
+  return all.filter((beneficiary) => beneficiary !== zeroAddress)
+}
+
 /** The portal binding reads the chain id from its client, as the v5 wallet's `l1ChainFor` gives it. */
 const l1Chain = (id: number): Chain =>
   [mainnet, sepolia, foundry].find((chain) => chain.id === id) ?? {
@@ -219,6 +278,15 @@ function holdableNode(node: AztecNode) {
   return { node: proxy, hold }
 }
 
+export const encodeSipaDeploy: SourceGenerationModule["encodeSipaDeploy"] = (args) =>
+  encodeDeploySIPA({
+    implementation: args.implementation as Address,
+    intentHash: args.intentHash as Hex,
+    recoveryCommitment: args.recoveryCommitment as Hex,
+    rollupVersion: BigInt(args.rollupVersion),
+    resweepable: args.resweepable,
+  })
+
 export const open: SourceGenerationModule["open"] = async (params) => {
   const { node, hold } = holdableNode(createNode(params.nodeUrl, params.nodeApiKey))
   const { rollupAddress } = await node.getL1ContractAddresses()
@@ -254,6 +322,7 @@ export const open: SourceGenerationModule["open"] = async (params) => {
     l1ChainId: params.l1ChainId,
     masterSecret: Fr.fromString(params.account.secretKey),
     rollupAddress: rollupAddress.toString(),
+    contracts: params.contracts as ContractServiceConfig,
     hold,
   })
 }
@@ -266,6 +335,7 @@ function session(o: {
   l1ChainId: number
   masterSecret: Fr
   rollupAddress: string
+  contracts: ContractServiceConfig
   hold: (tip: L2TipId | undefined) => void
 }): SourceGenerationSession {
   const { wallet, account, client } = o
@@ -486,6 +556,35 @@ function session(o: {
     }
     return refunded
   }
+  /** v5's `makeRegistrationDepositSeeder`, over a store of its own stamped with this rollup. */
+  const seedRegistration = (
+    seed: RegistrationSipaSeed,
+    env: { feeToken: Address; l1ChainId: number },
+  ) =>
+    takeTurn(async () => {
+      setActiveNetworkId(o.rollupAddress)
+      const items = new Map<string, string>()
+      const deposits = fresh(SIPADepositStore, memoryStorage(items))
+      await deposits.load()
+      await deposits.upsert(
+        seed.sipaAddress as Address,
+        { phase: "broadcast", registrationFee: seed.registrationFee.toString() },
+        {
+          recipientL2Address: seed.recipientL2Address,
+          messageSecret: seed.messageSecret,
+          recipientHash: seed.recipientHash,
+          recoveryAddress: seed.origin.protocol === "legacy-eoa" ? seed.origin.recoveryAddress : "",
+          origin: seed.origin,
+          l1ChainId: env.l1ChainId,
+          amount: "0",
+          tokenSymbol: WALLET_TOKEN_SYMBOL,
+          startTime: Date.now(),
+          tokenAddress: env.feeToken,
+          intent: "registration",
+        },
+      )
+      return Object.fromEntries(items)
+    })
   return {
     address: account.getAddress().toString(),
     rollupAddress: o.rollupAddress,
@@ -500,12 +599,7 @@ function session(o: {
         const tokenService = await prepareSipaScan(scan)
         setActiveNetworkId(o.rollupAddress)
         const items = new Map<string, string>()
-        const storage: IStorageAdapter = {
-          getItem: async (key) => items.get(key) ?? null,
-          setItem: async (key, value) => void items.set(key, value),
-          removeItem: async (key) => void items.delete(key),
-          clear: async () => items.clear(),
-        }
+        const storage = memoryStorage(items)
         const transactions = fresh(TransactionStorage, storage)
         const withdrawals = fresh(WithdrawalStorage, storage)
         const deposits = fresh(SIPADepositStore, storage)
@@ -778,6 +872,79 @@ function session(o: {
           ).toString(),
         })),
       )
+    },
+
+    // v5's `seedRederivedRegistrations` for one address, over every operator, resolver key,
+    // beneficiary and ClaimFPC the address may name instead of the ones current at its freeze.
+    async registrationDeposit({ tuple, sipa, handle, resolvers }) {
+      if (!tuple.registrationSIPAImplementation || !tuple.ensDomain || !tuple.registry) return {}
+      const source = await scheduleSource(client, tuple.registry as Address)
+      const accountFactory = resolveOxideAccountFactory({ tuple })
+      const [scheduleFee, beneficiaries, owner] = await Promise.all([
+        client.readContract({
+          address: source,
+          abi: REGISTRY_ABI,
+          functionName: "REGISTRATION_FEE",
+        }),
+        allowlistedBeneficiaries(client, source),
+        createOxideL1Reader(client).predictAccountAddress(
+          accountFactory,
+          deriveBootstrapKey(o.masterSecret).address as Address,
+        ),
+      ])
+      const nameHash = composeWireNameHash(handle, tuple.ensDomain)
+      const fees = [...new Set([scheduleFee, ...REGISTRATION_SIGNED_FEES])]
+      const portalRecipients = [
+        ...new Set(
+          [o.contracts.contracts[DEFAULT_CONTRACTS.claimFpc]?.address, tuple.fpcBeneficiary]
+            .filter((address): address is string => !!address)
+            .map((address) => address.toLowerCase()),
+        ),
+      ]
+      // The self-SIPA salt goes with any operator; a resolver salt goes with the operator whose key
+      // made it.
+      const operators = [...new Set(resolvers.map((r) => r.operator.toLowerCase()))]
+      const salted = [
+        ...operators.map((operator) => ({ operator, salt: undefined })),
+        ...resolvers.map((r) => ({
+          operator: r.operator.toLowerCase(),
+          salt: legacyRegistrationSalt(
+            o.masterSecret,
+            { x: BigInt(r.publicKey.x), y: BigInt(r.publicKey.y) },
+            nameHash,
+          ),
+        })),
+      ]
+      const target = sipa.toLowerCase()
+      // ponytail: one predictSIPA read per candidate, a few hundred at most, for a one-off lookup.
+      for (const { operator, salt } of salted)
+        for (const namePortalRecipient of portalRecipients) {
+          const env = oxideEnvFromTuple(tuple, {
+            resolverOperator: operator as Address,
+            l1ChainId: o.l1ChainId,
+            accountFactory,
+            namePortalRecipient: namePortalRecipient as Hex,
+          })
+          const deps = {
+            masterSecret: o.masterSecret,
+            l2Address: account.getAddress().toString() as Hex,
+            deriveRegistrationSipa: createRegistrationSipaDeriver({
+              publicClient: client,
+              env,
+              tuple,
+            }),
+          }
+          const derived = await Promise.all(
+            beneficiaries.flatMap((beneficiary) =>
+              fees.map((fee) =>
+                deriveRegistrationAddress({ ...deps, beneficiary }, owner, nameHash, fee, salt),
+              ),
+            ),
+          )
+          const found = derived.find((d) => d.derivation.sipaAddress.toLowerCase() === target)
+          if (found) return seedRegistration(found.seed, env)
+        }
+      return {}
     },
 
     async savingsMoves({ tuple }) {
@@ -1064,4 +1231,10 @@ function plainRuntime(
   }
 }
 
-void ({ protocol, aztecVersion, accountAddress, open } satisfies SourceGenerationModule)
+void ({
+  protocol,
+  aztecVersion,
+  accountAddress,
+  encodeSipaDeploy,
+  open,
+} satisfies SourceGenerationModule)

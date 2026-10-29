@@ -3,9 +3,19 @@
  * generation's bundle is loaded only when this browser's own retired databases lack the address.
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
-import { retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
+import {
+  deploymentScanRange,
+  retiredDatabaseOf,
+  retiredSipaDeposit,
+  type SipaDepositFields,
+} from "@obsidion/front-core"
+import {
+  fetchHistoricalResolverKeys,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -47,6 +57,14 @@ async function fromSourceGeneration(
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     const chain = await sourceChain(active, current, tuple)
     if (chain.kind !== "generation") continue
+    const registration = await registrationDeposit({
+      session: chain.session,
+      tuple,
+      publicClient,
+      scanHead,
+      sipa,
+    })
+    if (registration) return registration
     const db = await readSourceHistory({
       session: chain.session,
       tuple,
@@ -60,4 +78,33 @@ async function fromSourceGeneration(
     if (record) return record
   }
   return null
+}
+
+/** `sipa` as one of the account's registration addresses on `tuple`, announced on L2 or not. */
+async function registrationDeposit(o: {
+  session: SourceGenerationSession
+  tuple: OxideEnvTuple
+  publicClient: PublicClient
+  scanHead: bigint
+  sipa: Address
+}): Promise<ReturnType<typeof retiredSipaDeposit>> {
+  const { tuple, publicClient } = o
+  const handle = loadWalletIdentity()?.handle
+  if (!handle || !tuple.registrationSIPAImplementation || !tuple.accountMetadataRegistry)
+    return null
+  const resolvers = await fetchHistoricalResolverKeys(
+    publicClient,
+    tuple.accountMetadataRegistry as Address,
+    await deploymentScanRange(publicClient, tuple, o.scanHead),
+  )
+  const items = await o.session.registrationDeposit({
+    tuple,
+    sipa: o.sipa,
+    handle,
+    resolvers: resolvers.map(({ owner, resolverPublicKey: key }) => ({
+      operator: owner,
+      publicKey: { x: key.x.toString(), y: key.y.toString() },
+    })),
+  })
+  return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }
