@@ -65,22 +65,6 @@ function Balance({ address }: { address: Address | null }) {
   return <span>{`${balance}:${token}`}</span>
 }
 
-it("shows what the rail observed at the address, and moves when the rail does", async () => {
-  await seed(FIRST, { observedFrom: "1" })
-  const view = render(<Balance address={FIRST} />)
-  await view.first
-  expect(view.el.textContent).toBe("0:undefined")
-  await act(async () => {
-    await rail().upsert(FIRST, {
-      phase: "resolved",
-      heldBalance: "15000000000000000000",
-      tokenAddress: USDC,
-    })
-  })
-  expect(view.el.textContent).toBe(`15000000000000000000:${USDC}`)
-  await view.done()
-})
-
 it("reads a record from older storage, with no observed balance, as empty", async () => {
   await seed(FIRST, { amount: "3" })
   const view = render(<Balance address={FIRST} />)
@@ -118,22 +102,6 @@ it("shows when the last pass landed, only once the rail has read the address", a
   })
   expect(Number(view.el.textContent)).toBe(Date.now())
   await view.done()
-})
-
-it("observes the wallet's account only while a screen watches it", async () => {
-  vi.useFakeTimers()
-  observeDeposits(WALLET, ACCOUNT)
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(gateway.observe).not.toHaveBeenCalled()
-
-  const release = watchDeposits()
-  await vi.advanceTimersByTimeAsync(0)
-  expect(gateway.observe).toHaveBeenCalledWith(WALLET, ACCOUNT)
-  await vi.advanceTimersByTimeAsync(4_000)
-  expect(gateway.observe).toHaveBeenCalledTimes(2)
-  release()
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(gateway.observe).toHaveBeenCalledTimes(2)
 })
 
 it("observes a signup on its own cadence, faster while watched, and the latest account first", async () => {

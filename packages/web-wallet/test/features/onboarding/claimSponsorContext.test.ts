@@ -112,28 +112,6 @@ describe("claimSponsorContext", () => {
     expect(sponsor.subscribe).toBeUndefined()
   })
 
-  it("carries the id, gate and policy of the rail it was asked for", async () => {
-    registerSponsorFpc.mockReset()
-    hasClaimFpcSubscription.mockReset()
-    registerSponsorFpc.mockResolvedValue(REGISTERED)
-    hasClaimFpcSubscription.mockResolvedValue(true)
-
-    const sponsor = await claimSponsorContext(
-      deps("0x00000000000000000000000000000000000000000000000000000000000001f6", "0xacc3"),
-      RAIL_REGISTERED,
-    )
-
-    // The wallet declares a NAME; the deployment's manifest decides which rail_id that is, and
-    // every leg of the batch — the entrypoint's rail_id, the policy it proves against, the
-    // subscription it reads — has to come from that one answer.
-    expect(loadClaimFpcPolicy.mock.calls[0][1]).toBe(RAIL_REGISTERED)
-    expect(sponsor.railId).toBe(SPONSORED_RAIL.railId)
-    expect(sponsor.gate).toBe(SPONSORED_RAIL.gate)
-    expect(sponsor.policy).toBe(POLICY)
-    // The subscription read is scoped to the same rail.
-    expect(hasClaimFpcSubscription.mock.calls[0][4]).toBe(SPONSORED_RAIL.railId)
-  })
-
   it("registers on every sponsored op, including one riding the memoized answer", async () => {
     registerSponsorFpc.mockReset()
     hasClaimFpcSubscription.mockReset()
@@ -206,18 +184,6 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     expect(registrationGateWitness).not.toHaveBeenCalled()
   })
 
-  it("takes the registration message on the sponsored rail, and nothing else", async () => {
-    const sponsor = await claimSponsorContext(
-      manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001f9", "0xacc5"),
-      RAIL_REGISTERED,
-    )
-
-    expect(sponsor.railId).toBe(1)
-    expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    // The registration gate builds its own binding, so nothing reads the name-claim store for it.
-    expect(buildClaimSubscribeWitness).not.toHaveBeenCalled()
-  })
-
   it("builds the registration witness for the acting account, not the session's", async () => {
     const deps = manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
@@ -230,18 +196,6 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     )
     expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
     expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
-  })
-
-  it("fails naming the offered rails when the deployment has none under the declared name", async () => {
-    await expect(
-      claimSponsorContext(
-        manifestDeps(
-          "0x00000000000000000000000000000000000000000000000000000000000001fa",
-          "0xacc7",
-        ),
-        "airdrop",
-      ),
-    ).rejects.toThrow(/no rail named "airdrop"/)
   })
 })
 

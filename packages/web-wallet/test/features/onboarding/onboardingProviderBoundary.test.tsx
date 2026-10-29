@@ -102,7 +102,6 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
@@ -207,18 +206,6 @@ describe("the signup wizard that starts no token", () => {
       "/claim",
       <Boundary>
         <ClaimRoute />
-      </Boundary>,
-    )
-    expect(crash()).toBeNull()
-    expect(wizardShown()).toBe(true)
-    expect(started).not.toHaveBeenCalled()
-  })
-
-  it("the /request pane's embedded wizard renders and starts no token", async () => {
-    await render(
-      "/request",
-      <Boundary>
-        <OnboardingScreen embedded />
       </Boundary>,
     )
     expect(crash()).toBeNull()

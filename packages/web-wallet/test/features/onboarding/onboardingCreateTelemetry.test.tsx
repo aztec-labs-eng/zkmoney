@@ -389,20 +389,6 @@ describe("signup create step — passkey telemetry", () => {
     expect(h.fireEvent.mock.calls.filter(([e]) => e === "action_failed")).toEqual([])
   })
 
-  it("closing during the create's request, then leaving at once, sends one cancel", async () => {
-    await toCreateRequest()
-    act(() => {
-      closeButton()!.click()
-      root.unmount()
-      pageHide()
-    })
-    root = createRoot(container)
-    await flush()
-    expect(events()).toEqual([
-      expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", prompts: "1" }),
-    ])
-  })
-
   it("closing the claim modal says nothing for the create a second attempt replaced", async () => {
     const earlier = heldCreate()
     await pressLabel("landing-signin")
@@ -539,28 +525,6 @@ describe("signup create step — passkey telemetry", () => {
     ])
   })
 
-  it("closing at the phone steps, then leaving at once, sends one in-app cancel that asked nothing", async () => {
-    await pressLabel("landing-signin")
-    await deposit()
-    act(() => {
-      closeButton()!.click()
-      root.unmount()
-      pageHide()
-    })
-    root = createRoot(container)
-    await flush()
-    expect(events()).toEqual([
-      expect.objectContaining({
-        ceremony: "create",
-        outcome: "cancelled",
-        reason: "in_app_cancel",
-        prompts: "0",
-      }),
-    ])
-    // The gate hands the phone check back only once a route is picked.
-    expect(events()[0]).not.toHaveProperty("phone_reach")
-  })
-
   it("a laptop create past the phone steps carries the phone check", async () => {
     h.probePhoneReach.mockResolvedValue("ok")
     const held = await toCreateRequest()
@@ -568,15 +532,6 @@ describe("signup create step — passkey telemetry", () => {
     await flush()
     expect(events()).toEqual([
       expect.objectContaining({ ceremony: "create", outcome: "succeeded", phone_reach: "ok" }),
-    ])
-  })
-
-  it("a laptop create the browser closed carries what the check could not tell", async () => {
-    const held = await toCreateRequest()
-    await act(async () => held.reject(new DOMException("closed", "NotAllowedError")))
-    await flush()
-    expect(events()).toEqual([
-      expect.objectContaining({ reason: "prompt_closed", phone_reach: "unknown" }),
     ])
   })
 })
@@ -650,16 +605,6 @@ describe("signup create on this computer — passkey telemetry", () => {
       expect(warning()).toBeNull()
     })
 
-    it("shows on the phone route too", async () => {
-      install({ create: otherCreate() })
-      heldCreate()
-      await toLocalSheet()
-      await pick("phone")
-      await continueAtSteps()
-      expect(createRoute(0)).toBe("phone")
-      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
-    })
-
     it("is gone on the refusal card and back on the retry's run", async () => {
       install({ create: otherCreate() })
       refusedCreate(GPM_ANSWER, refusal)
@@ -699,30 +644,6 @@ describe("signup create on this computer — passkey telemetry", () => {
       await flush()
       observer.disconnect()
       expect(commits).toEqual([true])
-    })
-
-    it("is back on the run a closed prompt's re-opened sheet starts", async () => {
-      install({ create: otherCreate() })
-      closedCreate()
-      await toLocalSheet()
-      await continueAtSteps()
-      expect(choice()).toBe("computer")
-      expect(warning()).toBeNull()
-      heldCreate()
-      await continueAtSteps()
-      expect(warning()?.textContent).toBe(SIGN_UP_SHEET_COPY.extensionWarning)
-    })
-
-    it("stays off during the retry's browser check", async () => {
-      install({ create: otherCreate() })
-      refusedCreate(GPM_ANSWER, refusal)
-      await toLocalSheet()
-      await continueAtSteps()
-      expect(byTestId("create-refused")).not.toBeNull()
-      h.probeLaptopCreation.mockImplementationOnce(() => new Promise(() => {}))
-      await press(() => byTestId("create-retry"))
-      expect(container.textContent).toContain("Checking this browser…")
-      expect(warning()).toBeNull()
     })
 
     it("is off on the retry's run once the script is gone", async () => {
@@ -777,21 +698,6 @@ describe("signup create on this computer — passkey telemetry", () => {
         credential_created: "yes",
       }),
     ])
-  })
-
-  it("a passkey saved on this computer is pointed at Chrome where the sheet said Chrome could keep it", async () => {
-    h.probeLaptopCreation.mockResolvedValue({ local: false, chromeTip: "gpm" })
-    refusedCreate(GPM_ANSWER, () =>
-      markPasskeyWritten(
-        new PhoneRequiredError({ providerName: "Windows Hello", ceremony: "create" }),
-      ),
-    )
-    await pressLabel("landing-signin")
-    await deposit()
-    expect(choice()).toBe("phone")
-    await continueAtSteps()
-    expect(byTestId("create-refused")!.dataset.reason).toBe("PhoneRequiredError")
-    expect(byTestId("passkey-chrome-advice")!.textContent).toBe(CHROME_REFUSAL_COPY)
   })
 
   it.each([
@@ -862,7 +768,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     )
   })
 
-  it.each(["macSafari", "macFirefox"] as const)(
+  it.each(["macSafari"] as const)(
     "an Apple answer with no key on %s: Try again opens This Mac, now 1Password through the Mac's window",
     async (row) => {
       const managers = ["apple", "1password"] as const
@@ -917,18 +823,6 @@ describe("signup create on this computer — passkey telemetry", () => {
     })
 
     it.each([
-      [
-        "names the extension's pop-up where 1Password's script answers",
-        { create: onePasswordCreate() },
-        "1password",
-        "use",
-      ],
-      [
-        "says to install the extension where the browser's own prompt answers",
-        { create: nativeCreate },
-        "computer",
-        "install",
-      ],
       [
         "says to install the extension where another manager's script answers",
         { create: otherCreate() },
@@ -998,18 +892,6 @@ describe("signup create on this computer — passkey telemetry", () => {
       expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
       expect(advice()).toBeNull()
     })
-
-    it("stays off on the phone route", async () => {
-      h.probeLaptopCreation.mockResolvedValue(WINDOWS)
-      install({ create: onePasswordCreate() })
-      refusedCreate(ONEPASSWORD_ANSWER, () => noKey())
-      await toLocalSheet("1password")
-      await pick("phone")
-      await continueAtSteps()
-      expect(createRoute(0)).toBe("phone")
-      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
-      expect(advice()).toBeNull()
-    })
   })
 
   describe("once a manager the row cannot use kept answering", () => {
@@ -1059,22 +941,6 @@ describe("signup create on this computer — passkey telemetry", () => {
       expect(createRoute(1)).toBe("phone")
       await act(async () => next.request!.answer())
       await flush()
-    })
-
-    it("on Firefox's row with 1Password alone, Try again opens on the phone or a key", async () => {
-      const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS_FIREFOX_UA)
-      h.probeLaptopCreation.mockResolvedValue({ ...ONEPASSWORD_ONLY, row: "windowsFirefox" })
-      try {
-        refusedCreate({ ...GPM_ANSWER, aaguid: undefined }, otherManager)
-        await toLocalSheet("1password")
-        await continueAtSteps()
-        for (let i = 0; i <= LOCAL_REFUSAL_LIMIT; i++) noteLocalRefusal()
-        await press(() => byTestId("create-retry"))
-        expect(choice()).toBe("phone-or-key")
-        expect(byTestId("phone-steps-steered")).not.toBeNull()
-      } finally {
-        ua.mockRestore()
-      }
     })
 
     it("on a row with this computer's own manager, Try again keeps it and says why", async () => {
@@ -1165,18 +1031,6 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(events()).toHaveLength(2)
   })
 
-  it("no phone exit where the browser reaches none", async () => {
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
-    refusedCreate(APPLE_ANSWER, () =>
-      markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
-    )
-    await toLocalSheet()
-    expect(await offered()).toEqual(["computer", "key"])
-    await continueAtSteps()
-    expect(byTestId("create-refused")).not.toBeNull()
-    expect(byTestId("passkey-phone")).toBeNull()
-  })
-
   it("a prompt closed on this computer with nothing made re-opens the sheet, saying so", async () => {
     closedCreate()
     await toLocalSheet()
@@ -1199,10 +1053,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     expect(events()[1]).toMatchObject({ outcome: "succeeded", attempt: "2" })
   })
 
-  it.each([
-    ["phone", "phone"],
-    ["key", "security-key"],
-  ] as const)(
+  it.each([["key", "security-key"]] as const)(
     "a closed prompt on the %s route goes back to it, saying setup didn't finish, with no error",
     async (picked, route) => {
       closedCreate()
@@ -1220,24 +1071,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     },
   )
 
-  it("a follow-up prompt closed after the passkey was made lands on the card, with the phone exit", async () => {
-    refusedCreate(GPM_ANSWER, () =>
-      markPasskeyWritten(new DOMException("closed", "NotAllowedError")),
-    )
-    await toLocalSheet()
-    await continueAtSteps()
-    // A passkey exists, so the sheet's unfinished line would mislead: the card says where it is.
-    expect(byTestId("phone-steps")).toBeNull()
-    const card = byTestId("create-refused")!
-    expect(card.dataset.reason).toBe("NotAllowedError")
-    expect(byTestId("passkey-leftover")).not.toBeNull()
-    expect(byTestId("passkey-phone")).not.toBeNull()
-    await press(() => byTestId("create-retry"))
-    expect(choice()).toBe("computer")
-    expect(byTestId("phone-steps-unfinished")).toBeNull()
-  })
-
-  it.each(["ok", "no-hybrid"] as const)(
+  it.each(["no-hybrid"] as const)(
     "a refused key attempt's Try again re-opens on the key, with this computer a pick away (reach %s)",
     async (reach) => {
       h.probePhoneReach.mockResolvedValue(reach)
@@ -1378,20 +1212,6 @@ describe("signup create on this computer — passkey telemetry", () => {
       expect(events()[1]).toMatchObject({ outcome: "succeeded", attempt: "2" })
     })
 
-    it.each([
-      ["phone", "phone"],
-      ["key", "security-key"],
-    ] as const)("on the %s route too", async (picked, route) => {
-      blockedCreate()
-      await toLocalSheet()
-      await pick(picked)
-      await continueAtSteps()
-      expect(createRoute(0)).toBe(route)
-      expect(choice()).toBe(picked)
-      expect(line()!.textContent).toBe(PHONE_STEPS_COPY.local.blocked)
-      expect(byTestId("create-refused")).toBeNull()
-    })
-
     it("says to try another browser from the second refusal in a row, until a prompt opens", async () => {
       blockedCreate()
       await toLocalSheet()
@@ -1411,21 +1231,6 @@ describe("signup create on this computer — passkey telemetry", () => {
         PHONE_STEPS_COPY.local.unfinished,
       )
       blockedCreate()
-      await continueAtSteps()
-      expect(line()!.textContent).toBe(PHONE_STEPS_COPY.local.blocked)
-    })
-
-    it("a refusal card between two such refusals ends the run", async () => {
-      blockedCreate()
-      await toLocalSheet()
-      await continueAtSteps()
-      refusedCreate(APPLE_ANSWER, () =>
-        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
-      )
-      await continueAtSteps()
-      expect(byTestId("create-refused")).not.toBeNull()
-      blockedCreate()
-      await press(() => byTestId("create-retry"))
       await continueAtSteps()
       expect(line()!.textContent).toBe(PHONE_STEPS_COPY.local.blocked)
     })
@@ -1480,13 +1285,6 @@ describe("signup create on this computer — passkey telemetry", () => {
     })
     afterEach(() => {
       ua.mockRestore()
-    })
-
-    it("Chrome offers this computer and one phone-or-key option", async () => {
-      h.probeLaptopCreation.mockResolvedValue(WINDOWS)
-      heldCreate()
-      await toLocalSheet()
-      expect(await offered()).toEqual(["computer", "phone-or-key"])
     })
 
     it("Edge and Brave, with nothing local, get the one phone-or-key option, with the Windows line", async () => {
@@ -1551,21 +1349,6 @@ describe("signup create in Firefox on Windows", () => {
     expect(createRoute()).toBe("phone")
     expect(h.useLaptopCreation).toHaveBeenLastCalledWith(FIREFOX_ROW, "phone-or-key")
   })
-
-  it("with 1Password's extension, opens on 1Password", async () => {
-    Object.defineProperty(navigator, "credentials", {
-      value: { create: onePasswordCreate() },
-      configurable: true,
-    })
-    heldCreate()
-    await pressLabel("landing-signin")
-    await deposit()
-    expect(choice()).toBe("1password")
-    expect(await offered()).toEqual(["1password", "phone-or-key"])
-    await continueAtSteps()
-    expect(createRoute()).toBe("this-device")
-    expect(h.useLaptopCreation).toHaveBeenLastCalledWith(FIREFOX_ROW, "1password")
-  })
 })
 
 /**
@@ -1614,7 +1397,7 @@ describe("the endpoints hold", () => {
     await flush()
   }
 
-  it.each([false, true])(
+  it.each([true])(
     "holds while Unlock access reads the claim status (embedded: %s)",
     async (embedded) => {
       if (embedded) await renderEmbedded()

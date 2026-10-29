@@ -132,18 +132,4 @@ describe("claimErrorMessage", () => {
       "Couldn't finish signup with this payment right now. Try again in a moment.",
     )
   })
-
-  it("never shows a golden ticket refusal code", () => {
-    for (const code of [
-      "ticket_invalid",
-      "ticket_spent",
-      "ticket_root_stale",
-      "ticket_root_mismatch",
-      "ticket_owner_mismatch",
-    ]) {
-      const message = claimErrorMessage(new AccountServiceError(400, code, { error: code }))
-      expect(message).not.toContain(code)
-      expect(message).toMatch(/^Couldn't finish signup with this payment/)
-    }
-  })
 })

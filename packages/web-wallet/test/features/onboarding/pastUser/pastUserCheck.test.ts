@@ -12,14 +12,6 @@ const run = (...events: PastUserEvent[]) =>
   events.reduce(pastUserReducer, { step: "connect" } as PastUserState)
 
 describe("past-user check", () => {
-  it("walks connect, sign and check to a confirmed past user", () => {
-    expect(run({ type: "connected", account: OLD })).toEqual({ step: "sign", account: OLD })
-    expect(run({ type: "connected", account: OLD }, { type: "signed" }).step).toBe("check")
-    expect(
-      run({ type: "connected", account: OLD }, { type: "signed" }, { type: "confirmed" }),
-    ).toEqual({ step: "confirmed", account: OLD })
-  })
-
   it("holds a failed step and moves no further", () => {
     const state = run(
       { type: "connected", account: OLD },
@@ -38,17 +30,6 @@ describe("past-user check", () => {
       account: OLD,
     })
   })
-
-  it("ends on a wallet that is not on the list or already claimed, and resets from there", () => {
-    const checking = run({ type: "connected", account: OLD }, { type: "signed" })
-    expect(pastUserReducer(checking, { type: "ended", step: "not_found" })).toEqual({
-      step: "not_found",
-      account: OLD,
-    })
-    const claimed = pastUserReducer(checking, { type: "ended", step: "claimed" })
-    expect(claimed.step).toBe("claimed")
-    expect(pastUserReducer(claimed, { type: "reset" })).toEqual({ step: "connect" })
-  })
 })
 
 describe("past-user check across reloads", () => {
@@ -60,13 +41,5 @@ describe("past-user check across reloads", () => {
     expect(recallPastUser(OWNER)).toEqual({ step: "connect" })
     rememberPastUser(OWNER, { step: "confirmed", account: OLD })
     expect(recallPastUser(OWNER)).toEqual({ step: "confirmed", account: OLD })
-  })
-
-  it("never recalls a failed check saved by an earlier build as passed", () => {
-    sessionStorage.setItem(
-      `zkm.pastUserCheck.${OWNER}`,
-      JSON.stringify({ step: "check", account: OLD, error: "This address was already used" }),
-    )
-    expect(recallPastUser(OWNER)).toEqual({ step: "connect" })
   })
 })

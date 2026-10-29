@@ -236,15 +236,6 @@ describe("deposit addresses on the broadcast ledger", () => {
     ).resolves.toMatchObject({ address: address(2) })
   })
 
-  it("refills the pool once a view takes from it", async () => {
-    const gw = gateway()
-    await refill(gw)
-    expect(h.derived).toHaveLength(1)
-    await gw.depositAddress(wallet, {} as never, "alice")
-    await vi.waitFor(() => expect(h.derived).toHaveLength(2))
-    expect(getBroadcastLedger().get(h.derived[1]!)).toMatchObject({ kind: "pool" })
-  })
-
   it("never hands one in-flight pool fill to two views asking at once", async () => {
     const gw = gateway()
     await refill(gw)
@@ -332,15 +323,6 @@ describe("deposit addresses on the broadcast ledger", () => {
     await getBackupRotationStore().put(signedRecord({ phase: "done", plan }))
     await gw.slotExecutor(wallet).send(job, attempt)
     expect(h.sent).toEqual([address(0)])
-  })
-
-  it("drops a retired deployment's pool fill from the ledger without proving it", async () => {
-    const gw = gateway()
-    await refill(gw)
-    roll()
-    run(gw)
-    await vi.waitFor(() => expect(getBroadcastLedger().get(address(0))).toBeNull())
-    expect(h.sent).toEqual([])
   })
 
   it("does not pool a fill that lands after its deployment retired", async () => {

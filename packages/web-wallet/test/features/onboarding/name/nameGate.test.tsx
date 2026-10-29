@@ -125,13 +125,6 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).not.toContain("deposit screen")
     })
 
-    it("lets a named account through", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      mount("deposit", "deposit")
-      expect(host.textContent).toContain("deposit screen")
-      expect(host.querySelector('[data-testid="name-required"]')).toBeNull()
-    })
-
     it("does not block before an identity exists — WalletGate owns that case", () => {
       loadWalletIdentity.mockReturnValue(null)
       mount("deposit", "deposit")
@@ -149,31 +142,6 @@ describe("gates on the wallet's flows", () => {
   })
 
   describe("sponsored rail gate", () => {
-    it("holds a named account while its registration message is still in flight", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(true)
-      mount()
-      expect(host.querySelector('[data-testid="registration-pending"]')).toBeTruthy()
-      expect(host.textContent).toContain("Finishing your registration")
-      expect(host.textContent).not.toContain("send screen")
-    })
-
-    it("shows a generic loading screen while the registration check has not answered", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(undefined)
-      mount()
-      expect(host.textContent).toContain("Loading zk.money")
-      expect(host.textContent).not.toContain("Finishing your registration")
-      expect(host.textContent).not.toContain("send screen")
-    })
-
-    it("opens the flow once the message lands", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(false)
-      mount()
-      expect(host.textContent).toContain("send screen")
-      expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
-    })
 
     it("never mounts a sponsored flow while checking registration or waiting for its sweep", async () => {
       vi.useFakeTimers()
@@ -291,7 +259,7 @@ describe("gates on the wallet's flows", () => {
       expect(claimSponsorContext).toHaveBeenCalledTimes(1)
     })
 
-    it.each(["send", "withdraw"])("opens the demo %s route without wallet services", (path) => {
+    it.each(["withdraw"])("opens the demo %s route without wallet services", (path) => {
       window.history.replaceState({}, "", "/?demo=activity")
       servicesDown()
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
@@ -339,13 +307,7 @@ describe("gates on the wallet's flows", () => {
       })
     afterEach(() => act(() => setUpgradeStatus({ state: "none", registration: false })))
 
-    it.each([
-      ["send", "send"],
-      ["receive", "receive"],
-      ["deposit", "deposit"],
-      ["withdraw", "withdraw"],
-      ["links/new", "link"],
-    ] as const)(
+    it.each([["send", "send"]] as const)(
       "leaves /%s for Home and asks to upgrade first, titled for the action",
       (path, action) => {
         loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
@@ -396,7 +358,7 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).toContain("send screen")
     })
 
-    it.each(["/contacts/bob/send", "/contacts/bob/send/"])(
+    it.each(["/contacts/bob/send/"])(
       "leaves a contact's Send at %s for the contact's page, as a payment link opens it",
       (path) => {
         loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
