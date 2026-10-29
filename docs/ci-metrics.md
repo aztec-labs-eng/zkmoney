@@ -6,7 +6,7 @@ title: CI metrics in Grafana
 
 After each completed attempt of the `CI` workflow, `.github/workflows/ci-metrics-export.yml` reads that attempt from the GitHub API and sends OTLP log records to the shared collector `https://otel.aztec-labs.com`, which writes them to the shared Loki. The exporter is `@obsidion/ci-exporter`; `packages/tooling/ci-exporter/src/records.mjs` defines the fields.
 
-Each attempt sends one `ci.run` record, one `ci.job` record per job that got a runner, and one `ci.cache_usage` record. A record's body is JSON, and its timestamp is the run's or job's completion time. Query them with `{project="zkmoney", service_name="ci-exporter"} | json`. The labels follow the contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` under its own `project`. Dashboards estimate cost from `self_hosted_s` and an hourly rate.
+Each attempt sends one `ci.run` record, one `ci.job` record per job that got a runner, and one `ci.cache_usage` record. A record's body is JSON. Run and job records are timestamped at the attempt's completion, and the cache record when it was read. Query them with `{project="zkmoney", service_name="ci-exporter"} | json`. The labels follow the contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` under its own `project`. Dashboards estimate cost from `self_hosted_s` and an hourly rate.
 
 Loki keeps 30 days and answers at most one day per query, so dashboards plot day-by-day series.
 
@@ -17,4 +17,4 @@ Loki keeps 30 days and answers at most one day per query, so dashboards plot day
 
 ## Re-sending
 
-A failed export does not retry. Re-send one attempt by running the workflow by hand with `run_id` and `run_attempt`. Set `dry_run` to print the records without sending them.
+A failed export does not retry. Re-send one attempt by running the workflow by hand with `run_id` and `run_attempt`. Set `dry_run` to print the records without sending them. All records share one Loki stream, and Loki refuses a record more than an hour older than the newest record in that stream. A re-send therefore works only for an attempt that completed less than an hour before the newest exported attempt.

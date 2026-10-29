@@ -92,7 +92,11 @@ async function main() {
     attempt,
     now: new Date(),
   })
-  const payload = encodeLogs(records, { repo, project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT })
+  const payload = encodeLogs(records, {
+    repo,
+    project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT,
+    time: records[0].completed_at,
+  })
   console.log(`run ${runId} attempt ${attempt}: ${records.length} records`)
 
   if (dryRun) {
