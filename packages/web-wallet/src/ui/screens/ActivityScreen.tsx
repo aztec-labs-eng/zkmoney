@@ -6,12 +6,10 @@ import {
   activityCsvFileName,
   activityPages,
   bestEffort,
-  csvWalletToken,
   formatDateLabel,
   savingsCsv,
   selectActivity,
-  TokenStorage,
-  useAssetContext,
+  useResource,
   useStore,
   type ActivityCsvToken,
   type ActivityFilter,
@@ -57,11 +55,10 @@ const DEMO_WALLET_TOKEN: ActivityCsvToken = {
   decimals: DEFAULT_DECIMALS,
 }
 
-/** The Main token the exports report in; saved activity needs no current balance. */
+/** The Main token the exports report in, once its metadata is read; under the wallet token's symbol. */
 function useWalletToken(): ActivityCsvToken | undefined {
-  const { tokenService, decimalsChecked } = useAssetContext()
-  const rows = useStore(TokenStorage.get().rows, (r) => r.value)
-  return csvWalletToken(rows, tokenService?.tokenAddressOrNull?.toString(), decimalsChecked)
+  const decimals = useResource(useSession().token)?.metadata.decimals
+  return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 
 /**

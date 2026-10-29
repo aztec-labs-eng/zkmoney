@@ -17,7 +17,7 @@ import {
   withdrawalGroupTime,
   type WithdrawalGroup,
 } from "../core/services/bridge/withdrawalGroups"
-import { isWithdrawalDelayed } from "../core/services/bridge/WithdrawalTrackingService"
+import { isWithdrawalDelayed } from "../core/services/bridge/withdrawalPhases"
 import type { ActivityCsvSources, SavingsCsvSources } from "../core/services/activity/activityCsv"
 import { depositAmounts } from "../core/services/deposits/depositAmounts"
 import { sipaReasonShown, type SipaProcessingState } from "../core/services/deposits/sipaProcessing"

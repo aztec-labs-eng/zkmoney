@@ -76,8 +76,10 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("selfFinalizeWithdrawal", () => {
@@ -88,7 +90,7 @@ describe("selfFinalizeWithdrawal", () => {
   }
   let store: Withdrawals
   /** What the store holds for the burn while the receipt is awaited. */
-  const seed = (held: WithdrawalRecord) => store.create(held)
+  const seed = (held: WithdrawalRecord) => store.create({ ...held, networkId: "0xnet" })
 
   const deps = (
     over: {
@@ -112,7 +114,7 @@ describe("selfFinalizeWithdrawal", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+    store = createWithdrawals({ db: openDatabase(memoryBackend()) })
     await seed(record())
   })
 

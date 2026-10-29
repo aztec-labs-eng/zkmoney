@@ -50,19 +50,19 @@ describe("openDatabase", () => {
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
     const first = db.write(async (w) => {
-      order.push("first start")
+      order.push("first-start")
       await held
       w.put("k", "first")
-      order.push("first end")
+      order.push("first-end")
     })
     const second = db.write(async (w) => {
-      order.push(`second sees ${await w.get("k")}`)
+      order.push(`second-sees-${await w.get("k")}`)
       w.put("k", "second")
     })
     await Promise.resolve()
     release()
     await Promise.all([first, second])
-    expect(order).toEqual(["first start", "first end", "second sees first"])
+    expect(order).toEqual(["first-start", "first-end", "second-sees-first"])
     expect(await db.get("k")).toBe("second")
   })
 
@@ -171,11 +171,11 @@ describe("openDatabase", () => {
     const inner = db.scoped("x/")
     const heard: string[] = []
     db.onCommit((ops) => ops.forEach(([key]) => heard.push(key)))
-    inner.onCommit((ops) => ops.forEach(([key]) => heard.push(`inner ${key}`)))
+    inner.onCommit((ops) => ops.forEach(([key]) => heard.push(`inner:${key}`)))
     await root.write(async (w) => w.put("ns.x/a", "1"))
     ended.abort()
     await root.write(async (w) => w.put("ns.x/b", "1"))
-    expect(heard).toEqual(["x/a", "inner a"])
+    expect(heard).toEqual(["x/a", "inner:a"])
     expect(db.onCommit(() => heard.push("late"))).toBeTypeOf("function")
   })
 })

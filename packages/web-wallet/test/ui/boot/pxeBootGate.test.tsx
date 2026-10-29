@@ -17,8 +17,7 @@ import { resetModulesAsActiveTab } from "../../support/activeTab"
 vi.setConfig({ testTimeout: 30_000 })
 
 const h = vi.hoisted(() => ({
-  network: { name: "testnet" },
-  initializePXE: vi.fn<(opts: unknown) => Promise<unknown>>(),
+  createWallet: vi.fn(),
   readPortal: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   getNodeInfo: vi.fn<() => Promise<unknown>>(),
   fireEvent: vi.fn(),
@@ -30,7 +29,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ currentNetwork: h.network, initializePXE: h.initializePXE }),
   useContractServiceContext: () => ({ contractService: undefined }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -143,7 +141,7 @@ async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; er
 }
 
 beforeEach(() => {
-  h.initializePXE.mockReset().mockResolvedValue(undefined)
+  h.createWallet.mockReset().mockResolvedValue({ node: {} })
   h.readPortal.mockReset().mockResolvedValue(L1)
   h.getNodeInfo.mockReset().mockResolvedValue(nodeAnswer())
   h.fireEvent.mockClear()
@@ -314,7 +312,9 @@ describe("assertCustomL1RpcSimulates", () => {
     h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
   }
   async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
-    const { assertCustomL1RpcSimulates, describeBootError } = await import("../../../src/ui/PxeBoot")
+    const { assertCustomL1RpcSimulates, describeBootError } = await import(
+      "../../../src/ui/PxeBoot"
+    )
     try {
       await assertCustomL1RpcSimulates(h.config as never)
       return {}
@@ -617,6 +617,7 @@ describe("BootHold", () => {
     await resetModulesAsActiveTab()
     const { PxeBootProvider } = await import("../../../src/ui/PxeBoot")
     const { BootHold } = await import("../../../src/App")
+    const { startPageWallet } = await import("../../../src/platform/wallet")
     const pxeBoot = {
       kind: "pxe" as const,
       store: {} as AztecSQLiteOPFSStore,
@@ -624,9 +625,10 @@ describe("BootHold", () => {
       bootStartedAt: 0,
       attempts: 1,
     }
+    startPageWallet(bootNode, pxeBoot, h.createWallet)
     await act(async () => {
       root.render(
-        <PxeBootProvider node={bootNode} pxeBoot={pxeBoot}>
+        <PxeBootProvider pxeBoot={pxeBoot}>
           <BootHold />
         </PxeBootProvider>,
       )
@@ -639,7 +641,7 @@ describe("BootHold", () => {
     vi.stubGlobal("fetch", vi.fn(fetch))
     const { createNode } = await import("@obsidion/sdk")
     const realNode = createNode(NODE_URL, "node-key")
-    h.initializePXE.mockImplementation(() => realNode.getBlockNumber())
+    h.createWallet.mockImplementation(() => realNode.getBlockNumber())
     return mountBoot(realNode)
   }
 
@@ -647,14 +649,14 @@ describe("BootHold", () => {
     h.fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code
 
   it("a wallet build that fails shows the error screen, and its editor, in the wallet", async () => {
-    h.initializePXE.mockRejectedValue(new Error("boom"))
+    h.createWallet.mockRejectedValue(new Error("boom"))
     const panel = await mountBoot(node)
     expect(panel.dataset.kind).toBe("other")
     expect(panel.textContent).toContain("zk.money failed to start")
     expect(panel.textContent).toContain("boom")
-    expect(h.initializePXE).toHaveBeenCalledWith(
-      expect.objectContaining({ chainIdentity: L1, bbWasmPath: "/assets/bb-threads.wasm.gz" }),
-    )
+    expect(h.createWallet).toHaveBeenCalledWith(node, expect.objectContaining({ identity: L1 }), {
+      wasmPath: "/assets/bb-threads.wasm.gz",
+    })
     await act(async () => byTestId("boot-change-endpoints")!.click())
     expect(container.querySelector('dialog[aria-label="Endpoints"]')).not.toBeNull()
   })
@@ -668,7 +670,7 @@ describe("BootHold", () => {
       const corrupt = new SqliteCorruptionError(
         "SQLITE_CORRUPT: sqlite3 result code 11: database disk image is malformed",
       )
-      h.initializePXE.mockRejectedValue(
+      h.createWallet.mockRejectedValue(
         shape === "alone" ? corrupt : new AggregateError([corrupt, new Error("boom")]),
       )
       expect((await mountBoot(node)).dataset.kind).toBe("corrupt")

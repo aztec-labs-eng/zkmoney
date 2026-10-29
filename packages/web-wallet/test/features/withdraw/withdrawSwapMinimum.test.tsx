@@ -14,6 +14,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { usdFigure } from "../../../src/ui/format"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
+import { openTestSession } from "../../support/session"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -36,12 +37,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
@@ -96,7 +91,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { WithdrawToWalletModal } = await import("../../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../../src/features/withdraw/WithdrawToWalletModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,6 +101,15 @@ declare global {
 }
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as const
+
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+  })
+})
 
 describe("WithdrawToWalletModal — swap floor", () => {
   let container: HTMLDivElement

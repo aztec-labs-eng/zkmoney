@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage } from "@obsidion/front-core"
 import { RequestContactPicker } from "../../../src/features/receive/RequestContactPicker"
 import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
-import { activeAccount, closeSession, openSession } from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 
 describe("RequestContactPicker", () => {
@@ -33,7 +33,7 @@ describe("RequestContactPicker", () => {
       addressKind: "ethereum-l1",
     })
     await saveWalletIdentity({ handle: "river", address: `0x${"2c".repeat(32)}`, claimedAt: 0 })
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)

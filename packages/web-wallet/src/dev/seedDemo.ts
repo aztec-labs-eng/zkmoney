@@ -31,7 +31,7 @@ import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { activeAccount, openSession, session } from "../platform/session"
+import { activeNamespace, session, switchSession } from "../platform/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -53,6 +53,7 @@ import {
   DEMO_L2_ADDRESS,
   DEMO_L2_TOKEN,
   DEMO_MSK_HEX,
+  DEMO_NETWORK_ID,
   DEMO_OXIDE_DEPLOYMENT,
   DEMO_OXIDE_TUPLE,
   DEMO_PASSKEY_PUBKEY_HEX,
@@ -123,7 +124,7 @@ async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
   const store = SIPADepositStore.get(new WebStorageAdapter())
   for (const record of records) {
     const { sipaAddress, phase, ...rest } = record
-    await store.upsert(sipaAddress, { ...rest, phase }, rest)
+    await store.upsert(sipaAddress, { ...rest, phase }, { ...rest, networkId: DEMO_NETWORK_ID })
     // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
     // unless `predictSIPA` reproduces the record's own address.
     registerDemoSipaPrediction(record.recipientHash, sipaAddress)
@@ -132,13 +133,13 @@ async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
 
 async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   const store = session().withdrawals
-  for (const record of records) await store.create(record)
+  for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
 }
 
 /** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
   const { activity } = session()
-  for (const row of rows) await activity.insertPending(row)
+  for (const row of rows) await activity.insertPending({ ...row, networkId: DEMO_NETWORK_ID })
 }
 
 async function seedContactsAndRequests(
@@ -216,7 +217,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  openSession(activeAccount())
+  switchSession(activeNamespace())
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {

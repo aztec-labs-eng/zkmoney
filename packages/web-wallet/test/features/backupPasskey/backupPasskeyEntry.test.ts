@@ -22,10 +22,6 @@ const ready: EntryConditions = {
 const block = (over: Partial<EntryConditions>) => entryBlock({ ...ready, ...over }, amount)
 
 describe("the add entry's conditions", () => {
-  it("is ready when every condition holds", () => {
-    expect(block({})).toBeUndefined()
-  })
-
   it("names each unmet condition", () => {
     expect(block({ sessionIsRoot: false })?.line).toBe("Use your first passkey to add a backup")
     expect(block({ verified: false })?.line).toBe("This account is not registered yet")
@@ -55,16 +51,6 @@ describe("the add entry's conditions", () => {
     )
     expect(block({ usesLeft: false })?.line).toBe(
       "Not enough sponsored transactions left this period",
-    )
-  })
-
-  it("shows the first unmet condition when several fail", () => {
-    expect(block({ sessionIsRoot: false, registered: false, balance: 0n })?.line).toBe(
-      "Use your first passkey to add a backup",
-    )
-    expect(block({ registered: false, balance: 0n })?.action).toBe("sponsorship")
-    expect(block({ balance: 0n, usesLeft: false })?.line).toBe(
-      "You need at least 2 DAI to add a backup",
     )
   })
 

@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../../../support/balances"
+import { liveBalances } from "../../../support/balances"
 import { parseGwei, parseUnits } from "viem"
 import { MAX_DAI_FOR_GAS } from "@obsidion/sdk"
 import { ScreeningProvider, passThroughScreener, type AddressScreener } from "@obsidion/front-core"
@@ -13,6 +13,7 @@ import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
 import type { WithdrawalQuoteState } from "../../../../src/features/withdraw/withdrawQuote"
 import type { WithdrawStage } from "../../../../src/features/withdraw/withdrawGateway"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../../support/publicLimit"
+import { openTestSession } from "../../../support/session"
 
 type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
@@ -41,17 +42,13 @@ const GAS_OUT = parseUnits("5", 18) / 3000n
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: walletAsset.balanceAtomic, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/freshAddressGateway")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/withdraw/freshAddressGateway")
+  >()),
   submitFreshAddressWithdrawal: submit,
 }))
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => cfg }))
@@ -110,7 +107,9 @@ const faster = vi.hoisted(() => ({
   loading: false,
 }))
 vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/useFasterWithdrawal")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
+  >()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
@@ -185,6 +184,12 @@ describe("WithdrawFreshModal", () => {
     onDone.mockReset()
     routes = freshRoutes()
     cfg.network = "sandbox"
+    openTestSession({
+      wallet: {},
+      account: {},
+      token: { metadata: { decimals: 18 } },
+      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live: true, known: true })),
+    })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

@@ -71,11 +71,6 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
         : h.balance,
   }),
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: null }),
-  useAztecContext: () => ({ obsidionWallet: null }),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   ActivityListRow: ({ amount, onClick }: { amount?: string; onClick: () => void }) => (
     <button onClick={onClick}>
@@ -104,7 +99,9 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 vi.mock("../../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/onboarding/registrationTerms")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/onboarding/registrationTerms")
+  >()),
   useDepositSkim: () => h.sweepFee,
 }))
 // Fake fragments never decode; one named for an email link is one.
@@ -134,19 +131,25 @@ function DepositFeed() {
   )
 }
 
-const { SecureNameNoticeCard } = await import("../../../../src/features/onboarding/SecureNameNoticeCard")
+const { SecureNameNoticeCard } = await import(
+  "../../../../src/features/onboarding/SecureNameNoticeCard"
+)
 const { formatRemaining, saveRegistrationTerms } = await import(
   "../../../../src/features/onboarding/registrationTerms"
 )
 const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../../../../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../../../../src/features/identity/admission")
-const { loadRegistrationTerms } = await import("../../../../src/features/onboarding/registrationTerms")
+const { loadRegistrationTerms } = await import(
+  "../../../../src/features/onboarding/registrationTerms"
+)
 const { askedTotal } = await import("../../../../src/features/onboarding/registrationAsk")
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../../../../src/features/onboarding/onboardingErrorCopy"
 )
-const { stashClaimLink, stashTicketSignup } = await import("../../../../src/features/paylink/claimStash")
+const { stashClaimLink, stashTicketSignup } = await import(
+  "../../../../src/features/paylink/claimStash"
+)
 const { setLinkFunding, takeClaimPromptRequest } = await import(
   "../../../../src/features/paylink/claimPrompt"
 )
@@ -154,7 +157,9 @@ const { startClaim, endClaim, autoClaimGaveUp, holdAutoClaim, resetRunningClaims
   "../../../../src/features/paylink/runningClaims"
 )
 const { ActivationHome } = await import("../../../../src/features/onboarding/ActivationHome")
-const { rememberRegistrationRoute } = await import("../../../../src/features/onboarding/registrationFunnel")
+const { rememberRegistrationRoute } = await import(
+  "../../../../src/features/onboarding/registrationFunnel"
+)
 const { savePastUserVerified, clearPastUserVerified } = await import(
   "../../../../src/features/onboarding/pastUserCheck"
 )
@@ -190,8 +195,10 @@ const render = () =>
   })
 const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 beforeEach(async () => {

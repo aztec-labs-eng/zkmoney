@@ -9,7 +9,10 @@ import {
   type SavingsQuote,
 } from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
-import { executorSubsidyAt, withdrawalExecutorAt } from "../../../src/features/withdraw/withdrawalFee"
+import {
+  executorSubsidyAt,
+  withdrawalExecutorAt,
+} from "../../../src/features/withdraw/withdrawalFee"
 
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
@@ -115,14 +118,18 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => ({}) }),
 }))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
+vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
+  getSavingsMoveStore: () => moves,
+}))
 
 const { createSavingsSource, savingsFinalizeDeployment } = await import(
   "../../../src/features/savings/savingsGateway"
 )
 const { SavingsQuoteChangedError } = await import("../../../src/features/savings/quoteChanged")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({

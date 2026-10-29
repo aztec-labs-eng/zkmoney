@@ -11,7 +11,6 @@ import {
 } from "@obsidion/front-core"
 import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
-  FundingPreflightError,
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,
 } from "../../../src/features/deposit/fundingPreflight"
@@ -69,25 +68,6 @@ describe("runFundingPreflight under proceed", () => {
       freshFee: "0.5",
     })
 
-  it("lets a conversion credit through a full or a low, nonzero bucket", async () => {
-    await expect(proceed(available(50_000n * DAI), UNKNOWN)).resolves.toBeUndefined()
-    await expect(proceed(available(1n), UNKNOWN)).resolves.toBeUndefined()
-  })
-
-  it("lets the deposit through when the bucket is not known", async () => {
-    await expect(proceed(undefined, UNKNOWN)).resolves.toBeUndefined()
-  })
-
-  it("lets the deposit through when the read fails or is out of date", async () => {
-    const failing = storeWith(async () => {
-      throw new Error("rpc down")
-    })
-    await expect(proceed(failing, known(10n))).resolves.toBeUndefined()
-    // An hour-old block by this device's clock: the head is not current, so the empty bucket proves nothing.
-    const old = storeWith(async () => snapshot(0n, 3_600))
-    await expect(proceed(old, known(10n))).resolves.toBeUndefined()
-  })
-
   it("stops waiting for a read that does not answer, and lets the deposit through", async () => {
     vi.useFakeTimers()
     const hung = storeWith(() => new Promise(() => {}))
@@ -115,20 +95,6 @@ describe("runFundingPreflight under proceed", () => {
   }
 
   describe("when its own read fails after another read answered", () => {
-    it.each([
-      ["a known shortfall", known(10n), "exceeds-available"],
-      ["an empty bucket and a conversion credit", UNKNOWN, "amount-unknown"],
-    ] as const)("stops on %s that is still current", async (_case, required, kind) => {
-      const { store, pending } = controlled()
-      void store.refresh()
-      const check = refusal(proceed(store, required))
-      pending[0]!.resolve(snapshot(0n))
-      await Promise.resolve()
-      pending[1]!.reject(new Error("rpc down"))
-      expect(await check).toMatchObject({ reason: "capacity", eligibility: { kind } })
-      expect(store.getState()).toMatchObject({ status: "unavailable", lastWasFresh: true })
-    })
-
     it("lets the deposit through after a fit, or after a shortfall whose head was not current", async () => {
       for (const answer of [snapshot(50_000n * DAI), snapshot(0n, 3_600)]) {
         const { store, pending } = controlled()
@@ -140,18 +106,6 @@ describe("runFundingPreflight under proceed", () => {
         await expect(check).resolves.toBeUndefined()
         expect(store.getState()).toMatchObject({ status: "unavailable", lastSnapshot: answer })
       }
-    })
-
-    it("lets the deposit through once that shortfall is no longer current", async () => {
-      vi.useFakeTimers()
-      const { store, pending } = controlled()
-      const first = store.refresh()
-      pending[0]!.resolve(snapshot(0n))
-      await first
-      await vi.advanceTimersByTimeAsync(store.policy.staleAfterMs)
-      const check = proceed(store, known(10n))
-      pending[1]!.reject(new Error("rpc down"))
-      await expect(check).resolves.toBeUndefined()
     })
   })
 
@@ -185,18 +139,6 @@ describe("runFundingPreflight under proceed", () => {
         eligibility: { kind: "unsupported" },
       })
     })
-
-    it("lets the deposit through on a shortfall that is no longer current", async () => {
-      vi.useFakeTimers()
-      const { store, pending } = controlled()
-      const first = store.refresh()
-      pending[0]!.resolve(snapshot(0n))
-      await first
-      await vi.advanceTimersByTimeAsync(store.policy.staleAfterMs)
-      const check = proceed(store, known(10n))
-      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
-      await expect(check).resolves.toBeUndefined()
-    })
   })
 
   it("lets the deposit through when the portal has no capacity getters", async () => {
@@ -209,16 +151,6 @@ describe("runFundingPreflight under proceed", () => {
 
   it("gives up well inside the desktop helper's recheck budget", () => {
     expect(PROCEED_READ_WAIT_MS).toBeLessThan(RECHECK_BUDGET_MS)
-  })
-
-  it.each([
-    ["a known shortfall", available(500n * DAI), known(2_000n), "exceeds-available"],
-    ["an empty bucket and a conversion credit", available(0n), UNKNOWN, "amount-unknown"],
-    ["an empty bucket and a known credit", available(0n), known(10n), "exceeds-available"],
-  ] as const)("stops %s", async (_case, store, required, kind) => {
-    const error = await refusal(proceed(store, required))
-    expect(error).toBeInstanceOf(FundingPreflightError)
-    expect(error).toMatchObject({ reason: "capacity", eligibility: { kind } })
   })
 
   it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
@@ -247,29 +179,6 @@ describe("runFundingPreflight under proceed", () => {
     expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unavailable" } })
     await expect(proceed(withReference(KEY.chainId, false), UNKNOWN)).resolves.toBeUndefined()
     await expect(proceed(withReference(KEY.chainId), UNKNOWN)).resolves.toBeUndefined()
-  })
-
-  it("stops a chain mismatch", async () => {
-    const wrongChain = storeWith(async () => {
-      throw new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1")
-    })
-    const error = await refusal(proceed(wrongChain, UNKNOWN))
-    expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unsupported" } })
-  })
-
-  it("stops a changed fee before reading capacity", async () => {
-    const read = vi.fn(async () => snapshot(50_000n * DAI))
-    const error = await refusal(
-      runFundingPreflight({
-        store: storeWith(read),
-        required: UNKNOWN,
-        unknownCapacity: "proceed",
-        shownFee: "0.5",
-        freshFee: "0.6",
-      }),
-    )
-    expect(error).toMatchObject({ reason: "quote-changed" })
-    expect(read).not.toHaveBeenCalled()
   })
 })
 

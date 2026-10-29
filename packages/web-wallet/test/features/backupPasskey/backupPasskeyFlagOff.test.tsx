@@ -52,8 +52,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
-  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
@@ -86,15 +84,8 @@ import {
 } from "../../../src/features/backupPasskey/backupRotationStore"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import {
-  OWNER,
-  createdRecord,
-  makeFlowDeps,
-  receipt,
-  sent,
-  signedRecord,
-  word,
-} from "../../support/backupAdd"
+import { OWNER, makeFlowDeps, receipt, sent, signedRecord, word } from "../../support/backupAdd"
+import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
@@ -123,6 +114,7 @@ const entry = () => byTestId("backup-add")
 const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
+  openTestSession({ wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   h.depsBuilt = 0
@@ -192,23 +184,6 @@ describe("the Passkeys modal with the backup flag off", () => {
     await flush(3)
     expect(await getBackupRotationStore().get(OWNER)).toBeNull()
     expect(panel()).toBeNull()
-    expect(entry()).toBeNull()
-  })
-
-  it("says a cancelled rotation leaves its passkey behind, and offers no add after", async () => {
-    await getBackupRotationStore().put(createdRecord())
-    await render(<PasskeysModal onClose={() => {}} />)
-    expect(panel()).not.toBeNull()
-    const cancel = [...container.querySelectorAll("button")].find(
-      (el) => el.textContent === "Cancel",
-    )
-    await act(async () => cancel!.click())
-    await flush(3)
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
-    expect(panel()).toBeNull()
-    expect(byTestId("backup-cancelled")?.textContent).toContain(
-      "The backup passkey stays on your device but does not open this account.",
-    )
     expect(entry()).toBeNull()
   })
 

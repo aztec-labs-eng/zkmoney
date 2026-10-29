@@ -1,5 +1,6 @@
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
+import type { OnNetwork } from "../types/networkStamp"
 import { TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import { normalizeTag } from "../utils/normalizeTag"
 import type { Database, Write } from "./database"
@@ -12,7 +13,7 @@ import {
   type IndexRange,
   type RecordSet,
 } from "./persistentStore"
-import type { Failure } from "./errors"
+import { WalletError, type Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import { legacyRow, legacyRows } from "./activityLegacy"
 import { memoryStore, type ReadonlyStore } from "./store"
@@ -53,8 +54,6 @@ export type Recorded<T extends Transaction> =
 export interface ActivityDeps {
   /** The account's database. */
   db: Database
-  /** The network a row is stamped with when its writer names none. */
-  networkId: () => string | undefined
 }
 
 /**
@@ -75,7 +74,7 @@ export interface Activity {
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
   /** Whether any row carries this hash, as its own or its refund's. */
   hasTxHash(txHash: string, w?: Write): Promise<boolean>
-  insertPending(row: Transaction, w?: Write): Promise<void>
+  insertPending(row: OnNetwork<Transaction>, w?: Write): Promise<void>
   /** Stamps the submitted hash on a pending row that has none. False unless the row holds one. */
   setHash(id: string, txHash: string, w?: Write): Promise<boolean>
   /** Changes fields `activityTransition` does not own. */
@@ -96,7 +95,7 @@ export interface Activity {
    * whose action is `replaces`: this row takes its place, under its id.
    */
   record<T extends Transaction>(
-    row: T,
+    row: OnNetwork<T>,
     opts?: { replaces?: Transaction["action"] },
     w?: Write,
   ): Promise<Recorded<T>>
@@ -183,7 +182,7 @@ export function storedActivity(db: {
 /** Imports the legacy blob's rows on the first open; rows saved under the store already win. */
 async function migrate(from: number | undefined, w: Write): Promise<void> {
   if (from === 1 || from === 2) return
-  if (from !== undefined) throw new Error(`activity: unknown version ${from}`)
+  if (from !== undefined) throw new WalletError("invariant", `activity: unknown version ${from}`)
   const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
   const legacy = new Map<string, string | undefined>([
     [TRANSACTIONS_STORAGE_KEY, own],
@@ -251,8 +250,7 @@ export function createActivity(deps: ActivityDeps): Activity {
     get: store.get,
     byHash,
     hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
-    insertPending: (row, w) =>
-      store.put({ ...row, networkId: row.networkId ?? deps.networkId() }, w),
+    insertPending: (row, w) => store.put({ ...row, networkId: row.networkId.toLowerCase() }, w),
     async setHash(id, txHash, w) {
       let held = false
       const next = await store.apply(
@@ -290,7 +288,7 @@ export function createActivity(deps: ActivityDeps): Activity {
       })
     },
     record: <T extends Transaction>(
-      row: T,
+      row: OnNetwork<T>,
       opts: { replaces?: Transaction["action"] } = {},
       w?: Write,
     ): Promise<Recorded<T>> =>
@@ -302,7 +300,7 @@ export function createActivity(deps: ActivityDeps): Activity {
           ...row,
           id: existing?.id ?? txHash,
           txHash,
-          networkId: row.networkId ?? deps.networkId(),
+          networkId: row.networkId.toLowerCase(),
         }
         await store.put(tx, w)
         return { tx, inserted: true }

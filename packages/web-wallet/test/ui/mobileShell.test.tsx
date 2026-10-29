@@ -43,8 +43,6 @@ vi.mock("../../src/features/onboarding/openRegistration", async (importOriginal)
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   nameL1ContactsByEns: () => () => {},
-  useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
-  useAztecContext: () => ({ obsidionWallet: undefined }),
   useCachedRecords: () => ({ records: [] }),
   useConfigValue: () => ({ value: true, setValue: async () => {} }),
 }))
@@ -123,8 +121,8 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
 }))
 import { SidebarLayout, useShellActions } from "../../src/ui/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
-import { activeAccount, closeSession, openSession } from "../../src/platform/session"
-import { bootPriority } from "@obsidion/front-core"
+import { activeNamespace, closeSession, switchSession } from "../../src/platform/session"
+import { openTestSession } from "../support/session"
 
 let host: HTMLDivElement
 let root: Root
@@ -157,6 +155,8 @@ const render = (
   enablePhoneScan = false,
 ) =>
   act(() => {
+    // The session's account: unlocked, or none.
+    openTestSession({ account: state.unlocked ? {} : null })
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -194,11 +194,6 @@ const render = (
     )
   })
 beforeEach(async () => {
-  // Booted to the bell's stage: its list is complete, so new entries toast.
-  bootPriority.notesSynced()
-  bootPriority.depositsReplayed()
-  bootPriority.historyReplayed()
-  await bootPriority.whenReady("notifications")
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
@@ -214,7 +209,11 @@ beforeEach(async () => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
-  const { bell, notifications } = openSession(activeAccount())
+  const { bell, notifications, milestones } = switchSession(activeNamespace())
+  // Booted to the bell's milestones: its list is complete, so new entries toast.
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+  milestones.mark("historyAtHead")
   vi.spyOn(notifications, "markRead").mockImplementation(state.markAllRead)
   await vi.waitFor(() => expect(bell.get().sources.loaded).toBe(true))
   vi.stubGlobal("matchMedia", () => ({
