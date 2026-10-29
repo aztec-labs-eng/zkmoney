@@ -158,7 +158,7 @@ jobs:
           path: packages/contracts/src/artifacts
 
       # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored oxide L1
-      # contracts and compiles the refund circuits; ubuntu-latest bakes neither Foundry nor Aztec.
+      # contracts; ubuntu-latest bakes neither Foundry nor Aztec.
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}

@@ -10,7 +10,9 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 `pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
 
-A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches an unpinned package that a branch adds.
+Oxide pins its own packages under `vendor/oxide/noir-projects/<package>/pinned/` (its `noir-projects/pin.sh`), and its CI checks those pins against its source. The two Oxide contracts the wallet bundles, the token and the broadcaster, are `upstream` entries in `pins.json`: they name Oxide's pin directory and record only each artifact's sha256 and class id, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` copies the other Oxide pins into the vendor tree's `target/`, where Oxide's build reads them: `build-oxide-tee.mjs` extracts the three refund circuits, and `sandbox-up.sh` and CI extract the passkey and name-notification test contracts.
+
+A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches any unpinned package a branch adds, and the CI contract job installs the Aztec toolchain only when it has something to compile.
 
 ## What is checked
 
@@ -20,7 +22,7 @@ Each `pins.json` entry records:
 - `aztecVersion` and `deps`: the Aztec version and git dependency tags it was built with.
 - `sha256` and `classId` of each artifact.
 
-Every extract checks `source` and `sha256`. A newer Aztec version or dependency tag only prints a notice. `pinned-contracts.mjs verify` recomputes every class id. The package test and the deploy workflows run it.
+Every extract checks `source` and `sha256`, so a build fails when a pinned package's own sources moved without a re-pin. An `upstream` entry has no `source`, `aztecVersion` or `deps`. A `vendor/oxide` bump in which Oxide re-pinned the package fails its `sha256` check. When the tree names a newer Aztec version or dependency tag than a pin was built with, the extract prints a notice and keeps the pinned artifact. The canonical `@obsidion/contracts` test and the deploy workflows also recompute every class id (`pinned-contracts.mjs verify`).
 
 ## When a re-pin is needed
 
@@ -40,7 +42,9 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 2. Run `pnpm --filter @obsidion/contracts pin:contracts <package...>`. It compiles only those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. For `golden_ticket` and `eligibility` it also rewrites the key in `@obsidion/core/constants`.
 3. Review the class ids it prints. Commit `packages/contracts/pinned/` and any changed constants.
 
-Re-pinning unchanged output gives identical bytes.
+For an `upstream` entry, the same command compiles nothing: it records the sha256 and class id of Oxide's pin after a `vendor/oxide` bump. Run `pnpm codegen` afterwards to regenerate its TS wrapper.
+
+Re-pinning unchanged output gives identical bytes, so a re-pin with no source change produces no diff.
 
 ## Aztec bumps
 

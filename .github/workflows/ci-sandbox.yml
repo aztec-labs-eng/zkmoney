@@ -286,8 +286,8 @@ jobs:
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
-      # The cached dist chain carries refund-circuit stubs; frozen refunds prove with the real circuits.
-      - name: Compile the refund circuits
+      # Frozen refunds prove with the real circuits; this fails where Oxide pins none.
+      - name: Extract the refund circuits
         if: matrix.frozen == '1'
         run: pnpm --filter @obsidion/oxide-build build:refund-circuits
 
@@ -320,10 +320,11 @@ jobs:
             metadata-relayer-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/tooling/sandbox-env/oxide-relayer/run.sh') }}
 
-      - name: Compile the Oxide test contracts the runtime build reads
+      - name: Extract the Oxide test contracts the runtime build reads
         if: steps.relayer-runtime-cache.outputs.cache-hit != 'true'
-        run: ./bootstrap.sh passkey_test_account_contract name_notification_test_contract
-        working-directory: vendor/oxide/noir-projects
+        run:
+          node packages/oxide-build/scripts/oxide-pins.mjs passkey_test_account_contract
+          name_notification_test_contract
 
       - name: Build the relayer runtime and its test signer
         run: pnpm build:test
@@ -724,8 +725,8 @@ jobs:
       # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
       # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
       # deploy.
-      # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
-      # resolver runtime builds read them whenever their own caches miss.
+      # The two test contracts' targets ride along: the relayer and resolver runtime builds read
+      # them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
       - name: Cache the generated @oxide/noir-contracts.js
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

@@ -286,21 +286,14 @@ done
 NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
 NC_KEY="$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD) $(cat "${BUILT_ARTIFACTS[@]}" | cksum)"
 if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$NC_KEY" ]; then
-  say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
+  say "materializing @oxide/noir-contracts.js (pinned artifacts + codegen + tsc)"
   NOIR_PROJECTS="$REPO_ROOT/vendor/oxide/noir-projects"
   for artifact in "${BUILT_ARTIFACTS[@]}"; do
     pkg=$(basename "$(dirname "$artifact")")
     mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
   done
-  COMPILE_PIDS=()
-  for pkg in passkey_test_account_contract name_notification_test_contract; do
-    { PATH="$AZTEC_BIN_DIR:$PATH" "$NOIR_PROJECTS/bootstrap.sh" "$pkg" > "$LOG_DIR/noir-compile-$pkg.log" 2>&1 ||
-      { echo "oxide L2 compile of $pkg failed (see $LOG_DIR/noir-compile-$pkg.log)"; exit 1; }; } &
-    COMPILE_PIDS+=("$!")
-  done
-  compile_failed=0
-  for pid in "${COMPILE_PIDS[@]}"; do wait "$pid" || compile_failed=1; done
-  [ "$compile_failed" = 0 ] || exit 1
+  node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
+    name_notification_test_contract
   # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
