@@ -31,6 +31,10 @@ on:
         description: "Run front-core anvil and metadata-migration tests"
         type: boolean
         default: true
+      raise_timeout:
+        description: "Double every job timeout (what the ci-raise-timeout label does on a PR)"
+        type: boolean
+        default: false
   workflow_call:
     # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
@@ -50,6 +54,9 @@ on:
       run_front_core:
         type: boolean
         default: true
+      raise_timeout:
+        type: boolean
+        default: false
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -68,6 +75,7 @@ jobs:
     # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
     # here fails every sandbox job behind it.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    timeout-minutes: ${{ inputs.raise_timeout && 30 || 15 }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -148,7 +156,7 @@ jobs:
     # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.raise_timeout && 40 || 20 }}
     if: inputs.run_sdk
 
     strategy:
@@ -229,7 +237,7 @@ jobs:
     needs: [build-contracts]
     # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
+    timeout-minutes: ${{ matrix.v5 == '1' && (inputs.raise_timeout && 70 || 35) || (inputs.raise_timeout && 50 || 25) }}
     if: inputs.run_front_core
     strategy:
       fail-fast: false
@@ -357,7 +365,7 @@ jobs:
           fi
           pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
-        timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
+        timeout-minutes: ${{ matrix.v5 == '1' && (inputs.raise_timeout && 50 || 25) || (inputs.raise_timeout && 30 || 15) }}
 
       - name: Upload sandbox and suite logs
         if: ${{ !cancelled() }}
@@ -380,7 +388,7 @@ jobs:
     # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
-    timeout-minutes: 14
+    timeout-minutes: ${{ inputs.raise_timeout && 28 || 14 }}
     if: inputs.run_fpc
     strategy:
       fail-fast: false
@@ -459,9 +467,10 @@ jobs:
           CI: true
           BENCHMARK: ${{ matrix.group.benchmark }}
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
+          TIMEOUT_FACTOR: ${{ inputs.raise_timeout && 2 || 1 }}
         run: |
           # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
-          deadline=$((SECONDS + 540))
+          deadline=$((SECONDS + 540 * TIMEOUT_FACTOR))
           benchmark=0
           if [ -n "$BENCHMARK" ]; then
             (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
@@ -559,7 +568,7 @@ jobs:
     name: front-core (anvil)
     needs: [build-contracts]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.raise_timeout && 20 || 10 }}
     if: inputs.run_front_core
 
     steps:
@@ -603,6 +612,7 @@ jobs:
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
@@ -635,7 +645,7 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.e2e-suites.outputs.matrix) }}
     # The shared runner's internal deadline leaves time for cleanup before this job timeout.
-    timeout-minutes: ${{ matrix.shard.mode && 60 || 30 }}
+    timeout-minutes: ${{ matrix.shard.mode && (inputs.raise_timeout && 100 || 50) || (inputs.raise_timeout && 60 || 30) }}
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
@@ -852,8 +862,9 @@ jobs:
         env:
           SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
           E2E_MODE: ${{ matrix.shard.mode }}
+          E2E_TIMEOUT_FACTOR: ${{ inputs.raise_timeout && 2 || 1 }}
         run: exec pnpm e2e:shared "$E2E_MODE" --lanes "$E2E_LANES"
-        timeout-minutes: 55
+        timeout-minutes: ${{ inputs.raise_timeout && 90 || 45 }}
 
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift

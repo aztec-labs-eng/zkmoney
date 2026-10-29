@@ -80,7 +80,11 @@ jobs:
             const touched = (prefixes) =>
               files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
             const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
+            // A dispatch carries no labels, so the timeout override travels as an input. It is sent
+            // only when set: a branch whose workflows predate the input rejects any unknown input.
+            const raise = pr.labels.some((l) => l.name === 'ci-raise-timeout');
+            const inputs = raise ? { inputs: { raise_timeout: 'true' } } : {};
             for (const workflow_id of selected) {
-              core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });
+              core.info(`Dispatching ${workflow_id} on ${pr.head.ref}${raise ? ' with raised timeouts' : ''}`);
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref, ...inputs });
             }

@@ -8,6 +8,11 @@ name: CI — Reorg E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      raise_timeout:
+        description: "Double the job timeout (what the ci-raise-timeout label does on a PR)"
+        type: boolean
+        default: false
   # workflow_dispatch only fires once the file is on the default branch, so until this
   # lands on `next` a PR event is the only way to exercise it. Scoped to the harness
   # and its rollback driver; wallet behavior is covered by the package-local unit suite.
@@ -29,7 +34,7 @@ jobs:
       github.event_name != 'pull_request' || !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     # Each leg can wait out the node's ~2min reorg-detection lag; this is a backstop, not a target.
-    timeout-minutes: 60
+    timeout-minutes: ${{ (contains(github.event.pull_request.labels.*.name, 'ci-raise-timeout') || inputs.raise_timeout) && 60 || 30 }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -9,6 +9,8 @@ export type RunConfig = {
   root: string
   mode: RunMode
   lanes: number
+  /** Scales the run and suite deadlines. CI sets 2 when it doubles the job timeouts. */
+  timeoutFactor: number
   runKey: string
   resultsDir: string
   coordinatorUrl: URL
@@ -18,7 +20,7 @@ export type RunConfig = {
 }
 
 export const timeouts = {
-  run: 45 * 60_000,
+  run: 35 * 60_000,
   stack: 20 * 60_000,
   relayer: 12 * 60_000,
   build: 7 * 60_000,
@@ -46,6 +48,13 @@ function readLanes(args: string[], env: NodeJS.ProcessEnv) {
   const lanes = Number(raw ?? env.E2E_LANES ?? 4)
   if (!Number.isInteger(lanes) || lanes < 1 || lanes > 32) throw new Error(usage)
   return lanes
+}
+
+function readTimeoutFactor(env: NodeJS.ProcessEnv) {
+  const factor = Number(env.E2E_TIMEOUT_FACTOR ?? 1)
+  if (!Number.isInteger(factor) || factor < 1 || factor > 4)
+    throw new Error("E2E_TIMEOUT_FACTOR must be an integer from 1 to 4")
+  return factor
 }
 
 export function loadRunConfig(args: string[], env: NodeJS.ProcessEnv): RunConfig {
@@ -83,6 +92,7 @@ export function loadRunConfig(args: string[], env: NodeJS.ProcessEnv): RunConfig
     root,
     mode,
     lanes: readLanes(args, env),
+    timeoutFactor: readTimeoutFactor(env),
     runKey,
     resultsDir,
     coordinatorUrl,

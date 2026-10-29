@@ -12,6 +12,11 @@ name: CI — v5 source generation
 
 on:
   workflow_dispatch:
+    inputs:
+      raise_timeout:
+        description: "Double the job timeout (what the ci-raise-timeout label does on a PR)"
+        type: boolean
+        default: false
   push:
     branches: [next, v6]
     paths:
@@ -40,7 +45,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' || !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
-    timeout-minutes: 90
+    timeout-minutes: ${{ (contains(github.event.pull_request.labels.*.name, 'ci-raise-timeout') || inputs.raise_timeout) && 60 || 30 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -87,7 +92,7 @@ jobs:
     needs: bundle
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions:
       contents: write
     concurrency:

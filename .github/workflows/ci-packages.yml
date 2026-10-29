@@ -15,6 +15,9 @@ on:
       requires_contract_artifacts:
         type: boolean
         required: true
+      raise_timeout:
+        type: boolean
+        default: false
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -30,9 +33,9 @@ jobs:
   tasks:
     name: Declared package tasks
     if: inputs.run_package_tasks
-    # On-Demand, not Spot: this required job runs up to 45 min, and a reclaim fails the gate.
+    # On-Demand, not Spot: a reclaim of this required job fails the gate.
     runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.raise_timeout && 50 || 25 }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -107,7 +110,7 @@ jobs:
   repo-checks:
     name: Repository invariants
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.raise_timeout && 20 || 10 }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -133,6 +136,9 @@ jobs:
 
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
+
+      - name: CI timeout tests
+        run: node --test .github/scripts/ci-timeout.test.mjs .github/scripts/job-timeouts.test.mjs
 
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs

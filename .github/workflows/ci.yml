@@ -15,6 +15,11 @@ on:
   # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml). Label events are not a
   # trigger here: an unrelated label toggle would record a skipped `ci / gate` over the real result.
   workflow_dispatch:
+    inputs:
+      raise_timeout:
+        description: "Double every job timeout (what the ci-raise-timeout label does on a PR)"
+        type: boolean
+        default: false
 
 # Cancel superseded runs. For push events on protected branches this means a
 # force-push or rapid succession of merges only tests the latest SHA.
@@ -27,6 +32,7 @@ jobs:
   plan:
     name: Plan package tasks
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # Draft PRs skip CI unless they carry `ci-draft` (repo convention — see CLAUDE.md).
     # Guarding here rather than in each sub-workflow means one skip cascades to all of
     # them, and `gate` still reports.
@@ -35,6 +41,7 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     permissions:
       contents: read
+      issues: read # the PR's live labels, for the timeout override
       pull-requests: read
     outputs:
       json: ${{ steps.plan.outputs.plan }}
@@ -49,6 +56,7 @@ jobs:
       sandbox_front_core: ${{ steps.plan.outputs.sandbox_front_core }}
       iac: ${{ steps.plan.outputs.iac }}
       desktop: ${{ steps.plan.outputs.desktop }}
+      raise_timeout: ${{ steps.timeout.outputs.raise }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -70,6 +78,16 @@ jobs:
             const { planGithub } = await import(pathToFileURL(mod).href);
             await planGithub({ github, context, core });
 
+      - name: Resolve the timeout override
+        id: timeout
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-timeout.mjs`;
+            const { raiseTimeout } = await import(pathToFileURL(mod).href);
+            core.setOutput('raise', String(await raiseTimeout({ github, context })));
+
   # ── Stage 2: Canonical package tasks ───────────────────────────────────────
   package-tasks:
     name: Package Tasks
@@ -80,6 +98,7 @@ jobs:
       run_package_tasks: ${{ needs.plan.outputs.package_tasks == 'true' }}
       requires_oxide: ${{ needs.plan.outputs.requires_oxide == 'true' }}
       requires_contract_artifacts: ${{ needs.plan.outputs.requires_contract_artifacts == 'true' }}
+      raise_timeout: ${{ needs.plan.outputs.raise_timeout == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -89,6 +108,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.postgres == 'true'
     uses: ./.github/workflows/ci-postgres.yml
+    with:
+      raise_timeout: ${{ needs.plan.outputs.raise_timeout == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -106,6 +127,7 @@ jobs:
       run_e2e: ${{ needs.plan.outputs.sandbox_e2e == 'true' }}
       run_front_core: ${{ needs.plan.outputs.sandbox_front_core == 'true' }}
       e2e_mode: shared
+      raise_timeout: ${{ needs.plan.outputs.raise_timeout == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -136,7 +158,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: packages/web-wallet-desktop
@@ -172,6 +194,7 @@ jobs:
       - infra-checks
       - desktop-checks
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: >-
       !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft'))

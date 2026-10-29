@@ -62,7 +62,7 @@ export async function runSharedE2E(config: RunConfig) {
   let healthTimer: NodeJS.Timeout | undefined
   const deadline = setTimeout(
     () => abort.abort(new Error("Shared E2E run deadline reached")),
-    timeouts.run,
+    timeouts.run * config.timeoutFactor,
   )
   const onSignal = (signal: NodeJS.Signals) => abort.abort(new Error(signal))
   process.on("SIGTERM", onSignal)
