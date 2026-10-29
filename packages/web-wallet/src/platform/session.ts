@@ -524,6 +524,11 @@ export function handOffAccount(account: ObsidionAccount): void {
   switchSession(activeNamespace(), account)
 }
 
+/** Stops the open session's work for a page that is leaving; it stays current for the last render. */
+export function stopSession(): void {
+  current.get()?.close()
+}
+
 export function closeSession(): void {
   current.get()?.close()
   current.set(null)
