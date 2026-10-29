@@ -39,8 +39,6 @@ import {
   deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
-  computeStealthRecipientHash,
-  deriveSelfSipaSecret,
   deriveSharedSecret,
   readDepositFee,
   type SipaRoute,
@@ -204,7 +202,7 @@ export function legacyRegistrationSalt(
 /**
  * The salt and recipient commitment of each registration address this wallet may have handed out for
  * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
- * portal deposit is found from these alone.
+ * portal deposit is found from these alone. The same resolution as the deriver's.
  */
 export async function registrationCommitments(
   masterSecret: FieldLike,
@@ -213,20 +211,29 @@ export async function registrationCommitments(
   resolverPublicKeys: readonly SipaK1Point[],
 ): Promise<{ salt: Hex; commitment: Hex }[]> {
   const { day, nonce } = registrationDayNonce(nameHash)
-  const { selfSipaKey } = selfSipaResolverKeys(masterSecret)
+  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(masterSecret))
+  const recipient = AztecAddress.fromStringUnsafe(l2Address)
   const salts = [
-    deriveSelfSipaSecret(selfSipaKey, day, nonce).toString() as Hex,
+    undefined,
     ...resolverPublicKeys.map((key) => legacyRegistrationSalt(masterSecret, key, nameHash)),
   ]
-  const recipient = AztecAddress.fromStringUnsafe(l2Address)
-  return Promise.all(
-    [...new Set(salts)].map(async (salt) => ({
-      salt,
-      commitment: (
-        await computeStealthRecipientHash(Fr.fromHexString(salt), recipient)
-      ).toString() as Hex,
-    })),
+  const found = await Promise.all(
+    salts.map(async (salt) => {
+      // The recovery account shapes only the recovery commitment, which is not read here.
+      const resolution = await selfResolver.resolve(
+        recipient,
+        day,
+        nonce,
+        EthAddress.ZERO,
+        salt === undefined ? undefined : Fr.fromHexString(salt),
+      )
+      return {
+        salt: resolution.messageSecret.toString() as Hex,
+        commitment: resolution.recipientHash.toString() as Hex,
+      }
+    }),
   )
+  return [...new Map(found.map((f) => [f.salt, f])).values()]
 }
 
 /**
