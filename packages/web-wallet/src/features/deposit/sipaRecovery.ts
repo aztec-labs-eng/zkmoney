@@ -515,7 +515,7 @@ export async function readStrandedToken(
     await findPreviousVersionDeposit(sipa, opts.previousVersion).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new Error(
-        "Couldn't read the previous version. Check its node in Settings and try again.",
+        "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
       )
     })
   }
@@ -525,7 +525,7 @@ export async function readStrandedToken(
       !(healed && rederived)
         ? "Couldn't check this wallet's registration addresses. Check your connection and try again."
         : opts.previousVersion
-        ? "This wallet has no deposit at that address on this or the previous version."
+        ? "This wallet has no deposit at that address on v6 or v5."
         : "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
     )
   }
