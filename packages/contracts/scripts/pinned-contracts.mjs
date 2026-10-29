@@ -147,7 +147,7 @@ async function classIdOf(json) {
 export async function verify() {
   const pins = readPins()
   for (const { name, file, json } of checkedArtifacts(pins)) {
-    // A circuit has no class; its verification key is pinned in @obsidion/core/constants.
+    // Circuits have no class id.
     const expected = pins[name].artifacts[file].classId
     if (expected === undefined) continue
     const actual = await classIdOf(json)
