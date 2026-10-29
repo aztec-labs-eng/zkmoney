@@ -41,7 +41,8 @@
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
  * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
  * A throwing hook fails the pass and forces a full rescan next pass. The `transferScan` runtime
- * task schedules the passes.
+ * task schedules the account's passes, and `previousAccountScan` a rotated wallet's previous
+ * account's.
  */
 
 import type { TokenInTxService } from "../../../types/tokens"
@@ -251,13 +252,14 @@ export class TransferEventScanner {
             readTimeoutMs,
           )
         : {
+            // Sampled before the list, so it never claims blocks the list did not see.
+            anchorBlock: await this.readAnchor(head, signal),
             events: await this.bounded(
               this.opts.source.listIncoming(from, chunkEnd + 1),
               "listIncoming",
               signal,
               readTimeoutMs,
             ),
-            anchorBlock: await this.readAnchor(head, signal),
             balances: undefined,
           }
       synced = true

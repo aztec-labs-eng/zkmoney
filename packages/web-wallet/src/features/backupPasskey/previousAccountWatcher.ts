@@ -57,7 +57,7 @@ import { singleKeyAccount } from "../onboarding/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
-import { previousAccountAddress } from "./previousAccountAddress"
+import { savePreviousAccountAddress } from "./previousAccountAddress"
 
 /** How often an open watch runs the previous account's claims pass. */
 export const PREVIOUS_PASS_MS = 5 * 60_000
@@ -211,6 +211,22 @@ export class PreviousAccountWatcher {
     return life === this.life ? previous.address.toString() : undefined
   }
 
+  /**
+   * Reads the previous account's balance now, whatever its watch: the history scan filed a transfer
+   * to it, so funds there reopen a closed or stopped watch and Home offers to move them.
+   */
+  async checkNow(): Promise<void> {
+    const life = this.life
+    if (!life || !this.booted) return
+    try {
+      const { previous } = await life.found
+      if (!previous || life !== this.life) return
+      await this.observe(life, previous, await this.registered(previous), false)
+    } catch (err) {
+      console.warn("[previousAccount] balance read failed", err)
+    }
+  }
+
   /** Reads the previous account's balance again while its watch is open. */
   async refresh(): Promise<void> {
     const life = this.life
@@ -293,6 +309,12 @@ export class PreviousAccountWatcher {
     if (life === this.life && this.state !== NONE) this.set(NONE)
   }
 
+  /** Clears the line and the saved address: the session's record names no previous account. */
+  private forget(life: Life): void {
+    this.clear(life)
+    if (life === this.life) savePreviousAccountAddress(undefined)
+  }
+
   /** The previous account of the session's record, with its watch opened on first sight. */
   private async find(life: Life): Promise<Found> {
     const keys = await unlockedSessionKeys(life.wallet)
@@ -305,14 +327,15 @@ export class PreviousAccountWatcher {
     const record = await getAuthService().accountRecord(session.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
-      this.clear(life)
+      this.forget(life)
       return { signer }
     }
     const address = await life.wallet.deriveAccountAddress(keys.secretKey, [root])
     if (address.equals(session)) {
-      this.clear(life)
+      this.forget(life)
       return { signer }
     }
+    if (life === this.life) savePreviousAccountAddress(address.toString())
     const config = getConfig()
     const [fee, pinned] = await Promise.all([getFeeTokenBridgeTuple(config), getOxideTuple(config)])
     warnOnSecondBridge(fee, pinned)
@@ -521,7 +544,6 @@ export class PreviousAccountWatcher {
 
   private set(state: PreviousAccountState): void {
     this.state = state
-    previousAccountAddress.set(state.address)
     for (const listener of this.listeners) listener()
   }
 }

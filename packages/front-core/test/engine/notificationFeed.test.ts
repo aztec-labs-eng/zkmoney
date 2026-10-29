@@ -453,6 +453,14 @@ describe("reorg notices", () => {
   const none = () => false
   const failed = reorgEvent({ type: "failed", txHash: "0xS1", reorgEpoch: 1 }, NOW, none)!
 
+  it("stays quiet on a reorg of a move from a rotated wallet's previous account", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [receive({ from: previous, txHash: "0xS1" })]
+    const events = eventMap(failed)
+    expect(ids(sources({ rows, previousAccount: previous }), events)).toEqual([])
+    expect(ids(sources({ rows }), events)).toEqual(["transfer:receive:0xs1", failed.id])
+  })
+
   it("keys an outcome per episode and stays quiet where the record reports it", () => {
     expect(failed.id).toBe("reorg:failed:0xs1:1")
     expect(

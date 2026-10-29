@@ -24,6 +24,7 @@ import {
   type ReadonlyStore,
   type TransferScanContext,
 } from "@obsidion/front-core"
+import { TokenActionEnum } from "@obsidion/core/constants"
 import { getConfig } from "../config/env"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { broadcastState } from "../features/broadcasts/broadcastState"
@@ -137,6 +138,11 @@ export function useWalletRuntime(enabled: boolean): void {
               token,
               // Its rows land live: the account's own scan holds the activity skeleton.
               catchUp: createCatchUp(),
+              // Money reached the previous account: Home's line follows at once, watch or none.
+              onFiled: (rows) => {
+                if (rows.some((row) => row.action === TokenActionEnum.RECEIVE))
+                  void getPreviousAccountWatcher().checkNow()
+              },
             })
           },
         }),

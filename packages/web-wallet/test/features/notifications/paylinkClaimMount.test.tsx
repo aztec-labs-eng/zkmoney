@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   rebuildPaylinks: vi.fn(),
   reconcile: vi.fn(),
   fetchTokenInformation: vi.fn(),
+  registeredAddress: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -33,6 +34,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   PaylinkService: class {},
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDigest: "digest" }) }))
+vi.mock("../../../src/features/backupPasskey/previousAccountWatcher", () => ({
+  getPreviousAccountWatcher: () => ({ registeredAddress: h.registeredAddress }),
+}))
 
 const { PaylinkClaimMount } = await import("../../../src/features/notifications/PaylinkClaimMount")
 const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
@@ -53,6 +57,7 @@ beforeEach(() => {
   h.networkId = undefined
   h.fetchTokenInformation.mockResolvedValue({ address: "0xtoken", symbol: "DAI", decimals: 18 })
   h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
+  h.registeredAddress.mockResolvedValue(undefined)
   h.reconcile.mockResolvedValue(undefined)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -113,6 +118,37 @@ describe("PaylinkClaimMount", () => {
     await act(async () => rescanPaylinks())
     await vi.waitFor(() => expect(rescanned).toBe(false))
     expect(h.rebuildPaylinks).toHaveBeenCalledTimes(3)
+    warn.mockRestore()
+  })
+
+  it("rebuilds a rotated wallet's previous account's links too, whose failure spares the account's", async () => {
+    h.networkId = NETWORK_ID
+    h.registeredAddress.mockResolvedValue("0xprevious")
+    h.rebuildPaylinks.mockImplementation(async ({ accountAddress }: { accountAddress: string }) => {
+      if (accountAddress === "0xprevious") throw new Error("node down")
+      return { created: [], complete: true }
+    })
+    let rescanned: boolean | undefined
+    function Probe() {
+      rescanned = usePaylinksRescanned("0xACCOUNT")
+      return null
+    }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await act(async () => {
+      root.render(
+        <>
+          <PaylinkClaimMount />
+          <Probe />
+        </>,
+      )
+    })
+    await vi.waitFor(() => expect(h.reconcile).toHaveBeenCalled())
+
+    expect(h.rebuildPaylinks.mock.calls.map(([deps]) => deps.accountAddress)).toEqual([
+      "0xaccount",
+      "0xprevious",
+    ])
+    expect(rescanned).toBe(true)
     warn.mockRestore()
   })
 

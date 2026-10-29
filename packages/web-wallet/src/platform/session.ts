@@ -26,6 +26,7 @@ import {
   type SipaProcessingObserver,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { loadPreviousAccountAddress } from "../features/backupPasskey/previousAccountAddress"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
@@ -98,6 +99,7 @@ function views(
 }
 
 function build(account: Account, database: Database) {
+  loadPreviousAccountAddress()
   const ended = new AbortController()
   const db = database.scoped(account.prefix, ended.signal)
   const activity = createActivity({ db, networkId: getActiveNetworkId })

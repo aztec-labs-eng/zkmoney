@@ -22,7 +22,9 @@ vi.mock("../../../../src/features/paylink/usePaylinkDeps", async (importOriginal
 }))
 vi.mock("../../../../src/features/withdraw/withdrawGateway", () => ({ ensureWithdrawalTracker: vi.fn() }))
 vi.mock("../../../../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: vi.fn() }))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({
+  webStorage: { getItemNow: () => null },
+}))
 vi.mock("../../../../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),

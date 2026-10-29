@@ -384,6 +384,20 @@ describe("TransferEventScanner", () => {
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
   })
 
+  it("reads the anchor before the list, so a sync while it lists never moves the cursor", async () => {
+    let anchor = 40
+    const h = harness({
+      head: 1_000,
+      anchor: () => anchor,
+      list: () => {
+        anchor = 900
+        return []
+      },
+    })
+    await h.pass()
+    expect(await h.cursor()).toBe(40)
+  })
+
   it("never persists the cursor past the PXE anchor, and ingests the gap once it catches up", async () => {
     // Head is the node tip; PXE (pinned during a send) has only synced to 40. A transfer sits at
     // block 70 — beyond the anchor, so PXE cannot return it yet, and below head minus the reorg

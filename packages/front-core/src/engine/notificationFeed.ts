@@ -296,12 +296,20 @@ export function deriveNotifications(
   const reversed = new Set(
     [...events.values()].flatMap((e) => (e.kind === "claimReversed" ? [lower(e.data.txHash)] : [])),
   )
+  // A reorg of a move the bell leaves out is no news either.
+  const moves = new Set(
+    sources.rows.flatMap((tx) =>
+      tx.txHash && isMoveFromPrevious(tx, sources.previousAccount) ? [lower(tx.txHash)] : [],
+    ),
+  )
   const all: (DerivedNotification | BridgeEntry)[] = [
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
     ...rowEntries(sources, reversed),
-    ...[...events.values()].map((event) => eventEntry(event, sources.rows)),
+    ...[...events.values()]
+      .filter((event) => event.kind !== "reorg" || !moves.has(lower(event.data.txHash)))
+      .map((event) => eventEntry(event, sources.rows)),
   ]
   const seen = new Set<string>()
   return all.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id)) as DerivedNotification[]

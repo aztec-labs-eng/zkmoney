@@ -615,6 +615,26 @@ describe("the previous account's passes", () => {
     expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1)
   })
 
+  it("reads a stopped watch at once when the history scan files a transfer to the account", async () => {
+    await seed({
+      watchUntilMs: T0 - 60 * DAY,
+      closed: true,
+      closedAtMs: T0 - 50 * DAY,
+      lastCheckAtMs: T0 - 30 * DAY,
+    })
+    h.balance = 2n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+    await idle()
+    expect(h.gateway.syncRecipient).not.toHaveBeenCalled()
+
+    await watcher.checkNow()
+    expect((await watchOf())?.closed).toBeUndefined()
+    expect(watcher.getSnapshot()).toMatchObject({ amount: 2n * ONE, open: true })
+  })
+
   it("checks a closed watch again at the open cadence when a session change cuts its pass short", async () => {
     await seed({ watchUntilMs: T0 - 3 * DAY, closed: true, lastCheckAtMs: T0 - 2 * DAY })
     const pass = deferred<{ completed: boolean }>()

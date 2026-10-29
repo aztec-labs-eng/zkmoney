@@ -1,7 +1,8 @@
 /**
  * Creator-side paylink upkeep: rebuilds the sent paylink rows this browser never had from the
- * account's own funding `Transfer` copies, then sweeps sent rows against the on-chain nullifier —
- * once the wallet is live, whenever the tab becomes visible, and on a timer while it stays visible.
+ * account's own funding `Transfer` copies, and a rotated wallet's previous account's, then sweeps
+ * sent rows against the on-chain nullifier — once the wallet is live, whenever the tab becomes
+ * visible, and on a timer while it stays visible.
  * The reconciler flips sent rows to claimed, which stamps the `claimedAt` the bell's entry reads,
  * and fires the `paylinkClaimed` event an open detail sheet listens to.
  */
@@ -22,6 +23,7 @@ import {
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../platform/session"
+import { getPreviousAccountWatcher } from "../backupPasskey/previousAccountWatcher"
 import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
@@ -70,24 +72,33 @@ export function PaylinkClaimMount(): null {
         return false
       }
       const token = await tokenService.fetchTokenInformation()
-      const { complete } = await rebuildPaylinks({
-        source: createTransferEventSource({
-          wallet: obsidionWallet,
-          tokenAddress: token.address,
-          accountAddress,
-          contractService,
-        }),
-        accountAddress,
-        masterSecret,
-        networkId,
-        endpointScope: getConfig().nodeEndpointDigest,
-        signal: controller.signal,
-        paylinkService,
-        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-        store: activity,
-        db,
-        token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-      })
+      const rebuild = (creator: string) =>
+        rebuildPaylinks({
+          source: createTransferEventSource({
+            wallet: obsidionWallet,
+            tokenAddress: token.address,
+            accountAddress: creator,
+            contractService,
+          }),
+          accountAddress: creator,
+          masterSecret,
+          networkId,
+          endpointScope: getConfig().nodeEndpointDigest,
+          signal: controller.signal,
+          paylinkService,
+          linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+          store: activity,
+          db,
+          token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+        })
+      const { complete } = await rebuild(accountAddress)
+      // A rotated wallet's previous account made links too; a device signed in later lacks them.
+      try {
+        const previous = await getPreviousAccountWatcher().registeredAddress()
+        if (previous && !controller.signal.aborted) await rebuild(previous)
+      } catch (err) {
+        console.warn("[PaylinkClaimMount] previous account's paylink rebuild failed", err)
+      }
       return complete
     }
     const run = () => {
