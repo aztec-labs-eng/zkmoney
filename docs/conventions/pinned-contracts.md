@@ -23,13 +23,23 @@ A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.
 
 Every extract checks `source` and `sha256`, so a build fails when a pinned package's own sources moved without a re-pin. When the tree names a newer Aztec version or dependency tag than a pin was built with, the extract prints a notice and keeps the pinned artifact. The canonical `@obsidion/contracts` test and the deploy workflows also recompute every class id (`pinned-contracts.mjs verify`).
 
+## When a re-pin is needed
+
+A build never re-pins by itself. It stops and names the command when a re-pin is needed:
+
+- **You edited a pinned package's Noir source**, a local path dependency of it, or its compile flags. The build fails with "`<package>`: `<dir>` differs from the source it was pinned from", then names the re-pin command. Revert the edit, or re-pin.
+- **You want a dependency change in a deployed artifact**, such as an aztec-nr fix after an Aztec bump. The build only prints a notice, and the artifact stays as pinned. Re-pin to adopt the change.
+- **You added a Noir package.** `pinnedContracts.test.ts` fails until it is pinned. Pin it.
+
+A failure that says "bytes differ from pins.json" means a committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin to make it pass.
+
 ## Re-pin
 
-A re-pin deploys a new class: account migration, FPC redeploy, a new paylink escrow class or a new link-locator address, depending on the package. Decide that first.
+A contract re-pin deploys a new class: account migration, FPC redeploy, a new paylink escrow class or a new link-locator address, depending on the package. A circuit re-pin can change its verification key, and every contract that verifies the circuit must accept the new key. For `golden_ticket` and `eligibility`, the re-pin also rewrites the key in `@obsidion/core/constants`. Decide that first.
 
 1. Put the pinned Aztec toolchain on `PATH`. `pnpm bootstrap` does this.
 2. Run `pnpm --filter @obsidion/contracts pin:contracts <package...>`. It compiles exactly those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. Omit the names to re-pin every package.
-3. Review the class ids it prints and commit `packages/contracts/pinned/`.
+3. Review the class ids it prints, and the diff of `@obsidion/core/constants` for a circuit. Commit `packages/contracts/pinned/` and any changed constants.
 
 Re-pinning unchanged output gives identical bytes, so a re-pin with no source change produces no diff.
 
