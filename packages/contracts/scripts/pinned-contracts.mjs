@@ -148,8 +148,9 @@ export async function verify() {
   const pins = readPins()
   for (const { name, file, json } of checkedArtifacts(pins)) {
     // Circuits have no class id.
+    if (packageType(path.join(repoRoot, pins[name].dir)) !== "contract") continue
     const expected = pins[name].artifacts[file].classId
-    if (expected === undefined) continue
+    if (!expected) throw new Error(`${name}/${file}: pins.json records no class id for a contract`)
     const actual = await classIdOf(json)
     if (actual !== expected) {
       throw new Error(`${name}/${file}: derives class ${actual}, pins.json says ${expected}`)
