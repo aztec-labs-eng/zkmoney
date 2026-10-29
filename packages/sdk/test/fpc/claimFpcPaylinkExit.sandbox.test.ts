@@ -259,7 +259,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     "gifts the link a voucher on create, which a wallet holding only the link spends on an exit to Ethereum",
     async () => {
       const params = await createLink(true)
-      expect(params.escrowTagSecret).toBeDefined()
+      expect(params.escrowTagSecret).toBeUndefined()
 
       const holder = await linkHolder()
       expect(await usesOf(holder, params)).toBe(1)
