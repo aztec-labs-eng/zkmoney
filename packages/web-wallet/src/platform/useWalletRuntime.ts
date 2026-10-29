@@ -4,13 +4,17 @@ import {
   BalanceStorage,
   bootPriority,
   ContactStorage,
+  createCatchUp,
   createSavingsLookup,
   createTagForwardResolver,
+  createTransferEventSource,
   createTransferScan,
   createWalletSyncSource,
   getActiveNetworkId,
   oldVersionWithdrawalTask,
+  previousAccountScanTask,
   startRuntime,
+  TransferEventScanner,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -18,8 +22,10 @@ import {
   WalletSyncCoordinator,
   within,
   type ReadonlyStore,
+  type TransferScanContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
@@ -45,9 +51,10 @@ const documentVisible: ReadonlyStore<boolean> = {
 
 /**
  * Runs the wallet's background tasks while the account is unlocked over a ready PXE: the transfer
- * scan, the rescan of Main's withdrawals (Savings' are rebuilt with its moves), the Savings lookup,
- * old-version withdrawals' refund checks and the one-shot import of the activity this browser kept
- * for the account on retired rollups. They stop on lock or teardown.
+ * scans of the account and of a rotated wallet's previous account, the rescan of Main's withdrawals
+ * (Savings' are rebuilt with its moves), the Savings lookup, old-version withdrawals' refund checks
+ * and the one-shot import of the activity this browser kept for the account on retired rollups.
+ * They stop on lock or teardown.
  */
 export function useWalletRuntime(enabled: boolean): void {
   const { tokenService } = useAssetContext()
@@ -62,14 +69,15 @@ export function useWalletRuntime(enabled: boolean): void {
     if (!enabled || !tokenService || !obsidionWallet || !obsidionAccount) return
     if (!identity || !networkId || !currentNetwork) return
 
+    const context: TransferScanContext = {
+      accountAddress: identity.address,
+      // Nameless accounts still receive; the tag is display-only, so fall back to the address.
+      accountTag: identity.handle ?? identity.address,
+      networkId,
+      endpointScope: getConfig().nodeEndpointDigest,
+    }
     const scan = createTransferScan({
-      context: {
-        accountAddress: identity.address,
-        // Nameless accounts still receive; the tag is display-only, so fall back to the address.
-        accountTag: identity.handle ?? identity.address,
-        networkId,
-        endpointScope: getConfig().nodeEndpointDigest,
-      },
+      context,
       token: () => tokenService.fetchTokenInformation(),
       visible: documentVisible,
       // The balance of the account the page runs on.
@@ -110,6 +118,28 @@ export function useWalletRuntime(enabled: boolean): void {
     const runtime = startRuntime(
       [
         scan.task,
+        previousAccountScanTask({
+          previousAccount: () => getPreviousAccountWatcher().registeredAddress(),
+          context,
+          scanner: async (previous) => {
+            const token = await tokenService.fetchTokenInformation()
+            return new TransferEventScanner({
+              source: createTransferEventSource({
+                wallet: obsidionWallet,
+                tokenAddress: token.address,
+                accountAddress: previous,
+                contractService: contractService ?? undefined,
+              }),
+              db,
+              transactionStore: activity,
+              tags: createTagForwardResolver(resolveTagForCommit),
+              contacts: createContactsByL2(ContactStorage.get()),
+              token,
+              // Its rows land live: the account's own scan holds the activity skeleton.
+              catchUp: createCatchUp(),
+            })
+          },
+        }),
         {
           id: "historicActivity",
           stage: "historicActivity",

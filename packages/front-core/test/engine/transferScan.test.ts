@@ -5,9 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WalletBalanceRead } from "@obsidion/sdk"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
+import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import {
   createSavingsLookup,
   createTransferScan,
+  PREVIOUS_ACCOUNT_SCAN_MS,
+  previousAccountScanTask,
   SAVINGS_LOOKUP_RETRY_MS,
 } from "../../src/engine/transferScan"
 
@@ -126,5 +129,56 @@ describe("transferScan task", () => {
     await vi.advanceTimersByTimeAsync(50)
     const { readAt = {} } = await pending
     expect(readAt["0xshares"]! - readAt[TOKEN.address]!).toBe(50)
+  })
+})
+
+describe("previousAccountScan task", () => {
+  let runtime: Runtime | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    runtime?.stop()
+    vi.useRealTimers()
+  })
+
+  function start(previous: () => string | undefined) {
+    const passes: [string, string | undefined, boolean | undefined][] = []
+    const built: string[] = []
+    const task = previousAccountScanTask({
+      previousAccount: async () => previous(),
+      context: { accountAddress: "0xme", accountTag: "me", networkId: "net" },
+      scanner: async (address) => {
+        built.push(address)
+        return {
+          pass: async (context: TransferScanContext, opts) => {
+            passes.push([context.accountAddress, context.ownAccount, opts?.full])
+            return true
+          },
+        }
+      },
+    })
+    runtime = startRuntime([task], {
+      db: openDatabase(memoryBackend()),
+      whenReady: async () => {},
+    })
+    return { passes, built }
+  }
+
+  it("does nothing while the wallet has no previous account", async () => {
+    const { passes, built } = start(() => undefined)
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect([passes, built]).toEqual([[], []])
+  })
+
+  it("scans the previous account with the session's as its own, building one scanner each", async () => {
+    const found: string[] = []
+    const { passes, built } = start(() => found[0])
+    await flush()
+    found.push("0xprev")
+    await vi.advanceTimersByTimeAsync(2 * PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(built).toEqual(["0xprev"])
+    expect(passes).toEqual([
+      ["0xprev", "0xme", false],
+      ["0xprev", "0xme", false],
+    ])
   })
 })

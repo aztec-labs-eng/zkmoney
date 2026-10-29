@@ -54,6 +54,8 @@ export const BOOT_ORDER = {
   broadcasts: "notes",
   /** A saved backup-passkey rotation: L1 and node reads, a re-root, the move's balance reads. */
   backupRotation: "notes",
+  /** A rotated wallet's previous account's transfers: a second history scan, after the first. */
+  previousAccountScan: "history",
   /** The reorg monitor's PXE sync after it settles records. */
   reorgSync: "notes",
   /** The XMTP client: a large WASM, a database and a network sync. */

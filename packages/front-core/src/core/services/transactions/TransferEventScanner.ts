@@ -114,6 +114,11 @@ export interface TransferScanContext {
    * default endpoint resumes from. Absent on the default endpoint.
    */
   endpointScope?: string
+  /**
+   * The wallet's other account. A transfer between the two only moves the wallet's own funds, so
+   * this scan files none.
+   */
+  ownAccount?: string
 }
 
 export interface TransferEventScannerOptions {
@@ -363,15 +368,16 @@ export class TransferEventScanner {
     return within(promise, label, { ms, signal })
   }
 
-  /** Self-transfers and events of other accounts are neither. */
+  /** Self-transfers, moves with `ownAccount` and other accounts' events are neither. */
   private direction(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
   ): "send" | "receive" | undefined {
     const me = ctx.accountAddress.toLowerCase()
+    const own = ctx.ownAccount?.toLowerCase()
     const from = event.from.toLowerCase()
     const to = event.to.toLowerCase()
-    if (from === to) return undefined
+    if (from === to || from === own || to === own) return undefined
     if (to === me) return "receive"
     if (from === me) return "send"
     return undefined

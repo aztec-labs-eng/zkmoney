@@ -97,8 +97,10 @@ function harness(opts: {
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
-  const pass = (o: TransferScanPass = {}, c: typeof ctx & { endpointScope?: string } = ctx) =>
-    scanner.pass(c, { full: true, ...o })
+  const pass = (
+    o: TransferScanPass = {},
+    c: typeof ctx & { endpointScope?: string; ownAccount?: string } = ctx,
+  ) => scanner.pass(c, { full: true, ...o })
   return { scanner, ctx, pass, adds, payouts, activity, registered, listIncoming, cursor, backend }
 }
 
@@ -222,6 +224,20 @@ describe("TransferEventScanner", () => {
     })
     await h.pass()
     expect(h.adds).toHaveLength(1)
+  })
+
+  it("skips transfers with the wallet's other account, either way", async () => {
+    const h = harness({
+      events: [
+        event({ txHash: "0x" + "02".repeat(32) }),
+        event({ from: ME, to: ALICE, txHash: "0x" + "03".repeat(32) }),
+        event({ from: MALLORY, senderTag: undefined, txHash: "0x" + "04".repeat(32) }),
+      ],
+    })
+    await h.pass({}, { ...h.ctx, ownAccount: "0x" + "BB".repeat(32) })
+    expect(h.adds.map((row) => (row as { senderL2Address?: string }).senderL2Address)).toEqual([
+      MALLORY,
+    ])
   })
 
   it("adopts a send's recipient tag as a contact once the registry resolves it to the recipient", async () => {

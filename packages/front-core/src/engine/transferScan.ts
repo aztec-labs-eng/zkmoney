@@ -2,6 +2,7 @@ import type { WalletBalanceRead, WalletBalances } from "@obsidion/sdk"
 import type { WalletSyncCoordinator } from "../core/services/transactions/WalletSyncCoordinator"
 import {
   TRANSFER_SCAN_POLL_INTERVAL_MS,
+  type TransferEventScanner,
   type TransferScanContext,
   type TransferScanPass,
 } from "../core/services/transactions/TransferEventScanner"
@@ -117,6 +118,49 @@ export function createSavingsLookup(deps: {
       if (!savings) return
       deps.scan.alsoRead(savings.tokenAddress.toString(), savings)
       await within(deps.refreshBalance(), "refreshBalance", { signal })
+    },
+  }
+}
+
+/** How often a rotated wallet's previous account is scanned. */
+export const PREVIOUS_ACCOUNT_SCAN_MS = 60_000
+
+type Scanner = Pick<TransferEventScanner, "pass">
+
+/**
+ * A rotated wallet's previous account's transfers, filed into the account's history like its own:
+ * a transfer sent there after the rotation keeps its sender, and a device signed in later gets the
+ * history from before it. The moves between the two accounts stay out.
+ */
+export function previousAccountScanTask(deps: {
+  /** The previous account once the PXE can read its events; undefined while there is none. */
+  previousAccount(): Promise<string | undefined>
+  /** The session account's scan context. */
+  context: TransferScanContext
+  scanner(previousAccount: string): Promise<Scanner>
+}): TaskDef {
+  const scanners = new Map<string, Scanner>()
+  return {
+    id: "previousAccountScan",
+    stage: "previousAccountScan",
+    cadence: PREVIOUS_ACCOUNT_SCAN_MS,
+    backoff: { baseMs: PREVIOUS_ACCOUNT_SCAN_MS, maxMs: 10 * PREVIOUS_ACCOUNT_SCAN_MS },
+    async run({ signal, woken }) {
+      const previous = await within(deps.previousAccount(), "previousAccount", { signal })
+      if (!previous) return
+      const key = previous.toLowerCase()
+      let scanner = scanners.get(key)
+      if (!scanner) {
+        scanner = await within(deps.scanner(previous), "previousAccountScanner", { signal })
+        scanners.set(key, scanner)
+      }
+      const context = {
+        ...deps.context,
+        accountAddress: previous,
+        ownAccount: deps.context.accountAddress,
+      }
+      if (!(await scanner.pass(context, { full: woken, signal })))
+        throw new WalletError("scan.incomplete")
     },
   }
 }

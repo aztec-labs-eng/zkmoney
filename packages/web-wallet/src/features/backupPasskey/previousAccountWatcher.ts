@@ -201,6 +201,16 @@ export class PreviousAccountWatcher {
     }
   }
 
+  /** The previous account once registered under the session's key, so the PXE reads its events. */
+  async registeredAddress(): Promise<string | undefined> {
+    const life = this.life
+    if (!life) return undefined
+    const { previous } = await life.found
+    if (!previous || life !== this.life) return undefined
+    await this.registered(previous)
+    return life === this.life ? previous.address.toString() : undefined
+  }
+
   /** Reads the previous account's balance again while its watch is open. */
   async refresh(): Promise<void> {
     const life = this.life

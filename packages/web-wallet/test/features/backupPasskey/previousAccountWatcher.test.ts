@@ -371,6 +371,17 @@ describe("finding and registering the previous account", () => {
     expect(watcher.getSnapshot()).toMatchObject({ address: PREVIOUS_KEY, signs: false, open: true })
   })
 
+  it("names the previous account to its history scan once registered, and none before a start", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    expect(await watcher.registeredAddress()).toBeUndefined()
+
+    watcher.start(pxe.wallet)
+    expect(await watcher.registeredAddress()).toBe(PREVIOUS_KEY)
+    expect(pxe.created).toHaveLength(1)
+  })
+
   it("finds nothing while the wallet is locked", async () => {
     const pxe = fakeWallet()
     const watcher = getPreviousAccountWatcher()
