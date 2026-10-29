@@ -100,10 +100,17 @@ jobs:
           .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
           packages/contracts/src/artifacts
 
+      # Marks the set complete and current, so a job that downloads it bootstraps without recompiling.
+      - name: Stamp the artifact set
+        env:
+          NOIR_KEY: ${{ steps.store-key.outputs.key }}
+        run: echo "$NOIR_KEY" > packages/contracts/src/artifacts/target/.noir-store-key
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
 
@@ -142,12 +149,9 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
       - uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -164,17 +168,15 @@ jobs:
       # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
-      - name: Build @obsidion deps
+      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
+      - name: Bootstrap @obsidion deps and the v5 source generation
         env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          GH_TOKEN: ${{ github.token }}
           # A frozen-source migration proves with these; the wallet refuses a stub.
           OXIDE_REFUND_CIRCUITS: required
-        run: pnpm build:web-deps
-
-      # The web wallet ships the v5 source generation, so a v5 account can sign in and migrate.
-      - uses: ./.github/actions/setup-generation-v5
-        with:
-          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-          aztec-version: ${{ env.AZTEC_VERSION }}
+          REQUIRE_SOURCE_GENERATIONS: "true"
+        run: pnpm bootstrap build:web-deps
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
