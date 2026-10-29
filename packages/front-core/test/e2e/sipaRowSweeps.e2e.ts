@@ -62,11 +62,11 @@ import {
   epochDay,
   getBroadcasterArtifact,
   readDeploymentTable,
-  readSweepEvents,
   sipaIntentOf,
   type SelfResolvedSipa,
   type SipaSweepRoute,
 } from "@obsidion/sdk"
+import { readSweepEvents } from "../../../sdk/test/utils/oxide/sipaSweeps.js"
 import {
   setupAdditionalPXE,
   setupTest,
