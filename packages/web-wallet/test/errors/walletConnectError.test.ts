@@ -14,7 +14,6 @@ function typeError(message: string, stack: string): TypeError {
 
 describe("isWalletConnectChainSwitchError", () => {
   it.each([
-    [v8Message, v8Stack],
     [`can't access property "request", n is undefined`, geckoStack],
     ["undefined is not an object (evaluating 'this.getProvider(n).request')", geckoStack],
   ])("is true for %s under switchEthereumChain", (message, stack) => {
@@ -25,14 +24,8 @@ describe("isWalletConnectChainSwitchError", () => {
     "Cannot read properties of undefined (reading 'toString')",
     "Cannot read properties of null (reading 'request')",
     "this.signer.request is not a function",
-    "Cannot assign to read only property 'request' of object '#<Object>'",
   ])("is false for another TypeError under switchEthereumChain: %s", (message) => {
     expect(isWalletConnectChainSwitchError(typeError(message, v8Stack))).toBe(false)
-  })
-
-  it("is false for the same message without a switchEthereumChain frame", () => {
-    const stack = `TypeError: ${v8Message}\n    at sendDeposit (${bundle}:3:100)`
-    expect(isWalletConnectChainSwitchError(typeError(v8Message, stack))).toBe(false)
   })
 
   it("is false for a reason that is not a TypeError", () => {

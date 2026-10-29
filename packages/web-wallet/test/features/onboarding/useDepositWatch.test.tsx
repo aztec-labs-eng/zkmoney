@@ -28,6 +28,7 @@ async function seed(address: Address, over: Record<string, unknown> = {}) {
     address,
     { phase: "resolved" } as never,
     {
+      networkId: "0xnet",
       amount: "0",
       startTime: Date.now(),
       tokenSymbol: "DAI",

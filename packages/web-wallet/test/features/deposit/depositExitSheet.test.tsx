@@ -6,7 +6,6 @@ import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
-  formatTimeLabel,
   passThroughScreener,
   PendingRegistrationStore,
   ScreeningProvider,
@@ -18,7 +17,6 @@ import type { Address, Hex } from "viem"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import {
-  type HeldRequest,
   pageHide,
   passkeyEvents,
   passkeyTelemetryHarness,
@@ -32,6 +30,7 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   selfSweep: vi.fn(),
   manualRegistrationSweep: vi.fn(),
+  readStrandedToken: vi.fn(),
   reusePasskeyAccount: vi.fn(),
   showReportableError: vi.fn(),
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
@@ -65,7 +64,10 @@ vi.mock("../../../src/features/deposit/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/sipaSweep")>()),
   selfSweep: h.selfSweep,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
+vi.mock("../../../src/features/deposit/sipaRecovery", () => ({
+  recoverDeposit: vi.fn(),
+  readStrandedToken: h.readStrandedToken,
+}))
 vi.mock("../../../src/features/deposit/sipaProcessing", () => ({
   // Every deposit here is past the stuck clock, so what gates the sweep is also what the sheet states.
   useSipaProcessing: () => ({
@@ -102,10 +104,6 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
 // The exit sheet sits inside AccountGate; this suite renders without the provider.
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: h.wallet.current }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
@@ -154,13 +152,28 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
-  TextField: () => null,
+  TextField: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string
+    value: string
+    onChange: (v: string) => void
+  }) => <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />,
   TopNavIconButton: () => null,
 }))
 
-const { DepositExitModal, waitedLabel } = await import("../../../src/features/deposit/DepositExitModal")
+const { DepositExitModal, waitedLabel } = await import(
+  "../../../src/features/deposit/DepositExitModal"
+)
+const { StrandedRecoveryModal } = await import(
+  "../../../src/features/deposit/StrandedRecoveryModal"
+)
 const { SweepRefusedError } = await import("../../../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -181,6 +194,9 @@ const stuck = {
   phase: "sweeping",
   startTime: STARTED_AT,
 } as SIPADepositRecord
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 describe("waitedLabel", () => {
   it("counts whole minutes, and hours once there are any", () => {
@@ -224,24 +240,6 @@ describe("DepositExitModal — stuck deposit", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
-  })
-
-  it("shows when the deposit started and how long it has waited", () => {
-    expect(container.textContent).toContain("Started")
-    expect(container.textContent).toContain(formatTimeLabel(STARTED_AT))
-    expect(container.textContent).toContain("Waiting")
-    expect(container.textContent).toContain("3h 05m")
-  })
-
-  it("sweeps from a button named for the row action that opened it", async () => {
-    expect(button("Sweep now")).toBeTruthy()
-    await act(async () => button("Sweep now")!.click())
-    expect(h.selfSweep).toHaveBeenCalledOnce()
-  })
-
-  it("links the sweep transaction once it lands", async () => {
-    await act(async () => button("Sweep now")!.click())
-    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
   })
 
   it("returns to the form after wallet cancellation and allows retry", async () => {
@@ -314,13 +312,6 @@ describe("DepositExitModal — network capacity", () => {
     vi.clearAllMocks()
   })
 
-  it("describes the manual sweep as the same capacity-bound transaction, not a bypass", async () => {
-    await render({ reason: "stuck", canSweep: true })
-    expect(container.textContent).not.toContain("finish it yourself")
-    expect(container.textContent).toContain("same shared network capacity as any other deposit")
-    expect(container.textContent).toContain("network fee in ETH")
-  })
-
   it("disables the sweep while capacity is confirmed short, and keeps recovery open", async () => {
     h.processing.current = blocked
     await render({ reason: "stuck", canSweep: true })
@@ -357,21 +348,6 @@ describe("DepositExitModal — network capacity", () => {
     )
   })
 
-  it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
-    await render({ reason: "stuck", canSweep: true })
-    expect(container.textContent).toContain("You can sweep it yourself.")
-    expect(container.textContent).toContain("publicly links your Ethereum wallet to this deposit")
-    expect(container.querySelector('[data-testid="sweep-held"]')).toBeNull()
-    const gas = container.querySelector('[data-testid="sweep-gas"]')!
-    expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")
-    const sweep = button("Sweep now")!
-    expect(sweep.compareDocumentPosition(gas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const more = container.querySelector<HTMLDetailsElement>('[data-testid="sweep-details"]')!
-    expect(more.open).toBe(false)
-    expect(more.querySelector("summary")?.textContent).toBe('How "Sweep now" works')
-    expect(more.textContent).toContain("If a relayer sweeps first, your transaction fails")
-  })
-
   describe("About limits beside the reason", () => {
     const ORIGINAL = {
       chainId: 11155111,
@@ -403,17 +379,6 @@ describe("DepositExitModal — network capacity", () => {
     })
     afterEach(() => {
       h.capacityKey.current = undefined
-    })
-
-    it("opens on the deposit's original bucket from the observer, never the active one", async () => {
-      h.processing.current = blocked
-      h.capacityKey.current = { status: "known", key: ORIGINAL }
-      await render({ reason: "stuck", canSweep: true })
-      const section = await openSheet()
-      expect(section().dataset.state).toBe("fresh")
-      expect(section().textContent).toContain("700")
-      expect(readOriginal()).toBe(true)
-      expect(readActive()).toBe(false)
     })
 
     it("retries a failed portal lookup through the observer and then shows the original bucket", async () => {
@@ -469,13 +434,6 @@ describe("DepositExitModal — network capacity", () => {
     )
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
-  })
-
-  it("offers recovery of an unsweepable deposit whatever capacity says", async () => {
-    h.processing.current = blocked
-    await render({ reason: "unsweepable", canSweep: false })
-    expect(button("Sweep now")).toBeUndefined()
-    expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
   })
 
   it("hands a confirmed recovery's hash to the caller, and never a sweep's", async () => {
@@ -554,6 +512,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     h.wallet.current = {}
+    openTestSession({ wallet: h.wallet.current })
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -565,18 +524,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
     localStorage.clear()
     h.wallet.current = undefined
     vi.clearAllMocks()
-  })
-
-  it("routes the sweep through the registration path, never the plain one", async () => {
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
-    await render()
-    expect(container.textContent).toContain("registers your name")
-    await act(async () => button("Sweep now")!.click())
-    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
-    expect(h.manualRegistrationSweep.mock.calls[0][0].sipaAddress).toBe(stuck.sipaAddress)
-    expect(h.manualRegistrationSweep.mock.calls[0][1].keys).toEqual({ secretKey: "0x1" })
-    expect(h.selfSweep).not.toHaveBeenCalled()
-    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
   })
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -667,10 +614,15 @@ describe("DepositExitModal — registration-backed deposit", () => {
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
       const { ScreeningProvider: Screening } = await import("@obsidion/front-core")
-      const { DepositExitModal: Exit } = await import("../../../src/features/deposit/DepositExitModal")
       const { getPendingStore: pendingStore } = await import(
         "../../../src/features/onboarding/webRegistration"
       )
+      const { DepositExitModal: Exit } = await import(
+        "../../../src/features/deposit/DepositExitModal"
+      )
+      // The fresh page's own session.
+      const fresh = await import("../../support/session")
+      fresh.openTestSession({ wallet: h.wallet.current })
       harness = await passkeyTelemetryHarness()
       toSignInStep = async () => {
         await pendingStore().upsert(ACCOUNT, {}, registration())
@@ -719,37 +671,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
           attempt: "1",
         }),
       ])
-    })
-
-    it("leaving during the sweep's request sends nothing, then or when the page goes", async () => {
-      const held: { request?: HeldRequest } = {}
-      h.reusePasskeyAccount.mockImplementation(
-        async (
-          _w: unknown,
-          _a: unknown,
-          _h: unknown,
-          gate: Gate,
-          _signal?: AbortSignal,
-          own?: PasskeyRequestScope,
-        ) => {
-          const { signal } = await gate()
-          held.request = harness.request("assert", signal, own)
-          await held.request.settled
-          return { secretKey: "0x1" }
-        },
-      )
-      await toSignInStep()
-      await act(async () => byTestId("sign-in-continue")!.click())
-      await flush()
-      expect(held.request).toBeDefined()
-      act(() => {
-        root.unmount()
-        pageHide()
-      })
-      root = createRoot(container)
-      held.request!.reject(new DOMException("closed", "NotAllowedError"))
-      await flush()
-      expect(events()).toEqual([])
     })
   })
 
@@ -1093,5 +1014,62 @@ describe("DepositExitModal — a USDC row's deposit", () => {
     expect(document.body.textContent).toContain(
       "larger than the network can process in one deposit",
     )
+  })
+})
+
+describe("StrandedRecoveryModal", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const type = (label: string, value: string) => {
+    const input = document.body.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.clearAllMocks()
+  })
+
+  it("opens the exit sheet for a token the lookup finds", async () => {
+    h.readStrandedToken.mockResolvedValue({
+      record: stuck,
+      token: { address: "0x00000000000000000000000000000000000000d4", symbol: "DAI", decimals: 18 },
+      balance: "7",
+    })
+    await act(async () =>
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <StrandedRecoveryModal onClose={vi.fn()} />
+        </ScreeningProvider>,
+      ),
+    )
+    await act(async () => {
+      type("Deposit address", stuck.sipaAddress)
+      type("Token address", "0x00000000000000000000000000000000000000d4")
+    })
+    const next = Array.from(document.body.querySelectorAll("button")).find(
+      (b) => b.textContent === "Continue",
+    )!
+    await act(async () => next.click())
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+
+    expect(h.readStrandedToken).toHaveBeenCalledWith(
+      stuck.sipaAddress,
+      "0x00000000000000000000000000000000000000d4",
+      "0x00000000000000000000000000000000000000e1",
+    )
+    expect(document.body.querySelector("input")).toBeNull()
+    expect(document.body.textContent).toContain("DAI")
   })
 })

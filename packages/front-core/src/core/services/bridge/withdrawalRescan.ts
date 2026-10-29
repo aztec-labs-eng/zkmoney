@@ -14,6 +14,7 @@ import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { syncCatchUp } from "src/engine/catchUp"
 import { newWithdrawalLocalId, type Withdrawals } from "src/engine/withdrawals"
+import type { OnNetwork } from "src/types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 export interface WithdrawalRescanDeps {
@@ -21,6 +22,8 @@ export interface WithdrawalRescanDeps {
   store: Pick<Withdrawals, "ready" | "byHash" | "adopt" | "migrateExecutors">
   tokenSymbol: string
   tokenDecimals: number
+  /** The network the events were read on. */
+  networkId: string
   /** The events' deployment, stamped on each rebuilt record with its burn's executor. */
   deployment?: Omit<WithdrawalDeployment, "executor">
   /** First block to scan. Default 1, the lowest PXE accepts. */
@@ -89,10 +92,11 @@ function rebuiltRecord(
   startTime: number,
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
-): WithdrawalRecord {
+): OnNetwork<WithdrawalRecord> {
   const { swap, sky } = event
   return {
     localId: newWithdrawalLocalId(),
+    networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
     recipient: swap?.recipient ?? event.l1Recipient,

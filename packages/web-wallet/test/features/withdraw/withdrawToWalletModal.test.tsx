@@ -8,15 +8,16 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../../support/balances"
+import { liveBalances } from "../../support/balances"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../../../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { openTestSession } from "../../support/session"
 
-const submit = vi.fn()
+const submit = vi.hoisted(() => vi.fn())
 // The direct route's fee: the withdrawal relayer tip.
 const FEE = "0.10"
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
@@ -32,16 +33,12 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: balance.walletAsset?.balanceAtomic, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
-vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
+vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
+  submitSponsoredWithdrawal: submit,
+}))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 // A tuple with the portal alone leaves the swap simulation's own fields missing, so a swap route is
@@ -89,7 +86,9 @@ vi.mock("@obsidion/web-ds", () => ({
 // Records what the modal hands the simulation while leaving the real hook and estimate in place.
 const quotedAmounts: (bigint | undefined)[] = []
 vi.mock("../../../src/features/withdraw/withdrawQuote", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/features/withdraw/withdrawQuote")>()
+  const actual = await importOriginal<
+    typeof import("../../../src/features/withdraw/withdrawQuote")
+  >()
   return {
     ...actual,
     useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
@@ -117,7 +116,9 @@ vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOrigi
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 
-const { WithdrawToWalletModal } = await import("../../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../../src/features/withdraw/WithdrawToWalletModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -130,6 +131,19 @@ function typeInto(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
+
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: liveBalances(() => ({
+      main: balance.walletAsset?.balanceAtomic,
+      live: true,
+      known: true,
+    })),
+  })
+})
 
 describe("WithdrawToWalletModal", () => {
   let container: HTMLDivElement

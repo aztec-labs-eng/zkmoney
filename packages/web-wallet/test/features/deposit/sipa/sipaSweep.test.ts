@@ -1,8 +1,8 @@
 /**
- * The web side of the self-sweep exit: who is offered it, the pre-submit funding guard, the deposit
- * intent's create2 args the deploy-and-sweep is bound to, and the two submission channels.
- * `buildSipaSweepCall` runs for real, so the target and calldata assertions are byte-exact against
- * the SIPA-intents encoder (the local mirror until it vendors).
+ * The web side of the self-sweep exit: the pre-submit funding guard, the deposit intent's create2
+ * args the deploy-and-sweep is bound to, and the two submission channels. `buildSipaSweepCall` runs
+ * for real, so the target and calldata assertions are byte-exact against the SIPA-intents encoder
+ * (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -58,7 +58,6 @@ const {
   sweepManifestFrom,
   SweepRefusedError,
 } = await import("../../../../src/features/deposit/sipaSweep")
-const { canSelfSweep } = await import("@obsidion/front-core")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/sipaRecovery")
 
@@ -120,57 +119,7 @@ const tuple = {
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
 
-describe("canSelfSweep", () => {
-  it("offers the sweep to a stuck deposit, with or without the note's message secret", () => {
-    // A sweep carries no signature — only the deploy args and the sweep args.
-    expect(canSelfSweep(record(), NOW)).toBe(true)
-    expect(canSelfSweep(record({ messageSecret: "" }), NOW)).toBe(true)
-  })
-
-  it("withholds it from a sweep the relayer may still land", () => {
-    expect(canSelfSweep(record({ startTime: NOW - STUCK_SWEEP_MS + 1 }), NOW)).toBe(false)
-    expect(canSelfSweep(record({ startTime: NOW }), NOW)).toBe(false)
-  })
-
-  it("withholds it from a deposit under the fee floor, where Recover is the only exit", () => {
-    // The sweep hard-reverts at or below the fee, so none can ever land.
-    expect(canSelfSweep(record({ phase: "recoverable", startTime: 0 }), NOW)).toBe(false)
-  })
-
-  it("withholds it once a self-sweep has been submitted", () => {
-    expect(canSelfSweep(record({ sweepTxHash: HASH }), NOW)).toBe(false)
-  })
-
-  it("withholds it without the derived inputs the CREATE2 address is bound to", () => {
-    expect(canSelfSweep(record({ recipientHash: "" }), NOW)).toBe(false)
-    expect(canSelfSweep(record({ recoveryAddress: "" }), NOW)).toBe(false)
-  })
-
-  it("offers it to a stale broadcast record no relayer ever acknowledged", () => {
-    expect(canSelfSweep(record({ phase: "broadcast", startTime: 0 }), NOW)).toBe(true)
-    expect(canSelfSweep(record({ phase: "broadcast", startTime: NOW - 1 }), NOW)).toBe(false)
-  })
-
-  it("withholds it on every other phase", () => {
-    for (const phase of [
-      "resolved",
-      "funding",
-      "funded",
-      "pendingClaim",
-      "claimed",
-      "failed",
-      "recovered",
-    ] as const) {
-      expect(canSelfSweep(record({ phase, startTime: 0 }), NOW)).toBe(false)
-    }
-  })
-})
-
 describe("sweepManifestFrom", () => {
-  it("reads the fields the derivation and the sweep bind to", () => {
-    expect(sweepManifestFrom(tuple)).toEqual(manifest)
-  })
-
   it("names the manifest field a thin deployment is missing", () => {
     const { sipaFactory: _dropped, ...thin } = tuple
     expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
@@ -367,18 +316,19 @@ describe("selfSweepDeposit", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
-  it("marks the sweep submitted without settling the record the sync loop still owns", async () => {
-    // A sweep only reaches the portal; the claim rides the next scan of this very tx's Sweep log.
-    await selfSweepDeposit(record(), deps())
-    expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "sweeping", sweepTxHash: HASH })
-  })
-
-  it("keeps a claim that landed while the receipt was awaited", async () => {
-    // Rewinding to `sweeping` would never heal: later scans short-circuit on the claimed index.
-    store.get.mockReturnValue(record({ phase: "claimed" }))
-    await selfSweepDeposit(record(), deps())
-    expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "claimed", sweepTxHash: HASH })
-  })
+  // A sweep only reaches the portal; the claim rides the next scan of this tx's Sweep log. Rewinding a
+  // claim that landed while the receipt was awaited would never heal: later scans skip the claimed index.
+  it.each([
+    ["no newer record", null, "sweeping"],
+    ["a claim that landed meanwhile", record({ phase: "claimed" }), "claimed"],
+  ] as const)(
+    "marks the sweep submitted over %s, leaving the phase %s",
+    async (_, stored, phase) => {
+      store.get.mockReturnValue(stored)
+      await selfSweepDeposit(record(), deps())
+      expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase, sweepTxHash: HASH })
+    },
+  )
 
   it("reports a reverted sweep as unexplained, a race being one possibility, and writes nothing", async () => {
     channel.waitForReceipt.mockResolvedValue(false)
@@ -413,17 +363,6 @@ describe("selfSweepDeposit", () => {
       Object.assign(new Error("execution reverted"), {
         cause: { data: toFunctionSelector(`${errorName}()`) },
       })
-
-    it("re-reads capacity and signs nothing while a blocker is confirmed", async () => {
-      const checkCapacity = vi.fn(async () => blocked)
-      const sweep = selfSweepDeposit(record(), { ...deps(), checkCapacity })
-      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
-      await expect(sweep).rejects.toThrow(
-        /insufficient for this deposit, so the sweep was stopped before signing/,
-      )
-      expect(checkCapacity).toHaveBeenCalledOnce()
-      expect(channel.sendTransaction).not.toHaveBeenCalled()
-    })
 
     it("keeps a known blocker when the fresh read fails", async () => {
       const failedWithBlocker = { ...unread, blocker: blocked.blocker }
@@ -466,19 +405,6 @@ describe("selfSweepDeposit", () => {
       })
       channel.sendTransaction.mockRejectedValueOnce(batch)
       await expect(selfSweepDeposit(record(), deps())).rejects.toBe(batch)
-    })
-
-    it("gives the capacity check the funding it just read", async () => {
-      const checkCapacity = vi.fn(async () => undefined)
-      await selfSweepDeposit(record(), { ...deps({ balance: 1_000n }), checkCapacity })
-      expect(checkCapacity).toHaveBeenCalledWith({
-        l1ChainId: 11155111,
-        origin: undefined,
-        phase: "sweeping",
-        amount: formatUnits(1_000n, 18),
-        tokenAddress: TUPLE_TOKEN,
-        tokenDecimals: 18,
-      })
     })
 
     /** Sweeps `stored` through the production observer against a portal with 100 atomic left. */

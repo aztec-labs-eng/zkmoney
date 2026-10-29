@@ -51,7 +51,6 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   probeLaptopCreation: vi.fn(),
   useLaptopCreation: vi.fn(),
-  setObsidionAccount: vi.fn(),
   hasRootBreadcrumb: true,
 }))
 
@@ -61,11 +60,8 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({
-    createAccount: h.createAccount,
-    setObsidionAccount: h.setObsidionAccount,
-  }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
+  // The create's own arguments, past the wallet and auth service it runs over.
+  createAccount: (_deps: unknown, ...args: unknown[]) => h.createAccount(...args),
   useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: true, setValue: vi.fn() }),
 }))
@@ -296,8 +292,9 @@ async function toCreateRequest() {
   return held.request!
 }
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: { wallet: true } }))
 afterEach(closeSession)
 
 beforeEach(async () => {

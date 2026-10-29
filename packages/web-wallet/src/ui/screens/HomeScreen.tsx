@@ -13,9 +13,9 @@ import {
   savingsEarningsPending,
   selectHome,
   selectHomeMain,
-  useAssetContext,
   useSavings,
   useStore,
+  useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -29,6 +29,7 @@ import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { useActionGuard } from "../../features/actionGate"
 import { getConfig } from "../../config/env"
+import { useSession } from "../../platform/session"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -72,7 +73,7 @@ import { useCopy, useLinkSharing } from "../hooks"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
- * the shared front-core asset layer. Where a savings deployment exists the card switches between
+ * the session's balances. Where a savings deployment exists the card switches between
  * Main and Savings; `/savings` is Home on the Savings account, with its cards under the card.
  */
 const QUICK_SLIDES = [
@@ -250,13 +251,17 @@ export function HomeScreen() {
 }
 
 function Home() {
+  const { milestones } = useSession()
+  const networkId = useResource(useSession().wallet)?.networkId
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
+    if (!networkId) return
     const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
-    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(warn), 4_000)
-    void discoverRegistrationDeposits(getConfig()).catch(warn)
+    const heal = () => void healRegistrationDeposits(getConfig(), networkId).catch(warn)
+    const timer = setTimeout(heal, 4_000) // slice-check-ignore: a one-shot delay Home owns until the heal is a task
+    void discoverRegistrationDeposits(getConfig(), networkId, milestones).catch(warn)
     return () => clearTimeout(timer)
-  }, [])
+  }, [milestones, networkId])
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -268,7 +273,7 @@ function Home() {
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
-  const balance = useStore(useAssetContext().balances.view)
+  const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
   const address = loadWalletIdentity()?.address
@@ -301,6 +306,7 @@ function Home() {
     moves: savingsItems,
     items: feed.items,
     sharePrice: savings.position?.sharePrice,
+    network: networkId,
   })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {

@@ -45,6 +45,7 @@ const seedDeposit = async (phase: string, amount = "15") => {
     SIPA as never,
     { phase, amount } as never,
     {
+      networkId: "0xnet",
       amount,
       startTime: Date.now(),
     } as never,

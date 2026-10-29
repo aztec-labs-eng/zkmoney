@@ -557,7 +557,7 @@ describe("watchPayerApprovals", () => {
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const activity = createActivity({ db: openDatabase(backend) })
     const paying = activity.query("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
@@ -574,11 +574,12 @@ describe("watchPayerApprovals", () => {
       amountAtomic,
       token,
       timestamp,
+      networkId: "net",
     }
     const scan = () => activity.record(scannedRow(payment))
     await activity.ready
     backend.failing.commits = true
-    await expect(scan()).rejects.toThrow("commit failed")
+    await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(approve).not.toHaveBeenCalled()
     backend.failing.commits = false
     await scan()
@@ -602,7 +603,7 @@ describe("requests: writes", () => {
     const { requests } = await open(backend)
     await requests.add(request())
     backend.failing.commits = true
-    await expect(requests.decline(REQ)).rejects.toThrow("commit failed")
+    await expect(requests.decline(REQ)).rejects.toMatchObject({ code: "unknown" })
     expect((await requests.get(REQ))?.status).toBe("pending")
     expect(requests.view.get()[0].status).toBe("pending")
   })

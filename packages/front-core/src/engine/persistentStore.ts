@@ -157,7 +157,8 @@ export function persistentStore<R, I extends string = never>(
   const indexes = Object.entries(spec.indexes ?? {}) as [I, (record: R) => readonly string[]][]
 
   const segment = (value: string) => {
-    if (value.includes("/")) throw new Error(`${spec.prefix}: "${value}" holds a "/"`)
+    if (value.includes("/"))
+      throw new WalletError("invariant", `${spec.prefix}: "${value}" holds a "/"`)
     return value
   }
   const entriesOf = (id: string, record: R | undefined): Set<string> =>
@@ -238,8 +239,10 @@ export function persistentStore<R, I extends string = never>(
 
   /** A write the caller opened: it must sit on this store's database, after the open. */
   const joined = (w: Write) => {
-    if (w.prefix !== db.prefix) throw new Error(`${spec.prefix}: a write on another database`)
-    if (!opened) throw new Error(`${spec.prefix}: written before the store opened`)
+    if (w.prefix !== db.prefix)
+      throw new WalletError("invariant", `${spec.prefix}: a write on another database`)
+    if (!opened)
+      throw new WalletError("invariant", `${spec.prefix}: written before the store opened`)
     if (!opened.ok) throw opened.error
     return w
   }
@@ -402,12 +405,12 @@ export function persistentStore<R, I extends string = never>(
   }
   function indexSource(index: I, at: string | IndexRange): Source {
     if (!indexes.some(([name]) => name === index)) {
-      throw new Error(`${spec.prefix}: no index "${index}"`)
+      throw new WalletError("invariant", `${spec.prefix}: no index "${index}"`)
     }
     const prefix = `${indexRoot}${index}/`
     if (typeof at === "string") return { prefix: `${prefix}${segment(at)}/`, entries: "index" }
     if (at.limit !== undefined && !(at.limit > 0)) {
-      throw new Error(`${spec.prefix}: a limit must be positive`)
+      throw new WalletError("invariant", `${spec.prefix}: a limit must be positive`)
     }
     const bound = (key: string | undefined) => (key === undefined ? undefined : prefix + key)
     return {
@@ -481,7 +484,8 @@ export function persistentStore<R, I extends string = never>(
         const before = await saved(w, id)
         const next = change(before?.[0])
         if (next === undefined) return undefined
-        if (spec.id(next) !== id) throw new Error(`${spec.prefix}: a change moved ${id}`)
+        if (spec.id(next) !== id)
+          throw new WalletError("invariant", `${spec.prefix}: a change moved ${id}`)
         const raw = encode(next)
         if (raw !== before?.[1]) stage(w, id, before?.[0], [next, raw])
         return next

@@ -12,11 +12,12 @@ import {
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
-  useAztecContext,
   useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
+  useResource,
 } from "@obsidion/front-core"
+import { errorCopy } from "../../errors/catalog"
 import { useRegistrationStage } from "./openRegistration"
 import { useSipaRecord } from "./useDepositWatch"
 import {
@@ -77,6 +78,7 @@ import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
+import { useSession } from "../../platform/session"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
@@ -395,7 +397,7 @@ export function ManualSweepAction({
   showReason?: boolean
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
@@ -492,7 +494,10 @@ export function ManualSweepAction({
         setRefusal({ name: err.name, message: err.message })
         return
       }
-      setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
+      setError(
+        errorCopy(err) ??
+          (err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+      )
     } finally {
       prompt.settle(request)
     }

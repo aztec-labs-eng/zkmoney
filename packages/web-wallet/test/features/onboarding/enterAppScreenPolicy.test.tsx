@@ -56,8 +56,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -108,15 +106,21 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   peekAuthService: () =>
     h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
+  // The session's own identity view.
+  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
   saveWalletIdentity: h.saveWalletIdentity,
   loadWalletIdentity: () => null,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [] }),
+vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  // The session's feed reads the rest.
+  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+  getPendingStore: () => ({ list: () => [], load: async () => {}, onListChanged: () => () => {} }),
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
-vi.mock("../../../src/features/paylink/linkIdentity", () => ({ linkIdentity: (f: string) => `id:${f}` }))
+vi.mock("../../../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (f: string) => `id:${f}`,
+}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -210,7 +214,9 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
+vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({
+  InvitationStep: () => null,
+}))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
 vi.mock("../../../src/features/onboarding/steps/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
@@ -243,8 +249,29 @@ const policyErrors = () => import("@obsidion/passkey-web")
 
 type Entry = { pathname: string; search?: string; state?: unknown }
 
+/**
+ * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
+ * session the screen's sign-in opens reads the same wallet.
+ */
+async function openPage() {
+  const { activateTab } = await import("../../../src/platform/storage/activeTab")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  activateTab()
+  const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
+  const wallet = startPageWallet(
+    {} as never,
+    target,
+    async () => ({ wallet: true, node: {} } as never),
+  )
+  wallet.demand()
+  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
+  switchSession(namespaceOf(null))
+}
+
 async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  await openPage()
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path as string]}>
@@ -521,7 +548,9 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a nameless account that is a stashed link's unfinished signup goes back to that link", async () => {
-    const { saveTicketSignupAccount } = await import("../../../src/features/paylink/ticketSignupAccount")
+    const { saveTicketSignupAccount } = await import(
+      "../../../src/features/paylink/ticketSignupAccount"
+    )
     h.claimStash = "paylink-frag"
     saveTicketSignupAccount("localhost", "id:paylink-frag", {
       credentialId: "cred",
@@ -537,7 +566,9 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a stashed link's signup for another account leaves the nameless card", async () => {
-    const { saveTicketSignupAccount } = await import("../../../src/features/paylink/ticketSignupAccount")
+    const { saveTicketSignupAccount } = await import(
+      "../../../src/features/paylink/ticketSignupAccount"
+    )
     h.claimStash = "paylink-frag"
     saveTicketSignupAccount("localhost", "id:paylink-frag", {
       credentialId: "cred",
@@ -1787,7 +1818,9 @@ describe("EnterAppScreen passkey telemetry", () => {
   })
 
   it("a pinned sign-in the wrong passkey answered reads as a passkey mismatch", async () => {
-    const { PasskeyMismatchError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeyMismatchError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     await toFoundPasskey()
     answeredEntry(() => {
       throw new PasskeyMismatchError()

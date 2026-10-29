@@ -75,8 +75,10 @@ async function shown(): Promise<void> {
   await act(async () => root.unmount())
 }
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("who owes a registration's broadcast", () => {

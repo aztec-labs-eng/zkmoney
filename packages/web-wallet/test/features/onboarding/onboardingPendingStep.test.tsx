@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { shortL1Addr } from "../../../src/ui/format"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -92,14 +93,13 @@ const h = vi.hoisted(() => ({
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
-  setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
   claimSponsoredLink: vi.fn(async () => "0xclaim"),
   prewarmGoldenTicket: vi.fn(),
   viewLink: vi.fn(),
   obtainEmailClaimProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
-  /** The signing account in the React context, as a host inside the wallet has it. */
+  /** The session's signing account, as a host inside the wallet has it. */
   obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
   gateHook: () => ({
     gate: async (_options?: unknown) => ({
@@ -186,12 +186,8 @@ vi.mock("react-router-dom", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({
-    createAccount: h.createAccount,
-    setObsidionAccount: h.setObsidionAccount,
-    obsidionAccount: h.obsidionAccount,
-  }),
-  useAztecContext: () => h.aztec,
+  // The create's own arguments, past the wallet and auth service it runs over.
+  createAccount: (_deps: unknown, ...args: unknown[]) => h.createAccount(...args),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
@@ -533,10 +529,41 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 
 const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../src/platform/session"
-)
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, session } = await import("../../../src/platform/session")
+const { valueOf } = await import("@obsidion/front-core")
+/** The account a sign-in handed the session, or the one it started with. */
+const sessionAccount = () => valueOf(session().account!)
+const pageModules = async () => ({
+  support: await import("../../support/session"),
+  core: await import("@obsidion/front-core"),
+})
+const firstPage = await pageModules()
+/**
+ * The session as a host inside the wallet has it: the page's wallet up and an account signed in,
+ * which a sign-in replaces. A fresh page load passes its own modules.
+ */
+async function openHostSession(modules = firstPage) {
+  const { openTestSession } = modules.support
+  const { accountResource, resource } = modules.core
+  const open = openTestSession({ wallet: h.aztec.obsidionWallet })
+  const account = accountResource({
+    wallet: resource<[], ObsidionWallet>(
+      "wallet",
+      { from: [], lazy: true, backoff: "manual" },
+      async () => undefined,
+    ),
+    contractService: resource<[], ContractService>(
+      "contractService",
+      { from: [], lazy: true, backoff: "manual" },
+      async () => undefined,
+    ),
+    accounts: { getAccount: async () => undefined, setAccount: async () => {} },
+    auth: () => ({} as never),
+    handoff: h.obsidionAccount as never,
+  })
+  Object.defineProperty(open, "account", { configurable: true, value: account })
+}
+beforeEach(() => openHostSession())
 afterEach(closeSession)
 const { LostRegistrationNoticeCard } = await import(
   "../../../src/features/onboarding/LostRegistrationNoticeCard"
@@ -896,7 +923,7 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
 
     await click("Retry")
     expect(container.textContent).toContain("isn't the passkey this claim was started with")
-    expect(h.setObsidionAccount).not.toHaveBeenCalled()
+    expect(sessionAccount()).toBe(h.obsidionAccount)
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(h.showReportableError).not.toHaveBeenCalled()
   })
@@ -2068,6 +2095,7 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
         ...h.config,
         accountServiceTestMode: true,
       } as never,
+      "0xnet",
     )
     expect(deps.accountService).toBeDefined()
   })
@@ -2238,6 +2266,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "broadcast" },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2361,6 +2390,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2437,6 +2467,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2482,6 +2513,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -2521,6 +2553,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       original.sipaAddress as Hex,
       { phase: "recovered", recoveryTxHash: NAME_HASH },
       {
+        networkId: "0xnet",
         recipientL2Address: L2_ADDRESS,
         tokenAddress: original.depositToken,
         tokenSymbol: "DAI",
@@ -3460,8 +3493,7 @@ describe("pending step — passkey telemetry", () => {
     h.fireEvent.mockClear()
     // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
+    await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
       "../../../src/features/onboarding/OnboardingScreen"
     )
@@ -5064,6 +5096,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Claim your payment")?.disabled).toBe(false)
       // Another tab's claim seeded the burn's record between the render and the click.
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_test",
         recipient: "0x00000000000000000000000000000000000000c3",
         recipientProvenance: "saved-recipient",
@@ -5093,6 +5126,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       ticketStash({ amount: 20n * ONE })
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_test",
         recipient: "0x00000000000000000000000000000000000000c3",
         recipientProvenance: "saved-recipient",
@@ -5105,14 +5139,14 @@ describe("deposit terms step — before any passkey prompt", () => {
       // A reload whose withdrawal store has yet to open.
       closeSession()
       await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeAccount().prefix}acct/meta/withdrawals`),
+        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
       )
       let land!: () => void
       const landed = new Promise<void>((resolve) => (land = resolve))
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      openSession(activeAccount())
+      await openHostSession()
       await render("/claim")
       await settleReads()
       expect(button("Claim your payment")).toBeUndefined()
@@ -5139,6 +5173,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       // The link's burn is out; the reload lost the tab's stash.
       await session().withdrawals.create({
+        networkId: "0xnet",
         localId: "wdraw_reload",
         recipient: getPendingStore().current()!.sipaAddress as Hex,
         recipientProvenance: "saved-recipient",
@@ -5596,6 +5631,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
       it("an ordinary cash-out of the link still shows its withdrawal page", async () => {
         await store().create({
+          networkId: "0xnet",
           localId: "wdraw_cashout",
           recipient: `0x${"dd".repeat(20)}`,
           recipientProvenance: "saved-recipient",
@@ -5641,8 +5677,7 @@ describe("no loss line on an ordinary sign-up", () => {
 describe("onboarding_started", () => {
   it("is reported once per page load, however often the wizard mounts", async () => {
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
+    await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
       "../../../src/features/onboarding/OnboardingScreen"
     )
@@ -5661,8 +5696,7 @@ describe("onboarding_started", () => {
 
   it("a ticket signup reports none, and an ordinary signup after it still reports its own", async () => {
     vi.resetModules()
-    const fresh = await import("../../../src/platform/session")
-    fresh.openSession(fresh.activeAccount())
+    await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
       "../../../src/features/onboarding/OnboardingScreen"
     )

@@ -36,7 +36,9 @@ vi.mock("../../../src/features/onboarding/registrationResume", () => ({
   }),
 }))
 const DAI = 10n ** 18n
-vi.mock("../../../src/features/token/oxideToken", () => ({ currentTxAmountCap: async () => 5n * DAI }))
+vi.mock("../../../src/features/token/oxideToken", () => ({
+  currentTxAmountCap: async () => 5n * DAI,
+}))
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: async () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getFeeTokenBridgeTuple: async () => ({}),
@@ -54,11 +56,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
 }))
 
-const { useBackupEntryFacts } = await import("../../../src/features/backupPasskey/backupPasskeyFacts")
+const { useBackupEntryFacts } = await import(
+  "../../../src/features/backupPasskey/backupPasskeyFacts"
+)
 const { markPaylinksRescanned, providePaylinkRescan } = await import(
   "../../../src/features/paylink/paylinkRescanState"
 )
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 
@@ -96,7 +100,7 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
-  const { activity } = openSession(activeAccount())
+  const { activity } = switchSession(activeNamespace())
   for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")

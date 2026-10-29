@@ -135,6 +135,7 @@ const publish = () =>
     record: signedRecord(),
     rotation: persistedRotation(storedRotation()),
     l1ChainId: 31337,
+    networkId: "0xnet",
     token: TUPLE.token as `0x${string}`,
     ...factories,
   })
@@ -317,6 +318,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
         seedRotationDeposit({
           record: finished,
           l1ChainId: 31337,
+          networkId: "0xnet",
           token: TUPLE.token as `0x${string}`,
           ...factories,
         })
@@ -333,6 +335,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           recipientHash: rotation.intent.recipientCommitment,
           recoveryAddress: "",
           l1ChainId: 31337,
+          networkId: "0xnet",
           amount: "0",
           tokenSymbol: "DAI",
           startTime: 7,

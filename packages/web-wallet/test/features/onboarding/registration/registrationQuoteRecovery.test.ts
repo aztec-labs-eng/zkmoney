@@ -121,6 +121,7 @@ beforeEach(async () => {
     sipa,
     { phase: "broadcast" },
     {
+      networkId: "0xnet",
       messageSecret: hash,
       recoveryAddress: target,
       recipientHash: hash,
@@ -190,7 +191,7 @@ describe("earned registration refund", () => {
     })
     expect(h.receipt).toHaveBeenCalledWith({ hash })
     h.balance.mockResolvedValue(5n * dai)
-    expect(await prepareRegistrationRefund(record, config)).toMatchObject({
+    expect(await prepareRegistrationRefund(record, config, "0xnet")).toMatchObject({
       tokenAddress: token,
       tokenSymbol: "DAI",
       amount: "5",
@@ -559,7 +560,7 @@ describe("a refund submitted in an earlier session", () => {
     expect(rail().get(sipa)).toMatchObject({ phase: "recoverable" })
     expect(rail().get(sipa)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(5n * dai)
-    await expect(prepareRegistrationRefund(record, config)).resolves.toMatchObject({ amount: "5" })
+    await expect(prepareRegistrationRefund(record, config, "0xnet")).resolves.toMatchObject({ amount: "5" })
   })
   it("never settles a deposit a later sweep took past its recovery stamp", async () => {
     await markRefunded()
@@ -746,7 +747,7 @@ describe("a mainnet address funded in a swapped stable", () => {
     h.balance.mockImplementation(async ({ address }: { address: string }) =>
       address.toLowerCase() === USDC.toLowerCase() ? 5_000_000n : 0n,
     )
-    expect(await prepareRegistrationRefund(daiRecord, mainnet)).toMatchObject({
+    expect(await prepareRegistrationRefund(daiRecord, mainnet, "0xnet")).toMatchObject({
       tokenAddress: USDC,
       tokenSymbol: "USDC",
       tokenDecimals: 6,

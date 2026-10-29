@@ -22,7 +22,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
-  bootPriority: { whenReady: () => h.bootReady },
+  BOOT_WAIT_MS: 300_000,
+  DEPOSITS_WAIT_MS: 60_000,
   composeWireNameHash: () => `0x${"0d".repeat(32)}`,
   deriveBootstrapKey: () => ({ address: "0x00000000000000000000000000000000000000b0" }),
   deriveRegistrationAddress: async (
@@ -52,7 +53,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
   registrationAddressDeps: async (...args: unknown[]) => (
-    h.depsClient(args[4]),
+    h.depsClient(args[5]),
     {
       env: { factory: "0xfa", ensDomain: "zk.money" },
       l1: { predictAccountAddress: async () => "0x00000000000000000000000000000000000000c3" },
@@ -83,6 +84,7 @@ const held = (funded: Record<string, bigint>) => async (_client: unknown, sipas:
 
 let discover: typeof import("../../../../src/features/onboarding/registrationRederive")["discoverRegistrationDeposits"]
 const CONFIG = { network: "testnet" } as never
+const boot = { after: () => h.bootReady.then(() => true) }
 
 beforeEach(async () => {
   vi.resetModules()
@@ -104,7 +106,7 @@ const BOTH_SALTS = [undefined, "salt"].flatMap((salt) =>
 describe("discoverRegistrationDeposits", () => {
   it("seeds every funded address, under either salt", async () => {
     h.balances.mockImplementation(held({ [sipaAt(10n)]: 1n, [sipaAt(0n, "salt")]: 2n }))
-    await expect(discover(CONFIG)).resolves.toBe(2)
+    await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(2)
     expect(h.seed.mock.calls.map(([seed]) => seed.sipaAddress)).toEqual([
       sipaAt(10n),
       sipaAt(0n, "salt"),
@@ -113,7 +115,7 @@ describe("discoverRegistrationDeposits", () => {
 
   it("seeds a swept address that holds nothing", async () => {
     h.deployed.mockResolvedValue(new Set([sipaAt(0n, "salt").toLowerCase()]))
-    await expect(discover(CONFIG)).resolves.toBe(1)
+    await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(1)
     expect(h.deployed.mock.calls[0][1]).toEqual(BOTH_SALTS)
     expect(h.seed).toHaveBeenCalledWith(
       expect.objectContaining({ sipaAddress: sipaAt(0n, "salt") }),
@@ -121,22 +123,22 @@ describe("discoverRegistrationDeposits", () => {
   })
 
   it("searches again on the next page load until it finds an address", async () => {
-    await expect(discover(CONFIG)).resolves.toBe(0)
+    await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(0)
     expect([...h.storage.keys()]).toEqual([])
     vi.resetModules()
     h.balances.mockImplementation(held({ [sipaAt(5n)]: 1n }))
     discover = (await import("../../../../src/features/onboarding/registrationRederive"))
       .discoverRegistrationDeposits
-    await expect(discover(CONFIG)).resolves.toBe(1)
+    await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(1)
     expect([...h.storage.keys()]).toHaveLength(1)
-    await expect(discover(CONFIG)).resolves.toBe(0)
+    await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(0)
     expect(h.balances).toHaveBeenCalledTimes(2)
   })
 
   it("takes a failed balance read as a failed run, retried on the next page load only", async () => {
     h.balances.mockImplementation(async () => new Map())
-    await expect(discover(CONFIG)).rejects.toThrow("couldn't read the balance")
-    await expect(discover(CONFIG)).rejects.toThrow("couldn't read the balance")
+    await expect(discover(CONFIG, "0xnet", boot)).rejects.toThrow("couldn't read the balance")
+    await expect(discover(CONFIG, "0xnet", boot)).rejects.toThrow("couldn't read the balance")
     expect(h.balances).toHaveBeenCalledOnce()
     expect([...h.storage.keys()]).toEqual([])
   })
@@ -144,8 +146,8 @@ describe("discoverRegistrationDeposits", () => {
   it("shares one run between overlapping calls and waits for the boot's deposit replay", async () => {
     let ready!: () => void
     h.bootReady = new Promise<void>((resolve) => (ready = resolve))
-    const first = discover(CONFIG)
-    const second = discover(CONFIG)
+    const first = discover(CONFIG, "0xnet", boot)
+    const second = discover(CONFIG, "0xnet", boot)
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(h.balances).not.toHaveBeenCalled()
     ready()

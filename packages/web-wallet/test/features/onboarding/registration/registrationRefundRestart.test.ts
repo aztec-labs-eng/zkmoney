@@ -279,6 +279,7 @@ beforeEach(async () => {
     OLD,
     { phase: "recovered" },
     {
+      networkId: "0xnet",
       recipientL2Address: L2,
       tokenAddress: TOKEN,
       tokenSymbol: "DAI",
@@ -525,6 +526,7 @@ describe("refund then restart the earned registration", () => {
         NEW,
         { phase: patch.phase, registrationFee: String(RANDOM.fee) },
         {
+          networkId: "0xnet",
           recipientL2Address: L2,
           messageSecret: HASH,
           recipientHash: HASH,

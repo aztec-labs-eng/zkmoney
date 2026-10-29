@@ -42,6 +42,7 @@ export async function seedRecordedRegistration(input: {
       ...(input.recovered ? { recoveryTxHash: `0x${"ab".repeat(32)}` as Hex } : {}),
     },
     {
+      networkId: "0xnet",
       recipientL2Address: `0x${"22".repeat(32)}`,
       messageSecret: `0x${"33".repeat(32)}`,
       recipientHash: `0x${"44".repeat(32)}`,

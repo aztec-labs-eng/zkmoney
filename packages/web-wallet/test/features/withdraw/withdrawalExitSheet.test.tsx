@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { openTestSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -39,9 +40,6 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: { node: {} } }),
-  useAccountContext: () => ({ obsidionAccount: { getAddress: () => ({}) } }),
-  useAssetContext: () => ({ teeSigner: {} }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -94,6 +92,14 @@ const record = {
 function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
 }
+
+beforeEach(() => {
+  openTestSession({
+    wallet: { node: {} },
+    account: { getAddress: () => ({}) },
+    teeSigner: {},
+  })
+})
 
 describe("WithdrawalExitModal", () => {
   let container: HTMLDivElement

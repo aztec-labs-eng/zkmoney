@@ -16,7 +16,7 @@ function probe(known: boolean) {
     getContractArtifact: vi.fn(async () => (known ? { name: "kept" } : undefined)),
     registerContractClass: vi.fn(async () => undefined),
   }
-  return { pxe, wallet: new Probe(pxe as never, {} as never) }
+  return { pxe, wallet: new Probe(pxe as never, {} as never, "0xrollup") }
 }
 
 describe("initStubClasses", () => {

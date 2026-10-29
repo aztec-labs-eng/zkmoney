@@ -1,7 +1,7 @@
 /**
  * The withdrawal record a registration-funding claim keeps for its SIPA burn: seeded before the
- * batch signs, mined after it, failed or dropped when the batch does not go out, and armed on the
- * chain watcher. An ordinary claim keeps none.
+ * batch signs, mined after it, failed or dropped when the batch does not go out, and woken on the
+ * session's tracker. An ordinary claim keeps none.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
@@ -10,7 +10,11 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
 import { saveRegistrationTerms } from "../../../../src/features/onboarding/registrationTerms"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../../support/submitBoundary"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 /** Below the field modulus, as a real L2 tx hash is. */
@@ -18,7 +22,7 @@ const HASH = `0x${"11".repeat(32)}`
 const h = vi.hoisted(() => ({
   claimSdk: vi.fn(async (..._args: unknown[]) => "0x" + "11".repeat(32)),
   getTxReceipt: vi.fn(async () => ({ status: "success", blockNumber: 42 })),
-  watch: vi.fn(async (_record: unknown) => {}),
+  wake: vi.fn(),
   portal: { address: `0x${"11".repeat(20)}` },
   // The registration's own broadcast, as the ledger would build it.
   payload: vi.fn(async (..._args: unknown[]) => ({
@@ -84,11 +88,11 @@ vi.mock("../../../../src/lib/analytics", async (original) => ({
   paylinkPh: async () => "fixture",
   firePaylinkEvent: () => {},
 }))
-// The store is real; the deployment wiring and the watcher boot need a manifest this suite has not.
+// The store is real; the deployment wiring needs a manifest this suite has not.
 vi.mock("../../../../src/features/withdraw/withdrawGateway", async (original) => ({
   ...(await original<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
   currentDeployment: async () => undefined,
-  ensureWithdrawalTracker: async () => ({ watch: h.watch }),
+  wakeWithdrawalTracker: h.wake,
 }))
 /** Read once at module load, so it is set before anything imports the analytics module. */
 const API = "http://api.test"
@@ -104,10 +108,10 @@ const { getOperationStore, getOperationsInProgress } = await import(
   "../../../../src/features/operations/operations"
 )
 const { trackBackgroundProve } = await import("../../../../src/features/provingGate")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 const account = `0x${"aa".repeat(20)}`
@@ -115,7 +119,7 @@ const l2Address = `0x${"bb".repeat(32)}` as const
 const sipaAddress = `0x${"cc".repeat(20)}` as const
 const deps = {
   account: { getAddress: () => ({ toString: () => l2Address }) },
-  wallet: { node: { getTxReceipt: h.getTxReceipt } },
+  wallet: { networkId: "0xnet", node: { getTxReceipt: h.getTxReceipt } },
   contractService: {},
   tokenService: {
     fetchTokenInformation: async () => ({
@@ -186,7 +190,7 @@ beforeEach(async () => {
 })
 
 describe("a registration-funding claim's burn record", () => {
-  it("is seeded before the batch signs and marked mined after it, armed on the watcher", async () => {
+  it("is seeded before the batch signs and marked mined after it, waking the tracker", async () => {
     await terms({ proverTip: TIP.toString() })
     let seeded: Awaited<ReturnType<typeof withdrawals>> = []
     h.claimSdk.mockImplementation(async () => {
@@ -227,7 +231,7 @@ describe("a registration-funding claim's burn record", () => {
 
     const [mined] = await withdrawals()
     expect(mined).toMatchObject({ phase: "l2_mined", l2TxHash: HASH, blockNumber: 42 })
-    expect(h.watch).toHaveBeenCalledWith(expect.objectContaining({ l2TxHash: HASH }))
+    expect(h.wake).toHaveBeenCalled()
     expect(await withdrawals()).toHaveLength(1)
   })
 
@@ -248,7 +252,9 @@ describe("a registration-funding claim's burn record", () => {
 
   it("tells the activation surfaces the funding is on its way, with the link's stash gone", async () => {
     const { ticketActivation } = await import("../../../../src/features/paylink/ticketContinuation")
-    const { loadRegistrationTerms } = await import("../../../../src/features/onboarding/registrationTerms")
+    const { loadRegistrationTerms } = await import(
+      "../../../../src/features/onboarding/registrationTerms"
+    )
     expect(await fund()).toBe(HASH)
     // Home clears the stash as the claim settles; the record, not the stash, says the burn is out.
     sessionStorage.clear()
@@ -262,7 +268,7 @@ describe("a registration-funding claim's burn record", () => {
     expect(await claimSponsoredLink(deps, "fixture")).toBe(HASH)
     expect(await withdrawals()).toHaveLength(0)
     expect(sdkOptions().voucher?.withdraw).toBeUndefined()
-    expect(h.watch).not.toHaveBeenCalled()
+    expect(h.wake).not.toHaveBeenCalled()
   })
 
   it("is refused, with nothing seeded, while the terms lapsed", async () => {
@@ -474,7 +480,7 @@ describe("a registration-funding claim's burn record", () => {
       phase: "failed",
       failure: { code: "withdrawal.failed", detail: "Simulation failed" },
     })
-    expect(h.watch).not.toHaveBeenCalled()
+    expect(h.wake).not.toHaveBeenCalled()
 
     h.claimSdk.mockRejectedValueOnce(new Error("Cancelled"))
     await expect(fund()).rejects.toThrow("Cancelled")
@@ -490,7 +496,7 @@ describe("a registration-funding claim's burn record", () => {
     await expect(fund()).rejects.toMatchObject({ name: "TxInFlightError", txHash: HASH })
     expect((await withdrawals())[0]).toMatchObject({ phase: "submitting", l2TxHash: HASH })
     expect((await withdrawals())[0]?.failure).toBeUndefined()
-    expect(h.watch).toHaveBeenCalled()
+    expect(h.wake).toHaveBeenCalled()
     // Both stamps saved, so the claim's operation is left to the chain.
     expect(getOperationStore().get(sdkOptions().operationId)).toMatchObject({
       state: "sent",
