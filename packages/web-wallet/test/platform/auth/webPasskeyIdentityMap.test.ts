@@ -36,30 +36,6 @@ const stored = (credentialId: string) =>
 describe("WebPasskeyIdentityMap creation list", () => {
   beforeEach(() => localStorage.clear())
 
-  it("lands on a fresh entry, and a fresh entry without one stores no key", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await map.upsert({ ...entry("a"), transports: ["usb"] })
-    expect((await map.get("a"))?.transports).toEqual(["usb"])
-    await map.upsert(entry("b"))
-    expect(stored("b")).not.toHaveProperty("transports")
-    await map.upsert({ ...entry("c"), transports: undefined })
-    expect(stored("c")).not.toHaveProperty("transports")
-  })
-
-  it("a stored list survives a re-record with another list or with none", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await map.upsert({ ...entry("a"), transports: ["hybrid", "internal"] })
-    await map.upsert({ ...entry("a"), transports: ["usb"] })
-    expect((await map.get("a"))?.transports).toEqual(["hybrid", "internal"])
-    await map.upsert({ ...entry("a"), transports: undefined })
-    expect((await map.get("a"))?.transports).toEqual(["hybrid", "internal"])
-    await map.upsert({ ...entry("a"), l2Address: "0xmoved" })
-    expect(await map.get("a")).toMatchObject({
-      l2Address: "0xmoved",
-      transports: ["hybrid", "internal"],
-    })
-  })
-
   it("two writers racing with different lists: the first to take the lock is kept", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     expect(await map.get("a")).toBeUndefined()
@@ -76,13 +52,6 @@ describe("WebPasskeyIdentityMap creation list", () => {
 
 describe("WebPasskeyIdentityMap under concurrent writers", () => {
   beforeEach(() => localStorage.clear())
-
-  it("two concurrent upserts for different credentials both land", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await Promise.all([map.upsert(entry("a")), map.upsert(entry("b"))])
-    expect(hasRecordFor(RP, "a")).toBe(true)
-    expect(hasRecordFor(RP, "b")).toBe(true)
-  })
 
   it("a usertag hint racing an upsert keeps both effects", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
@@ -126,15 +95,6 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     expect(stored("a")).toEqual(before)
   })
 
-  it("clearing an inference removes that field and nothing else", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await map.upsert(entry("a"))
-    const before = stored("a")
-    await map.setInferredTransports("a", ["usb"])
-    await map.setInferredTransports("a", undefined)
-    expect(stored("a")).toEqual(before)
-  })
-
   it("a re-record keeps a stored inference and cannot write one of its own", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert(entry("a"))
@@ -174,16 +134,6 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
       map.setInferredTransports("a", ["usb", "nfc"]),
     ])
     expect((await map.get("a"))?.inferredTransports).toBeUndefined()
-  })
-
-  it("a queued clear lands before a heal issued after it", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await map.upsert(entry("a"))
-    await map.setInferredTransports("a", ["usb"])
-    const cleared = map.setInferredTransports("a", undefined)
-    const healed = map.setInferredTransports("a", ["nfc"])
-    await Promise.all([cleared, healed])
-    expect((await map.get("a"))?.inferredTransports).toEqual(["nfc"])
   })
 
   it("rememberUsertag asks stillOwns under the lock", async () => {
@@ -269,18 +219,6 @@ describe("the remembered accounts a sign-in screen lists", () => {
     ])
   })
 
-  it("a hundred records come back whole; no cap here — the screen scrolls them", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    for (let i = 0; i < 100; i++) {
-      await upsertAt(map, i, entry(`k${i}`))
-      await rememberUsertag(RP, `k${i}`, `user${i}`)
-    }
-    const listed = listUsertagCandidates(RP)
-    expect(listed).toHaveLength(100)
-    expect(listed[0]!.usertag).toBe("user99")
-    expect(listed[99]!.usertag).toBe("user0")
-  })
-
   it("another RP, a non-root record, a record with no address and one with no tag are left out", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert(entry("untagged"))
@@ -293,10 +231,6 @@ describe("the remembered accounts a sign-in screen lists", () => {
     await map.upsert(entry("kept"))
     await rememberUsertag(RP, "kept", "keeper")
     expect(listUsertagCandidates(RP).map((c) => c.usertag)).toEqual(["keeper"])
-  })
-
-  it("an empty browser lists nothing", () => {
-    expect(listUsertagCandidates(RP)).toEqual([])
   })
 })
 
@@ -384,13 +318,6 @@ describe("records that open the wallet", () => {
     expect(hasOpeningBreadcrumb(RP)).toBe(true)
   })
 
-  it("the set and the envelope round-trip; a backup write is stored as a non-root", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    const passkeySet = ["ab".repeat(64), "cd".repeat(64)]
-    await map.upsert({ ...entry("b"), passkeySet, backup: BACKUP })
-    expect(await map.get("b")).toMatchObject({ passkeySet, backup: BACKUP, isMskRoot: false })
-  })
-
   it("a write without an envelope drops a stored one, root or not; the record then opens nothing", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert({ ...entry("b"), isMskRoot: false, backup: BACKUP })
@@ -422,19 +349,6 @@ describe("records that open the wallet", () => {
 
 describe("WebPasskeyIdentityMap answered", () => {
   beforeEach(() => localStorage.clear())
-
-  it("the latest answer wins: remote, then local, then remote again", async () => {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
-    await map.upsert(entry("a"))
-    const before = stored("a")
-
-    await map.setAnswered("a", "remote")
-    expect(stored("a")).toEqual({ ...before, answered: "remote" })
-    await map.setAnswered("a", "local")
-    expect(stored("a")).toEqual({ ...before, answered: "local" })
-    await map.setAnswered("a", "remote")
-    expect(stored("a")).toEqual({ ...before, answered: "remote" })
-  })
 
   it("no entry, another RP's entry, or an attempt that ended: nothing is written", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)

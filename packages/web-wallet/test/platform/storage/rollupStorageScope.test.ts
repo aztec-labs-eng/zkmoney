@@ -15,8 +15,6 @@ const SRC = fileURLToPath(new URL("../../../src/", import.meta.url))
 
 const ALLOWED = new Set([
   "platform/storage/rollupStorage.ts",
-  // Unreferenced by app code; its removal is a separate cleanup.
-  "platform/auth/passkeyEnvironment.ts",
   // Full-site reset clears every partition, and `/reset` boots without a profile.
   "platform/storage/clearSiteData.ts",
 ])

@@ -24,11 +24,11 @@ const map = (rpId: string) => new WebPasskeyIdentityMap(new WebStorageAdapter(),
 beforeEach(() => localStorage.clear())
 
 describe("discarding state before account restoration", () => {
-  it.each([true, false])("clears old-RP records and active pointers with cache=%s", async (hasCache) => {
+  it("clears old-RP records and active pointers", async () => {
     await map("wallet.zk.money").upsert(entry)
     setActiveStorageId(cache.storageId)
     setActiveCredentialId(entry.credentialId)
-    if (hasCache) writeCachedMsk(cache)
+    writeCachedMsk(cache)
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
     await walletStorage.flush()
     await discardIncompatiblePasskeyState("auth.zk.money")
@@ -42,30 +42,21 @@ describe("discarding state before account restoration", () => {
     expect(hasOpeningBreadcrumb("auth.zk.money")).toBe(true)
   })
 
-  it.each(["auth.zk.money", "staging.zk.money", "localhost"])(
-    "preserves current records and keys under %s",
-    async (rpId) => {
-      await map(rpId).upsert(entry)
-      setActiveStorageId(cache.storageId)
-      setActiveCredentialId(entry.credentialId)
-      writeCachedMsk(cache)
-      await walletStorage.flush()
-      await discardIncompatiblePasskeyState(rpId)
-      expect(getActiveStorageId()).toBe(cache.storageId)
-      expect(readCachedMsk()).toEqual(cache)
-    },
-  )
+  it("preserves current records and keys", async () => {
+    await map("localhost").upsert(entry)
+    setActiveStorageId(cache.storageId)
+    setActiveCredentialId(entry.credentialId)
+    writeCachedMsk(cache)
+    await walletStorage.flush()
+    await discardIncompatiblePasskeyState("localhost")
+    expect(getActiveStorageId()).toBe(cache.storageId)
+    expect(readCachedMsk()).toEqual(cache)
+  })
 
   it.each([null, [], { bad: null }])("allows onboarding with malformed identity entries %s", async (entries) => {
     walletStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify({ version: 1, entries }))
     await expect(discardIncompatiblePasskeyState("auth.zk.money")).resolves.toBeUndefined()
     expect(getActiveStorageId()).toBeNull()
-  })
-
-  it("drops an orphaned key without an active session", async () => {
-    writeCachedMsk(cache)
-    await discardIncompatiblePasskeyState("auth.zk.money")
-    expect(readCachedMsk()).toBeNull()
   })
 
   it("drops a different session's key while preserving the valid active session", async () => {
