@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 
 import { request } from "./http.mjs"
 import { checkResponse, encodeLogs } from "./otlp.mjs"
-import { jobRecords, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
+import { jobRecords, mayHaveLostRunner, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
 const DEFAULT_PROJECT = "zkmoney"
@@ -36,7 +36,7 @@ function github(repo, token) {
   }
 }
 
-export async function collect({ repo, token, runId, attempt }) {
+export async function collect({ repo, token, runId, attempt, now }) {
   const gh = github(repo, token)
   const run = await gh.get(`actions/runs/${runId}/attempts/${attempt}`)
   if (run.status !== "completed")
@@ -47,8 +47,15 @@ export async function collect({ repo, token, runId, attempt }) {
     needsPrLookup(run) ? gh.get(`commits/${run.head_sha}/pulls`) : null,
     gh.get("actions/cache/usage"),
   ])
+  const annotations = new Map(
+    await Promise.all(
+      jobs
+        .filter(mayHaveLostRunner)
+        .map(async (j) => [j.id, await gh.get(`check-runs/${j.id}/annotations?per_page=100`)]),
+    ),
+  )
   const pr = resolvePr(run, commitPulls)
-  const jobRecs = jobRecords(run, jobs, { repo, pr })
+  const jobRecs = jobRecords(run, jobs, { repo, pr, annotations })
   const runRec = runRecord(run, jobRecs, {
     repo,
     pr,
@@ -57,6 +64,7 @@ export async function collect({ repo, token, runId, attempt }) {
   const cacheRec = {
     event: "ci.cache_usage",
     repo,
+    observed_at: now.toISOString(),
     actions_cache_bytes: cache.active_caches_size_in_bytes,
     actions_cache_count: cache.active_caches_count,
   }
@@ -84,7 +92,13 @@ async function main() {
     console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
     return
   }
-  const records = await collect({ repo, token: env.GITHUB_TOKEN, runId, attempt })
+  const records = await collect({
+    repo,
+    token: env.GITHUB_TOKEN,
+    runId,
+    attempt,
+    now: new Date(),
+  })
   const payload = encodeLogs(records, {
     repo,
     project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT,

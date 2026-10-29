@@ -4,13 +4,13 @@
 const attr = (key, value) => ({ key, value: { stringValue: String(value) } })
 
 /**
- * Encodes records as one OTLP logs request. The body is the record as JSON. Every record takes
- * `time`, the run's completion time, with no observed timestamp: a re-sent record repeats the same
- * line and timestamp, so Loki drops it, and an old job's record stays inside Loki's out-of-order
- * window, about one hour behind the stream's newest record.
+ * Encodes records as one OTLP logs request. The body is the record as JSON. A run or job record
+ * carries `time`, the run's completion, and no observed timestamp, so a re-sent record repeats the
+ * same line and timestamp and Loki can drop it as a duplicate. A cache sample carries its
+ * `observed_at`. All records share one Loki stream, and Loki refuses a line more than an hour older
+ * than the stream's newest, so a job's own completion time would drop the early jobs of a long run.
  */
 export function encodeLogs(records, { repo, project, time }) {
-  const timeUnixNano = `${Date.parse(time)}000000`
   return {
     resourceLogs: [
       {
@@ -26,7 +26,7 @@ export function encodeLogs(records, { repo, project, time }) {
           {
             scope: { name: "@obsidion/ci-exporter" },
             logRecords: records.map((r) => ({
-              timeUnixNano,
+              timeUnixNano: `${Date.parse(r.observed_at ?? time)}000000`,
               severityNumber: 9,
               severityText: "INFO",
               body: { stringValue: JSON.stringify(r) },
