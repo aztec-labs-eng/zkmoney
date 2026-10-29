@@ -8085,6 +8085,12 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   gap: 40px;
 }
+@media (min-width: 641px) {
+  .ww-modal--create.ww-feedback--wide {
+    --modal-pad-x: 48px;
+    width: min(640px, calc(100vw - 32px));
+  }
+}
 @media (max-width: 640px) {
   /* Reserve the Close button width on both sides of the centered title. */
   .ww-feedback__title {

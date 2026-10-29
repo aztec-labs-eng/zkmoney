@@ -6,15 +6,22 @@ import { sendFeedback, type ContactChannel } from "../lib/feedback"
 
 function Sheet({
   title,
+  wide,
   onClose,
   children,
 }: {
   title: string
+  wide?: boolean
   onClose: () => void
   children: ReactNode
 }) {
   return (
-    <Modal variant="bare" label={title} className="ww-modal--create ww-feedback" onClose={onClose}>
+    <Modal
+      variant="bare"
+      label={title}
+      className={`ww-modal--create ww-feedback${wide ? " ww-feedback--wide" : ""}`}
+      onClose={onClose}
+    >
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
@@ -216,7 +223,7 @@ export function SurveyModal({
   const answered = !!(reason.length || keep.length || today.trim() || text.trim())
 
   return (
-    <Sheet title="Help shape zk.money" onClose={onClose}>
+    <Sheet title="Help shape zk.money" wide onClose={onClose}>
       {status === "sent" ? (
         <Thanks onClose={onClose}>
           Thank you!
