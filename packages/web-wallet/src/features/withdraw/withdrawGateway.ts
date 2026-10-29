@@ -46,7 +46,11 @@ import {
   trackWithdrawalSubmission,
   withdrawalRecipients,
   bestEffort,
+  task,
+  within,
   withdrawalFailure,
+  type Resource,
+  type Task,
   type WithdrawalDeployment,
   type AddressScreener,
   type FieldLike,
@@ -179,6 +183,21 @@ export async function rescanWithdrawals(
     rebuilt.push(...(await pass))
   }
   return rebuilt
+}
+
+/** Rebuilds Main's withdrawals once per session; not retried, as the Savings replay runs it again. */
+export function withdrawalRescan(
+  needs: { wallet: Resource<ObsidionWallet>; token: Resource<TokenService> },
+  rescan = rescanWithdrawals,
+): Task {
+  return task("withdrawalRescan", {
+    needs,
+    after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
+    every: "once",
+    async run({ wallet, token, signal }) {
+      await within(rescan(wallet, [{ tokenService: token }]), "withdrawalRescan", { signal })
+    },
+  })
 }
 
 async function rescanToken(

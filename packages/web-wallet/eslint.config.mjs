@@ -40,6 +40,7 @@ export default migrated({
     "src/features/requests/useNonContactRequests.ts",
     "src/features/savings/MoveFundsSheet.tsx",
     "src/features/savings/SavingsProvider.tsx",
+    "src/features/savings/savingsTasks.ts",
     "src/features/withdraw/WithdrawFreshModal.tsx",
     "src/features/withdraw/WithdrawToWalletModal.tsx",
     "src/features/withdraw/frozenExit.ts",
@@ -54,7 +55,6 @@ export default migrated({
     "src/platform/wallet.ts",
     "src/platform/storage/mapRange.ts",
     "src/platform/storage/requests.ts",
-    "src/platform/useWalletRuntime.ts",
     "src/ui/AppShell.tsx",
     "src/ui/NotificationsBell.tsx",
     "src/ui/NotificationsPanel.tsx",
@@ -70,6 +70,7 @@ export default migrated({
     "src/ui/screens/activityView.ts",
   ],
   tests: [
+    "test/features/accountTasks.test.ts",
     "test/platform/activityStore.test.ts",
     "test/ui/configNotice.test.tsx",
     "test/features/deposit/depositTokensReadIntent.test.tsx",

@@ -129,6 +129,9 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     get network() {
       return getConfig().network
     },
+    get endpointScope() {
+      return getConfig().nodeEndpointDigest
+    },
     catchUp: syncCatchUp,
     teeSignerSource: pageTeeSignerSource,
     operations: getOperationStore(),

@@ -8,66 +8,37 @@ import {
   createActivity,
   createWithdrawals,
   memoryBackend,
-  memoryStore,
   openDatabase,
   startRuntime,
-  type Resource,
-  type ResourceState,
-  type Runtime,
-  type Task,
 } from "@obsidion/front-core"
 import { getOperationStore } from "../../../src/features/operations/operations"
 import {
   interruptedSweep,
   operationsSettle,
 } from "../../../src/features/operations/operationsTasks"
+import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 
 const db = openDatabase(memoryBackend())
-const runtimes: Runtime[] = []
+const ends: (() => void)[] = []
 afterEach(() => {
-  for (const runtime of runtimes.splice(0)) runtime.stop()
+  for (const end of ends.splice(0)) end()
   vi.useRealTimers()
 })
 
-/** A runtime per start, each a session, over one task and a wallet the test makes ready. */
-function harness(build: (wallet: Resource<{ node: never }>) => Task) {
-  const wallet = memoryStore<ResourceState<{ node: never }>>({ status: "pending" })
-  const visible = memoryStore(true)
-  const task = build({ ...wallet.readonly, name: "wallet", demand() {}, retry() {}, close() {} })
-  let runtime: Runtime | undefined
-  return {
-    visible,
-    ready: () => wallet.set({ status: "ready", value: { node: "node" as never } }),
-    start: () => {
-      runtime = startRuntime([task], {
-        db,
-        milestones: { after: async () => true, reached: () => false },
-        visible: visible.readonly,
-      })
-      runtimes.push(runtime)
-    },
-    stop: () => runtime?.stop(),
-  }
+/** Sessions over one task and a wallet the test makes ready. */
+function harness() {
+  const wallet = later<{ node: never }>("wallet")
+  const h = sessions(startRuntime)
+  ends.push(h.end)
+  return { ...h, wallet: wallet.resource, ready: () => wallet.ready({ node: "node" as never }) }
 }
 
 it("settles sent operations once the wallet is ready, every 10 s while visible, at once on show", async () => {
   vi.useFakeTimers()
   const resolveSent = vi.fn(async () => {})
-  const h = harness((wallet) => operationsSettle({ wallet, operations: { resolveSent } }))
-  const steps: [string, () => void, number, number][] = [
-    ["start without a wallet", () => h.start(), 10_000, 0],
-    ["the wallet is ready", () => h.ready(), 0, 1],
-    ["visible", () => {}, 10_000, 2],
-    ["hidden", () => h.visible.set(false), 60_000, 2],
-    ["show", () => h.visible.set(true), 0, 3],
-    ["stop", () => h.stop(), 60_000, 3],
-    ["restart", () => h.start(), 0, 4],
-  ]
-  for (const [label, act, ms, runs] of steps) {
-    act()
-    await vi.advanceTimersByTimeAsync(ms)
-    expect(resolveSent, label).toHaveBeenCalledTimes(runs)
-  }
+  const h = harness()
+  h.tasks.push(operationsSettle({ wallet: h.wallet, operations: { resolveSent } }))
+  await table(periodicSteps(h, h.ready, 10_000), () => resolveSent.mock.calls.length)
   expect(resolveSent).toHaveBeenLastCalledWith("node")
 })
 
@@ -80,9 +51,10 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
   await begin("before", 4_000)
   await begin("after", 6_000)
   const states = () => Object.fromEntries(store.list().map((r) => [r.operationId, r.state]))
-  const h = harness((wallet) =>
+  const h = harness()
+  h.tasks.push(
     interruptedSweep({
-      wallet,
+      wallet: h.wallet,
       db,
       activity: createActivity({ db }),
       withdrawals: createWithdrawals({ db }),
@@ -99,8 +71,8 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
   await vi.waitFor(() => expect(states()).toEqual({ before: "failed", after: "local" }))
 
   await begin("later", 4_500)
-  h.visible.set(false)
-  h.visible.set(true)
+  h.hide()
+  h.show()
   h.stop()
   await settle()
   expect(states().later).toBe("local")

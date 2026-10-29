@@ -325,7 +325,7 @@ export async function probeAccountResiduals(
         const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
           session.rollupAddress
         }/${tuple.l2Token.toLowerCase()}`
-        const replay = importHistoricActivityOnce({
+        const replay = importHistoricActivityOnce(storageId, {
           key,
           read: async () =>
             retiredDatabaseOf(
@@ -350,7 +350,7 @@ export async function probeAccountResiduals(
         )
         if (!(await openSession().milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce()])
+        await Promise.allSettled([replay, importHistoricActivityOnce(storageId)])
         await markRefundedSourceLinks({ session, tuple, current, storageId })
         if (getActiveStorageId() !== storageId) return false
         // A link row either import brings in later would miss its refund check.

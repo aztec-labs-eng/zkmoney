@@ -129,7 +129,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     accountTag: identity.persisted.tag,
     networkId: wallet.backend.networkId,
   }
-  const scan = transferScanTask((pass) => pipeline.scanner.pass(scanContext, pass))
+  const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
   const runtime = startRuntime([scan], {
     db: storage.db,
     milestones: createMilestones({ catchUp: createCatchUp() }),

@@ -30,7 +30,6 @@ import {
   skyBridgesOfFactory,
   SKY_PROJECT,
   tupleField,
-  WalletSyncCoordinator,
   type SavingsDeployments,
   type SavingsDirection,
   type SavingsMoveRecord,
@@ -239,6 +238,13 @@ export interface SavingsDeps {
   tokenService: TokenService
   /** The network the wallet's balance store scopes its balances to. */
   network: string
+  /** Reads the balances again: a claim moves them with no `Transfer` event. */
+  refreshBalance(): Promise<void>
+}
+
+export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
+  const tuple = await getSavingsTuple(getConfig())
+  return tuple ? createSavingsSource(deps, tuple) : null
 }
 
 /** How long one price read answers for; Home and the move sheet read together. */
@@ -553,7 +559,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
           ),
         masterSecret,
         recipient: deps.account.getAddress(),
-        refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
+        refreshBalance: deps.refreshBalance,
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
         destinationFor: async (move) => {

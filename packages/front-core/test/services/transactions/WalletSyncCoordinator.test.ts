@@ -105,7 +105,7 @@ function harness(
     milestones,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  const scan = transferScanTask((pass) => coordinator.pass(ctx, pass))
+  const scan = transferScanTask({}, (pass) => coordinator.pass(ctx, pass))
   const runtime = startRuntime([scan], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },
