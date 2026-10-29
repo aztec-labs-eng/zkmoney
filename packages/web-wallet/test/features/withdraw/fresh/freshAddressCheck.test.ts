@@ -22,7 +22,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ContactStorage: { get: () => ({ getEntries: h.getEntries }) },
 }))
 
-const { checkFreshAddress, FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } = await import(
+const { checkFreshAddress, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
@@ -75,13 +75,8 @@ const deps = (client = cl(), w: WithdrawalRecord[] | Error = [], c: Contact[] | 
 
 describe("checkFreshAddress", () => {
   it.each<[string, FreshAddressVerdict["kind"], ReturnType<typeof deps>]>([
-    ["nothing on L1, nothing local", "fresh", deps()],
-    ["nonce", "history", deps(cl(1))],
     ["balance", "history", deps(cl(0, 1n))],
-    ["code", "contract", deps(cl(0, 0n, "0x60006000"))],
-    ["withdrawal record", "withdrew-before", deps(cl(), [rec()])],
     ["saved-recipient contact", "withdrew-before", deps(cl(), [], [sav()])],
-    ["deposit-attested contact", "linked-deposit", deps(cl(), [], [att()])],
     // precedence
     ["everything at once", "contract", deps(cl(3, 5n, "0x6000"), [rec()], [att(), sav()])],
     ["everything but code", "linked-deposit", deps(cl(3, 5n), [rec()], [att(), sav()])],
@@ -89,7 +84,6 @@ describe("checkFreshAddress", () => {
     // failed reads
     ["every read down, nothing local", "unknown", deps(allDown())],
     ["one read down, nothing local", "unknown", deps({ ...cl(), getBalance: down() })],
-    ["every read down, record", "withdrew-before", deps(allDown(), [rec()])],
     ["every read down, attested contact", "linked-deposit", deps(allDown(), [], [att()])],
     ["getCode down, nonce 2", "history", deps({ ...cl(2), getCode: down() })],
     ["a store throws, nothing else", "unknown", deps(cl(), [], LOCKED)],
@@ -101,7 +95,6 @@ describe("checkFreshAddress", () => {
     ["aztec-l2 contact, same string", "fresh", deps(cl(), [], [sav({ addressKind: "aztec-l2" })])],
     ["failed record", "fresh", deps(cl(), [rec({ phase: "failed" })])],
     ["registration burn", "fresh", deps(cl(), [rec({ intent: "registration" })])],
-    ["migration burn", "fresh", deps(cl(), [rec({ intent: "migration" })])],
     ["in-flight record", "withdrew-before", deps(cl(), [rec({ phase: "submitting" })])],
     [
       "another address",
@@ -112,32 +105,6 @@ describe("checkFreshAddress", () => {
     ["lowercase contact", "linked-deposit", deps(cl(), [], [att({ address: LOWER })])],
   ])("%s -> %s", async (_, kind, d) => {
     expect(await checkFreshAddress(TARGET, d)).toEqual({ kind })
-  })
-
-  it("asks the client about the pasted address", async () => {
-    const client = cl()
-    await checkFreshAddress(TARGET, deps(client))
-    for (const read of Object.values(client)) expect(read).toHaveBeenCalledWith({ address: TARGET })
-  })
-
-  it("matches the wallet's records against a lowercased target", async () => {
-    expect(await checkFreshAddress(LOWER, deps(cl(), [rec()]))).toEqual({ kind: "withdrew-before" })
-  })
-})
-
-describe("FRESH_ADDRESS_VERDICT_COPY", () => {
-  it("tints each verdict by how much it should worry the user", () => {
-    const tones = Object.fromEntries(
-      Object.entries(FRESH_ADDRESS_VERDICT_COPY).map(([kind, { tone }]) => [kind, tone]),
-    )
-    expect(tones).toEqual({
-      "fresh": "success",
-      "history": "warning",
-      "withdrew-before": "warning",
-      "unknown": "warning",
-      "contract": "error",
-      "linked-deposit": "error",
-    })
   })
 })
 

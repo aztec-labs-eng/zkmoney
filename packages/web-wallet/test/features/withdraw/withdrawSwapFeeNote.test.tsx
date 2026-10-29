@@ -38,7 +38,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
-  upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,

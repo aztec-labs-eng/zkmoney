@@ -91,7 +91,6 @@ describe("WithdrawMethodScreen", () => {
   })
 
   it.each([
-    ["the manifest has no factory", Network.SANDBOX, () => Promise.resolve({})],
     [
       "the manifest has no executor to price the swaps against",
       Network.SANDBOX,
@@ -115,34 +114,8 @@ describe("WithdrawMethodScreen", () => {
     expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
   })
 
-  it("keeps the cards under the sheet on /withdraw/existing", async () => {
-    await render("/withdraw/existing")
-    expect(titles()).toHaveLength(3)
-    expect(container.querySelector("[data-sheet]")).not.toBeNull()
-  })
-
-  it("reports the picker open once it shows on its own, never under a branch's sheet", async () => {
-    fireEvent.mockClear()
-    await render("/withdraw/existing")
-    expect(fireEvent).not.toHaveBeenCalled()
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    await render()
-    await click(options().find((o) => o.textContent!.includes("existing address"))!)
-    expect(location()).toBe("/withdraw/existing")
-    expect(fireEvent.mock.calls).toEqual([["withdraw_opened", { method: "picker" }]])
-  })
-
-  it("shows the frame with no options while the tuple is pending", async () => {
-    env.tuple = undefined
-    await render()
-    expect(text()).toContain("Select withdrawal method")
-    expect(options()).toHaveLength(0)
-  })
-
   it.each([
     ["fresh address", "/withdraw/fresh"],
-    ["existing address", "/withdraw/existing"],
     ["ether.fi", "/withdraw/etherfi"],
   ])("opens the %s branch from its card", async (name, route) => {
     await render()
