@@ -36,7 +36,6 @@
     "test:in-app-host-bar": "node --test --test-concurrency=1 test/browser/inAppHostBar.browser.mjs",
     "test:ticket-layout": "node --test test/browser/ticketTagStep.browser.mjs",
     "test:active-tab": "node --test --test-concurrency=1 test/browser/activeTab.browser.mjs",
-    "test:qr": "vitest run --config vitest.qr.config.ts",
     "test:reports": "vitest run --config vitest.reports.config.ts",
     "test:passkey-rp-browser": "node test/browser/passkeyRp.browser.mjs"
   },

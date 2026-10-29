@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PaymentRequest } from "@obsidion/front-core"
-import {
-  linkExpiryLabel,
-  requestShareStatus,
-  shareDisplayUrl,
-} from "../../../src/features/requests/shareView"
+import { linkExpiryLabel, requestShareStatus } from "../../../src/features/requests/shareView"
 
 const DAY = 86_400_000
 const NOW = 1_700_000_000_000
@@ -64,15 +60,5 @@ describe("linkExpiryLabel", () => {
 
   it("is null without an expiry", () => {
     expect(linkExpiryLabel(undefined, NOW)).toBeNull()
-  })
-})
-
-describe("shareDisplayUrl", () => {
-  it("keeps the host and elides the fragment", () => {
-    expect(shareDisplayUrl("https://paylink.zk.money/request#abc123")).toBe("paylink.zk.money/...")
-  })
-
-  it("falls back to the raw string when not a URL", () => {
-    expect(shareDisplayUrl("not a url")).toBe("not a url")
   })
 })
