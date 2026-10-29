@@ -3,7 +3,13 @@ import type { SIPADepositPhase } from "@obsidion/core/types"
 import { logger } from "../utils/logger"
 import type { Database, Write } from "./database"
 import { WalletError, type Failure } from "./errors"
-import { encodeRecord, loadRecords, persistentStore, type RecordSet } from "./persistentStore"
+import {
+  decodeRecord,
+  encodeRecord,
+  loadRecords,
+  persistentStore,
+  type RecordSet,
+} from "./persistentStore"
 import {
   SIPA_DEPOSIT_RECORD_VERSION,
   sipaDepositTransition,
@@ -326,6 +332,27 @@ export function decodeSipaDeposits(raw: string | undefined): [string, SipaDeposi
     else logger.warn(`[sipaDeposits] skipped the saved deposit ${key}: not a deposit record`)
   }
   return out
+}
+
+/**
+ * The deposits a database no deposit store is open on holds, such as a retired rollup's: this store's
+ * records, then the blob's records it lacks.
+ */
+export function storedSipaDeposits(db: {
+  get(key: string): string | null | undefined
+  keys(prefix: string): string[]
+}): SipaDeposit[] {
+  const out = new Map<string, SipaDeposit>()
+  for (const k of db.keys(`${PREFIX}/`)) {
+    const raw = db.get(k)
+    if (raw === null || raw === undefined) continue
+    const record = decodeRecord(raw) as SipaDeposit
+    if (typeof record?.sipaAddress === "string") out.set(sipaDepositId(record.sipaAddress), record)
+  }
+  for (const [id, record] of decodeSipaDeposits(db.get(KEY_SIPA_DEPOSITS) ?? undefined)) {
+    if (!out.has(id)) out.set(id, record)
+  }
+  return [...out.values()]
 }
 
 export interface SipaDepositsDeps {

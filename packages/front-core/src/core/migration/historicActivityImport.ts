@@ -14,7 +14,7 @@ import { storedActivity, type Activity } from "../../engine/activity"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
-  KEY_SIPA_DEPOSITS,
+  storedSipaDeposits,
   type SipaDeposit,
   type SipaDeposits,
 } from "../../engine/sipaDeposits"
@@ -178,9 +178,7 @@ export async function importHistoricActivity(
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
   const rows = storedActivity(db) as Transaction[]
-  const deposits = parseRecords<SipaDeposit>(db.get(KEY_SIPA_DEPOSITS), label).filter(
-    (r) => typeof r.sipaAddress === "string" && typeof r.phase === "string",
-  )
+  const deposits = storedSipaDeposits(db)
   const withdrawals = storedWithdrawals(db)
   const savingsMoves = parseRecords<SavingsMoveRecord>(db.get(KEY_SAVINGS_MOVES), label).filter(
     (r) => typeof r.withdrawalLocalId === "string",

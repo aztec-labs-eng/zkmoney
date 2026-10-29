@@ -363,6 +363,23 @@ describe("importHistoricActivity", () => {
     ])
   })
 
+  it("reads the deposits a database's deposit store saved, ahead of its legacy blob", async () => {
+    const { sipaDeposits, deps } = setup()
+    const db = retired("8", {
+      "acct/sipaDeposits/0xsipa1": encodeRecord(deposit({ networkId: OLD })),
+      "acct/sipaDeposits/0xsipa2": encodeRecord(
+        deposit({ sipaAddress: "0xsipa2" as never, networkId: OLD }),
+      ),
+      [KEY_SIPA_DEPOSITS]: JSON.stringify({
+        "0xsipa1": deposit({ phase: "sweeping", networkId: OLD }),
+      }),
+    })
+
+    expect((await importHistoricActivity(deps([db])))?.deposits).toBe(2)
+    expect((await sipaDeposits.get("0xsipa1"))?.phase).toBe("claimed")
+    expect(await sipaDeposits.get("0xsipa2")).toBeDefined()
+  })
+
   it("skips malformed values and rows with neither hash nor link", async () => {
     const { storage, deps } = setup()
     const db = retired("7", {
