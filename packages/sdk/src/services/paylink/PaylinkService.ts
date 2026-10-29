@@ -192,8 +192,7 @@ export type PaylinkParams = {
   /** Version of that rollup; two deployments on one L1 chain never mix either. */
   rollupVersion: number
   /**
-   * ECDH point behind an address-derived `(creator -> escrow)` tag, for an escrow funded before
-   * handshake tagging. See `computeEscrowTagSecret`.
+   * Tag secret for an escrow funded before handshake tagging. See `computeEscrowTagSecret`.
    */
   escrowTagSecret?: PublicKey
   /** The short link's seed, which derives `secret`. Absent on a link made before short links. */
@@ -685,8 +684,8 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * The link a create or a recovery hands out for this escrow. It carries the short link's seed only
-   * when `announced`: the create tx also publishes the locator log the seed resolves through. Only a
-   * recovery (no `created`) carries `escrowTagSecret`: the escrow may predate handshake tagging.
+   * when `announced`: the create tx also publishes the locator log the seed resolves through. A
+   * recovery (no `created`) adds `escrowTagSecret`: its escrow may predate handshake tagging.
    */
   private async linkParams(
     paylinkType: ContractName,
@@ -896,8 +895,8 @@ export class PaylinkService extends ServiceBase {
           from: this.sender.getAddress(),
           additionalScopes: [instance.address],
           // The creator tags every note in this tx (the default sender), so their own change note
-          // and Transfer copy stay discoverable on a fresh device. The escrow's token note goes
-          // through a handshake, which a claimer holding only the escrow keys discovers.
+          // and Transfer copy stay discoverable on a fresh device. The escrow's note goes through a
+          // handshake.
         },
         operationId: options?.operationId,
         kind: "paylink-create",
@@ -1485,8 +1484,8 @@ export class PaylinkService extends ServiceBase {
 
     // The creator tags every note in this tx, including their own funding change note and the
     // refreshed ClaimFPC SubscriptionNote -- both of which their PXE must still find after a
-    // reload, when the escrow is no longer one of its accounts. The escrow's token note goes
-    // through a handshake, which a claimer holding only the escrow keys discovers.
+    // reload, when the escrow is no longer one of its accounts. The escrow's note goes through a
+    // handshake.
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,

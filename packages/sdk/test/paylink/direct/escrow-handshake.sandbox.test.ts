@@ -1,15 +1,6 @@
 /**
- * Probe: a link's escrow note is discoverable in a PXE that never saw the creator, for links made
- * both before and after handshake tagging.
- *
- * The creator's PXE holds the escrow's keys. A send from the creator to the escrow is not a
- * self-send, so the token tags it through a non-interactive handshake, which a claimer's PXE
- * discovers with the escrow's keys alone. A link made before that tagged the note with an
- * address-derived `(creator → escrow)` secret and carries `escrowTagSecret`; the creator PXE's
- * `resolveTaggingSecretStrategy` hook reproduces that tagging here.
- *
- * The transfer here stands in for the deposit's inner `transfer(creator → escrow)`: same contract,
- * same unconstrained delivery, same tx-level tag sender.
+ * Probe: a PXE that never saw the creator finds a new link's escrow note with the escrow keys
+ * alone, and an old link's note with its `escrowTagSecret`.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
  */
@@ -55,7 +46,7 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
   let tokenArtifact: ContractArtifact
   let paylinkArtifact: ContractArtifact
   let sent: bigint
-  // Escrows the creator's PXE tags as it did before handshake tagging.
+  // Escrows tagged the way a PXE did before handshake tagging.
   const legacyEscrows = new Set<string>()
 
   beforeAll(async () => {
@@ -81,7 +72,6 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
     paylinkArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
   }, 900_000)
 
-  /** A counterfactual escrow, derived as a create derives it, funded from the creator's account. */
   async function fundEscrow(legacy: boolean): Promise<{
     escrow: ContractInstanceWithAddress
     keys: PaylinkDerivedKeyMaterial
@@ -104,7 +94,7 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
       artifact: paylinkArtifact,
       keyMaterial: keys,
     })
-    // `sendToken` leaves `sendMessagesAs` unset, so the tag sender is the creator, as in a deposit.
+    // Tag sender is the creator, as in a deposit.
     const result: { txPromise?: Promise<unknown> } = await sandbox.tokenService.sendToken(
       escrow.address,
       SENT_HUMAN,
@@ -131,11 +121,10 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
           }
         : {}),
     }
-    // Through the URL codec, as a claimer receives it.
     return { escrow, keys, link: decodePaylinkInline(encodePaylinkInline(link)) }
   }
 
-  /** A PXE with the token and nothing else: no creator account, no registered senders. */
+  /** No creator account, no registered senders. */
   async function newReader(name: string) {
     const reader = await ObsidionWalletTest.create(node, {
       dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
@@ -166,7 +155,7 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
     const { escrow, keys, link } = await fundEscrow(true)
     expect(link.escrowTagSecret).toBeDefined()
 
-    // Control: the note carries the old tag, which the escrow keys alone do not reach.
+    // Control: the escrow keys alone miss the old tag.
     const control = await newReader("escrow-old-control")
     await registerPaylinkContractWithKeys({
       wallet: control.reader,

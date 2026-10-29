@@ -430,7 +430,7 @@ export type OxideTokenSandboxOptions = {
   registration?: RegistrationDeployOpts
   /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
   caps?: PortalCapsOpts
-  /** Forwarded to `setupTest`, e.g. to give the PXE execution hooks. */
+  /** Forwarded to `setupTest`. */
   pxeOptions?: PXECreationOptions
 }
 

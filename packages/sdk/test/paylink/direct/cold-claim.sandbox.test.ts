@@ -5,9 +5,7 @@
  * `setupAdditionalPXE`) registers ALL deterministic accounts, so the creator
  * is in the claimer's keystore and the note is discovered via creator-as-sender
  * regardless of the deposit tag. Here the claimer PXE registers ONLY the
- * recipient, so the only path to the note is the link: the escrow keys find a
- * handshake-tagged deposit, and an old link's `escrowTagSecret` finds an
- * address-derived one.
+ * recipient, so the note is reachable only through the link.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
  */
@@ -66,7 +64,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let claimerAccount: BaseAccount
   let claimerTokenService: TokenService
   let claimerPaylinkService: PaylinkService
-  // While set, the creator's PXE tags unconstrained sends address-derived, as before handshake tagging.
+  // Tag the way a PXE did before handshake tagging.
   let legacyTagging = false
 
   beforeAll(async () => {
@@ -209,7 +207,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       legacyTagging = false
     })
     const { instance, keys } = await linkEscrow(contractService, created)
-    // The link as an old create shared it, read back through the URL codec.
     const paylinkParams = decodePaylinkInline(
       encodePaylinkInline({
         ...created,
