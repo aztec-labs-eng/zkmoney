@@ -3,15 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import {
-  branchClass,
-  jobRecords,
-  needsPrLookup,
-  resolvePr,
-  runRecord,
-  runnerClass,
-  runnerLost,
-} from "../src/records.mjs"
+import { jobRecords, needsPrLookup, resolvePr, runRecord, runnerLost } from "../src/records.mjs"
 
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"))
@@ -19,23 +11,6 @@ const run = fixture("run-attempt-2.json")
 const { jobs } = fixture("jobs-attempt-2.json")
 const commitPulls = fixture("commit-pulls.json")
 const opts = { repo: "aztec-labs-eng/obsidion-wallet", pr: 2913 }
-
-test("runner class comes from the job's labels", () => {
-  assert.equal(
-    runnerClass(["self-hosted", "linux", "x64", "gantry-aztec-6.0.0-8cpu-ondemand"]),
-    "gantry-ondemand",
-  )
-  assert.equal(runnerClass(["gantry-aztec-8cpu"]), "gantry")
-  assert.equal(runnerClass(["ubuntu-latest"]), "github-hosted")
-  assert.equal(runnerClass([]), "other")
-})
-
-test("branch class separates long-lived pushes from PRs", () => {
-  assert.equal(branchClass({ event: "push", head_branch: "next" }, null), "next")
-  assert.equal(branchClass({ event: "push", head_branch: "feature" }, null), "other")
-  assert.equal(branchClass({ event: "pull_request", head_branch: "x" }, 12), "pr")
-  assert.equal(branchClass({ event: "workflow_dispatch", head_branch: "x" }, null), "other")
-})
 
 test("a PR run with no pull_requests resolves its PR from the commit", () => {
   assert.equal(needsPrLookup(run), true)

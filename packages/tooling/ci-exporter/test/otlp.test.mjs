@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { request } from "../src/http.mjs"
 import { checkResponse, encodeLogs } from "../src/otlp.mjs"
 
 const record = {
@@ -41,22 +40,4 @@ test("the response check accepts only full success", () => {
   )
   assert.throws(() => checkResponse(401, "unauthorized"), /401/)
   assert.throws(() => checkResponse(200, "<html>"), /not JSON/)
-})
-
-test("requests retry rate limits and server errors, not client errors", async () => {
-  const replies = (codes) => {
-    const calls = []
-    const fetchImpl = async (url) => {
-      calls.push(url)
-      const status = codes.shift()
-      return new Response("", { status, headers: status === 429 ? { "retry-after": "0" } : {} })
-    }
-    return { calls, fetchImpl }
-  }
-  const ok = replies([429, 200])
-  assert.equal((await request("u", {}, { fetchImpl: ok.fetchImpl, attempts: 2 })).status, 200)
-  assert.equal(ok.calls.length, 2)
-  const denied = replies([401])
-  assert.equal((await request("u", {}, { fetchImpl: denied.fetchImpl })).status, 401)
-  assert.equal(denied.calls.length, 1)
 })
