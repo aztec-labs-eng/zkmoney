@@ -3,8 +3,8 @@ name: CI
 # `ci / gate` below is the only required status check on `next` — every suite reports
 # through it, so no matrix-interpolated job name has to be pinned in branch protection.
 #
-# deploy-web-wallet.yml keys its workflow_run trigger on this workflow's name ("CI");
-# renaming it there and here has to happen together.
+# ci-web-wallet-preview.yml and ci-metrics-export.yml key their workflow_run triggers on this
+# workflow's name ("CI"); renaming it there and here has to happen together.
 
 on:
   push:

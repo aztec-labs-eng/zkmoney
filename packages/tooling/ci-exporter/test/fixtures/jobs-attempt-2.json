@@ -1,0 +1,70 @@
+{
+  "total_count": 5,
+  "jobs": [
+    {
+      "completed_at": "2026-10-24T22:53:15Z",
+      "conclusion": "success",
+      "created_at": "2026-10-24T23:54:34Z",
+      "id": 121023182567,
+      "labels": ["ubuntu-latest"],
+      "name": "Plan package tasks",
+      "run_attempt": 2,
+      "run_id": 40140355446,
+      "runner_id": 1000497252,
+      "started_at": "2026-10-24T22:53:02Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-10-25T00:19:01Z",
+      "conclusion": "success",
+      "created_at": "2026-10-24T23:54:34Z",
+      "id": 121023182663,
+      "labels": ["self-hosted", "linux", "x64", "gantry-aztec-8cpu-ondemand"],
+      "name": "Sandbox Tests / Web Wallet E2E (ordinary)",
+      "run_attempt": 2,
+      "run_id": 40140355446,
+      "runner_id": 48294,
+      "started_at": "2026-10-24T23:54:35Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-10-24T23:12:50Z",
+      "conclusion": "success",
+      "created_at": "2026-10-24T23:54:34Z",
+      "id": 121023182972,
+      "labels": ["self-hosted", "linux", "x64", "gantry-aztec-8cpu-ondemand"],
+      "name": "Package Tasks / Declared package tasks",
+      "run_attempt": 2,
+      "run_id": 40140355446,
+      "runner_id": 48178,
+      "started_at": "2026-10-24T22:56:39Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-10-24T23:54:34Z",
+      "conclusion": "skipped",
+      "created_at": "2026-10-24T23:54:42Z",
+      "id": 121023207990,
+      "labels": [],
+      "name": "Infra Checks",
+      "run_attempt": 2,
+      "run_id": 40140355446,
+      "runner_id": null,
+      "started_at": "2026-10-24T23:54:42Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-10-25T00:19:08Z",
+      "conclusion": "success",
+      "created_at": "2026-10-25T00:19:01Z",
+      "id": 121027995971,
+      "labels": ["ubuntu-latest"],
+      "name": "gate",
+      "run_attempt": 2,
+      "run_id": 40140355446,
+      "runner_id": 1000497323,
+      "started_at": "2026-10-25T00:19:03Z",
+      "status": "completed"
+    }
+  ]
+}
