@@ -1,9 +1,9 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { NotificationEntry } from "@obsidion/front-core"
-import { fmt } from "../lib/fmt"
-import { useOperationsInProgress, useTabBoundOperation } from "../features/operations/operations"
-import type { TabPlace } from "../features/operations/TabLine"
+import { fmt } from "../../lib/fmt"
+import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
+import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,
   freshToasts,
@@ -13,11 +13,12 @@ import {
   useRouteOpener,
   type EntryOpener,
   type NotificationScope,
-} from "./NotificationsPanel"
-import copy from "./notifications.copy"
-import { notificationText } from "./notificationText"
-import { PhoneIcon } from "./PhoneIcon"
-import { usePhoneLayout } from "./usePhoneLayout"
+} from "../NotificationsPanel/NotificationsPanel"
+import copy from "../notifications.copy"
+import { notificationText } from "../notificationText"
+import { PhoneIcon } from "../PhoneIcon"
+import { usePhoneLayout } from "../usePhoneLayout"
+import styles from "./NotificationsBell.module.css"
 
 /**
  * The bell while the wallet starts: nothing is listed yet. A tap opens the panel, which shows once
@@ -26,7 +27,7 @@ import { usePhoneLayout } from "./usePhoneLayout"
 export function IdleBell() {
   const [open, setOpen] = useNotificationsPanelOpen()
   return (
-    <div className="ww-notifications__anchor">
+    <div className={styles.notificationsAnchor}>
       <BellButton
         label={copy.bell.label}
         expanded={open}
@@ -61,7 +62,7 @@ function BellButton({
     >
       {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
       {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
-      {unread && <span className="ww-notifications__bell-dot" />}
+      {unread && <span className={styles.notificationsBellDot} />}
     </button>
   )
 }
@@ -145,7 +146,7 @@ export function NotificationsBell({
   }, [open, close])
 
   return (
-    <div className="ww-notifications__anchor" ref={anchorRef}>
+    <div className={styles.notificationsAnchor} ref={anchorRef}>
       <BellButton
         label={
           spinning

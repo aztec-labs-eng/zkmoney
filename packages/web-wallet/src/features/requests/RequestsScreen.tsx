@@ -3,8 +3,11 @@ import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
-import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
-import { ActivityRow } from "../../ui/activity/ActivityRow"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow } from "../../ui/activity/ActivityRow/ActivityRow"
 import { ActivityListSkeleton } from "../../ui/Skeletons"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { NonContactRequestsEntry } from "./NonContactRequestsScreen"

@@ -95,7 +95,7 @@ vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
   ),
   hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
 }))
-vi.mock("../../../../src/ui/NotificationsBell", () => ({
+vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
   NotificationsBell: (props: typeof bell) => {
     Object.assign(bell, props)
     return <div data-testid="bell" />

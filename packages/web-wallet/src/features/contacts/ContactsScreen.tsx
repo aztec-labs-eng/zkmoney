@@ -17,7 +17,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
-import { useShellActions } from "../../ui/AppShell"
+import { useShellActions } from "../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"

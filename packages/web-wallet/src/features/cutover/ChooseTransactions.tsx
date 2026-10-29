@@ -8,10 +8,13 @@ import {
   type FeedItem,
 } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
-import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
-import { PageEnd, pagedItems } from "../../ui/activity/pagedRows"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { PageEnd, pagedItems } from "../../ui/activity/pagedRows/pagedRows"
 import { mergedRows } from "../../ui/activity/feedSources"
-import { ActivityRow } from "../../ui/activity/ActivityRow"
+import { ActivityRow } from "../../ui/activity/ActivityRow/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "./TransactionsSheet"
 
 /** Newest-first items under their day label. */

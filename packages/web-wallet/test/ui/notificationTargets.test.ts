@@ -19,11 +19,11 @@ vi.mock("../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
 }))
 
-const { notificationRoute } = await import("../../src/ui/NotificationsPanel")
+const { notificationRoute } = await import("../../src/ui/NotificationsPanel/NotificationsPanel")
 const { bridgeDetailTarget, findBridgeItem, savingsMoveExitOffer } = await import(
   "@obsidion/front-core"
 )
-const { detailNoticeFor } = await import("../../src/ui/activity/ActivityDetailHost")
+const { detailNoticeFor } = await import("../../src/ui/activity/ActivityDetailHost/ActivityDetailHost")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 

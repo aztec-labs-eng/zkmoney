@@ -61,7 +61,8 @@ Stop, and report back without implementing, when any of these applies:
 - Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
 - Hooks never return JSX.
 - Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
-- No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`.
+- No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
+- A component lives in its own folder: `Foo/Foo.tsx`, `Foo/Foo.module.css` for the rules only it uses, and `Foo/Foo.copy.ts`. Importers import `./Foo/Foo`; there are no barrel `index.ts` files. A rule or string several components share stays in the nearest shared sheet or copy file.
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
@@ -71,7 +72,7 @@ Stop, and report back without implementing, when any of these applies:
 | --- | --- |
 | Errors: throw `WalletError(code)`, no `err.message` in UI state | lint throw rule + `slice-check` |
 | No swallowed errors, no empty `catch` | lint |
-| Copy and JSX literals | `slice-check` (lint pending, ZKM-1652) |
+| Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
 | No copy in tests | `copyFreeTests` + `slice-check` |
 | No `vi.mock` | lint + `slice-check` |
 | No timers in components or hooks | `slice-check` |
@@ -177,6 +178,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
+- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
 
 ## Process
 

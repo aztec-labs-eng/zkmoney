@@ -35,17 +35,26 @@ const NO_COPY = [
   copy("Literal[regex.pattern=/ /]"),
   copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
 ]
+const COPY_ATTR = "JSXAttribute[name.name=/^(title|label|placeholder|aria-label|alt)$/]"
+const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
+const NO_JSX_COPY = [
+  jsxCopy("JSXText[value=/[A-Za-z]/]"),
+  jsxCopy(`${COPY_ATTR} > Literal[value=/[A-Za-z]/]`),
+  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > Literal[value=/[A-Za-z]/]`),
+  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])`),
+]
 
 /**
  * @param {object} migrated
  * @param {string} migrated.tsconfigRootDir the package directory (`import.meta.dirname`)
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
+ * @param {string[]} [migrated.views] components in folders: also no copy literals in JSX
  * @param {string[]} [migrated.tests] tests: no module mocks
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  */
-export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [], copyFreeTests = false }) {
-  const all = [...engine, ...react, ...tests]
+export function migrated({ tsconfigRootDir, engine = [], react = [], views = [], tests = [], copyFreeTests = false }) {
+  const all = [...engine, ...react, ...views, ...tests]
   return tseslint.config(
     { ignores: ["dist/**"] },
     {
@@ -75,13 +84,17 @@ export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [],
         ],
       },
     },
-    react.length > 0 && {
-      files: react,
+    react.length + views.length > 0 && {
+      files: [...react, ...views],
       plugins: { "react-hooks": reactHooks },
       rules: {
         ...reactHooks.configs.recommended.rules,
         "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW],
       },
+    },
+    views.length > 0 && {
+      files: views,
+      rules: { "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW, ...NO_JSX_COPY] },
     },
     tests.length > 0 && {
       files: tests,

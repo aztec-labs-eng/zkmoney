@@ -1,30 +1,30 @@
 import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { AnalyticsConsentPrompt } from "../features/onboarding/AnalyticsConsentModal"
-import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
-import { useActionGuard, type WalletAction } from "../features/actionGate"
-import { useTagUnpicked } from "../features/onboarding/tagPick"
-import { TagSearchBar } from "../features/contacts/TagSearchBar"
-import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
-import { logout } from "../features/identity/logout"
-import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
-import { getAuthService } from "../platform/auth/useAuthenticator"
-import { openedSession, useSession } from "../platform/session"
-import { getDesktopL1Bridge } from "../platform/desktopBridge"
-import { ScannerModal } from "../features/scan/ScannerModal"
-import { scanPayload } from "../features/scan/scanPayload"
-import { useScanNavigation } from "../features/scan/ScanNavigation"
-import { useScanShare } from "../features/scan/useScanShare"
-import { BrandLockup } from "./BrandLockup"
-import { BootSplash } from "./PxeBoot"
-import { LogoutBlockedModal } from "./LogoutBlockedModal"
-import { LogoutModal } from "./LogoutModal"
-import { MobileMenu } from "./MobileMenu"
-import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
-import { usePhoneLayout } from "./usePhoneLayout"
-import { useNotificationsPanelOpen } from "./NotificationsPanel"
-import { NotificationsBell } from "./NotificationsBell"
+import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal"
+import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
+import { useActionGuard, type WalletAction } from "../../features/actionGate"
+import { useTagUnpicked } from "../../features/onboarding/tagPick"
+import { TagSearchBar } from "../../features/contacts/TagSearchBar"
+import { loadOnboardedIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { logout } from "../../features/identity/logout"
+import { isLogoutBlockedByRegistration } from "../../features/onboarding/webRegistration"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { openedSession, useSession } from "../../platform/session"
+import { getDesktopL1Bridge } from "../../platform/desktopBridge"
+import { ScannerModal } from "../../features/scan/ScannerModal"
+import { scanPayload } from "../../features/scan/scanPayload"
+import { useScanNavigation } from "../../features/scan/ScanNavigation"
+import { useScanShare } from "../../features/scan/useScanShare"
+import { BrandLockup } from "../BrandLockup"
+import { BootSplash } from "../PxeBoot"
+import { LogoutBlockedModal } from "../LogoutBlockedModal"
+import { LogoutModal } from "../LogoutModal"
+import { MobileMenu } from "../MobileMenu"
+import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
+import { usePhoneLayout } from "../usePhoneLayout"
+import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
+import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import {
   ContactStorage,
   nameL1ContactsByEns,
@@ -32,13 +32,16 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
-import { ensClient } from "../lib/ens"
-import { isDemoMode } from "../dev/demoFlag"
-import { REQUESTS_PATH } from "../features/requests/nonContactView"
-import { useSavingsAvailable } from "../features/savings/savingsGateway"
-import { UpgradeKeepOpenBanner } from "../features/migration/UpgradeIntro"
+import { ensClient } from "../../lib/ens"
+import { isDemoMode } from "../../dev/demoFlag"
+import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { useSavingsAvailable } from "../../features/savings/savingsGateway"
+import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
-import "./shell.css"
+import "../shell.css"
+import styles from "./AppShell.module.css"
+import copy from "./AppShell.copy"
+import { fmt } from "../../lib/fmt"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -67,24 +70,24 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 type NavItem = { label: string; icon: PhoneIconName; path: string }
 
 const NAV_MAIN: NavItem[] = [
-  { label: "Home", icon: "home", path: "/" },
-  { label: "Savings", icon: "earn", path: "/savings" },
-  { label: "Deposit", icon: "coins", path: "/deposit" },
-  { label: "Send", icon: "send", path: "/send" },
-  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Activity", icon: "history-clock", path: "/activity" },
+  { label: copy.nav.home, icon: "home", path: "/" },
+  { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
+  { label: copy.nav.send, icon: "send", path: "/send" },
+  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
+  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
+  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
-  { label: "Home", icon: "home", path: "/" },
-  { label: "Savings", icon: "earn", path: "/savings" },
-  { label: "Deposit", icon: "coins", path: "/deposit" },
-  { label: "Requests", icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: "Send", icon: "send", path: "/send" },
-  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Activity", icon: "history-clock", path: "/activity" },
+  { label: copy.nav.home, icon: "home", path: "/" },
+  { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
+  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
+  { label: copy.nav.send, icon: "send", path: "/send" },
+  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
+  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
-const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
+const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/activity" && path !== "/savings",
@@ -201,7 +204,7 @@ export function SidebarLayout({
         currentIdentity.handle !== identity.handle ||
         !(await getAuthService().getSecretKey())
       ) {
-        return { kind: "error", message: "Unlock your registered wallet to scan a code." }
+        return { kind: "error", message: copy.scanLocked }
       }
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,
@@ -293,20 +296,20 @@ export function SidebarLayout({
 
   const identityLabel = identity
     ? identity.handle
-      ? `@${identity.handle}.zk.money`
-      : `${identity.address.slice(0, 8)}… no name yet`
+      ? fmt(copy.identity.tag, { handle: identity.handle })
+      : fmt(copy.identity.unnamed, { address: identity.address.slice(0, 8) })
     : ""
   const identityMeta = identity && (
-    <span className="ww-account__meta">
+    <span className={styles.accountMeta}>
       {identity.handle ? (
         <>
           <span>@{identity.handle}</span>
-          <span>.zk.money</span>
+          <span>{copy.identity.domain}</span>
         </>
       ) : (
         <>
           <span>{`${identity.address.slice(0, 8)}…`}</span>
-          <span>no name yet</span>
+          <span>{copy.identity.noName}</span>
         </>
       )}
     </span>
@@ -314,19 +317,19 @@ export function SidebarLayout({
 
   // Phone menu head: the identity pill carries Receive and the one-tap way home.
   const drawerAccount = phone && unlocked && identity && !unpicked && (
-    <div className="ww-sidebar__account">
+    <div className={styles.sidebarAccount}>
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
-        aria-label="Receive code"
+        className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+        aria-label={copy.receiveCode}
         onClick={openReceive}
       >
         <PhoneIcon name="qr-code" color="#fff" />
       </button>
       <button
         type="button"
-        className="zkm-btn-reset ww-sidebar__identity"
-        aria-label={`Home, ${identityLabel}`}
+        className={`zkm-btn-reset ${styles.sidebarIdentity}`}
+        aria-label={fmt(copy.home, { identity: identityLabel })}
         onClick={() => go(NAV_PHONE[0])}
       >
         {identityMeta}
@@ -337,16 +340,16 @@ export function SidebarLayout({
   const navigation = (
     <nav
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
-      aria-label="Primary navigation"
+      aria-label={copy.primaryNav}
     >
-      <div className="ww-sidebar__head">
+      <div className={styles.sidebarHead}>
         {drawerAccount || <BrandLockup />}
-        <div className="ww-sidebar__head-actions">
+        <div className={styles.sidebarHeadActions}>
           {!drawerAccount && !unpicked && (
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
-              aria-label="Receive code"
+              className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+              aria-label={copy.receiveCode}
               onClick={openReceive}
             >
               {phone ? (
@@ -363,7 +366,7 @@ export function SidebarLayout({
                 ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
                 : "zkm-btn-reset zkm-pressable ww-iconbtn"
             }
-            aria-label="Close menu"
+            aria-label={copy.closeMenu}
             onClick={() => setOpen(false)}
           >
             {phone ? <PhoneIcon name="x" size={32} color="#fff" /> : <Icon name="x" size={24} />}
@@ -386,7 +389,7 @@ export function SidebarLayout({
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>Log out</span>
+        <span>{copy.logOut}</span>
       </button>
     </nav>
   )
@@ -394,8 +397,8 @@ export function SidebarLayout({
   const account = !unpicked && identity && !phone && (
     <button
       type="button"
-      className="zkm-btn-reset ww-account"
-      aria-label={`Account settings, ${identityLabel}`}
+      className={`zkm-btn-reset ${styles.account}`}
+      aria-label={fmt(copy.accountSettings, { identity: identityLabel })}
       onClick={() => navigate("/settings")}
     >
       <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
@@ -404,14 +407,14 @@ export function SidebarLayout({
   )
 
   const tabBar = phone && unlocked && !pageHeader && (
-    <nav className="ww-tabbar" aria-label="Quick navigation">
+    <nav className="ww-tabbar" aria-label={copy.quickNav}>
       {NAV_TABS.map((item) => (
         <button
           key={item.label}
           type="button"
           className={[
-            "zkm-btn-reset ww-tabbar__item",
-            active === item.path ? "ww-tabbar__item--active" : "",
+            `zkm-btn-reset ${styles.tabbarItem}`,
+            active === item.path ? styles.tabbarItemActive : "",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -452,15 +455,17 @@ export function SidebarLayout({
                 data-stuck={(phone && stuck && !notificationsOpen) || undefined}
               >
                 <div className="ww-topbar">
-                  {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
+                  {(!phone || unlocked) && (
+                    <TagSearchBar placeholder={phone ? copy.search : undefined} />
+                  )}
                   {phone && !unlocked && <BrandLockup />}
-                  <div className="ww-topbar__actions">
+                  <div className={styles.topbarActions}>
                     {unlocked && <NotificationsBell />}
                     {!phone && !unpicked && (
                       <button
                         type="button"
                         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                        aria-label="Receive code"
+                        aria-label={copy.receiveCode}
                         onClick={openReceive}
                       >
                         <Icon name="qr-code" size={24} />
@@ -470,8 +475,8 @@ export function SidebarLayout({
                     {phone && (
                       <button
                         type="button"
-                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ww-iconbtn--menu"
-                        aria-label="Open menu"
+                        className={`zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ${styles.iconbtnMenu}`}
+                        aria-label={copy.openMenu}
                         aria-haspopup="dialog"
                         aria-expanded={open}
                         aria-controls={open ? "wallet-menu" : undefined}

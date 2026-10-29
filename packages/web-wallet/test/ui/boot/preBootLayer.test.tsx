@@ -69,8 +69,10 @@ vi.mock("../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
   ticketSignupResumable: () => false,
 }))
-vi.mock("../../../src/ui/NotificationsPanel", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/NotificationsPanel")>()),
+vi.mock("../../../src/ui/NotificationsPanel/NotificationsPanel", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/ui/NotificationsPanel/NotificationsPanel")
+  >()),
   useNotificationList: () => ({
     entries: [],
     hydrated: true,
@@ -98,7 +100,7 @@ vi.mock("../../../src/lib/analytics", () => ({
 
 import { PreBootLayer } from "../../../src/ui/PreBootLayer"
 import { PaylinkVisitorScreen } from "../../../src/features/paylink/PaylinkVisitorScreen"
-import { ShellRoot } from "../../../src/ui/AppShell"
+import { ShellRoot } from "../../../src/ui/AppShell/AppShell"
 import { openTestSession } from "../../support/session"
 import {
   __resetPreBootTapsForTests,

@@ -119,7 +119,7 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
     </div>
   ),
 }))
-import { SidebarLayout, useShellActions } from "../../src/ui/AppShell"
+import { SidebarLayout, useShellActions } from "../../src/ui/AppShell/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
 import { activeNamespace, closeSession, switchSession } from "../../src/platform/session"
 import { openTestSession } from "../support/session"
