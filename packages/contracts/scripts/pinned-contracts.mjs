@@ -96,20 +96,30 @@ export function toolchainDrift(pins = readPins()) {
   return notes
 }
 
-const repin = (name) =>
-  `run \`pnpm --filter @obsidion/contracts pin:contracts ${name}\` to re-pin it (this deploys a new class)`
+// What a re-pin changes: a contract's class id or a circuit's verification key.
+const repin = (name, pin) => {
+  const effect =
+    packageType(path.join(repoRoot, pin.dir)) === "contract"
+      ? "this deploys a new class"
+      : "this changes the circuit's verification key"
+  return `run \`pnpm --filter @obsidion/contracts pin:contracts ${name}\` to re-pin it (${effect}; see docs/conventions/pinned-contracts.md)`
+}
 
 // Every pinned artifact as bytes, after checking its source key and its sha256.
 function* checkedArtifacts(pins = readPins()) {
   for (const [name, pin] of Object.entries(pins)) {
     if (sourceKey(pin.dir) !== pin.source) {
       throw new Error(
-        `${name}: ${pin.dir} differs from the source it was pinned from; ${repin(name)}`,
+        `${name}: ${pin.dir} differs from the source it was pinned from; ${repin(name, pin)}`,
       )
     }
     for (const [file, { sha256 }] of Object.entries(pin.artifacts)) {
       const json = gunzipSync(readFileSync(path.join(PIN_DIR, name, `${file}.gz`)))
-      if (sha(json) !== sha256) throw new Error(`${name}/${file}: bytes differ from pins.json`)
+      if (sha(json) !== sha256) {
+        throw new Error(
+          `${name}/${file}: bytes differ from pins.json; restore packages/contracts/pinned/ from git`,
+        )
+      }
       yield { name, file, json }
     }
   }
