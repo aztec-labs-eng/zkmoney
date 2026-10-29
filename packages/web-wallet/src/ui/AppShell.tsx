@@ -17,6 +17,7 @@ import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import { BrandLockup } from "./BrandLockup"
+import { FeedbackButton, FeedbackSheet } from "./FeedbackButton"
 import { BootSplash } from "./PxeBoot"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
@@ -162,6 +163,7 @@ export function SidebarLayout({
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
@@ -388,6 +390,14 @@ export function SidebarLayout({
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
         <span>Log out</span>
       </button>
+      {unlocked && (
+        <FeedbackButton
+          onClick={() => {
+            setOpen(false)
+            setFeedbackOpen(true)
+          }}
+        />
+      )}
     </nav>
   )
 
@@ -490,6 +500,12 @@ export function SidebarLayout({
         </main>
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
+        {feedbackOpen && (
+          <FeedbackSheet
+            tag={identity?.pending ? undefined : identity?.handle}
+            onClose={() => setFeedbackOpen(false)}
+          />
+        )}
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}

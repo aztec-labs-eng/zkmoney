@@ -1,6 +1,6 @@
 /**
- * The Home survey bubble opens the survey, and stays gone once the survey is sent or dismissed.
- * The sheet prefills the tip tag and needs a handle once a follow-up channel is picked.
+ * The sidebar feedback sheet is the user survey until it is sent, then the feedback sheet.
+ * The survey prefills the tip tag and needs a handle once a follow-up channel is picked.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -32,10 +32,10 @@ vi.mock("@obsidion/web-ds", () => ({
 const sendFeedback = vi.fn(async (_payload: unknown) => true)
 vi.mock("../src/lib/feedback", () => ({ sendFeedback }))
 
-const { SurveyCallout, SURVEY_DONE_KEY } = await import("../src/ui/SurveyCallout")
+const { FeedbackSheet, SURVEY_DONE_KEY } = await import("../src/ui/FeedbackButton")
 const { deviceStorage } = await import("../src/platform/storage/rollupStorage")
 
-describe("SurveyCallout", () => {
+describe("FeedbackSheet", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -51,7 +51,7 @@ describe("SurveyCallout", () => {
     container.remove()
   })
 
-  const show = () => act(async () => root.render(<SurveyCallout tag="alice" />))
+  const show = () => act(async () => root.render(<FeedbackSheet tag="alice" onClose={() => {}} />))
   const byLabel = (label: string) => container.querySelector<HTMLElement>(`[aria-label='${label}']`)
   const button = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === text)!
@@ -63,22 +63,15 @@ describe("SurveyCallout", () => {
       el.dispatchEvent(new Event("input", { bubbles: true }))
     })
 
-  it("dismisses for good", async () => {
-    await show()
-    await click(byLabel("Dismiss survey")!)
-    expect(byLabel("Open survey")).toBeNull()
-    expect(deviceStorage.getItem(SURVEY_DONE_KEY)).toBe("true")
-  })
-
-  it("does not show once done", async () => {
+  it("is the feedback sheet once the survey is sent", async () => {
     deviceStorage.setItem(SURVEY_DONE_KEY, "true")
     await show()
-    expect(byLabel("Open survey")).toBeNull()
+    expect(button("Send feedback")).toBeDefined()
+    expect(container.textContent).not.toContain("$50–$100")
   })
 
   it("sends answers with the tip tag and follow-up contact", async () => {
     await show()
-    await click(byLabel("Open survey")!)
     expect(container.textContent).toContain("$50–$100")
     expect(container.querySelector<HTMLInputElement>("input[placeholder='@yourtag']")!.value).toBe(
       "@alice",

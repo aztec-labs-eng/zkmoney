@@ -49,7 +49,6 @@ import { usdAtomicFloor } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
-import { SurveyCallout } from "../SurveyCallout"
 import { HomeActions, type HomeAction } from "./HomeActions"
 import { HomeTransactions } from "./HomeTransactions"
 import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
@@ -272,8 +271,7 @@ function Home() {
   const balance = useStore(useAssetContext().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
-  const identity = loadWalletIdentity()
-  const address = identity?.address
+  const address = loadWalletIdentity()?.address
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
@@ -704,7 +702,6 @@ function Home() {
         )}
       </div>
 
-      {!claimPending && <SurveyCallout tag={identity?.pending ? undefined : identity?.handle} />}
       {claim.modal}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />

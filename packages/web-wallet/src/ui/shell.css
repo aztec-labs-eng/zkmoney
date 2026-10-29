@@ -8308,71 +8308,33 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
 }
 
-/* Floating survey bubble, help-chat style, bottom right of Home. */
-.ww-survey-callout {
-  position: fixed;
-  right: calc(24px + var(--ww-safe-area-right));
-  bottom: calc(24px + var(--ww-safe-area-bottom));
-  z-index: 15;
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  animation: ww-fade-in 0.3s ease;
-}
-.ww-shell .ww-survey-callout__bubble {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 220px;
-  margin-bottom: 8px;
-  padding: 12px 16px;
-  border-radius: 16px 16px 4px 16px;
-  background: #212121;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  text-align: left;
-}
-.ww-survey-callout__title {
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-}
-.ww-survey-callout__body {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.ww-shell .ww-survey-callout__close {
-  position: absolute;
-  top: -10px;
-  left: -10px;
+/* Sidebar "Give feedback" card. */
+.ww-shell .ww-feedback-button {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #3a3a3a;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
 }
-.ww-shell .ww-survey-callout__fab {
+.ww-shell .ww-feedback-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ww-feedback-button__icon {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: linear-gradient(135deg, #9c04ff, #0693ff);
-  box-shadow: 0 4px 16px rgba(156, 4, 255, 0.4);
-}
-@media (max-width: 640px) {
-  /* Clear the tab bar. */
-  .ww-survey-callout {
-    right: calc(16px + var(--ww-safe-area-right));
-    bottom: calc(83px + var(--ww-safe-area-bottom));
-  }
-  .ww-shell .ww-survey-callout__bubble {
-    max-width: 180px;
-  }
 }
 
 /* Support ID sheet. */
