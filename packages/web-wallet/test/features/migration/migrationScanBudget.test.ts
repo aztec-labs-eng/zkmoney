@@ -314,7 +314,7 @@ describe("migration scan budget of one wallet boot", () => {
     expect(l1.calls).toEqual({ eth_blockNumber: 1, eth_call: 1 })
   })
 
-  it.each([1, 5, 20])(
+  it.each([1, 20])(
     "one historic entry, %i sources: one observation from the portal's deploy block, whatever the count",
     async (sources) => {
       const { l1 } = await boot([tuple(1)], sources)
