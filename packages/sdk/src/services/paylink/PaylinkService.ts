@@ -192,8 +192,8 @@ export type PaylinkParams = {
   /** Version of that rollup; two deployments on one L1 chain never mix either. */
   rollupVersion: number
   /**
-   * ECDH point behind the escrow note's `(creator -> escrow)` tag, which is what lets a claimer find
-   * that note. See `computeEscrowTagSecret`.
+   * ECDH point behind an address-derived `(creator -> escrow)` tag, for an escrow funded before
+   * handshake tagging. See `computeEscrowTagSecret`.
    */
   escrowTagSecret?: PublicKey
   /** The short link's seed, which derives `secret`. Absent on a link made before short links. */
@@ -685,13 +685,14 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * The link a create or a recovery hands out for this escrow. It carries the short link's seed only
-   * when `announced`: the create tx also publishes the locator log the seed resolves through.
+   * when `announced`: the create tx also publishes the locator log the seed resolves through. Only a
+   * recovery (no `created`) carries `escrowTagSecret`: the escrow may predate handshake tagging.
    */
   private async linkParams(
     paylinkType: ContractName,
     instance: ContractInstanceWithAddress,
     keys: PaylinkKeyMaterial,
-    created: { terms?: Fr; announced?: boolean } = {},
+    created?: { terms?: Fr; announced?: boolean },
   ): Promise<CreatedPaylinkParams> {
     assert(keys.fallbackSecret, "paylink key material lacks the creator's fallback secret")
     return {
@@ -700,14 +701,18 @@ export class PaylinkService extends ServiceBase {
       fallbackKeyHash: keys.fallbackKeyHash,
       classId: instance.currentContractClassId,
       ...(await linkChainInfo(this.wallet)),
-      escrowTagSecret: await computeEscrowTagSecret({
-        instance,
-        keyMaterial: keys,
-        creator: this.sender.getAddress(),
-      }),
+      ...(created
+        ? {}
+        : {
+            escrowTagSecret: await computeEscrowTagSecret({
+              instance,
+              keyMaterial: keys,
+              creator: this.sender.getAddress(),
+            }),
+          }),
       fallbackSecret: keys.fallbackSecret,
-      ...(created.announced && keys.link ? { seed: keys.link.seed } : {}),
-      ...(created.terms ? { terms: created.terms } : {}),
+      ...(created?.announced && keys.link ? { seed: keys.link.seed } : {}),
+      ...(created?.terms ? { terms: created.terms } : {}),
     }
   }
 
@@ -891,8 +896,8 @@ export class PaylinkService extends ServiceBase {
           from: this.sender.getAddress(),
           additionalScopes: [instance.address],
           // The creator tags every note in this tx (the default sender), so their own change note
-          // and Transfer copy stay discoverable on a fresh device. The escrow's token note rides
-          // the same tag; `escrowTagSecret` below is what carries it to a claimer.
+          // and Transfer copy stay discoverable on a fresh device. The escrow's token note goes
+          // through a handshake, which a claimer holding only the escrow keys discovers.
         },
         operationId: options?.operationId,
         kind: "paylink-create",
@@ -1480,8 +1485,8 @@ export class PaylinkService extends ServiceBase {
 
     // The creator tags every note in this tx, including their own funding change note and the
     // refreshed ClaimFPC SubscriptionNote -- both of which their PXE must still find after a
-    // reload, when the escrow is no longer one of its accounts. The escrow's token note rides the
-    // same tag, so `escrowTagSecret` below is what carries it to a claimer.
+    // reload, when the escrow is no longer one of its accounts. The escrow's token note goes
+    // through a handshake, which a claimer holding only the escrow keys discovers.
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,

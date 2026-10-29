@@ -253,8 +253,8 @@ export async function buildPaylinkCompleteAddress(
 /**
  * The ECDH point behind the `(creator -> escrow)` tag on the escrow's token note.
  *
- * A create that leaves the tx-level tag sender at the creator makes that note discoverable only
- * where the creator is a local account. This point is what a link holder registers instead (see
+ * An escrow funded before handshake tagging has an address-derived tag, discoverable only where the
+ * creator is a local account. This point is what a link holder registers instead (see
  * {@link registerEscrowTagSecret}) -- `AppTaggingSecret` silos and directs a registered point
  * exactly as it does a sender-derived one, so the tags coincide. The creator computes it from the
  * escrow's side, which is the side a link rebuilds; ECDH is symmetric, so both agree.

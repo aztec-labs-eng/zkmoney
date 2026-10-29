@@ -66,8 +66,8 @@ async function register(deps: EscrowDeps, params: PaylinkParams): Promise<Regist
   // The escrow tags its own notes, the voucher and the PaylinkNote included, so it is its own
   // sender here. PXE skips it when the escrow is already a local account.
   await deps.wallet.registerSender(instance.address)
-  // The escrow's token note is tagged by whoever created the link, whom this PXE does not know;
-  // the link's pre-shared point is the only route to it.
+  // An escrow funded before handshake tagging has an address-derived tag from its creator, whom
+  // this PXE does not know; the link's pre-shared point is the only route to it.
   if (params.escrowTagSecret) {
     await registerEscrowTagSecret({
       wallet: deps.wallet,

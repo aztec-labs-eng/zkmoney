@@ -1,19 +1,13 @@
 /**
- * Probe: a pre-shared tagging secret makes a creator-tagged escrow note
- * discoverable in a PXE that never saw the creator.
+ * Probe: an escrow funded from the creator's account is discoverable in a PXE that never saw the
+ * creator.
  *
- * This is the mechanism the sponsored paylink create relies on. Its deposit
- * tags the escrow's oxide-token note `(creator → escrow)` — the token delivers
- * under the tx-level tag sender — and a claimer's PXE can derive tags only for
- * `getSenders() ∪ keyStore.getAccounts()`, which never contains the creator. The
- * link therefore carries the ECDH point behind that tag, and the claimer
- * registers it as an `arbitrary-secret` source: `AppTaggingSecret` silos and
- * directs a registered point exactly as it does a sender-derived one, so the
- * tags coincide.
+ * The creator's PXE holds the escrow's keys, but a send from the creator to the escrow is not a
+ * self-send, so the token tags it through a non-interactive handshake. A claimer's PXE discovers
+ * that handshake with the escrow's keys alone, so a link needs no tag secret.
  *
- * The transfer here stands in for the deposit's inner
- * `transfer(creator → escrow)`: same contract, same unconstrained delivery,
- * same tx-level tag sender.
+ * The transfer here stands in for the deposit's inner `transfer(creator → escrow)`: same contract,
+ * same unconstrained delivery, same tx-level tag sender.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
  */
@@ -26,15 +20,12 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import {
-  computeEscrowTagSecret,
   deriveDeterministicPaylinkKeys,
-  registerEscrowTagSecret,
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
@@ -43,18 +34,16 @@ import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 const SENT_HUMAN = "3"
 
-describe("escrow tag secret (creator absent from the reader's PXE)", () => {
+describe("escrow handshake (creator absent from the reader's PXE)", () => {
   let node: AztecNode
   let contractService: ContractService
   let tokenAddress: AztecAddress
   let tokenArtifact: ContractArtifact
   let paylinkArtifact: ContractArtifact
   let tokenService: TokenService
-  let creator: AztecAddress
   let escrow: ContractInstanceWithAddress
   let escrowKeys: PaylinkDerivedKeyMaterial
   let sent: bigint
-  let sharedTagSecret: Point
 
   beforeAll(async () => {
     const sandbox = await setupOxideTokenSandbox({
@@ -66,7 +55,6 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
     contractService = sandbox.contractService
     tokenAddress = sandbox.tokenContract.address
     tokenService = sandbox.tokenService
-    creator = sandbox.accounts[SENDER_ACCOUNT_INDEX]!.getAddress()
     sent = BigInt(SENT_HUMAN) * 10n ** BigInt(sandbox.tokenDecimals)
 
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
@@ -101,16 +89,9 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
       },
     )
     await result.txPromise
-
-    // Exactly what a sponsored create puts in the link.
-    sharedTagSecret = await computeEscrowTagSecret({
-      instance: escrow,
-      keyMaterial: escrowKeys,
-      creator,
-    })
   }, 900_000)
 
-  it("unlocks the escrow balance for a reader holding only the escrow keys", async () => {
+  it("shows the escrow balance to a reader holding only the escrow keys", async () => {
     // A PXE with the escrow's keys and nothing else: no creator account, no registered senders.
     const reader = await ObsidionWalletTest.create(node, { dataDirectory: "pxe-tagprobe" })
     await reader.pxe.registerContractClass(tokenArtifact)
@@ -134,15 +115,6 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
       })
       return BigInt(result as bigint)
     }
-
-    // Control: the note is tagged from the creator, whom this PXE cannot derive a tag for.
-    expect(await balanceOf()).toBe(0n)
-
-    await registerEscrowTagSecret({
-      wallet: reader,
-      escrow: escrow.address,
-      secret: sharedTagSecret,
-    })
 
     expect(await balanceOf()).toBe(sent)
   }, 900_000)
