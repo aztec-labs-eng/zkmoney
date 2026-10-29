@@ -199,6 +199,43 @@ export function legacyRegistrationSalt(
 }
 
 /**
+ * The salt and recipient commitment of each registration address this wallet may have handed out for
+ * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
+ * portal deposit is found from these alone. The same resolution as the deriver's.
+ */
+export async function registrationCommitments(
+  masterSecret: FieldLike,
+  nameHash: Hex,
+  l2Address: Hex,
+  resolverPublicKeys: readonly SipaK1Point[],
+): Promise<{ salt: Hex; commitment: Hex }[]> {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(masterSecret))
+  const recipient = AztecAddress.fromStringUnsafe(l2Address)
+  const salts = [
+    undefined,
+    ...resolverPublicKeys.map((key) => legacyRegistrationSalt(masterSecret, key, nameHash)),
+  ]
+  const found = await Promise.all(
+    salts.map(async (salt) => {
+      // The recovery account shapes only the recovery commitment, which is not read here.
+      const resolution = await selfResolver.resolve(
+        recipient,
+        day,
+        nonce,
+        EthAddress.ZERO,
+        salt === undefined ? undefined : Fr.fromHexString(salt),
+      )
+      return {
+        salt: resolution.messageSecret.toString() as Hex,
+        commitment: resolution.recipientHash.toString() as Hex,
+      }
+    }),
+  )
+  return [...new Map(found.map((f) => [f.salt, f])).values()]
+}
+
+/**
  * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
  * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
  * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
