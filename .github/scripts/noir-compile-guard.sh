@@ -22,17 +22,15 @@ done
 # Fails closed for nargo: only subcommands that never compile run. Aliases such as `e` (execute)
 # and options before the subcommand are therefore refused too.
 compiles() {
-  local arg
   if [[ "$tool" == aztec ]]; then
     [[ "${1:-}" == compile || "${1:-}" == test ]]
     return
   fi
-  for arg in "$@"; do
-    [[ "$arg" == -* ]] && continue
-    case "$arg" in check | fmt | help | lsp | new | init | generate-completion-script) return 1 ;; esac
-    return 0
-  done
-  return 1
+  case "${1:-}" in
+    "" | --version | -V | --help | -h) [[ $# -le 1 ]] && return 1 ;;
+    check | fmt | help | lsp | new | init | generate-completion-script) return 1 ;;
+  esac
+  return 0
 }
 
 if [[ "${NOIR_COMPILE_GUARD:-on}" != off ]] && compiles "$@"; then
