@@ -4,12 +4,12 @@ import {
   reorgFailedId,
   timeKey,
   type Activity,
-  bootPriority,
   derived,
   memoryStore,
   reorgEvent,
-  type BootReader,
+  type After,
   type ConfirmationOutcome,
+  type Milestones,
   type NotificationEvent,
   type Notifications,
   type NotificationSources,
@@ -40,11 +40,18 @@ export async function recordReorgOutcome(
   if (event) await notifications.record(event)
 }
 
-/** Whether `reader`'s boot stage was reached, or its bounded wait gave up, since this call. */
-function bootStage(reader: BootReader): ReadonlyStore<boolean> {
-  const reached = memoryStore(false)
-  void bootPriority.whenReady(reader).then(() => reached.set(true))
-  return reached.readonly
+/** The bell's starting point: an entry the replayed history lists before it never toasts. */
+const BELL_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
+
+function waitsOver(milestones: Pick<Milestones, "after">, after: After): ReadonlyStore<boolean> {
+  const over = memoryStore(false)
+  void milestones.after(after).then((ended) => ended && over.set(true))
+  return over.readonly
 }
 
 /** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
@@ -113,6 +120,7 @@ export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<RecordSet<Transaction>>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
+  milestones: Pick<Milestones, "after">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -122,7 +130,7 @@ export function notificationSources(
       identity,
       endedOperations,
       runningOperations,
-      bootStage("notifications"),
+      waitsOver(milestones, BELL_AFTER),
       previousAccountAddress,
     ] as const,
     (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({

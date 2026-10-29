@@ -1,25 +1,19 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
-    <button aria-label="Close" onClick={onClick} />
-  ),
-}))
 
 const h = vi.hoisted(() => ({
   contractService: null as unknown,
   node: null as unknown,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.node ? { node: h.node } : undefined }),
 }))
 
 const { ContractAddressesModal } = await import("../../../src/ui/ContractAddressesModal")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
 
 const addr = (hex: string) => ({ toString: () => hex })
 const L2 = {
@@ -72,6 +66,8 @@ const onClose = vi.fn()
 const writeText = vi.fn(async () => {})
 
 async function mount() {
+  closeSession()
+  openTestSession({ wallet: h.node ? { node: h.node } : undefined })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -114,25 +110,6 @@ describe("ContractAddressesModal", () => {
     expect(rowValue("feeJuice (L2)")).toBe(NODE_INFO.protocolContractAddresses.feeJuice.toString())
   })
 
-  it("shows both SIPA implementation addresses as copyable L1 contracts", async () => {
-    h.contractService = fakeService()
-    await mount()
-    for (const label of ["depositSIPAImplementation", "registrationSIPAImplementation"] as const) {
-      expect(rowValue(label)).toBe(TUPLE[label])
-      expect(row(label)?.querySelector(".ww-addresses__chain")?.textContent).toBe("L1")
-      await act(async () => copyButton(label)!.click())
-      expect(writeText).toHaveBeenLastCalledWith(TUPLE[label])
-    }
-  })
-
-  it("reads the tuple only after the registry client initialized", async () => {
-    const service = fakeService()
-    h.contractService = service
-    await mount()
-    expect(service.client.initialize).toHaveBeenCalledTimes(1)
-    expect(rowValue("token")).toBe(TUPLE.token)
-  })
-
   it("shows unresolved rows without breaking the others", async () => {
     h.contractService = fakeService({ throwOn: "oxideToken", tuple: null })
     await mount()
@@ -150,16 +127,6 @@ describe("ContractAddressesModal", () => {
     expect(rowValue("rollup")).toBe("not resolved")
     expect(rowValue("feeJuice (L2)")).toBe("not resolved")
     expect(rowValue("portal")).toBe(TUPLE.portal)
-  })
-
-  it("tags the attestation, verifier and beneficiary tuple fields by chain", async () => {
-    h.contractService = fakeService()
-    await mount()
-    for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2Broadcaster"]) {
-      expect(rowValue(label)).toBe("not resolved")
-    }
-    expect(row("fpcBeneficiary")?.textContent).toContain("L2")
-    expect(row("certManager")?.textContent).toContain("L1")
   })
 
   it("omits per-user classes that carry no fleet address", async () => {

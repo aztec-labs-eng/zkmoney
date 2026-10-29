@@ -1,25 +1,25 @@
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import {
-  ContractService,
+  type ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   type PaylinkKeyMaterial,
 } from "../../../src/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import {
   RECEIVER_ACCOUNT_INDEX,

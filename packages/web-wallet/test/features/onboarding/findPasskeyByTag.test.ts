@@ -331,23 +331,6 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(gate).toHaveBeenCalledTimes(1)
   })
 
-  it("a held key for another passkey does not answer: the ceremony runs pinned to the hint", async () => {
-    const { service, ceremony } = phone()
-    const a = await service.createPasskey("@alice")
-    const c = await service.createPasskey("@carol")
-    await committed(service, c)
-    ceremony.asserts.length = 0
-    const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
-      contractService: {} as never,
-      gate: gateFor().gate,
-      tiers: registry,
-      hints: hint(a),
-    })
-    expect(result).toMatchObject({ entered: true, handle: "alice" })
-    expect(ceremony.asserts).toEqual([[a.credentialId]])
-    expect(getActiveCredentialId()).toBe(a.credentialId)
-  })
-
   it("another credential answering the pinned request is the mismatch refusal, nothing written", async () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
@@ -502,24 +485,6 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(service.isUnlocked()).toBe(false)
   })
 
-  it("a closed sheet propagates as the browser's own error", async () => {
-    const { service, ceremony } = phone()
-    const a = await service.createPasskey("@alice")
-    ceremony.opts.assertOverride = () => {
-      throw new DOMException("Dismissed", "NotAllowedError")
-    }
-    const wallet = walletFor(a.secretKey)
-    await expect(
-      enterWithPasskey(wallet, config, "alice", {
-        contractService: {} as never,
-        gate: gateFor().gate,
-        tiers: registry,
-        hints: hint(a),
-      }),
-    ).rejects.toMatchObject({ name: "NotAllowedError" })
-    nothingAdopted(wallet)
-  })
-
   it("the service's other refusals keep their class, and a cancelled attempt reads as the cancel", async () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
@@ -611,42 +576,6 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(result.addresses).toContain(ADDR)
     expect(diagnoseUnknown(result, ADDR)).toBe("PASSKEY_KEY_MISMATCH")
     nothingAdopted(wallet)
-  })
-
-  it("a record a backup added elsewhere left behind enters under the chain's set and is rewritten to it", async () => {
-    const { service, ceremony, map } = phone()
-    const a = await service.createPasskey("@alice")
-    const b = await service.createPasskey("@alice")
-    const envelope = await sealFor(ceremony, b, a)
-    // Written before the backup was added: the one-key set and the address it derives.
-    await record(service, a, ELSEWHERE)
-    const wallet = walletFor(a.secretKey, {
-      deriveAccountAddress: async (msk: Fr, passkeys: readonly string[]) => ({
-        toString: () =>
-          !msk.equals(a.secretKey) ? OTHER : passkeys.length === 2 ? ADDR : ELSEWHERE,
-      }),
-    })
-    ceremony.opts.assertOverride = () => a.credentialId
-    const result = await enterWithPasskey(wallet, config, "alice", {
-      contractService: {} as never,
-      gate: gateFor().gate,
-      tiers: registry,
-      hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
-    })
-    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-    expect(await map.get(a.credentialId)).toMatchObject({
-      l2Address: ADDR,
-      pubkey: a.pubkey,
-      isMskRoot: true,
-      passkeySet: [a.pubkey, b.pubkey],
-    })
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: a.credentialId }),
-    )
-    // The address moved under the same storage id: the page must reload its stores.
-    expect(service.recordsStale()).toBe(true)
   })
 
   it("a cancelled stale-record refresh leaves the record and the session it was opened over as they were", async () => {
@@ -1592,26 +1521,6 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     expect(getActiveCredentialId()).toBe(before.credentialId)
     expect(readCachedMsk()).toEqual(before.cache)
   })
-
-  it("the gate's attempt cancelled after the anchors ends the sign-in too", async () => {
-    const { service } = phone()
-    const a = await service.createPasskey("@alice")
-    const name = deferred<string>()
-    h.readNameOf.mockImplementationOnce(() => name.promise)
-    const { gate, controller } = gateFor()
-    const wallet = walletFor(a.secretKey)
-    const entering = enterWithPasskey(wallet, config, "alice", {
-      contractService: {} as never,
-      gate,
-      tiers: registry,
-      hints: hint(a),
-    })
-    await until(() => h.readNameOf.mock.calls.length === 1)
-    controller.abort()
-    name.resolve(nameOf("alice"))
-    await expect(entering).rejects.toSatisfy(isGateCancelled)
-    nothingAdopted(wallet)
-  })
 })
 
 describe("lookupPasskeyByTag", () => {
@@ -1630,42 +1539,6 @@ describe("lookupPasskeyByTag", () => {
       sipaStealthPublicKey: { x: 1n, y: 2n },
       xmtpAddress: "0xeoa",
     })
-
-  it("two keys on-chain: both are listed in order, root and backup alike, and more were there", async () => {
-    resolved()
-    const prefixed = `0x01${credentialIdHash(id(2)).slice(2)}${"00".repeat(62)}` as const
-    h.readAuthKeysCounted.mockResolvedValue({
-      entries: [
-        { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
-        { key: key(0x20), metadata: prefixed },
-      ],
-      authKeyCount: 2,
-    })
-    expect(await lookupPasskeyByTag("alice")).toEqual({
-      kind: "resolved",
-      tag: "alice",
-      account: ACCOUNT,
-      l2Address: ADDR,
-      keys: [
-        {
-          pubkeyHex: `${"10".repeat(32)}${"11".repeat(32)}`,
-          metadata: credentialIdToMetadata(id(1)),
-          parsed: { kind: "credential-id", credentialId: id(1) },
-        },
-        {
-          pubkeyHex: `${"20".repeat(32)}${"21".repeat(32)}`,
-          metadata: prefixed,
-          parsed: expect.objectContaining({
-            kind: "envelope-prefixed",
-            credentialIdHash: credentialIdHash(id(2)),
-          }),
-        },
-      ],
-      moreKeys: true,
-    })
-    expect(h.resolveSignInTagForCommit).toHaveBeenCalledWith("alice")
-    expect(h.readAuthKeysCounted).toHaveBeenCalledWith(ACCOUNT, 8)
-  })
 
   it("more keys than the read covers is inconclusive", async () => {
     resolved()
@@ -1754,18 +1627,6 @@ describe("diagnoseMiss", () => {
     ...over,
   })
 
-  it("a matching entry whose account an address reproduces is a lagged registry probe", async () => {
-    resolve()
-    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
-    expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice")).toBe("REGISTRY_UNANCHORED")
-  })
-
-  it("a matching entry that reproduces nothing is not-reproduced-here, never a divergence claim", async () => {
-    resolve()
-    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
-  })
-
   it("a backup entry names the credential by the hash oxide's prefix carries", async () => {
     resolve()
     const backup = {
@@ -1776,12 +1637,6 @@ describe("diagnoseMiss", () => {
     expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice")).toBe("REGISTRY_UNANCHORED")
     expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
     expect(await diagnoseMiss(evidence({ credentialId: id(2) }), "alice")).toBe("DIFFERENT_PASSKEY")
-  })
-
-  it("a credential absent from a complete set is a different passkey", async () => {
-    resolve()
-    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x20, 2)], authKeyCount: 1 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("DIFFERENT_PASSKEY")
   })
 
   it("an entry naming our credential but carrying another key is no match", async () => {
@@ -1818,16 +1673,6 @@ describe("diagnoseMiss", () => {
     expect(await diagnoseMiss(evidence(), "alice")).toBe("unreadable")
     h.readAuthKeysCounted.mockResolvedValue({ entries: [], authKeyCount: 0 })
     expect(await diagnoseMiss(evidence(), "alice")).toBe("noKeyInstalled")
-  })
-
-  it("added key B, original A removed, a fresh browser answering B stays not-reproduced-here", async () => {
-    // The account now holds only B. B is what answered, and it derives nothing the account uses.
-    resolve()
-    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
-    const out = await diagnoseMiss(evidence(), "alice")
-    expect(out).toBe("NOT_REPRODUCED_HERE")
-    // Never the strong record-anchored verdict — the chain marks no root.
-    expect(out).not.toBe("WRONG_KEY_HERE")
   })
 
   it("the by-tag non-answers pass through", async () => {

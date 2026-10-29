@@ -1,7 +1,8 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { balancesOf } from "../../support/balances"
+import { liveBalances } from "../../support/balances"
+import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 const state = vi.hoisted(() => ({
@@ -24,8 +25,8 @@ const state = vi.hoisted(() => ({
   timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await vi.importActual("@obsidion/front-core/dist/hooks/useStore.js")),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   SavingsFeeError: class SavingsFeeError extends Error {
     constructor(readonly fee: bigint) {
       super("fee")
@@ -40,7 +41,6 @@ vi.mock("@obsidion/front-core", async () => ({
       ? Infinity
       : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
   savingsMoveEta: state.savingsMoveEta,
-  useAssetContext: () => ({ balances: balancesOf({ main: state.balance, live: true }) }),
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
@@ -50,7 +50,10 @@ vi.mock("@obsidion/front-core", async () => ({
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
-vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
+vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
+  isPasskeyCancelled: () => false,
+}))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
@@ -115,7 +118,10 @@ vi.mock("../../../src/ui/hooks", () => ({
     cancel: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/operations/operations", () => ({ useBusyLabel: () => "Busy" }))
+vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
+  useBusyLabel: () => "Busy",
+}))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string }) => {
@@ -137,11 +143,15 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-import { MoveFundsSheet, sharesFor } from "../../../src/features/savings/MoveFundsSheet"
+import {
+  MoveFundsSheet,
+  sharesFor,
+} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
+  openTestSession({ balances: liveBalances(() => ({ main: state.balance, live: true })) })
   state.position = {
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,

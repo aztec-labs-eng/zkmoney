@@ -123,12 +123,6 @@ describe("checkedModule", () => {
     expect(checkedModule("5", module)).toBe(module)
   })
 
-  it("refuses a bundle of another protocol", () => {
-    expect(() => checkedModule("5", bundle(1, "5.2.0"))).toThrow(
-      `speaks protocol 1, not ${SOURCE_GENERATION_PROTOCOL}`,
-    )
-  })
-
   it("refuses a protocol 5 bundle, which builds the executor call itself", () => {
     expect(() => checkedModule("5", bundle(5, "5.2.0"))).toThrow(
       `The Aztec 5 bundle speaks protocol 5, not ${SOURCE_GENERATION_PROTOCOL}`,

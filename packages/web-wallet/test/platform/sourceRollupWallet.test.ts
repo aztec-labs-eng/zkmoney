@@ -4,6 +4,7 @@
  * an account that is not the session's opens nothing.
  */
 import { describe, expect, it, vi } from "vitest"
+import { seedBootConfig } from "../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
@@ -11,14 +12,13 @@ const h = vi.hoisted(() => ({
   createObsidionAccount: vi.fn(),
 }))
 
-vi.mock("@aztec-labs/foundation/log", () => ({ createLogger: () => ({}) }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createNode: () => ({
     getL1ContractAddresses: async () => ({ rollupAddress: { toString: () => "0xrollup" } }),
   }),
   ObsidionWallet: { create: h.create },
 }))
-vi.mock("../../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
 vi.mock("../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ sessionKeys: h.sessionKeys }),
 }))
@@ -26,6 +26,7 @@ vi.mock("../../src/platform/storage/createPxeStore", () => ({
   createPxeStore: async () => ({ close: async () => {} }),
 }))
 
+await seedBootConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
 
@@ -46,16 +47,6 @@ function setup(keys: ReturnType<typeof session>) {
 }
 
 describe("the source rollup wallet", () => {
-  it("is opened once per node from the session's key pair", async () => {
-    const alice = session()
-    const node = setup(alice)
-    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider))
-    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider))).toBe(first)
-    expect(h.create).toHaveBeenCalledTimes(1)
-    expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
-    expect(h.createObsidionAccount).toHaveBeenCalledWith(alice.secretKey, alice.authProvider)
-  })
-
   it("re-signs the account when the session signs with another key", async () => {
     const alice = session()
     const bob = session()

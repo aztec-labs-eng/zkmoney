@@ -52,7 +52,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
   getSponsoredFPCInstance,
-  getSponsoredFeePaymentMethod,
+  type getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"

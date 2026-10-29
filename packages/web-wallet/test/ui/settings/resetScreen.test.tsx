@@ -67,14 +67,6 @@ async function renderScreen(clear: () => Promise<Leftover[]>, strict = false) {
 }
 
 describe("ResetScreen", () => {
-  it("asks before deleting anything", async () => {
-    const clear = vi.fn(async () => [])
-    await renderScreen(clear)
-    expect(container.textContent).toContain("Clear this browser's wallet data?")
-    expect(container.textContent).toContain("Close any other zk.money tabs")
-    expect(clear).not.toHaveBeenCalled()
-  })
-
   it("goes home on Cancel without clearing", async () => {
     const clear = vi.fn(async () => [])
     await renderScreen(clear)

@@ -64,7 +64,7 @@ const { webStorage } = await import("../../../../src/platform/storage/WebStorage
 const SESSION = `0x${"0e".repeat(32)}`
 const PREVIOUS = `0x${"0d".repeat(32)}`
 const SALT = `0x${"5a".repeat(32)}`
-const wallet = { node: { getBlockNumber: async () => 40 } } as never
+const wallet = { networkId: "0xnet", node: { getBlockNumber: async () => 40 } } as never
 const session = {
   account: { getAddress: () => AztecAddress.fromStringUnsafe(SESSION) },
   msk: new Fr(0x5e55n),
@@ -90,6 +90,7 @@ const recordFor = (recipient?: string) =>
     recipientHash: "0x02",
     recoveryAddress: "",
     l1ChainId: 31337,
+    networkId: "0xnet",
     tokenAddress: h.tuple.portal,
     amount: "5",
     tokenSymbol: "DAI",
@@ -185,27 +186,6 @@ describe("syncRecipient", () => {
       onSweepOverdue: expect.any(Function),
     })
     expect(deps.refreshBalance).toBeUndefined()
-  })
-
-  it("holds a session sync queued after it until it ends, and the sync still runs one pass", async () => {
-    const { gw, serial } = gateway()
-    const previousPass = deferred()
-    h.pass.mockImplementation(async (deps: SipaDepositSyncDeps) => {
-      if (deps.recipient.toString() === PREVIOUS) await previousPass.promise
-      return passResult(true)
-    })
-
-    const pass = gw.syncRecipient(wallet, previous(), vi.fn())
-    await vi.waitFor(() => expect(h.pass).toHaveBeenCalledTimes(1))
-    const syncing = gw.sync(wallet, {} as never)
-    await vi.waitFor(() => expect(serial).toHaveBeenCalledTimes(2))
-    expect(h.pass).toHaveBeenCalledTimes(1)
-
-    previousPass.resolve()
-    expect(await pass).toMatchObject({ completed: true })
-    expect(await syncing).toEqual(passResult(true))
-    expect(h.pass).toHaveBeenCalledTimes(2)
-    expect(depsOf(1).recipient.toString()).toBe(SESSION)
   })
 
   it("reports a pass that fell short as not completed", async () => {

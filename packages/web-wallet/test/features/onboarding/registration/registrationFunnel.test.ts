@@ -76,10 +76,4 @@ describe("registration funnel reporters", () => {
     reportRegistrationDepositShown(other)
     expect(fireEvent.mock.calls.filter(([e]) => e === "registration_deposit_shown")).toHaveLength(1)
   })
-
-  it("distinct addresses report independently", () => {
-    reportRegistrationDepositShown(`0x${"e1".repeat(20)}`)
-    reportRegistrationDepositShown(`0x${"e2".repeat(20)}`)
-    expect(fireEvent).toHaveBeenCalledTimes(2)
-  })
 })

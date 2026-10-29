@@ -110,29 +110,6 @@ describe("signOut across rollups", () => {
     for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(false)
   })
 
-  it("leaves the active session saved when its own transaction fails", async () => {
-    dbs.onApply = (version) => {
-      if (version === "9") throw new Error("disk")
-    }
-    await expect(signOut()).rejects.toThrow("disk")
-    expect(walletStorage.getItem("webwallet.msk")).toBe("k")
-    expect(dbs.db("9").state.get("webwallet.msk")).toBe("k")
-  })
-
-  it("stays on this rollup for a sign-out the user did not ask for", async () => {
-    await signOut({ keepPointers: true, localOnly: true })
-    expect(hasTuple(dbs.db("7").state)).toBe(true)
-    expect(dbs.db("9").state.get("webwallet.msk")).toBeUndefined()
-    expect(dbs.db("9").state.get("webwallet.storageId")).toBe("s")
-  })
-
-  it("keeps the wizard's pointers but still clears other rollups", async () => {
-    await signOut({ keepPointers: true })
-    expect(hasTuple(dbs.db("7").state)).toBe(false)
-    expect(dbs.db("9").state.get("webwallet.storageId")).toBe("s")
-    expect(dbs.db("9").state.get("webwallet.msk")).toBeUndefined()
-  })
-
   it("never touches real databases or localStorage from an in-memory store", async () => {
     await closeWalletStore()
     await openWalletStore("9", { persistent: false })

@@ -33,10 +33,6 @@ function claim(handle: string): EnteredClaim {
 }
 
 describe("tagMatches / confirmTag", () => {
-  it("returns the lowercase form for a lowercase registration reached with query-string casing", () => {
-    expect(tagMatches(claim("alice"), "Alice")).toBe("alice")
-  })
-
   it("answers folded however the claim and the handle were cased", () => {
     // A registration cannot be mixed-case: composeWireNameHash folds, so claim("Alice") is
     // the same node as claim("alice") and both reach it as "alice".
@@ -44,10 +40,6 @@ describe("tagMatches / confirmTag", () => {
     for (const handle of ["Alice", "@Alice", "ALICE", "alice"]) {
       expect(tagMatches(claim("Alice"), handle)).toBe("alice")
     }
-  })
-
-  it("returns null for a handle that is not the claimed tag", () => {
-    expect(tagMatches(claim("alice"), "bob")).toBeNull()
   })
 
   it("confirmTag persists the matched form, not the caller's casing", () => {

@@ -49,16 +49,13 @@ vi.mock("../../../../src/features/onboarding/pastUserClaim", () => ({
   PastUserAlreadyUsedError: h.AlreadyUsed,
 }))
 vi.mock("../../../../src/features/onboarding/nameAvailability", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/onboarding/nameAvailability")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/onboarding/nameAvailability")
+  >()),
   useNameAvailability: (_typed: string, enabled: boolean) => ({
     status: enabled ? h.status : "unknown",
     checking: false,
   }),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: account }),
-  useAztecContext: () => ({ obsidionWallet: wallet }),
 }))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
@@ -70,6 +67,7 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 
 const { ChooseNameSheet } = await import("../../../../src/features/onboarding/ChooseNameSheet")
+const { openTestSession } = await import("../../../support/session")
 
 describe("ChooseNameSheet", () => {
   let container: HTMLDivElement
@@ -103,6 +101,7 @@ describe("ChooseNameSheet", () => {
     vi.clearAllMocks()
     const owner = `0xaztec${++accounts}`
     account.getAddress = () => owner
+    openTestSession({ wallet, account })
     sessionStorage.clear()
     h.status = "available"
     h.invite = { credited: false }

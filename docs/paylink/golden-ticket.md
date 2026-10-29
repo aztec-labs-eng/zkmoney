@@ -222,10 +222,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   (`stashTicketSignup`) and hosts the wizard with `ticketSignup`, which is what lets the wizard read
   the marker and hand the ticket to `claimTag`; any other mount of the wizard, and every other
   signup, ignores a marker left in the tab. The wizard takes the paylink services the claim needs
-  (the token service and the enclave co-signer, which live in the wallet's asset layer) from its
-  host, `PaylinkOnboardingScreen`: the link page mounts it inside that layer, and `/claim` mounts
-  the layer only to resume a registration a link funds (`ClaimRoute`), so ordinary onboarding keeps
-  running without it. The "Receive to zk.money" choice waits for the offer
+  (the session's token and enclave co-signer) from its host, `PaylinkOnboardingScreen`: the link
+  page starts both, and `/claim` starts them only to resume a registration a link funds
+  (`ClaimRoute`), so ordinary onboarding keeps running without them. The "Receive to zk.money" choice waits for the offer
   read (`/domain/info`) before it can be taken, so a slow read never sends an eligible visitor down
   the paid signup. A read that failed is not a confirmed absence: the choice offers a retry
   instead, and only a confirmed `null` (none configured, or paused) starts the ordinary signup.

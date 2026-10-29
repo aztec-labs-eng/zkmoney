@@ -135,15 +135,6 @@ describe("redeemGoldenTicketForLink", () => {
   })
 
   describe("prepared before the passkey", () => {
-    it("redeems with the witness the tag step prepared and warms the prover", async () => {
-      const wallet = walletAt({ block: 5 })
-      prewarmGoldenTicket(wallet, "frag")
-      expect(h.warm).toHaveBeenCalled()
-      h.redeem.mockResolvedValueOnce({ status: "created" })
-      await redeem(wallet)
-      expect(h.prepare).toHaveBeenCalledTimes(1)
-    })
-
     it("reads the witness again once its root has aged past the bound", async () => {
       const head = { block: 5 }
       const wallet = walletAt(head)

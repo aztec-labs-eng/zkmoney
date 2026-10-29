@@ -500,7 +500,11 @@ export interface StrandedToken {
   balance: string
 }
 
-export async function readStrandedToken(sipa: Address, token: Address): Promise<StrandedToken> {
+export async function readStrandedToken(
+  sipa: Address,
+  token: Address,
+  networkId: string,
+): Promise<StrandedToken> {
   const config = getConfig()
   const store = SIPADepositStore.get(new WebStorageAdapter())
   const stored = async () => {
@@ -511,9 +515,10 @@ export async function readStrandedToken(sipa: Address, token: Address): Promise<
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(config).then(ok, failed)
+  const healed = await healRegistrationDeposits(config, networkId).then(ok, failed)
   const rederived =
-    (await stored()) !== null || (await rederiveRegistrationDeposit(config, sipa).then(ok, failed))
+    (await stored()) !== null ||
+    (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
   const record = await stored()
   if (!record) {
     throw new Error(
@@ -554,12 +559,17 @@ export async function readStrandedToken(sipa: Address, token: Address): Promise<
  * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
  * record. A claim's fee is the last try; a refused claim means this name's address is not found.
  */
-async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
+async function rederiveRegistrationDeposit(
+  config: WebWalletConfig,
+  networkId: string,
+  sipa: Address,
+) {
   const identity = loadWalletIdentity()
   const secret = await getAuthService().getSecretKey()
   if (!identity?.handle || !secret) return
   const target = sipa.toLowerCase()
-  await seedRederivedRegistrations(config, secret, identity.handle, identity.address as Hex, {
+  const l2Address = identity.address as Hex
+  await seedRederivedRegistrations(config, networkId, secret, identity.handle, l2Address, {
     keep: async (found) =>
       found.filter((f) => f.derivation.sipaAddress.toLowerCase() === target).slice(0, 1),
     quotedFee: async (deps, owner, nameHash) => {

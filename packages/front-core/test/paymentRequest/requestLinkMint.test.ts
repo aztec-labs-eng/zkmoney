@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
   buildRequestShareUrl,
   decodeRequestInline,
-  formatExpiryDuration,
   mintRequestLink,
   randomCodeRequestId,
   RequestLinkMintError,
@@ -118,15 +117,6 @@ describe("mintRequestLink", () => {
     const minted = mintRequestLink(args({ noteInput: "   " }))
     expect(minted.note).toBeUndefined()
     expect(decodeRequestInline(minted.url.split("#")[1]).note).toBeUndefined()
-  })
-})
-
-describe("formatExpiryDuration", () => {
-  it("picks the coarsest fitting unit", () => {
-    expect(formatExpiryDuration(7 * 86_400_000)).toBe("7 days")
-    expect(formatExpiryDuration(86_400_000)).toBe("1 day")
-    expect(formatExpiryDuration(5 * 3_600_000)).toBe("5 hours")
-    expect(formatExpiryDuration(300_000)).toBe("5 mins")
   })
 })
 

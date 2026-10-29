@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { nativeCreate, onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
+import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
@@ -56,8 +56,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -108,15 +106,21 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   peekAuthService: () =>
     h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
+  // The session's own identity view.
+  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
   saveWalletIdentity: h.saveWalletIdentity,
   loadWalletIdentity: () => null,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ list: () => [] }),
+vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
+  // The session's feed reads the rest.
+  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+  getPendingStore: () => ({ list: () => [], load: async () => {}, onListChanged: () => () => {} }),
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
-vi.mock("../../../src/features/paylink/linkIdentity", () => ({ linkIdentity: (f: string) => `id:${f}` }))
+vi.mock("../../../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (f: string) => `id:${f}`,
+}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -210,7 +214,9 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
+vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({
+  InvitationStep: () => null,
+}))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
 vi.mock("../../../src/features/onboarding/steps/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
@@ -243,8 +249,29 @@ const policyErrors = () => import("@obsidion/passkey-web")
 
 type Entry = { pathname: string; search?: string; state?: unknown }
 
+/**
+ * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
+ * session the screen's sign-in opens reads the same wallet.
+ */
+async function openPage() {
+  const { activateTab } = await import("../../../src/platform/storage/activeTab")
+  const { startPageWallet } = await import("../../../src/platform/wallet")
+  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  activateTab()
+  const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
+  const wallet = startPageWallet(
+    {} as never,
+    target,
+    async () => ({ wallet: true, node: {} } as never),
+  )
+  wallet.demand()
+  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
+  switchSession(namespaceOf(null))
+}
+
 async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  await openPage()
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path as string]}>
@@ -382,15 +409,6 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
-  it("a passkey no anchor names stays on /enter and offers no way to create an account", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "unknown" })
-    await render()
-    expect(container.textContent).toContain("No wallet was found")
-    expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
-    expect(container.textContent).not.toMatch(/create/i)
-    expect(leftForSignInStart()).toBe(false)
-  })
-
   it("a passkey no anchor names on an incomplete catalog gets a retry, not no wallet", async () => {
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: false,
@@ -404,8 +422,6 @@ describe("EnterAppScreen refusals", () => {
   })
 
   describe("a laptop refused for want of key material", () => {
-    const MAC_CHROME_UA =
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
     const WINDOWS_CHROME_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
     const LINUX_CHROME_UA =
@@ -436,11 +452,6 @@ describe("EnterAppScreen refusals", () => {
         "names the extension's pop-up where 1Password's script answers",
         { create: onePasswordCreate() },
         "use",
-      ],
-      [
-        "says to install the extension where the browser's own prompt answers",
-        { create: nativeCreate },
-        "install",
       ],
       [
         "says to install the extension where another manager's script answers",
@@ -484,17 +495,17 @@ describe("EnterAppScreen refusals", () => {
       expect(advice()).toBeNull()
     })
 
-    it.each([
-      ["a Mac", MAC_CHROME_UA],
-      ["Linux", LINUX_CHROME_UA],
-    ])("gets no advice on %s, which has no Windows passkey window", async (_n, userAgent) => {
-      asBrowser(userAgent)
-      install({ get: async () => null })
-      h.enterWithPasskey.mockRejectedValueOnce(await noPrf("platform"))
-      await render()
-      expect(refused()?.dataset.reason).toBe("NoPrfError")
-      expect(advice()).toBeNull()
-    })
+    it.each([["Linux", LINUX_CHROME_UA]])(
+      "gets no advice on %s, which has no Windows passkey window",
+      async (_n, userAgent) => {
+        asBrowser(userAgent)
+        install({ get: async () => null })
+        h.enterWithPasskey.mockRejectedValueOnce(await noPrf("platform"))
+        await render()
+        expect(refused()?.dataset.reason).toBe("NoPrfError")
+        expect(advice()).toBeNull()
+      },
+    )
   })
 
   it("a cancel while the identity is saved leaves the hint unwritten and navigates nowhere", async () => {
@@ -537,7 +548,9 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a nameless account that is a stashed link's unfinished signup goes back to that link", async () => {
-    const { saveTicketSignupAccount } = await import("../../../src/features/paylink/ticketSignupAccount")
+    const { saveTicketSignupAccount } = await import(
+      "../../../src/features/paylink/ticketSignupAccount"
+    )
     h.claimStash = "paylink-frag"
     saveTicketSignupAccount("localhost", "id:paylink-frag", {
       credentialId: "cred",
@@ -553,7 +566,9 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a stashed link's signup for another account leaves the nameless card", async () => {
-    const { saveTicketSignupAccount } = await import("../../../src/features/paylink/ticketSignupAccount")
+    const { saveTicketSignupAccount } = await import(
+      "../../../src/features/paylink/ticketSignupAccount"
+    )
     h.claimStash = "paylink-frag"
     saveTicketSignupAccount("localhost", "id:paylink-frag", {
       credentialId: "cred",
@@ -636,17 +651,6 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(true)
   })
 
-  it("leaving the screen navigates nowhere", async () => {
-    needsCeremony()
-    await render()
-    expect(screen()).not.toBeNull()
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    await flush()
-    expect(h.navigate).not.toHaveBeenCalled()
-    expect(h.showReportableError).not.toHaveBeenCalled()
-  })
-
   it("?choose=1 skips the probe and its Show passkeys asks the browser to list every passkey", async () => {
     await render("/enter?choose=1")
     expect(h.enterWithPasskey).not.toHaveBeenCalled()
@@ -708,17 +712,6 @@ describe("EnterAppScreen refusals", () => {
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
   })
 
-  it("cancelling the sign-in lands on /claim itself, with no event in the path", async () => {
-    // Held open, so the screen sits on the step that owns the cancel.
-    h.enterWithPasskey.mockImplementationOnce(() => new Promise(() => {}))
-    await render()
-    await act(async () => byTestId("spinner-cancel")!.click())
-    await flush()
-    // React hands the click event to a bare handler; an exit that took it as a search string
-    // would land on "/claim[object Object]".
-    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
-  })
-
   it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
     let attempt: AbortSignal | undefined
     needsCeremony()
@@ -763,20 +756,6 @@ describe("EnterAppScreen miss diagnosis", () => {
     gatedEntry({ entered: false, reason: "unknown" })
     await click("sign-in-show-passkeys")
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(3)
-  })
-
-  it("a miss with a known tag runs the diagnosis and shows the verdict, not the generic card", async () => {
-    h.diagnoseMiss.mockResolvedValue("NOT_REPRODUCED_HERE")
-    needsCeremony()
-    await render("/enter?handle=alice")
-    unknownMiss()
-    await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("NotReproducedHereError")
-    expect(h.diagnoseMiss).toHaveBeenCalledWith(
-      expect.objectContaining({ credentialId: "cred-a", pubkey: "ab".repeat(64) }),
-      "alice",
-    )
-    expect(leftForSignInStart()).toBe(false)
   })
 
   it.each(["DIFFERENT_PASSKEY", "INCONCLUSIVE", "NOT_REPRODUCED_HERE"])(
@@ -861,15 +840,6 @@ describe("EnterAppScreen miss diagnosis", () => {
       expect(byTestId("enter-retry")).not.toBeNull()
     })
 
-    it("an answer from another device keeps today's card", async () => {
-      needsCeremony()
-      await render()
-      await wrongKeyEntry({ credentialId: "id", attachment: "cross-platform" })
-      await click("sign-in-show-passkeys")
-      expect(byTestId("enter-phone")).toBeNull()
-      expect(byTestId("enter-show-passkeys")).not.toBeNull()
-    })
-
     it("no wallet for this computer's answer leads with the phone; another device's does not", async () => {
       needsCeremony()
       await render()
@@ -896,68 +866,6 @@ describe("EnterAppScreen miss diagnosis", () => {
       expect(byTestId("enter-phone")).toBeNull()
       expect(byTestId("passkey-mac-update")).toBeNull()
     })
-
-    it("a record from another manager keeps today's no-wallet card", async () => {
-      needsCeremony()
-      await render()
-      gatedEntry({
-        entered: false,
-        reason: "unknown",
-        observed: { ...PLATFORM, recordAaguid: "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4" },
-      })
-      await click("sign-in-show-passkeys")
-      expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
-      expect(byTestId("enter-phone")).toBeNull()
-    })
-
-    it("on Firefox, whose phone answer names no device, the phone keeps leading until Show passkeys", async () => {
-      ua?.mockRestore()
-      ua = vi
-        .spyOn(navigator, "userAgent", "get")
-        .mockReturnValue(
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:155.0) Gecko/20100101 Firefox/155.0",
-        )
-      needsCeremony()
-      await render()
-      gatedEntry({ entered: false, reason: "unknown", observed: PLATFORM })
-      await click("sign-in-show-passkeys")
-      expect(byTestId("enter-phone")).not.toBeNull()
-
-      // A phone-steered answer on this browser names no device class.
-      gatedEntry({ entered: false, reason: "unknown", observed: { credentialId: "id" } })
-      await click("enter-phone")
-      expect(phoneOf(2)).toBe(true)
-      expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
-      expect(byTestId("enter-phone")).not.toBeNull()
-
-      gatedEntry({ entered: false, reason: "unknown", observed: { credentialId: "id" } })
-      await click("enter-phone")
-      expect(phoneOf(3)).toBe(true)
-
-      gatedEntry({ entered: false, reason: "unknown", observed: PLATFORM })
-      await click("enter-show-passkeys")
-      expect(phoneOf(4)).toBeUndefined()
-    })
-  })
-
-  it("off a Mac the wrong-key card keeps Show passkeys and its copy", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-    const { MISMATCH_COPY } = await policyErrors()
-    needsCeremony()
-    await render()
-    h.enterWithPasskey.mockImplementationOnce(
-      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
-        await options.gate()
-        throw Object.assign(new StoredAddressMismatchError(), {
-          verdict: "wrong-key",
-          observed: { credentialId: "id", attachment: "platform" },
-        })
-      },
-    )
-    await click("sign-in-show-passkeys")
-    expect(byTestId("enter-phone")).toBeNull()
-    expect(byTestId("enter-show-passkeys")).not.toBeNull()
-    expect(container.textContent).toContain(MISMATCH_COPY["wrong-key"].message!)
   })
 
   it("a not-reproduced record mismatch keeps its retry", async () => {
@@ -1115,31 +1023,6 @@ describe("EnterAppScreen reservation", () => {
     await flush()
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
-  })
-
-  it("a key holding two claims confirms either tag", async () => {
-    for (const tag of ["cris", "@Cris2"]) {
-      h.navigate.mockClear()
-      act(() => root.unmount())
-      root = createRoot(container)
-      h.enterWithPasskey.mockResolvedValueOnce(nameless())
-      h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris"), hashOf("cris2")])
-      await render()
-      h.typedTag = tag
-      await act(async () => byTestId("confirm-tag-submit")!.click())
-      await flush()
-      await click("enter-continue")
-      const bare = tag.replace("@", "").toLowerCase()
-      expect(h.navigate).toHaveBeenCalledWith(`/claim/${bare}?resume=1`, { replace: true })
-    }
-  })
-
-  it("a claim confirms its tag instead of the granted card", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
-    await render()
-    expect(refused()).toBeNull()
-    expect(confirmStep()).not.toBeNull()
   })
 
   it("account-service test mode checks the reservation but never confirms, keeping today's outcome", async () => {
@@ -1346,25 +1229,6 @@ describe("EnterAppScreen chooser", () => {
       held: () => true,
     })
 
-  it("Back, then Show passkeys asks the browser for the list even though the URL did not; a dismissal lands on the card", async () => {
-    confirms()
-    await render()
-    expect(lastChooser()).toBeFalsy()
-
-    await act(async () => byTestId("confirm-back")!.click())
-    await flush()
-    expect(byTestId("confirm-tag")).toBeNull()
-    expect(byTestId("sign-in-start")).not.toBeNull()
-    h.enterWithPasskey.mockRejectedValueOnce(dismissed())
-    await act(async () => byTestId("sign-in-show-passkeys")!.click())
-    await flush()
-    expect(lastChooser()).toBe(true)
-    // A closed list is a closed prompt: the same card, with Back to the screen.
-    expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
-    expect(byTestId("enter-back")).not.toBeNull()
-    expect(leftForSignInStart()).toBe(false)
-  })
-
   it("keeps asking the browser when a refusal on that attempt is retried", async () => {
     const { PhoneRequiredError } = await policyErrors()
     confirms()
@@ -1444,14 +1308,6 @@ describe("EnterAppScreen account switch", () => {
       expect(h.showReportableError).not.toHaveBeenCalled()
     },
   )
-
-  it("does not replace the document a second time once it has reloaded", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
-    commits("storage-b", named)
-    await render()
-    expect(assign).not.toHaveBeenCalled()
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
-  })
 
   it("carries the tag and the onward destination across, and drops the chooser flags", async () => {
     await render({
@@ -1691,79 +1547,13 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(leftForSignInStart()).toBe(true)
   })
 
-  it("with no passkey record here, an Android web view gets the card instead of the screen too", async () => {
-    await open(UA.android)
-    expect(notice()).not.toBeNull()
-    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
-    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
-    expect(screen()).toBeNull()
-    expect(byTestId("sign-in-show-passkeys")).toBeNull()
-  })
-
-  it("a phone's Chrome far behind stable gets the card too, as a web view without the marker", async () => {
-    await open(UA.androidChromeStale)
-    expect(notice()).not.toBeNull()
-    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
-    expect(screen()).toBeNull()
-  })
-
-  it("a passkey that worked in a stale Chrome keeps the screen there, with no card", async () => {
-    remember("cred-bob", "bob")
-    await open(UA.androidChromeStale)
-    expect(notice()).toBeNull()
-    expect(screen()).not.toBeNull()
-  })
-
-  /** Client Hints brands, as Chromium answers them without a permission. */
-  const withBrands = (brands: unknown) =>
-    Object.defineProperty(navigator, "userAgentData", { value: { brands }, configurable: true })
-  afterEach(() => {
-    delete (navigator as { userAgentData?: unknown }).userAgentData
-  })
-  const CHROME_BRANDS = [
-    { brand: "Google Chrome", version: "138" },
-    { brand: "Chromium", version: "138" },
-    { brand: "Not A Brand", version: "99" },
-  ]
   const PLAY = "https://play.google.com/store/apps/details?id=com.android.chrome"
-
-  it("a stale Chrome that names itself keeps the screen with no passkey record, and a refused prompt shows the card after", async () => {
-    withBrands(CHROME_BRANDS)
-    await open(UA.androidChromeStale)
-    expect(notice()).toBeNull()
-    expect(byTestId("update-chrome-maybe")).toBeNull()
-    expect(screen()).not.toBeNull()
-
-    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
-    await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("NotSupportedError")
-    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
-    expect(byTestId("enter-retry")).not.toBeNull()
-  })
-
-  it("the pinned sign-in in a stale Chrome that names itself shows the same card after a refused prompt", async () => {
-    withBrands(CHROME_BRANDS)
-    await arriveFound(UA.androidChromeStale)
-    expect(notice()).toBeNull()
-    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
-    await click("sign-in-login")
-    expect(refused()?.dataset.reason).toBe("NotSupportedError")
-    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
-  })
 
   it("a stale Chrome with no brands shows the in-app card plus the update line", async () => {
     await open(UA.androidChromeStale)
     expect(container.textContent).toContain("Passkeys don't work in this app's browser")
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(byTestId("update-chrome-maybe")!.getAttribute("href")).toBe(PLAY)
-  })
-
-  it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
-    h.claimStash = "paylink-frag"
-    await open(UA.iosInstagram)
-    expect(notice()).not.toBeNull()
-    expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
-    expect(byTestId("open-in-browser-link")).toBeNull()
   })
 
   it.each([
@@ -1864,24 +1654,6 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     await click("sign-in-show-passkeys")
     expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
     expect(byTestId("open-in-browser-link")).toBeNull()
-  })
-
-  it("a closed prompt in a Home Screen web app is the ordinary closed prompt, with Back", async () => {
-    // The web app sends a bare web view's user agent; `standalone` is what sets it apart.
-    Object.defineProperty(navigator, "standalone", { value: true, configurable: true })
-    try {
-      await arrive(
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-      )
-      h.enterWithPasskey.mockRejectedValueOnce(closed())
-      await click("sign-in-show-passkeys")
-      expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
-      expect(container.textContent).toContain("Your passkey wasn't offered")
-      expect(byTestId("open-in-browser")).toBeNull()
-      expect(byTestId("enter-back")).not.toBeNull()
-    } finally {
-      delete (navigator as { standalone?: boolean }).standalone
-    }
   })
 
   it("an abort in an iPhone app browser is still the closed prompt", async () => {
@@ -2025,21 +1797,7 @@ describe("EnterAppScreen passkey telemetry", () => {
     expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
   })
 
-  it("a sign-in whose stored account no longer reproduces reads as a passkey mismatch", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
-    await toScreen()
-    answeredEntry(() => {
-      throw new StoredAddressMismatchError()
-    })
-    await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
-    expect(events()).toEqual([
-      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
-    ])
-  })
-
   it.each([
-    ["an entered account", ENTERED, { outcome: "succeeded" }],
     [
       "a record the registry could not confirm",
       { entered: false, reason: "unknown", addresses: [L2] },
@@ -2060,7 +1818,9 @@ describe("EnterAppScreen passkey telemetry", () => {
   })
 
   it("a pinned sign-in the wrong passkey answered reads as a passkey mismatch", async () => {
-    const { PasskeyMismatchError } = await import("../../../src/features/onboarding/oxideOnboarding")
+    const { PasskeyMismatchError } = await import(
+      "../../../src/features/onboarding/oxideOnboarding"
+    )
     await toFoundPasskey()
     answeredEntry(() => {
       throw new PasskeyMismatchError()

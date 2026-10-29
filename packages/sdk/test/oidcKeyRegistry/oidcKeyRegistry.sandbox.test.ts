@@ -23,9 +23,9 @@
 
 import { beforeAll, afterAll, describe, it, expect } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { ContractService } from "@obsidion/contracts"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { ContractService } from "@obsidion/contracts"
 import {
   setupTest,
   setupJwtMocking,
@@ -34,7 +34,7 @@ import {
   APPLE_AUD,
 } from "../utils/index.js"
 import { STATIC_APPLE_JWKS } from "../utils/jwt/appleJwtGenerator.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { OidcKeyRegistryService } from "../../src/services/oidc/OidcKeyRegistryService.js"
 import {
   APPLE_OIDC_ISSUER,

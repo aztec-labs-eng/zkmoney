@@ -375,6 +375,7 @@ function makeDeps(store = makeStore()) {
     } as never,
     node: {} as never,
     wallet: { getPrivateEvents: vi.fn() } as never,
+    networkId: "0x00000000000000000000000000000000000000e1",
     tokenServiceFor: vi.fn(async () => tokenService),
     store,
     tuple: TUPLE,

@@ -1,7 +1,7 @@
 /**
- * The ether.fi verdict: one read of the top-up factory's registry on Ethereum mainnet, from the
- * wallet's own L1 client on mainnet and a public mainnet RPC elsewhere, and a hook that keeps the
- * verdict pinned to the address still in the field.
+ * The ether.fi verdict: the factory's top-up registry on Ethereum mainnet (the wallet's own L1
+ * client on mainnet, a public mainnet RPC elsewhere) and its safe registry on Optimism, and a hook
+ * that keeps the verdict pinned to the address still in the field.
  */
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -12,6 +12,7 @@ import { Network } from "@obsidion/core/constants"
 const h = vi.hoisted(() => ({
   readContract: vi.fn(),
   publicRead: vi.fn(),
+  optimismRead: vi.fn(),
   network: "mainnet" as string,
 }))
 
@@ -21,51 +22,55 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("viem", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem")>()),
-  createPublicClient: () => ({ readContract: h.publicRead }),
+  createPublicClient: ({ chain }: { chain: { id: number } }) => ({
+    readContract: chain.id === 10 ? h.optimismRead : h.publicRead,
+  }),
 }))
 
-const {
-  checkEtherfiAddress,
-  ETHERFI_TOPUP_FACTORY,
-  etherfiFactoryClient,
-  useEtherfiAddressVerdict,
-} = await import("../../../src/features/withdraw/etherfiCheck")
+const { checkEtherfiAddress, ETHERFI_FACTORY, useEtherfiAddressVerdict } = await import(
+  "../../../src/features/withdraw/etherfiCheck"
+)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
-const FACTORY = ETHERFI_TOPUP_FACTORY
+const FACTORY = ETHERFI_FACTORY
 
 describe("checkEtherfiAddress", () => {
-  it("confirms an address the factory deployed, and asks the factory about that address", async () => {
-    const readContract = vi.fn().mockResolvedValue(true)
-    await expect(checkEtherfiAddress(TARGET, { client: { readContract } })).resolves.toEqual({
-      kind: "confirmed",
-    })
-    expect(readContract).toHaveBeenCalledWith(
+  const reader = (answer: boolean | Error) => ({
+    readContract:
+      answer instanceof Error
+        ? vi.fn().mockRejectedValue(answer)
+        : vi.fn().mockResolvedValue(answer),
+  })
+  const check = (mainnet: boolean | Error, optimism: boolean | Error) =>
+    checkEtherfiAddress(TARGET, { mainnet: reader(mainnet), optimism: reader(optimism) })
+  const down = new Error("rpc down")
+
+  it("asks the mainnet factory for a top-up contract and the Optimism factory for a safe", async () => {
+    const mainnet = reader(false)
+    const optimism = reader(false)
+    await checkEtherfiAddress(TARGET, { mainnet, optimism })
+    expect(mainnet.readContract).toHaveBeenCalledWith(
       expect.objectContaining({
         address: FACTORY,
         functionName: "isTopUpContract",
         args: [TARGET],
       }),
     )
+    expect(optimism.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FACTORY, functionName: "isEtherFiSafe", args: [TARGET] }),
+    )
   })
 
-  it("rejects an address the factory did not deploy", async () => {
-    const readContract = vi.fn().mockResolvedValue(false)
-    await expect(checkEtherfiAddress(TARGET, { client: { readContract } })).resolves.toEqual({
-      kind: "rejected",
-    })
-  })
-})
-
-describe("etherfiFactoryClient", () => {
-  it("is the wallet's own L1 client on mainnet", () => {
-    h.network = Network.MAINNET
-    expect(etherfiFactoryClient().readContract).toBe(h.readContract)
-  })
-
-  it.each([Network.TESTNET, Network.SANDBOX])("is a public mainnet client on %s", (network) => {
-    h.network = network
-    expect(etherfiFactoryClient().readContract).toBe(h.publicRead)
+  it.each([
+    [true, false, "confirmed"],
+    [true, down, "confirmed"],
+    [false, true, "account"],
+    [down, true, "account"],
+    [false, false, "rejected"],
+    [false, down, "unknown"],
+    [down, false, "unknown"],
+  ] as const)("mainnet %s, Optimism %s: %s", async (mainnet, optimism, kind) => {
+    await expect(check(mainnet, optimism)).resolves.toEqual({ kind })
   })
 })
 
@@ -84,6 +89,7 @@ describe("useEtherfiAddressVerdict", () => {
     h.network = Network.MAINNET
     h.readContract.mockReset()
     h.publicRead.mockReset()
+    h.optimismRead.mockReset().mockResolvedValue(false)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -132,5 +138,13 @@ describe("useEtherfiAddressVerdict", () => {
     await pass(300)
     expect(kind()).toBe("rejected")
     expect(h.readContract).not.toHaveBeenCalled()
+  })
+
+  it("confirms an Optimism safe whose mainnet top-up contract is not deployed", async () => {
+    h.readContract.mockResolvedValue(false)
+    h.optimismRead.mockResolvedValue(true)
+    await render(TARGET)
+    await pass(300)
+    expect(kind()).toBe("account")
   })
 })

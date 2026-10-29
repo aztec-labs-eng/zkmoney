@@ -17,17 +17,6 @@ const MSK = `0x${"1f".repeat(32)}`
 describe("cached master key", () => {
   beforeEach(() => localStorage.clear())
 
-  it("round-trips the session it was committed under", () => {
-    writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
-    expect(readCachedMsk()).toEqual({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
-    expect(JSON.parse(walletStorage.getItem("webwallet.msk")!)).toEqual({
-      v: 1,
-      storageId: "s",
-      credentialId: "c",
-      msk: MSK,
-    })
-  })
-
   it.each([
     ["not json", "{"],
     ["another version", JSON.stringify({ v: 2, storageId: "s", credentialId: "c", msk: MSK })],

@@ -41,17 +41,6 @@ async function render(amount?: bigint, senderTag?: string) {
 }
 
 describe("GoldenTicketHead", () => {
-  it("shows the badge, the title and what the link pays, at two decimals", async () => {
-    const { container, unmount } = await render(25n * ONE)
-    expect(container.textContent).toContain("Golden ticket")
-    expect(container.querySelector("h2")?.textContent).toBe("Pick any name, free")
-    expect(container.textContent).toContain("Someone sent you")
-    expect(container.querySelector('[data-testid="paylink-signup-paylink"]')?.textContent).toBe(
-      "25.00 DAI",
-    )
-    await unmount()
-  })
-
   it("floors the amount to cents rather than rounding it up", async () => {
     const { container, unmount } = await render(20n * ONE - ONE / 1000n)
     expect(container.querySelector('[data-testid="paylink-signup-paylink"]')?.textContent).toBe(

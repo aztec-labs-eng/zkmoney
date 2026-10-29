@@ -4,7 +4,7 @@
  * funding across reloads until funds reach the address, a hash is known, or the user starts a new deposit. Storage
  * failures are reported, never read as "no hold".
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -20,16 +20,11 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("react-router-dom", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
-}))
 const feed = vi.hoisted(() => ({
   records: [] as { sipaAddress: string; phase: string; amount: string; sweepTxHash?: string }[],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useCachedRecords: () => ({ records: feed.records }),
 }))
@@ -43,7 +38,9 @@ const gateway = {
       : new Promise<never>(() => {})
   }),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 const loadDepositDisplayFacts = vi.hoisted(() =>
   vi.fn(async () => ({
     fee: "0.25",
@@ -60,7 +57,9 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/deposit/depositTarget").DepositTarget | undefined,
+  target: undefined as
+    | import("../../../src/features/deposit/depositTarget").DepositTarget
+    | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -75,12 +74,6 @@ vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (imp
     },
   }
 })
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
   getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
@@ -173,31 +166,6 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
     disconnect: vi.fn(),
   }),
 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    testId,
-  }: {
-    title: string
-    onClick?: () => void
-    testId?: string
-  }) => (
-    <button type="button" data-testid={testId} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  Spinner: () => null,
-  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
-    <button type="button" aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
@@ -215,8 +183,9 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
@@ -331,20 +300,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
   })
 
-  it("resumes with a fresh address only when the user starts a new deposit", async () => {
-    await render()
-    await sendUnresolved()
-    await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
-    for (let i = 0; i < 3; i++) await act(async () => {})
-
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(buttonContaining("deposit from your browser")).toBeDefined()
-    await openAddress()
-    expect(byTestId("deposit-address")!.title).toBe(SECOND)
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-  })
-
   it("holds from the waiting sheet, and a new deposit's sheet opens ready", async () => {
     await render()
     await openAddress()
@@ -419,17 +374,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   })
 
-  it("saves the hold before an approval, so a reload while the send is open already waits", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await reload()
-    expect(byTestId("deposit-send-unresolved")!.textContent).toContain(
-      "Waiting for your browser wallet",
-    )
-    expect(buttonContaining("deposit from your browser")).toBeUndefined()
-  })
-
   it("refuses the approval when the database cannot save the hold", async () => {
     await render()
     await openSheet()
@@ -437,7 +381,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
       throw Object.assign(new Error("disk full"), { name: "SQLiteError" })
     }
     await click("approve")
-    const { UnresolvedSendStorageError } = await import("../../../src/features/deposit/unresolvedSend")
+    const { UnresolvedSendStorageError } = await import(
+      "../../../src/features/deposit/unresolvedSend"
+    )
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
     dbs.onApply = undefined

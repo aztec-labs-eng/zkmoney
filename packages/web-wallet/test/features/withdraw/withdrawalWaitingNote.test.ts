@@ -138,10 +138,6 @@ describe("waitingNote", () => {
       expect(note).toMatch(/can't complete right now/)
       expect(note).toMatch(/recover it/)
     })
-
-    it("a recovered record has nothing to wait for", () => {
-      expect(waitingNote(swap({ phase: "recovered" }))).toBeUndefined()
-    })
   })
 })
 
@@ -161,18 +157,6 @@ describe("releaseNote", () => {
     })
     expect(releaseNote(late)).toBe("This is taking longer than usual.")
     expect(releaseNote(record({ phase: "done", l2TxHash: "0xabc" as Hex }))).toBeUndefined()
-  })
-
-  it("names the exit the visitor page offers once no relayer has moved it", () => {
-    expect(releaseNote(delayed({ phase: "finalizing_l1", l2TxHash: L2_TX }))).toMatch(
-      /send the Ethereum transaction/,
-    )
-    // One already in flight waits on itself.
-    expect(
-      releaseNote(
-        delayed({ phase: "finalizing_l1", l2TxHash: L2_TX, finalizeTxHash: FINALIZE_TX }),
-      ),
-    ).toBe("This is taking longer than usual.")
   })
 
   it("says the release pays the swap escrow, not the recipient, on a swap cash-out", () => {

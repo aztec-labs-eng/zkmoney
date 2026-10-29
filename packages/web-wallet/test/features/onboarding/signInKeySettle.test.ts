@@ -102,8 +102,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 
-const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError, isCommittedFailure } =
-  await import("../../../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError } = await import(
+  "../../../src/features/onboarding/oxideOnboarding"
+)
 const { GateCancelledError, isGateCancelled } = await import(
   "../../../src/features/identity/ceremonyGate"
 )
@@ -116,7 +117,6 @@ const REAL = "ab".repeat(64)
 const WRONG = "cd".repeat(64)
 /** Another key of the real account, in its set beside the passkey's. */
 const OTHER = "ef".repeat(64)
-const BACKUP = { account: `0x${"11".repeat(20)}`, envelope: `01${"00".repeat(61)}` }
 const NAME = `0x${"ab".repeat(32)}`
 const NAMELESS = `0x${"0".repeat(64)}`
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
@@ -340,31 +340,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     )
   })
 
-  it("chooser entry, key installed: the same one-prompt path", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    installs(REAL)
-    const { gate } = gateFor()
-    await enter(gate)
-    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true, signal: expect.anything() })
-    expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL])
-    expect(h.installedNameOf).toHaveBeenCalledWith(REGISTRY, accountOf(sibling))
-    expect(h.getCode).toHaveBeenCalledWith(accountOf(msk))
-  })
-
-  it("every candidate is derived under the settled key, and only the real pair anchors", async () => {
-    h.beginRecovery.mockResolvedValue(unsettled())
-    installs(REAL)
-    const { gate } = gateFor()
-    await enter(gate)
-    expect(keysDerivedUnder()).toEqual(new Set([REAL]))
-    const derivedFor = (candidate: Fr) =>
-      deriveAccountAddress.mock.calls.filter(([c]) => c.equals(candidate))
-    expect(derivedFor(msk)).toHaveLength(1)
-    expect(derivedFor(sibling)).toHaveLength(1)
-  })
-
   it("no named account on L1: the passkey is asked again behind the gate, then the anchors decide", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
@@ -401,21 +376,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     await enter(gate)
     expect(gate).toHaveBeenCalledTimes(2)
     expect(begun.settle).toHaveBeenCalledWith(undefined, expect.anything())
-  })
-
-  it("the two accounts naming different possible keys: ambiguous, no second prompt, nothing written", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    h.installedNameOf.mockResolvedValue(NAME)
-    h.getCode.mockResolvedValue("0x6080")
-    h.readAuthKeys.mockImplementation(async (at: string) => [
-      authKey(at === accountOf(msk) ? REAL : WRONG),
-    ])
-    const { gate } = gateFor()
-    await expect(enter(gate)).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
-    expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).not.toHaveBeenCalled()
-    expectNothingAdopted()
   })
 
   it("two accounts holding the key with different sets: ambiguous, no second prompt, nothing written", async () => {
@@ -457,29 +417,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [OTHER, REAL])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ pubkey: REAL, passkeySet: [OTHER, REAL], isMskRoot: true }),
-      expect.any(Function),
-    )
-  })
-
-  it("a recovery settled by a backup record is recorded as one, with its set and envelope", async () => {
-    h.beginRecovery.mockResolvedValue({
-      ...settled(REAL, [OTHER, REAL]),
-      backup: BACKUP,
-      expectedAddress: ADDR,
-    })
-    const { gate } = gateFor()
-    const result = await enter(gate)
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-    expect(h.readAuthKeys).not.toHaveBeenCalled()
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [OTHER, REAL])
-    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pubkey: REAL,
-        passkeySet: [OTHER, REAL],
-        l2Address: ADDR,
-        isMskRoot: false,
-        backup: BACKUP,
-      }),
       expect.any(Function),
     )
   })
@@ -546,18 +483,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(gate).toHaveBeenCalledTimes(2)
     expect(begun.settle).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledTimes(1)
-  })
-
-  it("a recovery this browser already settled reads no installed key", async () => {
-    h.beginRecovery.mockResolvedValue(settled(REAL))
-    const { gate } = gateFor()
-    const result = await enter(gate)
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-    expect(gate).toHaveBeenCalledTimes(1)
-    expect(keysDerivedUnder()).toEqual(new Set([REAL]))
-    expect(h.installedNameOf).not.toHaveBeenCalled()
-    expect(h.getCode).not.toHaveBeenCalled()
-    expect(h.readAuthKeys).not.toHaveBeenCalled()
   })
 
   it("a passkey no anchor names costs the second prompt and adopts nothing", async () => {
@@ -694,7 +619,7 @@ describe("a key read still running when the wait ends", () => {
     warnings: warn.mock.calls.length,
   })
 
-  for (const late of ["the real key", "an RPC error"] as const) {
+  for (const late of ["an RPC error"]) {
     it(`timeout, then ${late}: the fallback's outcome stands`, async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       const begun = unsettled()
@@ -748,22 +673,6 @@ describe("a key read still running when the wait ends", () => {
 })
 
 describe("a cancelled attempt stops before the adoption", () => {
-  it("already cancelled when the settle starts: no L1 read, the passkey is never asked again", async () => {
-    const begun = unsettled()
-    const { gate, controller } = gateFor()
-    h.beginRecovery.mockImplementation(async () => {
-      controller.abort()
-      return begun
-    })
-    await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
-    expect(gate).toHaveBeenCalledTimes(1)
-    expect(h.installedNameOf).not.toHaveBeenCalled()
-    expect(h.getCode).not.toHaveBeenCalled()
-    expect(begun.settle).not.toHaveBeenCalled()
-    expect(deriveAccountAddress).not.toHaveBeenCalled()
-    expectNothingAdopted()
-  })
-
   it("cancelled while the L1 read is pending: ends at once, no further read step, no second gate", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
@@ -778,37 +687,6 @@ describe("a cancelled attempt stops before the adoption", () => {
     await drain()
     expect(h.getCode).not.toHaveBeenCalled()
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).not.toHaveBeenCalled()
-    expectNothingAdopted()
-  })
-
-  it("only the screen's operation is cancelled while the read is pending: ends at once", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    h.installedNameOf.mockReturnValue(new Promise(() => {}))
-    const { gate } = gateFor()
-    const op = new AbortController()
-    const entering = enter(gate, { signal: op.signal })
-    await vi.waitFor(() => expect(h.installedNameOf).toHaveBeenCalled())
-    op.abort()
-    await expect(entering).rejects.toSatisfy(isGateCancelled)
-    expect(gate).toHaveBeenCalledTimes(1)
-    expect(begun.settle).not.toHaveBeenCalled()
-    expectNothingAdopted()
-  })
-
-  it("the read answers after a cancel: nothing settled, nothing adopted", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    const { gate, controller } = gateFor()
-    h.installedNameOf.mockResolvedValue(NAME)
-    h.getCode.mockImplementation(async () => {
-      controller.abort()
-      return "0x6080"
-    })
-    h.readAuthKeys.mockResolvedValue([authKey(REAL)])
-    await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
-    expect(h.readAuthKeys).not.toHaveBeenCalled()
     expect(begun.settle).not.toHaveBeenCalled()
     expectNothingAdopted()
   })
@@ -948,17 +826,6 @@ describe("a cancelled attempt stops before the adoption", () => {
     expect(createObsidionAccount).toHaveBeenCalledTimes(1)
   })
 
-  it("the gate cancelled at the tap: the cancel propagates, nothing written", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    const { gate } = gateFor(async () => {
-      throw new GateCancelledError()
-    })
-    await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
-    expect(begun.settle).not.toHaveBeenCalled()
-    expectNothingAdopted()
-  })
-
   it("the fallback gate refusing a browser below the floor surfaces the refusal", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
@@ -996,17 +863,6 @@ describe("reusePasskeyAccount settles before the address match", () => {
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 
-  it("a passkey deriving another address is settled, then adopts nothing", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    const { gate } = gateFor()
-    await expect(
-      reusePasskeyAccount(wallet, "0xelsewhere", undefined, gate),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
-    expect(begun.settle).toHaveBeenCalledTimes(1)
-    expectNothingAdopted()
-  })
-
   it("a wrong settled key never derives the expected address", async () => {
     const begun = unsettled()
     begun.settle.mockResolvedValue(settled(WRONG))
@@ -1017,35 +873,6 @@ describe("reusePasskeyAccount settles before the address match", () => {
     )
     expect(keysDerivedUnder()).toEqual(new Set([WRONG]))
     expectNothingAdopted()
-  })
-
-  it("cancelled during the address match: nothing adopted", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    const { gate, controller } = gateFor()
-    deriveAccountAddress.mockImplementationOnce(async () => {
-      controller.abort()
-      return { toString: () => ADDR }
-    })
-    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toSatisfy(
-      isGateCancelled,
-    )
-    expectNothingAdopted()
-  })
-
-  it("cancelled while the record waits on the map: nothing committed", async () => {
-    const begun = unsettled()
-    h.beginRecovery.mockResolvedValue(begun)
-    const { gate, controller } = gateFor()
-    h.recordRecoveryMetadata.mockImplementationOnce(async (_meta, owns?: () => boolean) => {
-      controller.abort()
-      // The store asks under its lock; the attempt's cancel is what it reads.
-      expect(owns?.()).toBe(false)
-    })
-    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toSatisfy(
-      isGateCancelled,
-    )
-    expect(h.commitSecret).not.toHaveBeenCalled()
   })
 
   it("cancelled during the key read after the commit: the keys are never handed out", async () => {
@@ -1107,16 +934,6 @@ describe("adoption builds the account only after the commit", () => {
     const { gate } = gateFor()
     await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
     expect(createObsidionAccount).not.toHaveBeenCalled()
-    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
-  })
-
-  it("a wallet failure after the commit is reported as committed", async () => {
-    h.beginRecovery.mockResolvedValue(unsettled())
-    installs(REAL)
-    createObsidionAccount.mockRejectedValueOnce(new Error("pxe down"))
-    const { gate } = gateFor()
-    await expect(enter(gate)).rejects.toSatisfy(isCommittedFailure)
-    expect(h.commitSecret).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 

@@ -1,22 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
-
-// The paylink codec is the sdk's (fail-closed, own tests); here it just accepts a marker
-// fragment. Partial mock — front-core (the request codec) imports the sdk for real.
-vi.mock(import("@obsidion/sdk"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  decodePaylinkInline: (fragment: string) => {
-    if (fragment !== VALID) throw new Error("Invalid paylink link")
-    return {} as never
-  },
-}))
-
-const VALID = "AaBb123-_"
-
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
 import { encodeRequestInline } from "@obsidion/front-core"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { pastedLinkRoute } from "../../../src/features/paylink/pastedLink"
+import { PAYLINK_FRAGMENT as VALID } from "../../fixtures/scanPayloads"
 
-// A real v3 request fragment — the request codec is not mocked.
 const REQUEST_FRAGMENT = encodeRequestInline({
   requestId: `0x${"0a".repeat(32)}`,
   requesterTag: "alice",

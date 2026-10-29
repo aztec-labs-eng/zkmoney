@@ -3,7 +3,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
-  networkId: undefined as string | undefined,
   rebuildPaylinks: vi.fn(),
   reconcile: vi.fn(),
   fetchTokenInformation: vi.fn(),
@@ -12,17 +11,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
-  useAccountContext: () => ({
-    obsidionAccount: { getAddress: () => ({ toString: () => "0xaccount" }) },
-    getSecretKey: async () => "0xsecret",
-  }),
-  useAssetContext: () => ({ tokenService: { fetchTokenInformation: h.fetchTokenInformation } }),
   useContractServiceContext: () => ({ contractService: {} }),
-  getActiveNetworkId: () => h.networkId,
   rebuildPaylinks: h.rebuildPaylinks,
   createTransferEventSource: () => ({}),
-  bootPriority: { whenReady: async () => {} },
   checkSpentViaPaylinkService: () => async () => new Map(),
   PaylinkClaimReconciler: class {
     reconcile = h.reconcile
@@ -38,9 +29,22 @@ vi.mock("../../../src/features/backupPasskey/previousAccountWatcher", () => ({
   getPreviousAccountWatcher: () => ({ registeredAddress: h.registeredAddress }),
 }))
 
-const { PaylinkClaimMount } = await import("../../../src/features/notifications/PaylinkClaimMount")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { PaylinkClaimMount } = await import(
+  "../../../src/features/notifications/PaylinkClaimMount/PaylinkClaimMount"
+)
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+const { getAuthService } = await import("../../../src/platform/auth/useAuthenticator")
+beforeEach(() => {
+  vi.spyOn(getAuthService(), "getSecretKey").mockResolvedValue("0xsecret" as never)
+  const { milestones } = openTestSession({
+    wallet: { networkId: NETWORK_ID },
+    account: { getAddress: () => ({ toString: () => "0xaccount" }) },
+    token: { fetchTokenInformation: h.fetchTokenInformation },
+  })
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+})
 afterEach(closeSession)
 const { markPaylinksRescanned, markPreviousAccountFiled, rescanPaylinks, usePaylinksRescanned } =
   await import("../../../src/features/paylink/paylinkRescanState")
@@ -53,7 +57,6 @@ let root: Root
 beforeEach(() => {
   vi.clearAllMocks()
   markPaylinksRescanned("0xother", true)
-  h.networkId = undefined
   h.fetchTokenInformation.mockResolvedValue({ address: "0xtoken", symbol: "DAI", decimals: 18 })
   h.rebuildPaylinks.mockResolvedValue({ created: [], complete: true })
   h.registeredAddress.mockResolvedValue(undefined)
@@ -78,7 +81,6 @@ async function mount() {
 
 describe("PaylinkClaimMount", () => {
   it("rebuilds sent paylinks under the active network id", async () => {
-    h.networkId = NETWORK_ID
     const warn = vi.spyOn(console, "warn")
     await mount()
 
@@ -92,7 +94,6 @@ describe("PaylinkClaimMount", () => {
   })
 
   it("marks the account's links rebuilt only after a pass that read every one", async () => {
-    h.networkId = NETWORK_ID
     let rescanned: boolean | undefined
     function Probe() {
       rescanned = usePaylinksRescanned("0xACCOUNT")
@@ -124,7 +125,6 @@ describe("PaylinkClaimMount", () => {
   })
 
   it("rebuilds a rotated wallet's previous account's links too, whose failure spares the account's", async () => {
-    h.networkId = NETWORK_ID
     h.registeredAddress.mockResolvedValue("0xprevious")
     h.rebuildPaylinks.mockImplementation(async ({ accountAddress }: { accountAddress: string }) => {
       if (accountAddress === "0xprevious") throw new Error("node down")
@@ -155,7 +155,6 @@ describe("PaylinkClaimMount", () => {
   })
 
   it("reads the previous account's links until a pass reads them all, then after its scan files", async () => {
-    h.networkId = NETWORK_ID
     h.registeredAddress.mockResolvedValue("0xprevious")
     let all = false
     h.rebuildPaylinks.mockImplementation(
@@ -185,15 +184,5 @@ describe("PaylinkClaimMount", () => {
     expect(
       h.rebuildPaylinks.mock.calls.filter(([deps]) => deps.accountAddress === "0xaccount"),
     ).toHaveLength(4)
-  })
-
-  it("skips the rebuild, and says so, while no network id is pinned", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    await mount()
-
-    expect(h.rebuildPaylinks).not.toHaveBeenCalled()
-    expect(h.fetchTokenInformation).not.toHaveBeenCalled()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no active network id"))
-    warn.mockRestore()
   })
 })

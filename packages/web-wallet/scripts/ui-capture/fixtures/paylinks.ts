@@ -1,10 +1,10 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "@obsidion/front-core"
+import type { OnNetwork, PaylinkTransaction, Transaction } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { session } from "../../../src/platform/session"
-import { TOKEN_INFO, field } from "./data"
+import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
 import { fixtureState, inOperation, operation, pause } from "./control"
@@ -27,8 +27,8 @@ async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", funding
 }
 
 /** A capture row before submit, as `startPaylinkRow` writes one. */
-function pendingLinkRow(id: string, fields: Omit<PaylinkTransaction, "id" | "operationId" | "timestamp" | "status" | "txHash" | "emailPaymentAction">): PaylinkTransaction {
-  return { ...fields, id, operationId: id, emailPaymentAction: fields.action, timestamp: Date.now(), status: "pending", txHash: "" }
+function pendingLinkRow(id: string, fields: Omit<PaylinkTransaction, "id" | "operationId" | "timestamp" | "status" | "txHash" | "emailPaymentAction">): OnNetwork<PaylinkTransaction> {
+  return { ...fields, id, operationId: id, networkId: ROLLUP, emailPaymentAction: fields.action, timestamp: Date.now(), status: "pending", txHash: "" }
 }
 
 const withFields = (fields: Partial<PaylinkTransaction>) => (row: Transaction) => ({ ...row, ...fields }) as Transaction

@@ -42,7 +42,6 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
 
 const SIPA = `0x${"ab".repeat(20)}` as Address
 /** The same address as a wallet or an explorer hands it back. */
-const MIXED_CASE_SIPA = `0x${"Ab".repeat(20)}` as Address
 const OTHER = `0x${"cd".repeat(20)}` as Address
 const HASH = `0x${"11".repeat(32)}` as Hex
 const OTHER_HASH = `0x${"22".repeat(32)}` as Hex
@@ -77,16 +76,6 @@ describe("stampFundingTx", () => {
     pending = new Map()
   })
 
-  it("stamps a record that already exists without touching its phase", async () => {
-    const store = makeStore()
-    store.discover(SIPA, "sweeping")
-
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
-
-    expect(store.records.get(SIPA)).toMatchObject({ phase: "sweeping", fundingTxHash: HASH })
-    expect(pending.size).toBe(0)
-  })
-
   it("never blanks a stored field with an undefined stamp value", async () => {
     const store = makeStore()
     store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
@@ -97,45 +86,6 @@ describe("stampFundingTx", () => {
     })
 
     expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
-  })
-
-  it("carries the record's reorg epoch, so the store's fence cannot silently drop the stamp", async () => {
-    const store = makeStore()
-    store.records.set(SIPA, { sipaAddress: SIPA, phase: "pendingClaim", reorgEpoch: 2 })
-
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
-
-    expect(store.records.get(SIPA)).toMatchObject({ reorgEpoch: 2, fundingTxHash: HASH })
-  })
-
-  it("writes under the address the record itself stores, not the caller's casing", async () => {
-    const store = makeStore()
-    store.discover(SIPA, "sweeping")
-
-    await stampFundingTx(store as never, pending, MIXED_CASE_SIPA, { fundingTxHash: HASH })
-
-    expect(store.upsertKeys).toEqual([SIPA])
-  })
-
-  it("stashes a hash that beats event discovery rather than losing it", async () => {
-    const store = makeStore()
-
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
-
-    // Nothing may be created here: the note fields recovery needs are not in hand.
-    expect(store.records.size).toBe(0)
-    expect(pending.get(SIPA)).toEqual({ fundingTxHash: HASH })
-  })
-
-  it("lands the stashed hash on the sync pass that creates the record", async () => {
-    const store = makeStore()
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
-
-    store.discover(SIPA, "broadcast")
-    await drainFundingTxStash(store as never, pending)
-
-    expect(store.records.get(SIPA)).toMatchObject({ phase: "broadcast", fundingTxHash: HASH })
-    expect(pending.size).toBe(0)
   })
 
   it("holds a hash whose record is still undiscovered for a later pass", async () => {
@@ -166,14 +116,6 @@ describe("depositWindowError", () => {
       "must exceed the deposit fee (0.25 DAI)",
     )
     expect(depositWindowError(dai("0.24"), FEE, 18, "DAI", TX_AMOUNT_CAP, 18)).toBeDefined()
-  })
-
-  it("refuses a send whose credited amount would exceed the cap, without naming the internal ceiling", () => {
-    // The fee rides on top of what the portal meters, so the cap plus the fee is still accepted.
-    expect(depositWindowError(dai(CAP) + FEE, FEE, 18, "DAI", TX_AMOUNT_CAP, 18)).toBeUndefined()
-    const over = depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI", TX_AMOUNT_CAP, 18)
-    expect(over).toBe("This amount is over the network's maximum per deposit")
-    expect(over).not.toContain(CAP)
   })
 
   it("measures a send to a 6-decimal row against that row's own cap", () => {

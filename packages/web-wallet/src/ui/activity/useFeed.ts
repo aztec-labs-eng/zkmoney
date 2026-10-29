@@ -1,8 +1,6 @@
 import { useMemo } from "react"
 import {
-  getActiveNetworkId,
   selectFeed,
-  useAssetContext,
   useContactsDirectory,
   useSavingsPosition,
   useStore,
@@ -12,6 +10,7 @@ import {
   type RecordSet,
   type Registrations,
   type Transaction,
+  useResource,
 } from "@obsidion/front-core"
 import { previousAccountAddress } from "../../features/backupPasskey/previousAccountAddress"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
@@ -58,11 +57,11 @@ export function useFeed({
   const records = useStore(session.registrations)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
-  const mainReadAt = useStore(useAssetContext().balances.view, (v) => v.readAt)
+  const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const previousAccount = useStore(previousAccountAddress)
-  const activeNetworkId = getActiveNetworkId()
+  const activeNetworkId = useResource(useSession().wallet)?.networkId
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {

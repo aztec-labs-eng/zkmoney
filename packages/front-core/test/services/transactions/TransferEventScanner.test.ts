@@ -18,6 +18,7 @@ const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
 const MALLORY = "0x" + "cc".repeat(32)
 const TOKEN = { address: "0x" + "11".repeat(32), symbol: "DAI", decimals: 6 }
+const STORE_WRITE_FAILED = new Error("store write failed")
 
 function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEvent {
   return {
@@ -63,7 +64,7 @@ function harness(opts: {
   const payouts: Transaction[] = []
   const record = activity.record.bind(activity)
   vi.spyOn(activity, "record").mockImplementation(async (row, recordOpts, w) => {
-    if (opts.addThrows?.()) throw new Error("store write failed")
+    if (opts.addThrows?.()) throw STORE_WRITE_FAILED
     ;(recordOpts?.replaces === TokenActionEnum.RECEIVE ? payouts : adds).push(row)
     return record(row, recordOpts, w)
   })
@@ -116,7 +117,7 @@ describe("TransferEventScanner", () => {
     await h.pass()
     expect(h.payouts).toEqual([
       expect.objectContaining({
-        action: "Claim With Email",
+        action: PaylinkActionEnum.CLAIM,
         txHash: "0x" + "01".repeat(32),
         flavor: "direct",
         memo: "lunch",
@@ -142,6 +143,7 @@ describe("TransferEventScanner", () => {
         token: { ...TOKEN, name: "DAI", logo: "", amount: 5, price: 1 },
         amountAtomic: 5_000_000n,
         timestamp: 10_000,
+        networkId: "net",
       }),
     )
     h.adds.length = 0
@@ -378,7 +380,7 @@ describe("TransferEventScanner", () => {
 
   it("holds the cursor for a persistently failing store write and never drops the event", async () => {
     const h = harness({ events: [event()], addThrows: () => true })
-    for (let i = 0; i < 6; i++) await expect(h.pass()).rejects.toThrow("store write failed")
+    for (let i = 0; i < 6; i++) await expect(h.pass()).rejects.toBe(STORE_WRITE_FAILED)
     expect(h.adds).toHaveLength(0)
     // Still retrying the same range from block 1 — the event was never abandoned.
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
@@ -536,7 +538,7 @@ describe("TransferEventScanner", () => {
     const h = harness({ events: [], sourceTimeoutMs: 20 })
     const hung = h.scanner as unknown as { opts: { source: { headBlock: () => Promise<number> } } }
     hung.opts.source.headBlock = () => new Promise<number>(() => {})
-    await expect(h.pass()).rejects.toThrow("headBlock timed out after 20ms")
+    await expect(h.pass()).rejects.toMatchObject({ code: "timeout" })
   })
 
   it("writes nothing once its pass is stopped, and does not count that as a failure", async () => {

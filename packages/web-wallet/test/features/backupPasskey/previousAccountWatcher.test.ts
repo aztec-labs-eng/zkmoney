@@ -74,22 +74,28 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/platform/session", () => ({
-  openedSession: {
-    get: () =>
-      h.noSession
-        ? null
-        : {
-            activity: {
-              query: () => ({
-                get: () => ({ records: h.rows, loaded: true, failed: false }),
-                subscribe: () => () => {},
-              }),
+vi.mock("../../../src/platform/session", async () => {
+  const { fixed } = await import("@obsidion/front-core")
+  return {
+    // The page's wallet, as the mount reads it.
+    useSession: () => ({ wallet: fixed("wallet", h.wallet) }),
+    openedSession: {
+      get: () =>
+        h.noSession
+          ? null
+          : {
+              milestones: { after: () => h.boot.then(() => true) },
+              activity: {
+                query: () => ({
+                  get: () => ({ records: h.rows, loaded: true, failed: false }),
+                  subscribe: () => () => {},
+                }),
+              },
             },
-          },
-    subscribe: () => () => {},
-  },
-}))
+      subscribe: () => () => {},
+    },
+  }
+})
 vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
   webStorage: h.storage,
@@ -145,9 +151,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  bootPriority: { whenReady: () => h.boot },
   resolveOxideIdentity: h.identity,
-  useAztecContext: () => ({ obsidionWallet: h.wallet }),
 }))
 
 const { getPreviousAccountWatcher, PREVIOUS_PASS_MS, resetPreviousAccountWatcherForTests } =

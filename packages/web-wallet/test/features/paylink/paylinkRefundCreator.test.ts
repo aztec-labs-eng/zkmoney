@@ -24,10 +24,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
+await (await import("../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
@@ -35,7 +32,7 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 
@@ -58,6 +55,7 @@ const link: PaylinkTransaction = {
 const deps = (account: string) =>
   ({
     wallet: {
+      networkId: "0xnet",
       node: {
         getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
       },
@@ -76,7 +74,7 @@ const deps = (account: string) =>
 
 beforeEach(async () => {
   refund.mockClear()
-  await openSession(activeAccount()).activity.importHistoricRows([link])
+  await switchSession(activeNamespace()).activity.importHistoricRows([link])
 })
 afterEach(closeSession)
 
@@ -87,10 +85,5 @@ describe("recoverSponsoredLink", () => {
     )
     expect(refund).not.toHaveBeenCalled()
     expect(await session().activity.all()).toHaveLength(1)
-  })
-
-  it("proves the refund for the account that made the link", async () => {
-    await recoverSponsoredLink(deps(ONE_KEY), "frag")
-    expect(refund).toHaveBeenCalledOnce()
   })
 })

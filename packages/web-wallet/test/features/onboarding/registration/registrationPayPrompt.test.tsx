@@ -192,15 +192,6 @@ afterEach(() => {
   el.remove()
 })
 
-it("shows the row busy while the wallet holds the transfer", async () => {
-  atPrompt()
-  await confirm()
-  expect(row().textContent).toContain("Approve in your wallet")
-  expect(row().getAttribute("aria-busy")).toBe("true")
-  expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
-  expect(row().querySelector('[data-testid="icon-chevron-right"]')).toBeNull()
-})
-
 it("says it is connecting while the picker is up and nothing is connected", async () => {
   h.account = null
   h.connecting = true

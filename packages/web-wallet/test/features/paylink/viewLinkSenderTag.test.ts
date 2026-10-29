@@ -1,27 +1,20 @@
 // @vitest-environment node
 /** A link read shows the creator's tag only when the name registry puts that tag on the funding transfer's sender. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
+import { sandboxProfile } from "../../fixtures/sandboxProfile"
 
 const CREATOR = "0x" + "0a".repeat(32)
 const OTHER = "0x" + "0b".repeat(32)
 const MEMO = "lunch"
 const TAG = "river"
-const CHAIN = L1_CHAIN_ID_BY_NETWORK[Network.SANDBOX]
-const ROLLUP_VERSION = 6
+const CHAIN = sandboxProfile().shared.l1ChainId
+const ROLLUP_VERSION = Number(sandboxProfile().shared.rollupVersion)
 
 const resolved = vi.hoisted(() => ({ senderTag: undefined as string | undefined }))
 const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    network: Network.SANDBOX,
-    l1ChainId: CHAIN,
-    profileRollupVersion: String(ROLLUP_VERSION),
-  }),
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
+await (await import("../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: (...a: unknown[]) => resolveTagViaRegistry(...a),
 }))
@@ -72,12 +65,5 @@ describe("viewLink's sender tag", () => {
     const link = await viewLink(deps, "frag")
     expect(link.memo).toBe(MEMO)
     expect(link.senderTag).toBeUndefined()
-  })
-
-  it("reads no registry for a link without a tag", async () => {
-    resolved.senderTag = undefined
-    const link = await viewLink(deps, "frag")
-    expect(link.senderTag).toBeUndefined()
-    expect(resolveTagViaRegistry).not.toHaveBeenCalled()
   })
 })

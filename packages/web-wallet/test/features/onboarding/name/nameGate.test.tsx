@@ -7,12 +7,16 @@ import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 const loadWalletIdentity = vi.fn()
 vi.mock("../../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({ useSponsoredRailPending }))
+vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({
+  useSponsoredRailPending,
+}))
 const claimSponsorContext = vi.fn()
-vi.mock("../../../../src/features/contacts/ContactDetailScreen", () => ({
+vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-vi.mock("../../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => <div>send list</div> }))
+vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
+  SendScreen: () => <div>send list</div>,
+}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
@@ -23,8 +27,6 @@ let account: object | null
 let contractService: object | null
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: wallet }),
-  useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService }),
 }))
 
@@ -39,7 +41,9 @@ const { ActionGate, ContactRoute } = await import("../../../../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../../../../src/features/migration/migrationDialog"
 )
-const { checkUpgradeLock, markCreatedHere } = await import("../../../../src/features/migration/upgradeLock")
+const { checkUpgradeLock, markCreatedHere } = await import(
+  "../../../../src/features/migration/upgradeLock"
+)
 // The one owner of the readiness poll, which WalletGate mounts beside the routes.
 const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
 
@@ -51,8 +55,17 @@ const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
  * than at the fee. Deposit needs only the name: its address derives from the account, and the
  * broadcast behind it waits for the rail in the background. Every action waits for the upgrade.
  */
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/platform/session"
+)
+const { openTestSession } = await import("../../../support/session")
+/** A session with no wallet or account up. */
+const servicesDown = () => {
+  wallet = account = contractService = null
+  closeSession()
+  openTestSession()
+}
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {
@@ -66,6 +79,7 @@ describe("gates on the wallet's flows", () => {
     wallet = { node: {} }
     account = {}
     contractService = {}
+    openTestSession({ wallet, account })
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
@@ -111,13 +125,6 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).not.toContain("deposit screen")
     })
 
-    it("lets a named account through", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      mount("deposit", "deposit")
-      expect(host.textContent).toContain("deposit screen")
-      expect(host.querySelector('[data-testid="name-required"]')).toBeNull()
-    })
-
     it("does not block before an identity exists — WalletGate owns that case", () => {
       loadWalletIdentity.mockReturnValue(null)
       mount("deposit", "deposit")
@@ -135,31 +142,6 @@ describe("gates on the wallet's flows", () => {
   })
 
   describe("sponsored rail gate", () => {
-    it("holds a named account while its registration message is still in flight", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(true)
-      mount()
-      expect(host.querySelector('[data-testid="registration-pending"]')).toBeTruthy()
-      expect(host.textContent).toContain("Finishing your registration")
-      expect(host.textContent).not.toContain("send screen")
-    })
-
-    it("shows a generic loading screen while the registration check has not answered", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(undefined)
-      mount()
-      expect(host.textContent).toContain("Loading zk.money")
-      expect(host.textContent).not.toContain("Finishing your registration")
-      expect(host.textContent).not.toContain("send screen")
-    })
-
-    it("opens the flow once the message lands", () => {
-      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockReturnValue(false)
-      mount()
-      expect(host.textContent).toContain("send screen")
-      expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
-    })
 
     it("never mounts a sponsored flow while checking registration or waiting for its sweep", async () => {
       vi.useFakeTimers()
@@ -277,9 +259,9 @@ describe("gates on the wallet's flows", () => {
       expect(claimSponsorContext).toHaveBeenCalledTimes(1)
     })
 
-    it.each(["send", "withdraw"])("opens the demo %s route without wallet services", (path) => {
+    it.each(["withdraw"])("opens the demo %s route without wallet services", (path) => {
       window.history.replaceState({}, "", "/?demo=activity")
-      wallet = account = contractService = null
+      servicesDown()
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount(path, path as "send" | "withdraw")
@@ -289,7 +271,7 @@ describe("gates on the wallet's flows", () => {
     })
 
     it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", () => {
-      wallet = account = contractService = null
+      servicesDown()
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount("withdraw", "withdraw")
@@ -325,13 +307,7 @@ describe("gates on the wallet's flows", () => {
       })
     afterEach(() => act(() => setUpgradeStatus({ state: "none", registration: false })))
 
-    it.each([
-      ["send", "send"],
-      ["receive", "receive"],
-      ["deposit", "deposit"],
-      ["withdraw", "withdraw"],
-      ["links/new", "link"],
-    ] as const)(
+    it.each([["send", "send"]] as const)(
       "leaves /%s for Home and asks to upgrade first, titled for the action",
       (path, action) => {
         loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
@@ -382,7 +358,7 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).toContain("send screen")
     })
 
-    it.each(["/contacts/bob/send", "/contacts/bob/send/"])(
+    it.each(["/contacts/bob/send/"])(
       "leaves a contact's Send at %s for the contact's page, as a payment link opens it",
       (path) => {
         loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })

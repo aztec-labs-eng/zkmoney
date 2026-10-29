@@ -21,8 +21,7 @@ backendContract("bot file backend", () => new FileStorageAdapter((path = join(di
 describe("bot activity", () => {
   it("knows a stored hash after a restart, so the scan skips what it already filed", async () => {
     const file = join(dir, "activity.json")
-    const open = () =>
-      createActivity({ db: new FileStorageAdapter(file).db, networkId: () => undefined })
+    const open = () => createActivity({ db: new FileStorageAdapter(file).db })
     await open().record(
       scannedRow({
         txHash: "0xAB",
@@ -32,6 +31,7 @@ describe("bot activity", () => {
         token: { address: "0xt", name: "USD", symbol: "USD", decimals: 6, logo: "", amount: 1, price: 1 },
         amountAtomic: 1_000_000n,
         timestamp: 1,
+        networkId: "0xnet",
       }),
     )
     expect(await open().hasTxHash("0xab")).toBe(true)

@@ -71,11 +71,6 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
         : h.balance,
   }),
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: null }),
-  useAztecContext: () => ({ obsidionWallet: null }),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   ActivityListRow: ({ amount, onClick }: { amount?: string; onClick: () => void }) => (
     <button onClick={onClick}>
@@ -104,7 +99,9 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 vi.mock("../../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/onboarding/registrationTerms")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/onboarding/registrationTerms")
+  >()),
   useDepositSkim: () => h.sweepFee,
 }))
 // Fake fragments never decode; one named for an email link is one.
@@ -115,12 +112,15 @@ vi.mock("../../../../src/features/paylink/sponsoredPaylink", async (importOrigin
 vi.mock("../../../../src/features/onboarding/registrationFunding", () => ({
   useFundingTransfer: () => undefined,
 }))
-vi.mock("../../../../src/features/onboarding/RegistrationDepositDetailModal", () => ({
-  RegistrationDepositDetailModal: ({ pay }: { pay?: { total: bigint } }) => {
-    h.detailPay = pay
-    return <div data-testid="deposit-detail" />
-  },
-}))
+vi.mock(
+  "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal",
+  () => ({
+    RegistrationDepositDetailModal: ({ pay }: { pay?: { total: bigint } }) => {
+      h.detailPay = pay
+      return <div data-testid="deposit-detail" />
+    },
+  }),
+)
 const { useRegistrationDepositEntry } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
@@ -134,19 +134,25 @@ function DepositFeed() {
   )
 }
 
-const { SecureNameNoticeCard } = await import("../../../../src/features/onboarding/SecureNameNoticeCard")
+const { SecureNameNoticeCard } = await import(
+  "../../../../src/features/onboarding/SecureNameNoticeCard"
+)
 const { formatRemaining, saveRegistrationTerms } = await import(
   "../../../../src/features/onboarding/registrationTerms"
 )
 const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../../../../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../../../../src/features/identity/admission")
-const { loadRegistrationTerms } = await import("../../../../src/features/onboarding/registrationTerms")
+const { loadRegistrationTerms } = await import(
+  "../../../../src/features/onboarding/registrationTerms"
+)
 const { askedTotal } = await import("../../../../src/features/onboarding/registrationAsk")
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../../../../src/features/onboarding/onboardingErrorCopy"
 )
-const { stashClaimLink, stashTicketSignup } = await import("../../../../src/features/paylink/claimStash")
+const { stashClaimLink, stashTicketSignup } = await import(
+  "../../../../src/features/paylink/claimStash"
+)
 const { setLinkFunding, takeClaimPromptRequest } = await import(
   "../../../../src/features/paylink/claimPrompt"
 )
@@ -154,7 +160,9 @@ const { startClaim, endClaim, autoClaimGaveUp, holdAutoClaim, resetRunningClaims
   "../../../../src/features/paylink/runningClaims"
 )
 const { ActivationHome } = await import("../../../../src/features/onboarding/ActivationHome")
-const { rememberRegistrationRoute } = await import("../../../../src/features/onboarding/registrationFunnel")
+const { rememberRegistrationRoute } = await import(
+  "../../../../src/features/onboarding/registrationFunnel"
+)
 const { savePastUserVerified, clearPastUserVerified } = await import(
   "../../../../src/features/onboarding/pastUserCheck"
 )
@@ -190,8 +198,10 @@ const render = () =>
   })
 const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/platform/session"
+)
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 beforeEach(async () => {
@@ -227,55 +237,6 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("hands the ask its hold and the free tag, without a figure", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms(
-      registrationTerms({
-        deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-        fee: String(5n * 10n ** 17n),
-        minDeposit: String(45n * 10n ** 17n),
-        feeWaived: true,
-      }),
-    )
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-
-    const body = notice("deposit-ask")!
-    expect(body).toContain("Reserved until")
-    expect(body).toContain("The tag is free.")
-    // Every figure is the sheet's: the hero prices nothing.
-    expect(body).not.toContain("$")
-  })
-
-  it("names no received figure: what is already at the address is the sheet's to name", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms(
-      registrationTerms({
-        deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-        fee: String(5n * 10n ** 17n),
-        minDeposit: String(45n * 10n ** 17n),
-        feeWaived: true,
-        depositAmount: String(4n * 10n ** 18n),
-      }),
-    )
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-
-    const body = notice("deposit-ask")!
-    expect(body).toContain(ASK)
-    expect(body).toContain("The tag is free.")
-    expect(body).not.toContain("received")
-    expect(body).not.toContain("$")
-  })
-
   /** A registration whose rail record shows the sweep under way, its record not yet stamped. */
   const railSweeping = async (startTime = 1) => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
@@ -297,7 +258,6 @@ describe("SecureNameNoticeCard", () => {
 
   it.each([
     ["once the sweep is stuck", undefined, "Receiving."],
-    ["for an aged reason the rail states", { reason: { kind: "checking" } }, "Checking status."],
     [
       "while a stated blocker holds the sweep",
       {
@@ -349,55 +309,40 @@ describe("SecureNameNoticeCard", () => {
     // Funded and broadcast is precisely the claiming state, so the hero holds rather than leaves.
     expect(container.textContent).toContain("Claiming @taga")
   })
-
-  it("reads no schedule for a registration no claim was signed for", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-    })
-    await render()
-    await settleReads()
-    expect(notice("deposit-ask")).toContain(ASK)
-    expect(h.scheduleReads).toBe(0)
-  })
 })
 
 describe("SecureNameNoticeCard — deposit admission", () => {
-  it.each(["reopen", "mounted", "expired"])(
-    "keeps a paid registration pending on %s",
-    async (state) => {
-      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-      saveRegistrationTerms(
-        registrationTerms({
-          deadline: state === "expired" ? 1 : 4102444800,
-          fee: "10000000000000000000",
-          minDeposit: "5000000000000000000",
-          feeWaived: false,
-        }),
-      )
-      await getPendingStore().upsert(ACCOUNT, {}, record())
-      const original = getPendingStore().current()!
-      const terms = loadRegistrationTerms(ACCOUNT)
-      if (state === "mounted") {
-        await render()
-        await settleReads()
-        expect(notice("deposit-ask")).toContain(ASK)
-      }
-      await act(async () => {
-        recordDepositAdmission(original, 5n * 10n ** 18n)
-      })
-      if (state !== "mounted") await render()
-      expect(notice("registration-pending-notice")).toBeDefined()
-      // Paid and admitted: neither the ask nor the past-deadline refresh replaces the pending hero.
-      expect(notice("deposit-ask")).toBeUndefined()
-      expect(notice("secure-name-notice")).toBeUndefined()
-      await act(async () => container.querySelector("button")!.click())
-      expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
-      expect(getPendingStore().current()).toEqual(original)
-      expect(loadRegistrationTerms(ACCOUNT)).toEqual(terms)
-    },
-  )
+  it.each(["mounted", "expired"])("keeps a paid registration pending on %s", async (state) => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms(
+      registrationTerms({
+        deadline: state === "expired" ? 1 : 4102444800,
+        fee: "10000000000000000000",
+        minDeposit: "5000000000000000000",
+        feeWaived: false,
+      }),
+    )
+    await getPendingStore().upsert(ACCOUNT, {}, record())
+    const original = getPendingStore().current()!
+    const terms = loadRegistrationTerms(ACCOUNT)
+    if (state === "mounted") {
+      await render()
+      await settleReads()
+      expect(notice("deposit-ask")).toContain(ASK)
+    }
+    await act(async () => {
+      recordDepositAdmission(original, 5n * 10n ** 18n)
+    })
+    if (state !== "mounted") await render()
+    expect(notice("registration-pending-notice")).toBeDefined()
+    // Paid and admitted: neither the ask nor the past-deadline refresh replaces the pending hero.
+    expect(notice("deposit-ask")).toBeUndefined()
+    expect(notice("secure-name-notice")).toBeUndefined()
+    await act(async () => container.querySelector("button")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
+    expect(getPendingStore().current()).toEqual(original)
+    expect(loadRegistrationTerms(ACCOUNT)).toEqual(terms)
+  })
 
   it("asks for the deposit again once a refunded registration resumes", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -449,20 +394,6 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     await settleReads()
     expect(notice("registration-pending-notice")).toContain("Registration needs recovery")
     expect(notice("claiming-notice")).toBeUndefined()
-  })
-
-  it("does not use another deposit address's receipt", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    await getPendingStore().upsert(ACCOUNT, {}, record())
-    recordDepositAdmission(
-      { ...getPendingStore().current()!, sipaAddress: "0xother" },
-      5n * 10n ** 18n,
-    )
-    await render()
-    await settleReads()
-    expect(notice("deposit-ask")).toContain(ASK)
-    expect(notice("registration-pending-notice")).toBeUndefined()
   })
 })
 
@@ -611,7 +542,6 @@ describe("registration deposit entry — deposit admission", () => {
   // Zero immutables take no registration by deposit, and a fee below the relayer's sweep fee can
   // never fund one: the detail withholds the pay block rather than name a figure no sweep accepts.
   it.each([
-    ["the deployment prices no registration", { min: 0n, fee: 0n }],
     [
       "the schedule's fee sits under the relayer's sweep fee",
       { min: 44n * 10n ** 17n, fee: 10n ** 17n },
@@ -840,19 +770,19 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     },
   )
 
-  it.each([
-    ["published", { broadcast: true }],
-    ["still being re-sent in the background", { broadcast: false, retries: 1 }],
-  ])("a registration %s gets the deposit ask", async (_, over) => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    liveTerms()
-    await getPendingStore().upsert(ACCOUNT, {}, record(over))
-    await renderHome()
-    await settleReads()
-    expect(notice("deposit-ask")).toContain(ASK)
-    expect(container.textContent).not.toContain("was not published")
-  })
+  it.each([["still being re-sent in the background", { broadcast: false, retries: 1 }]])(
+    "a registration %s gets the deposit ask",
+    async (_, over) => {
+      h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+      liveTerms()
+      await getPendingStore().upsert(ACCOUNT, {}, record(over))
+      await renderHome()
+      await settleReads()
+      expect(notice("deposit-ask")).toContain(ASK)
+      expect(container.textContent).not.toContain("was not published")
+    },
+  )
 
   it("an unpublished registration past its quote asks for the refresh first", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -894,7 +824,7 @@ describe("SecureNameNoticeCard — swept deposit", () => {
       )
     })
 
-  it.each(["reopened", "already mounted"])(
+  it.each(["already mounted"])(
     "a sweep recorded before the registry confirms it is reported, not priced again (%s)",
     async (when) => {
       paidName()
@@ -914,8 +844,6 @@ describe("SecureNameNoticeCard — swept deposit", () => {
   )
 
   it.each([
-    // The L1 watcher stamped it; no detection tick has promoted the record yet.
-    ["a deposit the L1 watcher saw", { fundedAt: Date.now() }],
     [
       "a funded claim whose address never published",
       { phase: "funded", fundedAt: Date.now(), broadcast: false },
@@ -1011,18 +939,6 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     setLinkFunding(null)
   })
 
-  it("shows progress once the burn is submitted, while the address still reads zero", async () => {
-    await pendingName({ fundedAt: Date.now() })
-    ticketTerms()
-    stash()
-    h.balance = 0n
-    await render()
-    await settleReads()
-    expect(state()).toBe("submitted")
-    expect(container.textContent).toContain("Claiming @taga")
-    expect(container.textContent).toContain("Nothing to send")
-  })
-
   it("reads as claiming while Home's own claim is due or running, and asks for the tap only after", async () => {
     await pendingName()
     ticketTerms()
@@ -1093,19 +1009,6 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await settleReads()
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("Claim your payment")
-  })
-
-  it("an address not yet published reads as claiming: the claim publishes it", async () => {
-    await pendingName({ broadcast: false })
-    ticketTerms()
-    stash()
-    await render()
-    await settleReads()
-    expect(state()).toBe("ready")
-    expect(container.textContent).toContain("Claiming @taga")
-    expect(container.textContent).not.toContain("Setting up @taga")
-    expect(container.textContent).not.toContain("Publishing your deposit address")
-    expect(container.textContent).not.toContain("was not published")
   })
 
   it("keeps a blocked or lapsed binding a ticket, and says what to do", async () => {

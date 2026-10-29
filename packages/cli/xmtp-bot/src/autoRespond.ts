@@ -8,7 +8,6 @@ import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/reques
 import type { AztecWallet } from "./aztec.ts"
 import type { NodeXmtpClient } from "./pipeline/nodeXmtpClient.ts"
 import type { InboxPipeline } from "./pipeline/mount.ts"
-import { lookupXmtpBinding } from "./contacts.ts"
 import type { FileStorageAdapter } from "./pipeline/fileStorage.ts"
 import { log } from "./log.ts"
 
@@ -22,20 +21,6 @@ export interface AutoRespondOptions {
   networkId: string
   /** Max atomic units auto-paid per request; 0 disables auto-pay. */
   autoPayMax: bigint
-}
-
-/** Resolve the requester's XMTP handle: Registry binding first, handshake-learned fallback. */
-async function requesterXmtp(
-  opts: AutoRespondOptions,
-  requesterTag: string,
-): Promise<string | null> {
-  try {
-    const resolution = await opts.pipeline.resolveTag(requesterTag)
-    if (resolution.status === "resolved" && resolution.xmtpAddress) return resolution.xmtpAddress
-  } catch {
-    // fall through to the local binding
-  }
-  return lookupXmtpBinding(opts.storage, requesterTag)
 }
 
 export async function handleIncomingRequest(

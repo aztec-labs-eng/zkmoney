@@ -73,10 +73,10 @@ describe("legacyStore", () => {
     await s.resolve()
     expect(store.get().value).toBe("late")
     off()
-    s.write("while unwatched")
+    s.write("unwatched")
     store.subscribe(() => {})
     await s.resolve()
-    expect(store.get().value).toBe("while unwatched")
+    expect(store.get().value).toBe("unwatched")
   })
 
   it("re-reads on every change while watched", async () => {

@@ -9,15 +9,15 @@
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { PaylinkWindow } from "@obsidion/core/types"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
@@ -41,9 +41,9 @@ import {
   ZERO_TIPS,
   type L1ClaimTips,
 } from "../../utils/paylink/paylinkL1Claim.js"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 

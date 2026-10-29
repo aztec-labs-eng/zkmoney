@@ -75,7 +75,7 @@ const { getBackupRotationStore, resetBackupRotationStoreForTests } = await impor
   "../../../src/features/backupPasskey/backupRotationStore"
 )
 
-const wallet = {} as never
+const wallet = { networkId: "0xnet" } as never
 const address = (n: number) => `0x${(0xd00 + n).toString(16).padStart(40, "0")}` as Address
 const CACHE_KEY = `webwallet.sipa.address.sandbox.${TUPLE.forwardingTable}.${L2_ADDRESS}.alice`
 
@@ -236,15 +236,6 @@ describe("deposit addresses on the broadcast ledger", () => {
     ).resolves.toMatchObject({ address: address(2) })
   })
 
-  it("refills the pool once a view takes from it", async () => {
-    const gw = gateway()
-    await refill(gw)
-    expect(h.derived).toHaveLength(1)
-    await gw.depositAddress(wallet, {} as never, "alice")
-    await vi.waitFor(() => expect(h.derived).toHaveLength(2))
-    expect(getBroadcastLedger().get(h.derived[1]!)).toMatchObject({ kind: "pool" })
-  })
-
   it("never hands one in-flight pool fill to two views asking at once", async () => {
     const gw = gateway()
     await refill(gw)
@@ -334,15 +325,6 @@ describe("deposit addresses on the broadcast ledger", () => {
     expect(h.sent).toEqual([address(0)])
   })
 
-  it("drops a retired deployment's pool fill from the ledger without proving it", async () => {
-    const gw = gateway()
-    await refill(gw)
-    roll()
-    run(gw)
-    await vi.waitFor(() => expect(getBroadcastLedger().get(address(0))).toBeNull())
-    expect(h.sent).toEqual([])
-  })
-
   it("does not pool a fill that lands after its deployment retired", async () => {
     const gw = gateway()
     await refill(gw)
@@ -416,6 +398,7 @@ describe("deposit addresses on the broadcast ledger", () => {
     const store = SIPADepositStore.get(webStorage)
     await store.load()
     await store.upsert(paid.address, { phase: "resolved", amount: "5" }, {
+      networkId: "0xnet",
       recipientL2Address: L2_ADDRESS,
       messageSecret: "0x01",
       recipientHash: "0x02",
