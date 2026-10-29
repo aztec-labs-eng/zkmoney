@@ -57,7 +57,9 @@ vi.mock("../../../src/errors/errorModal", () => ({
 }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
-const { RequestDetailModal } = await import("../../../src/features/contacts/RequestDetailModal")
+const { RequestDetailModal } = await import(
+  "../../../src/features/contacts/RequestDetailModal/RequestDetailModal"
+)
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )

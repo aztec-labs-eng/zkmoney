@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react"
 import { normalizeTag, useContactsDirectory, useStore } from "@obsidion/front-core"
 import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "../contacts/contactsView"
-import { recentPeople } from "../contacts/recentPeople"
-import { useSession } from "../../platform/session"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { filterContacts } from "../../contacts/contactsView"
+import { recentPeople } from "../../contacts/recentPeople"
+import { useSession } from "../../../platform/session"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import styles from "./RequestContactPicker.module.css"
+import copy from "./RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
 
@@ -48,8 +50,8 @@ export function RequestContactPicker({
         colors={avatarColors(tag)}
         onClick={() => !sending && onRequest(target)}
         trailing={
-          <span className="ww-request-pick__ask" data-dimmed={dimmed || undefined}>
-            {sending === target ? "Sending…" : "Request"}
+          <span className={styles.requestPickAsk} data-dimmed={dimmed || undefined}>
+            {sending === target ? copy.sending : copy.request}
           </span>
         }
       />
@@ -58,16 +60,16 @@ export function RequestContactPicker({
 
   return (
     <div className="ww-request-pick">
-      <TextField value={query} onChange={setQuery} placeholder="Search a @tag" />
-      {!query.trim() && people.length > 0 && <span className="ww-contacts__label">Recent</span>}
+      <TextField value={query} onChange={setQuery} placeholder={copy.search} />
+      {!query.trim() && people.length > 0 && (
+        <span className="ww-contacts__label">{copy.recent}</span>
+      )}
       <div className="ww-contacts__group">
         {people.map((c) => row(c.tag, c.name, c.id))}
         {offerTyped && row(typed)}
       </div>
       {!query.trim() && people.length === 0 && (
-        <span className="ww-contacts__label ww-contacts__empty">
-          No one yet. Search a @tag above.
-        </span>
+        <span className="ww-contacts__label ww-contacts__empty">{copy.empty}</span>
       )}
     </div>
   )

@@ -53,7 +53,7 @@ import {
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
-import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal"
+import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal"

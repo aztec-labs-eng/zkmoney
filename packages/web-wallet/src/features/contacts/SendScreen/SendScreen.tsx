@@ -2,18 +2,17 @@ import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory, useStore } from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
-import { PaylinkInfoModal, isPaylinkInfoHidden, shownVariant } from "../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "../paylink/sponsoredPaylink"
-import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { StableCopy } from "../../ui/StableCopy"
-import { recentPeople } from "./recentPeople"
-import { useSession } from "../../platform/session"
+import { PaylinkInfoModal, isPaylinkInfoHidden, shownVariant } from "../../paylink/PaylinkInfoModal"
+import { voucherAvailable } from "../../paylink/sponsoredPaylink"
+import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
+import { StableCopy } from "../../../ui/StableCopy"
+import { recentPeople } from "../recentPeople"
+import { useSession } from "../../../platform/session"
+import styles from "./SendScreen.module.css"
+import copy from "./SendScreen.copy"
 
 const RECENT_COUNT = 4
-const SEND_LINE = [
-  "Pay anyone via paylink. They'll need a zk.money account to claim.",
-  "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
-]
+const SEND_LINE = [copy.paylinkLine.account, copy.paylinkLine.anyone]
 
 /** Send entry: paylink shortcut or pick someone recent. */
 export function SendScreen() {
@@ -38,25 +37,25 @@ export function SendScreen() {
   }, [deps])
 
   return (
-    <div className="ww-panel ww-panel--entry">
+    <div className={`ww-panel ${styles.panelEntry}`}>
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
-          Send
+          {copy.title}
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
-        <div className="ww-send-paylink">
+        <div className={styles.sendPaylink}>
           <button
             type="button"
             className="zkm-btn-reset ww-send-option"
             onClick={() => (isPaylinkInfoHidden() ? newLink() : setInfo("first-use"))}
           >
-            <span className="ww-send-option__body">
+            <span className={styles.sendOptionBody}>
               <span className="ww-send-option__icon">
                 <Icon name="link" size={24} color="#fff" />
               </span>
               <span className="ww-send-option__text">
-                <span>Send via paylink</span>
+                <span>{copy.paylink}</span>
                 <StableCopy variants={SEND_LINE} shown={shownVariant(voucher)} />
               </span>
             </span>
@@ -64,26 +63,24 @@ export function SendScreen() {
           </button>
           <button
             type="button"
-            className="zkm-btn-reset ww-send-howto"
+            className={`zkm-btn-reset ${styles.sendHowto}`}
             onClick={() => setInfo("explain")}
           >
-            What is a paylink?
-            <span className="ww-send-howto__cta">Open</span>
+            {copy.howto}
+            <span className={styles.sendHowtoCta}>{copy.open}</span>
           </button>
         </div>
 
-        <div className="ww-send-or">
+        <div className={styles.sendOr}>
           <hr className="ww-divider" />
-          <span>or pick someone</span>
+          <span>{copy.or}</span>
           <hr className="ww-divider" />
         </div>
 
         <div className="ww-contacts__section">
-          <span className="ww-contacts__label">Recent</span>
+          <span className="ww-contacts__label">{copy.recent}</span>
           {recent.length === 0 ? (
-            <span className="ww-contacts__label ww-contacts__empty">
-              No one yet. Search a @tag above, or use a paylink.
-            </span>
+            <span className="ww-contacts__label ww-contacts__empty">{copy.empty}</span>
           ) : (
             <div className="ww-contacts__group">
               {recent.map((c) => {
@@ -104,10 +101,10 @@ export function SendScreen() {
           )}
           <button
             type="button"
-            className="zkm-btn-reset ww-send-all"
+            className={`zkm-btn-reset ${styles.sendAll}`}
             onClick={() => navigate("/contacts")}
           >
-            View all contacts
+            {copy.viewAll}
           </button>
         </div>
       </div>

@@ -25,7 +25,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ nodeEndpointDigest: "digest" }) }))
 
-const { PaylinkClaimMount } = await import("../../../src/features/notifications/PaylinkClaimMount")
+const { PaylinkClaimMount } = await import(
+  "../../../src/features/notifications/PaylinkClaimMount/PaylinkClaimMount"
+)
 const { closeSession } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
 const { getAuthService } = await import("../../../src/platform/auth/useAuthenticator")

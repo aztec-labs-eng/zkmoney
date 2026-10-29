@@ -26,7 +26,7 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: ({ reason }: { reason?: string }) =>
     reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
-vi.mock("../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../src/ui/PayModalChrome", () => ({
   PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
     onBack ? <button onClick={onBack}>Back</button> : null,
@@ -80,7 +80,7 @@ vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 
-const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen")
+const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen/NewLinkScreen")
 const { openTestSession } = await import("../../support/session")
 
 declare global {

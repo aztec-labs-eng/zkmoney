@@ -1,7 +1,7 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fixedCents, floorToCents, parseAmount } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
+import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -16,32 +16,34 @@ import {
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { showReportableError } from "../../../errors/errorModal"
 import {
   amountBucket,
   failureCode,
   fireEvent,
   lapTimer,
   requestAmountBucket,
-} from "../../lib/analytics"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "../requests/requestOpened"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { PayModalChrome } from "../../ui/PayModalChrome"
-import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "./contactPay"
-import { useRecipientUpgraded } from "./useRecipientUpgraded"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { useUserFlowActive } from "../provingGate"
-import { useActionVerdict } from "../actionGate"
-import { findContactEntry } from "./contactsView"
-import { lookUpUnsavedContact } from "./unsavedContact"
-import { PayAmountForm } from "./PayAmountForm"
-import { PayConfirmForm } from "./PayConfirmForm"
-import { PayWorking } from "./PayWorking"
-import { sendLimitError } from "../limits/withdrawalLimit"
-import { useSession } from "../../platform/session"
+} from "../../../lib/analytics"
+import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
+import { fireRequestOpened } from "../../requests/requestOpened"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { PayModalChrome } from "../../../ui/PayModalChrome"
+import { useBack, useProvingOutcome } from "../../../ui/hooks"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
+import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { useUserFlowActive } from "../../provingGate"
+import { useActionVerdict } from "../../actionGate"
+import { findContactEntry } from "../contactsView"
+import { lookUpUnsavedContact } from "../unsavedContact"
+import { PayAmountForm } from "../PayAmountForm"
+import { PayConfirmForm } from "../PayConfirmForm"
+import { PayWorking } from "../PayWorking"
+import { sendLimitError } from "../../limits/withdrawalLimit"
+import { useSession } from "../../../platform/session"
+import copy from "./ContactPayScreen.copy"
+import { fmt } from "../../../lib/fmt"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
@@ -322,7 +324,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
-  const title = paying ? "Pay" : isSend ? "Send" : "Request"
+  const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
 
   return (
     <Modal
@@ -334,7 +336,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       {phase === "sent" ? (
         <div className="ww-pay__working">
           <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-          <span className="ww-pay__title">Request sent</span>
+          <span className="ww-pay__title">{copy.requestSent}</span>
         </div>
       ) : phase === "working" && isSend ? (
         <OperationHandOff
@@ -348,12 +350,12 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           }
         />
       ) : phase === "working" ? (
-        <PayWorking beat="preparing" label="Sending request…" warn={false} />
+        <PayWorking beat="preparing" label={copy.sendingRequest} warn={false} />
       ) : (
         <>
           <PayModalChrome
             title={title}
-            subtitle={paying ? `@${handle}` : `@${handle}.zk.money`}
+            subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
             name={handle}
             onClose={back}
             onBack={phase === "confirm" && !request ? () => setPhase("amount") : undefined}
@@ -361,8 +363,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
 
-          {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-          {checking && <div className="ww-pay__handle">Checking @{handle}…</div>}
+          {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
+          {checking && <div className="ww-pay__handle">{fmt(copy.checking, { handle })}</div>}
           {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
 
           {!blocked && phase === "amount" && (
@@ -378,7 +380,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               onAmount={setAmount}
               onNote={setNote}
               onContinue={toConfirm}
-              submitLabel={paying ? `Pay @${handle}` : undefined}
+              submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
             />
           )}
 
@@ -402,7 +404,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               className="zkm-btn-reset ww-claim-modal__alt"
               onClick={() => navigate(request.link!, { state: { external: true } })}
             >
-              Pay with an Ethereum wallet instead
+              {copy.payExternal}
             </button>
           )}
         </>

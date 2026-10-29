@@ -7,25 +7,28 @@ import {
   Icon,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import cancelArt from "../../assets/contacts/cancel-request.webp"
-import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { l2TxUrl } from "../../lib/explorer"
-import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
-import { useSession } from "../../platform/session"
-import { cancelRequestById } from "./requestActions"
-import { REMIND_TITLE, type RemindState } from "./useRemind"
+import cancelArt from "../../../assets/contacts/cancel-request.webp"
+import { getConfig } from "../../../config/env"
+import { showReportableError } from "../../../errors/errorModal"
+import { failureCode, fireEvent } from "../../../lib/analytics"
+import { l2TxUrl } from "../../../lib/explorer"
+import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { useSession } from "../../../platform/session"
+import { cancelRequestById } from "../requestActions"
+import { REMIND_TITLE, type RemindState } from "../useRemind"
+import styles from "./RequestDetailModal.module.css"
+import copy from "./RequestDetailModal.copy"
+import { fmt } from "../../../lib/fmt"
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],
   { label: string; icon: string; color: string }
 > = {
-  pending: { label: "Unpaid", icon: "clock", color: "#eed04e" },
-  fulfilled: { label: "Completed", icon: "check", color: "#2ecc71" },
-  declined: { label: "Declined", icon: "x", color: "#fe708b" },
-  cancelled: { label: "Cancelled", icon: "x", color: "#fe708b" },
+  pending: { label: copy.status.pending, icon: "clock", color: "#eed04e" },
+  fulfilled: { label: copy.status.fulfilled, icon: "check", color: "#2ecc71" },
+  declined: { label: copy.status.declined, icon: "x", color: "#fe708b" },
+  cancelled: { label: copy.status.cancelled, icon: "x", color: "#fe708b" },
 }
 
 /** The one confirm sheet every request-cancel path goes through. */
@@ -39,19 +42,19 @@ export function CancelRequestConfirmModal({
   onClose: () => void
 }) {
   return (
-    <Modal variant="create" label="Cancel request?" onClose={onClose}>
+    <Modal variant="create" label={copy.cancel.title} onClose={onClose}>
       <div className="ww-create-modal__body">
-        <div className="ww-cancel-confirm">
+        <div className={styles.cancelConfirm}>
           <img src={cancelArt} alt="" width={139} height={140} />
-          <span className="ww-cancel-confirm__title">Cancel request?</span>
+          <span className={styles.cancelConfirmTitle}>{copy.cancel.title}</span>
         </div>
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-danger-btn"
+          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
           disabled={busy}
           onClick={onConfirm}
         >
-          {busy ? "Cancelling…" : "Cancel request"}
+          {busy ? copy.cancel.cancelling : copy.cancel.action}
         </button>
       </div>
     </Modal>
@@ -61,11 +64,11 @@ export function CancelRequestConfirmModal({
 /** Post-cancel beat; the host closes it after a moment. */
 export function RequestCancelledModal() {
   return (
-    <Modal variant="create" label="Request cancelled">
+    <Modal variant="create" label={copy.cancel.done}>
       <div className="ww-create-modal__body">
-        <div className="ww-cancel-confirm">
+        <div className={styles.cancelConfirm}>
           <Icon name="x" size={28} color="#fe708b" />
-          <span className="ww-cancel-confirm__title">Request cancelled</span>
+          <span className={styles.cancelConfirmTitle}>{copy.cancel.done}</span>
         </div>
       </div>
     </Modal>
@@ -160,27 +163,30 @@ export function RequestDetailModal({
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
   return (
-    <Modal variant="create" label="Request" onClose={onClose}>
+    <Modal variant="create" label={copy.title} onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
-          <GradientInitialAvatar name={handle ?? "Request"} size={64} />
+          <GradientInitialAvatar name={handle ?? copy.title} size={64} />
           <div className="ww-share-modal__title">
             <GradientText size={24} weight={700}>
-              Request
+              {copy.title}
             </GradientText>
             <span className="ww-request-contact__handle">
-              {handle ? `${handle}.zk.money` : "Via paylink"}
+              {handle ? fmt(copy.handle, { handle }) : copy.viaPaylink}
             </span>
           </div>
         </div>
 
         <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label="Type" value="Receive" />
-          <ConfirmationSheetDetailRow label="Amount" value={usdBalance(String(row.amount))} />
-          {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
-          <ConfirmationSheetDetailRow label="Request date" value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow label={copy.rows.type} value={copy.rows.receive} />
           <ConfirmationSheetDetailRow
-            label="Tx hash"
+            label={copy.rows.amount}
+            value={usdBalance(String(row.amount))}
+          />
+          {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
+          <ConfirmationSheetDetailRow label={copy.rows.date} value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label={copy.rows.hash}
             value={
               txHash ? (
                 <a
@@ -200,11 +206,11 @@ export function RequestDetailModal({
               )
             }
           />
-          <div className="ww-review-card__divider" />
+          <div className={styles.reviewCardDivider} />
           <ConfirmationSheetDetailRow
-            label="Status"
+            label={copy.rows.status}
             value={
-              <span className="ww-request-detail__status" style={{ color: status.color }}>
+              <span className={styles.requestDetailStatus} style={{ color: status.color }}>
                 <Icon name={status.icon} size={16} color="currentColor" />
                 {status.label}
               </span>
@@ -215,7 +221,7 @@ export function RequestDetailModal({
         {row.direction === "outgoing" && row.status === "pending" && onRemind && (
           <div className="ww-share-modal__buttons">
             <PrimaryGradientButton
-              title="Cancel request"
+              title={copy.cancel.action}
               buttonStyle="dark"
               onClick={() => setStep("confirm")}
             />
@@ -230,10 +236,10 @@ export function RequestDetailModal({
         {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
           <button
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-danger-btn"
+            className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
             onClick={() => setStep("confirm")}
           >
-            Cancel request
+            {copy.cancel.action}
           </button>
         )}
       </div>

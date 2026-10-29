@@ -131,9 +131,6 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   .ww-panel .ww-chat__foot {
     padding-bottom: calc(20px + var(--ww-keyboard-inset, 0px));
   }
-  .ww-shell .ww-panel .ww-noncontacts-entry.ww-contacts__requests-entry {
-    margin: 24px 16px 0;
-  }
   .ww-panel .ww-noncontacts__head {
     gap: 12px;
   }
@@ -145,9 +142,6 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     grid-template-areas:
       "leading label trailing"
       "leading description description";
-  }
-  .ww-chat__head .ww-chat__who {
-    overflow-wrap: anywhere;
   }
   .ww-panel .ww-bubble {
     min-width: 0;

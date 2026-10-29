@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -18,28 +18,28 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { SendScreen } from "../contacts/SendScreen"
-import type { CreateStage, PaymentLink } from "./types"
+import { showReportableError } from "../../../errors/errorModal"
+import { failureCode, fireEvent } from "../../../lib/analytics"
+import { SendScreen } from "../../contacts/SendScreen/SendScreen"
+import type { CreateStage, PaymentLink } from "../types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
   voucherAvailable,
-} from "./sponsoredPaylink"
-import { usePaylinkDeps } from "./usePaylinkDeps"
-import { useGoldenTicketOffer } from "./goldenTicketOffer"
+} from "../sponsoredPaylink"
+import { usePaylinkDeps } from "../usePaylinkDeps"
+import { useGoldenTicketOffer } from "../goldenTicketOffer"
 import {
   linkBaseUnits,
   linkTicketEligibility,
   TICKET_GRANT_COPY,
   ticketThresholdHint,
   ticketThresholdLabel,
-} from "./ticketThreshold"
-import { PayModalChrome } from "../../ui/PayModalChrome"
-import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { useUserFlowActive } from "../provingGate"
+} from "../ticketThreshold"
+import { PayModalChrome } from "../../../ui/PayModalChrome"
+import { useBack, useProvingOutcome } from "../../../ui/hooks"
+import { useUserFlowActive } from "../../provingGate"
 import {
   amountError,
   decimalInput,
@@ -47,15 +47,21 @@ import {
   floorToCents,
   parseAmount,
   usd,
-} from "../../ui/format"
-import { emailLockedLinksEnabled } from "../../config/features"
-import { useBusyLabel } from "../operations/operations"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { paylinkRowUrl } from "../shortLinks"
-import { useSession } from "../../platform/session"
+} from "../../../ui/format"
+import { emailLockedLinksEnabled } from "../../../config/features"
+import { useBusyLabel } from "../../operations/operations"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
+import {
+  SponsoredActionNotice,
+  useSponsoredActionBlock,
+} from "../../allowance/SponsoredActionNotice"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { paylinkRowUrl } from "../../shortLinks"
+import { useSession } from "../../../platform/session"
+import styles from "./NewLinkScreen.module.css"
+import copy from "./NewLinkScreen.copy"
+import { fmt } from "../../../lib/fmt"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -213,7 +219,7 @@ export function NewLinkScreen() {
 
   const feeRows = (
     <div className="ww-pay__summary">
-      <ConfirmationSheetDetailRow label="Fee" value="Free" />
+      <ConfirmationSheetDetailRow label={copy.rows.fee} value={copy.rows.free} />
     </div>
   )
 
@@ -222,7 +228,7 @@ export function NewLinkScreen() {
       <SendScreen />
       <Modal
         variant="bare"
-        label="Send via paylink"
+        label={copy.title}
         className="ww-pay"
         onClose={phase === "working" ? undefined : back}
       >
@@ -240,7 +246,7 @@ export function NewLinkScreen() {
         ) : (
           <>
             <PayModalChrome
-              title="Send via paylink"
+              title={copy.title}
               subtitle=""
               onClose={back}
               onBack={previousPhase && (() => setPhase(previousPhase))}
@@ -255,14 +261,14 @@ export function NewLinkScreen() {
               <div className="ww-pay__form">
                 <div className="ww-pay__field">
                   <span className="ww-pay__available">
-                    Available:{" "}
+                    {copy.available}{" "}
                     <b>
                       ${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}
                     </b>
                   </span>
                   <TextField
-                    label="Amount"
-                    placeholder={`Minimum $${MIN_AMOUNT}`}
+                    label={copy.rows.amount}
+                    placeholder={fmt(copy.minimum, { min: MIN_AMOUNT })}
                     inputMode="decimal"
                     autoFocus
                     className="ww-autofocus"
@@ -271,9 +277,9 @@ export function NewLinkScreen() {
                     onSubmit={() => canNext && setPhase("options")}
                     error={
                       overspent
-                        ? "Balance not enough"
+                        ? copy.overspent
                         : amountError(amount) ??
-                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined)
+                          (belowMin ? fmt(copy.tooSmall, { min: MIN_AMOUNT }) : undefined)
                     }
                     trailing={
                       <button
@@ -285,14 +291,14 @@ export function NewLinkScreen() {
                           setAmount(floorToCents(main.atomic, decimals))
                         }
                       >
-                        MAX
+                        {copy.max}
                       </button>
                     }
                   />
                 </div>
                 <TextField
-                  label="Add note (optional)"
-                  placeholder="e.g. dinner"
+                  label={copy.note}
+                  placeholder={copy.notePlaceholder}
                   value={note}
                   onChange={(v) => setNote(truncateUtf8(v, PAYLINK_MEMO_MAX_BYTES))}
                   onSubmit={() => canNext && setPhase("options")}
@@ -304,7 +310,7 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 <PrimaryGradientButton
-                  title="Next"
+                  title={copy.next}
                   isDisabled={!canNext}
                   onClick={() => setPhase("options")}
                 />
@@ -314,15 +320,15 @@ export function NewLinkScreen() {
             {phase === "options" && (
               <div className="ww-pay__form">
                 <label className="zkm-field">
-                  <span className="zkm-field__label">Link expiry</span>
-                  <span className="zkm-field__box ww-select">
+                  <span className="zkm-field__label">{copy.expiryLabel}</span>
+                  <span className={`zkm-field__box ${styles.select}`}>
                     <select
                       value={expiryDays}
                       onChange={(e) => setExpiryDays(Number(e.target.value))}
                     >
                       {EXPIRY_DAYS.map((d) => (
                         <option key={d} value={d}>
-                          Expire in {d} {d === 1 ? "day" : "days"}
+                          {fmt(copy.expireIn, { count: d, unit: d === 1 ? copy.day : copy.days })}
                         </option>
                       ))}
                     </select>
@@ -331,36 +337,31 @@ export function NewLinkScreen() {
                 </label>
                 {handle && (
                   <div className="ww-pay__summary">
-                    <div className="ww-pay__protect">
-                      <span>Show my tag</span>
+                    <div className={styles.payProtect}>
+                      <span>{copy.showTag}</span>
                       <GradientToggle isOn={showTag} onChange={setShowTag} />
                     </div>
                   </div>
                 )}
                 {emailLockedLinksEnabled && (
                   <div className="zkm-field">
-                    <span
-                      className="zkm-field__label"
-                      title="Only the owner of this email can claim"
-                    >
-                      Protect payment
+                    <span className="zkm-field__label" title={copy.protect.title}>
+                      {copy.protect.label}
                     </span>
                     <div className="ww-pay__summary">
-                      <div className="ww-pay__protect">
-                        <span>Require email to claim</span>
+                      <div className={styles.payProtect}>
+                        <span>{copy.protect.toggle}</span>
                         <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
                       </div>
                       {protectEnabled && (
                         <TextField
-                          placeholder="recipient@example.com"
+                          placeholder={copy.protect.placeholder}
                           type="email"
                           inputMode="email"
                           autoFocus
                           value={email}
                           onChange={setEmail}
-                          error={
-                            trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
-                          }
+                          error={trimmedEmail && !validEmail ? copy.protect.invalid : undefined}
                           onSubmit={() => canConfirm && toConfirm()}
                         />
                       )}
@@ -369,15 +370,14 @@ export function NewLinkScreen() {
                           className="zkm-type-body-sm"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          This address needs a Google account: the recipient claims by signing in
-                          with Google as this exact email.
+                          {copy.protect.google}
                         </span>
                       )}
                     </div>
                   </div>
                 )}
                 <PrimaryGradientButton
-                  title="Confirm"
+                  title={copy.confirm}
                   isDisabled={!canConfirm}
                   onClick={toConfirm}
                 />
@@ -387,25 +387,32 @@ export function NewLinkScreen() {
             {phase === "confirm" && (
               <div className="ww-pay__form">
                 <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Amount" value={usd(parsed)} />
-                  <ConfirmationSheetDetailRow label="Fee" value="Free" />
+                  <ConfirmationSheetDetailRow label={copy.rows.amount} value={usd(parsed)} />
+                  <ConfirmationSheetDetailRow label={copy.rows.fee} value={copy.rows.free} />
                   <ConfirmationSheetDetailRow
-                    label="Expiry"
-                    value={`${expiryDays} ${expiryDays === 1 ? "day" : "days"}`}
+                    label={copy.rows.expiry}
+                    value={fmt(copy.expiryValue, {
+                      count: expiryDays,
+                      unit: expiryDays === 1 ? copy.day : copy.days,
+                    })}
                   />
                   {emailLocked && (
-                    <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
+                    <ConfirmationSheetDetailRow label={copy.rows.validation} value={trimmedEmail} />
                   )}
-                  {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
-                  {senderTag && <ConfirmationSheetDetailRow label="From" value={`@${senderTag}`} />}
+                  {note.trim() && (
+                    <ConfirmationSheetDetailRow label={copy.rows.note} value={note.trim()} />
+                  )}
+                  {senderTag && (
+                    <ConfirmationSheetDetailRow label={copy.rows.from} value={`@${senderTag}`} />
+                  )}
                   <ConfirmationSheetDetailRow
-                    label="Recipient"
+                    label={copy.rows.recipient}
                     value={
                       voucher === undefined
-                        ? "Checking…"
+                        ? copy.recipient.checking
                         : voucher
-                        ? "No account needed"
-                        : "Needs a zk.money account"
+                        ? copy.recipient.anyone
+                        : copy.recipient.account
                     }
                   />
                 </div>
@@ -415,14 +422,12 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
-                {overspent && <span className="ww-pay__error">Balance not enough</span>}
+                {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
                 <SponsoredActionNotice reason={unsponsored} />
                 <LocalPasskeyHint />
                 <PrimaryGradientButton
                   testId="paylink-create"
-                  title={
-                    busy ? busyLabel : ready && voucherKnown ? "Create paylink" : "Connecting…"
-                  }
+                  title={busy ? busyLabel : ready && voucherKnown ? copy.create : copy.connecting}
                   isDisabled={!ready || !voucherKnown || overspent || busy || !!unsponsored}
                   onClick={create}
                 />

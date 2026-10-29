@@ -16,18 +16,20 @@ import {
   TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
-import { PhoneIcon } from "../../ui/PhoneIcon"
-import { useShellActions } from "../../ui/AppShell/AppShell"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { useBack } from "../../ui/hooks"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { REQUESTS_PATH } from "../requests/nonContactView"
-import { TagSearchBar } from "./TagSearchBar"
-import { useNotUpgradedTags } from "./useNotUpgradedTags"
-import { useSession } from "../../platform/session"
-import emptyArt from "../../assets/contacts/empty-contacts.webp"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
-import { NonContactRequestsEntry } from "../requests/NonContactRequestsScreen"
+import { PhoneIcon } from "../../../ui/PhoneIcon"
+import { useShellActions } from "../../../ui/AppShell/AppShell"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useBack } from "../../../ui/hooks"
+import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { REQUESTS_PATH } from "../../requests/nonContactView"
+import { TagSearchBar } from "../TagSearchBar"
+import { useNotUpgradedTags } from "../useNotUpgradedTags"
+import { useSession } from "../../../platform/session"
+import emptyArt from "../../../assets/contacts/empty-contacts.webp"
+import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
+import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
+import styles from "./ContactsScreen.module.css"
+import copy from "./ContactsScreen.copy"
 
 const NO_SOURCES: ContactActivitySources = {}
 
@@ -104,7 +106,7 @@ export function ContactsScreen() {
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-contacts__back"
-            aria-label="Back"
+            aria-label={copy.back}
             onClick={back}
           >
             <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
@@ -112,21 +114,22 @@ export function ContactsScreen() {
             </span>
           </button>
         ) : (
-          <span className="ww-contacts__back-desk">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+          <span className={styles.contactsBackDesk}>
+            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
           </span>
         )}
         <GradientText size={24} weight={700}>
-          Contacts
+          {copy.title}
         </GradientText>
         {!phone && (
           <button
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-contacts__add"
+            className={`zkm-btn-reset zkm-pressable ${styles.contactsAdd}`}
             onClick={() => navigate("/contacts", { replace: true, state: { searchFocus: true } })}
           >
             <Icon name="user-follow" size={16} color="#fff" />
-            Add contact
+
+            {copy.add}
           </button>
         )}
       </div>
@@ -137,7 +140,7 @@ export function ContactsScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
-              aria-label="Scan QR code"
+              aria-label={copy.scan}
               onClick={openScanner}
             >
               <PhoneIcon name="scan" size={20.16} color="#fff" />
@@ -148,13 +151,13 @@ export function ContactsScreen() {
       <MessagingBanner />
       {contacts.length === 0 ? (
         <>
-          <NonContactRequestsEntry className="ww-contacts__requests-entry" />
+          <NonContactRequestsEntry className={styles.contactsRequestsEntry} />
           <div className="ww-empty">
             <img src={emptyArt} alt="" width={88} height={86} />
             <GradientText size={18} weight={700}>
-              No contacts yet
+              {copy.emptyTitle}
             </GradientText>
-            <span>Add contacts by searching for your friends @tags</span>
+            <span>{copy.emptyBody}</span>
           </div>
         </>
       ) : (
@@ -162,14 +165,14 @@ export function ContactsScreen() {
           <NonContactRequestsEntry />
           {phone && recent.length > 0 && (
             <ContactGroup
-              label="Recent contacts"
+              label={copy.recent}
               contacts={recent}
               phone={phone}
               notUpgraded={notUpgraded}
             />
           )}
           <ContactGroup
-            label="All contacts"
+            label={copy.all}
             contacts={contacts}
             phone={phone}
             notUpgraded={notUpgraded}

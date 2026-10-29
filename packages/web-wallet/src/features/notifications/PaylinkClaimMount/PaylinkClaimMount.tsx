@@ -17,10 +17,10 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { useSession } from "../../platform/session"
-import { markPaylinksRescanned, providePaylinkRescan } from "../paylink/paylinkRescanState"
+import { getConfig } from "../../../config/env"
+import { getAuthService } from "../../../platform/auth/useAuthenticator"
+import { useSession } from "../../../platform/session"
+import { markPaylinksRescanned, providePaylinkRescan } from "../../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
