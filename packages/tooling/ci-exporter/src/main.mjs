@@ -55,10 +55,13 @@ export async function collect({ repo, token, runId, attempt, now }) {
     ),
   )
   const pr = resolvePr(run, commitPulls)
-  const jobRecs = jobRecords(run, jobs, { repo, pr, annotations })
+  // The PR's draft state when the export runs, which can differ from when the run started.
+  const prDraft = pr == null ? null : (await gh.get(`pulls/${pr}`)).draft
+  const jobRecs = jobRecords(run, jobs, { repo, pr, prDraft, annotations })
   const runRec = runRecord(run, jobRecs, {
     repo,
     pr,
+    prDraft,
     previousConclusion: previous?.conclusion ?? null,
   })
   const cacheRec = {

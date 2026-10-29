@@ -56,7 +56,7 @@ export const mayHaveLostRunner = (j) =>
  * have none. A job that "re-run failed jobs" carried over from an earlier attempt keeps that
  * attempt's timestamps, so it is marked `reused` and counts no time.
  */
-export function jobRecords(run, jobs, { repo, pr, annotations = new Map() }) {
+export function jobRecords(run, jobs, { repo, pr, prDraft = null, annotations = new Map() }) {
   const attemptStart = Date.parse(run.run_started_at)
   return jobs
     .filter((j) => j.runner_id != null && j.started_at)
@@ -83,12 +83,13 @@ export function jobRecords(run, jobs, { repo, pr, annotations = new Map() }) {
         trigger: run.event,
         branch_class: branchClass(run, pr),
         pr_number: pr,
+        pr_draft: prDraft,
       }
     })
 }
 
 /** One record for the run attempt, summing its non-reused jobs. */
-export function runRecord(run, jobs, { repo, pr, previousConclusion }) {
+export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclusion }) {
   const runner = jobs.reduce((s, j) => s + j.duration_s, 0)
   const selfHosted = jobs
     .filter((j) => j.runner_class.startsWith("gantry"))
@@ -103,6 +104,7 @@ export function runRecord(run, jobs, { repo, pr, previousConclusion }) {
     head_branch: run.head_branch,
     branch_class: branchClass(run, pr),
     pr_number: pr,
+    pr_draft: prDraft,
     head_sha: run.head_sha,
     actor: run.actor?.login ?? null,
     conclusion: run.conclusion,
