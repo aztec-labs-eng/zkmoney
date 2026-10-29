@@ -57,6 +57,8 @@ Subsequent deployments refresh shared defaults, preserve explicit overrides and 
 
 Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION=v5`, `OXIDE_MANIFEST_URL`, and `OXIDE_PORTAL` with `AWS_PROFILE=zkmoney-dev`. Set `PLYG_V5_NODE_URL` as the shared node default or `NODE_URL` as an override; workstation commands do not fetch GitHub environment variables. `pnpm deployctl target resolve --target playground/migr-a` prints the derived identity. Use the normal root builds and `.github/scripts/build-target-wallet.sh playground/migr-a` before a workstation wallet publish.
 
+Set the playground GitHub environment secret `WEB_WALLET_L1_RPC_URL` to a browser-safe L1 RPC that allows the wallet origin. Workstation builds accept `VITE_L1_RPC_URL` or `WEB_WALLET_L1_RPC_URL`, in that order; without either, they use the target's public RPC fallback. The build and bundle assertion resolve the same browser endpoint. The backend's `common/L1_RPC_URL` stays independent and is never used as a browser fallback.
+
 ## Same-origin migration
 
 Deploy and fund a v5 wallet using `Deploy Playground` from `randyquaye/v5-playground`, based on the final production v5 release `v0.0.48`. Its named playground builds are exempt from the scheduled October 26 cutover; on-chain frozen-Portal checks still apply. For `grego`, select `deployment=grego`, `manifest_aztec_version=v5`, the v5 manifest, Portal, and writable node, plus `susds_portal` when testing Savings.
