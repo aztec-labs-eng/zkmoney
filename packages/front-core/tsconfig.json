@@ -1,12 +1,11 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": ["../../tsconfig.json", "@obsidion/lint-config/tsconfig.strict.json"],
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
     "forceConsistentCasingInFileNames": true,
     "jsx": "react-jsx",
     "paths": {
-      "src/*": ["./src/*"],
       "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },

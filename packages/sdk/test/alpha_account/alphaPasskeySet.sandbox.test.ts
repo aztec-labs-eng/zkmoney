@@ -15,7 +15,7 @@ import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { ContractService, DEFAULT_CONTRACTS } from "../../src/index.js"
 import { ObsidionAccountContractManager } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
 import {

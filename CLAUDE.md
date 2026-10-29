@@ -204,7 +204,7 @@ packages/
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
-  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor. Dev dependency of each package with migrated code.
+  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
@@ -400,7 +400,10 @@ never the reverse.
 
 - **Prettier**: double quotes, no semicolons, trailing commas (all), 2-space indent, 100 char width,
   LF line endings
-- **TypeScript**: strict mode, ES2022 target, ESNext modules, bundler resolution
+- **TypeScript**: strict mode, ES2022 target, ESNext modules, bundler resolution. Every package
+  extends `@obsidion/lint-config/tsconfig.strict.json` and may not turn its checks off. Import types
+  with `import type { A }`, never `import { type A }`, which keeps a side-effect import under
+  `verbatimModuleSyntax`.
 - React and React-DOM pinned to 19.1.0 via pnpm overrides
 
 ## Key Concepts

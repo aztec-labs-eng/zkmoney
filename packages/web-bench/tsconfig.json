@@ -1,4 +1,5 @@
 {
+  "extends": "@obsidion/lint-config/tsconfig.strict.json",
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -8,11 +9,9 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-    "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",

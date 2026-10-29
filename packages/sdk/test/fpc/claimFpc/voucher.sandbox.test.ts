@@ -5,12 +5,12 @@
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { type ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import {
   type ClaimFpcRailPolicy,
@@ -20,10 +20,10 @@ import {
   claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpc/claimFpcSpends.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {
   TEST_RAIL_REGISTERED,

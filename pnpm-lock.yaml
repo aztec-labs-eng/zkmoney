@@ -161,6 +161,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -213,6 +216,9 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node-cron':
         specifier: ^3.0.11
         version: 3.0.11
@@ -422,6 +428,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^20.11.0
         version: 20.19.42
@@ -444,6 +453,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
@@ -594,6 +606,9 @@ importers:
 
   packages/e2e-harness:
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
@@ -846,6 +861,9 @@ importers:
         specifier: ^5.0.1
         version: 5.0.4
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
@@ -1052,6 +1070,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
@@ -1131,6 +1152,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -1204,6 +1228,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -1259,6 +1286,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130

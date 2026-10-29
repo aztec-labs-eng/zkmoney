@@ -4,10 +4,10 @@
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { createEthereumChain } from "@aztec-labs/ethereum/chain"
@@ -15,10 +15,10 @@ import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { InboxAbi } from "@aztec-foundation/l1-artifacts/InboxAbi"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
 import { createLogger } from "@aztec-labs/foundation/log"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   concatHex,
@@ -32,7 +32,7 @@ import {
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "../helper.js"
 import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"

@@ -1,6 +1,6 @@
 // A dist cache hit skips the build, so a key that omits a compiler input restores output compiled
 // under different settings. These tests hold every cached `packages/*/dist` to naming the tsconfig
-// that produces it plus the root tsconfig each package extends.
+// that produces it plus the root and strictness tsconfigs each package extends.
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -30,6 +30,10 @@ const cachedPackages = (paths, scope) =>
 
 const assertKeyedOnTsconfigs = (key, packages) => {
   assert.ok(key.includes("'tsconfig.json'"), "the root tsconfig every package extends is missing")
+  assert.ok(
+    key.includes("'packages/lint-config/tsconfig.strict.json'"),
+    "the strictness base every package extends is missing",
+  )
   for (const name of packages) {
     const tsconfig = `packages/${name}/tsconfig.json`
     if (!existsSync(`${repoRoot}${tsconfig}`)) continue

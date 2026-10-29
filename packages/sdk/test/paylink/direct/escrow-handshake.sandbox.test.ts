@@ -6,12 +6,12 @@
  */
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
-import { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
@@ -19,7 +19,7 @@ import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
 } from "../../utils/oxide/oxideTokenSandbox.js"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import {
   computeEscrowTagSecret,
   deriveDeterministicPaylinkKeys,

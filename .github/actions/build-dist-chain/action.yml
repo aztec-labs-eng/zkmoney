@@ -96,7 +96,8 @@ runs:
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
           'packages/front-core/src/**',
           'packages/front-core/package.json', 'packages/front-core/tsconfig.json',
-          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) ||
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
+          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
           format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
           hashFiles('packages/core/src/**',
           'packages/core/package.json', 'packages/core/tsconfig.json',
@@ -110,7 +111,8 @@ runs:
           'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
           'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
-          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) }}
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
+          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) }}
 
     # pnpm follows the declared SDK dependency closure. The private oxide-build node adapts the
     # supported vendored subset instead of invoking the incompatible upstream build graph.

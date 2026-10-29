@@ -26,18 +26,18 @@ import {
   getChainTimestamp,
 } from "../../utils/index.js"
 import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -48,7 +48,7 @@ import { createTransferEventSource } from "../../../src/services/token/transferE
 import { expectRejects } from "../../utils/expectRejects.js"
 import {
   writeBenchmarkReport,
-  BenchmarkEntry,
+  type BenchmarkEntry,
   profileStepsFor,
 } from "../../utils/bench/benchmarkReporter.js"
 

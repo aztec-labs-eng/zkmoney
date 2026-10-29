@@ -1,24 +1,24 @@
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Logger } from "@aztec-labs/foundation/log"
-import { type Wallet } from "@aztec-labs/aztec.js/wallet"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Logger } from "@aztec-labs/foundation/log"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { Contract, SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { Contract, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { type Account, BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { type Account, type BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import {
   ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
-  TestTokenContract,
+  type TestTokenContract,
   Network,
-  ObsidionWallet,
+  type ObsidionWallet,
   sendEmptyTxs,
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
@@ -26,7 +26,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { PXE, type PXECreationOptions } from "@aztec-labs/pxe/server"
+import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"

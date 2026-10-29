@@ -45,7 +45,8 @@ runs:
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
           'packages/front-core/tsconfig.json', 'packages/oxide-build/package.json',
-          'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json', 'vendor/oxide/**' ) }}
+          'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
+          'packages/lint-config/tsconfig.strict.json', 'vendor/oxide/**' ) }}
 
     # The per-package Noir cache the CI build writes. A package that misses is
     # compiled here rather than failing the run: this action is the preview's only

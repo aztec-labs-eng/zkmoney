@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { NO_WAIT, type NoWait } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
@@ -15,8 +15,8 @@ import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCa
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
-  OxideTokenContract,
-  ContractService,
+  type OxideTokenContract,
+  type ContractService,
   TokenService,
   buildTeeOperation,
   type FinalizedPayload,
@@ -31,7 +31,7 @@ import {
 } from "../../src/services/withdrawal/plainWithdrawal.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/bench/testFlags.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
 
