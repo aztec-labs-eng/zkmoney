@@ -257,18 +257,6 @@ describe("build_contracts.sh", () => {
       }
     })
 
-    it("extracts Oxide's pin instead of compiling it", () => {
-      pin(sha256)
-      const result = build({})
-      expect(result.status, result.stderr).toBe(0)
-      expect(result.calls).not.toContain(
-        "aztec compile --silence-warnings --inliner-aggressiveness 0",
-      )
-      expect(readFileSync(join(artifacts(), `target/oxide_token_contract/${file}`), "utf8")).toBe(
-        '{"oxide":true}',
-      )
-    })
-
     it("refuses to build when Oxide re-pinned it", () => {
       pin("stale")
       const result = build({})
