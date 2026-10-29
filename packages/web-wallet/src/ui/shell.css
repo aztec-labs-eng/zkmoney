@@ -8375,10 +8375,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 600;
   color: #47b3ff;
 }
-.ww-receive .ww-contacts__section {
-  gap: var(--space-16);
-  padding-top: var(--space-8);
-}
 .ww-receive .ww-contacts__label {
   font-size: 13px;
 }
