@@ -23,6 +23,7 @@ import {
   memoryStore,
   oldVersionWithdrawalTask,
   reorg,
+  sipaBroadcasts,
   savingsLookup,
   startRuntime,
   teeSignerResource,
@@ -35,6 +36,9 @@ import {
   type AccountResource,
   type AccountStorage,
   type Activity,
+  type BroadcastExecutor,
+  type BroadcastJob,
+  type BroadcastSource,
   type Balances,
   type BalanceSource,
   type BalanceStorage,
@@ -141,8 +145,23 @@ export interface SessionDeps {
   withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaObserver?(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver | undefined
+  /** What runs the namespace's SIPA broadcasts; without it none runs. */
+  broadcasts?: BroadcastDeps
   /** An account's session only. */
   signIn?: SignInDeps
+}
+
+/** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
+export interface BroadcastDeps {
+  executors(wallet: ObsidionWallet): Partial<Record<BroadcastSource["type"], BroadcastExecutor>>
+  /** Runs one attempt behind the wallet's one-proof-at-a-time gate. */
+  runExclusive<T>(attempt: () => Promise<T>): Promise<T>
+  /** True while the user's own transaction, or another background proof, runs. */
+  busy(): boolean
+  /** Fires when a proof the task waited on ends. */
+  onIdle(listener: () => void): () => void
+  /** The operation a broadcast's attempts run as; none for a pool fill nobody has seen. */
+  describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
@@ -203,7 +222,11 @@ export function openSession(deps: SessionDeps) {
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
-  const sipaDeposits = createSipaDeposits({ db, account: namespace.id !== null })
+  const sipaDeposits = createSipaDeposits({
+    db,
+    account: namespace.id !== null,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+  })
   let observer: SipaProcessingObserver | undefined
   const sipaObserver = () => (observer ??= deps.sipaObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
@@ -317,6 +340,18 @@ export function openSession(deps: SessionDeps) {
     return { scan, savings, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const broadcasting = deps.broadcasts
+  const broadcasts = sipaBroadcasts<ObsidionWallet>({
+    wallet,
+    store: sipaDeposits,
+    operations: deps.operations,
+    executors: (wallet) => broadcasting?.executors(wallet) ?? {},
+    txState: broadcastState,
+    runExclusive: (attempt) => (broadcasting ? broadcasting.runExclusive(attempt) : attempt()),
+    busy: () => broadcasting?.busy() ?? false,
+    describe: (job) => broadcasting?.describe(job),
+    scope: namespace.id,
+  })
   const tasks = {
     withdrawalTracker: withdrawalTracker({
       wallet,
@@ -324,12 +359,14 @@ export function openSession(deps: SessionDeps) {
       rails: deps.withdrawalRails,
     }),
     transferScan: work?.scan.task ?? null,
+    sipaBroadcasts: broadcasts.task,
   }
   const { operations } = deps
   // They need the page's wallet: demo mode has none, so they never run.
   const runtime = startRuntime(
     [
       tasks.withdrawalTracker,
+      tasks.sipaBroadcasts,
       reorg({
         wallet,
         activity,
@@ -352,6 +389,8 @@ export function openSession(deps: SessionDeps) {
     ],
     { db, milestones, visible: deps.visible },
   )
+  const idle = deps.broadcasts?.onIdle(() => void runtime.wake(broadcasts.task))
+  if (idle) stops.push(idle)
   return {
     namespace,
     get network() {
@@ -364,6 +403,14 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
+    /** This page sends the address's broadcast itself: the task leaves it until released. */
+    holdBroadcast(address: string) {
+      const release = broadcasts.hold(address)
+      return () => {
+        release()
+        void runtime.wake(broadcasts.task)
+      }
+    },
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaObserver() {
       return sipaObserver()

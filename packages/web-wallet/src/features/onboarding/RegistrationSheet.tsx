@@ -5,7 +5,7 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,

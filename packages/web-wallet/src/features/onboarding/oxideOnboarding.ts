@@ -75,7 +75,7 @@ import {
 } from "./webRegistration"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import { rememberRegistrationPayload } from "../broadcasts/broadcasts"
+import { rememberRegistrationPayload } from "../broadcasts/registrationExecutor"
 import type {
   ContractService,
   ObsidionWallet,

@@ -203,7 +203,6 @@ import {
   formatTokenAmount,
   swapAssetsLabel,
 } from "./steps/DepositTermsRows"
-import { broadcastSettled, getBroadcastLedger } from "../broadcasts/broadcasts"
 import { runUserFlow } from "../provingGate"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationSheet, type RegistrationCheck } from "./RegistrationSheet"
@@ -217,7 +216,7 @@ import { ManualSweepAction } from "./RegistrationDepositDetailModal/Registration
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { broadcastJob, broadcastSettled, canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
@@ -2190,14 +2189,15 @@ export function OnboardingScreen({
    */
   const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
     if (!record) return
+    const { view } = session().sipaDeposits
     const inFlight = () => {
-      const job = getBroadcastLedger().get(record.sipaAddress)
+      const job = broadcastJob(view.get().records, record.sipaAddress)
       return job?.state === "proving" || job?.state === "sent" ? job : undefined
     }
     const owed = inFlight()
     if (owed) {
       await Promise.race([
-        broadcastSettled(owed.address),
+        broadcastSettled(view, owed.address),
         new Promise((resolve) => setTimeout(resolve, REPLACE_SETTLE_MS)),
       ])
     }

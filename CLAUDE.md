@@ -257,7 +257,8 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
-only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits, which change only
+only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
+owes, which change only
 through `sipaDepositTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as

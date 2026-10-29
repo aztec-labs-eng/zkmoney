@@ -8,7 +8,7 @@ import { shortL1Addr } from "../../../src/ui/format"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
-import { AccountStorage, PendingRegistrationStore } from "@obsidion/front-core"
+import { AccountStorage, PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
 import {
   beginTicketSignupAccount,
   completeTicketSignupAccount,
@@ -602,9 +602,7 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../../../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../../../src/features/identity/ceremonyGate")
-const { getBroadcastLedger, resetBroadcastsForTests } = await import(
-  "../../../src/features/broadcasts/broadcasts"
-)
+const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
 const { userFlowActive } = await import("../../../src/features/provingGate")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup, updateTicketSignup } = await import(
   "../../../src/features/paylink/claimStash"
@@ -2640,7 +2638,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("owes nothing for an old-price address a payment link would fund, while it is to be replaced", async () => {
-    resetBroadcastsForTests()
     await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
@@ -2667,11 +2664,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20))
     })
-    expect(getBroadcastLedger().get(original.sipaAddress)).toBeNull()
+    expect(jobOf(original.sipaAddress)).toBeUndefined()
   })
 
   it("stops a replacement whose old address has a broadcast still undecided, to be asked for again", async () => {
-    resetBroadcastsForTests()
     await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
@@ -2685,10 +2681,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     // An earlier page sent the old address's broadcast; the chain has not decided it.
-    await getBroadcastLedger().enqueue({
-      address: original.sipaAddress,
+    await session().sipaDeposits.oweBroadcast(original.sipaAddress, {
       kind: "registration",
-      scope: null,
       source: { type: "registration", account: ACCOUNT },
       txHash: `0x${"aa".repeat(32)}`,
     })

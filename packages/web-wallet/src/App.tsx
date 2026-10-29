@@ -116,7 +116,6 @@ import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
-import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 import { setActiveTabSince } from "./platform/activeTabSince"
 import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
@@ -429,7 +428,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                   </Suspense>
                 )}
                 <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
-                  <BroadcastsMount />
                   <AppRouter>
                     <BootDemand />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}

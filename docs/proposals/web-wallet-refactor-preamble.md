@@ -152,7 +152,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 **Recovery and privacy**
 - Everything a fresh device needs must be recoverable from the master secret plus chain data.
-- Data the chain can rebuild (history, balances, SIPA observations, withdrawals, cursors) migrates to empty on a new schema version, and the scan refills it. Data it cannot (operations, broadcast ledger, pending registration, hand-out stamps, approvals, contacts, requests, notification state, preferences) is carried forward by its store's migration.
+- Data the chain can rebuild (history, balances, SIPA observations, withdrawals, cursors) migrates to empty on a new schema version, and the scan refills it. Data it cannot (operations, broadcast jobs, pending registration, hand-out stamps, approvals, contacts, requests, notification state, preferences) is carried forward by its store's migration.
 
 **Generations and migration** (done last, in their own slice)
 - A generation is an Aztec runtime. It holds rollups, and each rollup holds one deployment per asset.

@@ -21,4 +21,7 @@ export default {
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "deposit.broadcastDropped": "The network dropped the broadcast",
+  "deposit.broadcastFailed": "The address was not published",
+  "deposit.addressUnpublished": "This address is no longer published",
 } as const satisfies Partial<Record<ErrorCode, string>>
