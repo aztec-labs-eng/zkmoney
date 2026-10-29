@@ -11,6 +11,8 @@
     "allowJs": true,
 
     "moduleResolution": "bundler",
+
+    "customConditions": ["source"],
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
