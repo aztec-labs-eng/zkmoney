@@ -2,7 +2,7 @@
 # Stands in for aztec, aztec-nargo and nargo on a CI PATH (install-noir-compile-guard.sh). Every Noir
 # package the wallet builds is pinned (docs/conventions/pinned-contracts.md), so a CI compile means a
 # package lost its pin or a step bypasses it, and the guard fails it. Other subcommands run the real
-# tool. NOIR_COMPILE_GUARD=off lets one step compile.
+# tool.
 set -euo pipefail
 
 tool=$(basename "$0")
@@ -33,7 +33,7 @@ compiles() {
   return 0
 }
 
-if [[ "${NOIR_COMPILE_GUARD:-on}" != off ]] && compiles "$@"; then
+if compiles "$@"; then
   echo "::error title=Noir compile in CI::\`$tool $*\` (in $PWD) compiles a Noir package. CI compiles none: pin the package (docs/conventions/pinned-contracts.md)." >&2
   exit 1
 fi
