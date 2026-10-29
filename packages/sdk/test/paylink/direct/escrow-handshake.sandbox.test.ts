@@ -1,10 +1,12 @@
 /**
- * Probe: an escrow funded from the creator's account is discoverable in a PXE that never saw the
- * creator.
+ * Probe: a link's escrow note is discoverable in a PXE that never saw the creator, for links made
+ * both before and after handshake tagging.
  *
- * The creator's PXE holds the escrow's keys, but a send from the creator to the escrow is not a
- * self-send, so the token tags it through a non-interactive handshake. A claimer's PXE discovers
- * that handshake with the escrow's keys alone, so a link needs no tag secret.
+ * The creator's PXE holds the escrow's keys. A send from the creator to the escrow is not a
+ * self-send, so the token tags it through a non-interactive handshake, which a claimer's PXE
+ * discovers with the escrow's keys alone. A link made before that tagged the note with an
+ * address-derived `(creator → escrow)` secret and carries `escrowTagSecret`; the creator PXE's
+ * `resolveTaggingSecretStrategy` hook reproduces that tagging here.
  *
  * The transfer here stands in for the deposit's inner `transfer(creator → escrow)`: same contract,
  * same unconstrained delivery, same tx-level tag sender.
@@ -22,65 +24,88 @@ import { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../utils/oxide/oxideTokenSandbox.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import {
+  computeEscrowTagSecret,
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
 } from "../../../src/services/paylink/escrow/paylinkKeys.js"
+import { registerEscrow } from "../../../src/services/paylink/escrow/escrowRegistration.js"
+import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+} from "../../../src/services/paylink/link/paylinkInlineCodec.js"
+import { linkChainInfo } from "../../../src/services/claimFpc/claimSponsor.js"
+import type { PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 const SENT_HUMAN = "3"
 
-describe("escrow handshake (creator absent from the reader's PXE)", () => {
+describe("escrow note discovery (creator absent from the reader's PXE)", () => {
+  let sandbox: OxideTokenSandbox
   let node: AztecNode
   let contractService: ContractService
   let tokenAddress: AztecAddress
   let tokenArtifact: ContractArtifact
   let paylinkArtifact: ContractArtifact
-  let tokenService: TokenService
-  let escrow: ContractInstanceWithAddress
-  let escrowKeys: PaylinkDerivedKeyMaterial
   let sent: bigint
+  // Escrows the creator's PXE tags as it did before handshake tagging.
+  const legacyEscrows = new Set<string>()
 
   beforeAll(async () => {
-    const sandbox = await setupOxideTokenSandbox({
+    sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
+      pxeOptions: {
+        loggers: {},
+        hooks: {
+          resolveTaggingSecretStrategy: async ({ recipient }) =>
+            legacyEscrows.has(recipient.toString())
+              ? { type: "address-derived" }
+              : { type: "non-interactive-handshake" },
+        },
+      },
     })
     node = sandbox.node
     contractService = sandbox.contractService
     tokenAddress = sandbox.tokenContract.address
-    tokenService = sandbox.tokenService
     sent = BigInt(SENT_HUMAN) * 10n ** BigInt(sandbox.tokenDecimals)
-
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     paylinkArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
+  }, 900_000)
 
-    // A counterfactual escrow, exactly as a create derives it: fixed salt, keys as the only input.
-    escrowKeys = await deriveDeterministicPaylinkKeys(
+  /** A counterfactual escrow, derived as a create derives it, funded from the creator's account. */
+  async function fundEscrow(legacy: boolean): Promise<{
+    escrow: ContractInstanceWithAddress
+    keys: PaylinkDerivedKeyMaterial
+    link: PaylinkParams
+  }> {
+    const keys = await deriveDeterministicPaylinkKeys(
       Fr.random(),
       0,
       0,
       DEFAULT_CONTRACTS.paylinkDirect,
     )
-    escrow = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
+    const escrow = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
       salt: new Fr(0n),
-      publicKeys: escrowKeys.publicKeys,
+      publicKeys: keys.publicKeys,
     })
+    if (legacy) legacyEscrows.add(escrow.address.toString())
     await registerPaylinkContractWithKeys({
       wallet: sandbox.wallet,
       instance: escrow,
       artifact: paylinkArtifact,
-      keyMaterial: escrowKeys,
+      keyMaterial: keys,
     })
-
-    // Fund the escrow from the creator's account. `sendToken` leaves `sendMessagesAs` unset, so
-    // the tag sender is the creator — the sponsored deposit's shape.
-    const result: { txPromise?: Promise<unknown> } = await tokenService.sendToken(
+    // `sendToken` leaves `sendMessagesAs` unset, so the tag sender is the creator, as in a deposit.
+    const result: { txPromise?: Promise<unknown> } = await sandbox.tokenService.sendToken(
       escrow.address,
       SENT_HUMAN,
       {
@@ -89,33 +114,74 @@ describe("escrow handshake (creator absent from the reader's PXE)", () => {
       },
     )
     await result.txPromise
-  }, 900_000)
 
-  it("shows the escrow balance to a reader holding only the escrow keys", async () => {
-    // A PXE with the escrow's keys and nothing else: no creator account, no registered senders.
-    const reader = await ObsidionWalletTest.create(node, { dataDirectory: "pxe-tagprobe" })
+    const link: PaylinkParams = {
+      secret: keys.secretKey,
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      fallbackKeyHash: keys.fallbackKeyHash,
+      classId: escrow.currentContractClassId,
+      ...(await linkChainInfo(sandbox.wallet)),
+      ...(legacy
+        ? {
+            escrowTagSecret: await computeEscrowTagSecret({
+              instance: escrow,
+              keyMaterial: keys,
+              creator: sandbox.accounts[SENDER_ACCOUNT_INDEX]!.getAddress(),
+            }),
+          }
+        : {}),
+    }
+    // Through the URL codec, as a claimer receives it.
+    return { escrow, keys, link: decodePaylinkInline(encodePaylinkInline(link)) }
+  }
+
+  /** A PXE with the token and nothing else: no creator account, no registered senders. */
+  async function newReader(name: string) {
+    const reader = await ObsidionWalletTest.create(node, {
+      dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
+    })
     await reader.pxe.registerContractClass(tokenArtifact)
     await reader.pxe.registerContract((await node.getContract(tokenAddress))!)
     await TokenService.ensureImmutablesStored(reader, contractService, tokenAddress)
+    const token = await Contract.at(tokenAddress, tokenArtifact, reader)
+    const balanceOf = async (escrow: AztecAddress) => {
+      await reader.pxe.sync()
+      const { result } = await token.methods.balance_of!(escrow).simulate({ from: escrow })
+      return BigInt(result as bigint)
+    }
+    return { reader, balanceOf }
+  }
+
+  it("finds a new link's escrow note with the escrow keys alone", async () => {
+    const { escrow, link } = await fundEscrow(false)
+    expect(link.escrowTagSecret).toBeUndefined()
+
+    const { reader, balanceOf } = await newReader("escrow-new")
+    await registerEscrow({ wallet: reader, contractService }, link)
+
+    expect(await balanceOf(escrow.address)).toBe(sent)
+  }, 900_000)
+
+  it("finds an old link's escrow note through the link's tag secret", async () => {
+    const { escrow, keys, link } = await fundEscrow(true)
+    expect(link.escrowTagSecret).toBeDefined()
+
+    // Control: the note carries the old tag, which the escrow keys alone do not reach.
+    const control = await newReader("escrow-old-control")
     await registerPaylinkContractWithKeys({
-      wallet: reader,
+      wallet: control.reader,
       instance: escrow,
       artifact: paylinkArtifact,
       keyMaterial: await derivePaylinkKeys({
-        secretKey: escrowKeys.secretKey,
-        fallbackKeyHash: escrowKeys.fallbackKeyHash,
+        secretKey: keys.secretKey,
+        fallbackKeyHash: keys.fallbackKeyHash,
       }),
     })
+    expect(await control.balanceOf(escrow.address)).toBe(0n)
 
-    const token = await Contract.at(tokenAddress, tokenArtifact, reader)
-    const balanceOf = async () => {
-      await reader.pxe.sync()
-      const { result } = await token.methods.balance_of!(escrow.address).simulate({
-        from: escrow.address,
-      })
-      return BigInt(result as bigint)
-    }
+    const { reader, balanceOf } = await newReader("escrow-old")
+    await registerEscrow({ wallet: reader, contractService }, link)
 
-    expect(await balanceOf()).toBe(sent)
+    expect(await balanceOf(escrow.address)).toBe(sent)
   }, 900_000)
 })

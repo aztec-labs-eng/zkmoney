@@ -11,6 +11,7 @@ import type { Account, BaseAccount } from "@aztec-labs/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { PXECreationOptions } from "@aztec-labs/pxe/server"
 import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee/testing"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
@@ -429,6 +430,8 @@ export type OxideTokenSandboxOptions = {
   registration?: RegistrationDeployOpts
   /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
   caps?: PortalCapsOpts
+  /** Forwarded to `setupTest`, e.g. to give the PXE execution hooks. */
+  pxeOptions?: PXECreationOptions
 }
 
 /**
@@ -451,7 +454,7 @@ export async function setupOxideTokenSandbox(
     tokenSymbolOnChain = "DAI",
   } = opts
 
-  const setup = await setupTest()
+  const setup = await setupTest(opts.pxeOptions)
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
   const relayerAccount = accounts[relayerAccountIndex]
   const holderAccount = accounts[holderAccountIndex]
