@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# One SDK sandbox shard against its own `aztec start --local-network`, with the same exclusions
+# as the GitHub sandbox job. Runs inside a sandbox group.
+# Usage: sdk_sandbox_shard <index>/<count>
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+shard=${1:?usage: sdk_sandbox_shard <index>/<count>}
+nohup aztec start --local-network >/tmp/aztec-sandbox.log 2>&1 &
+.github/scripts/wait-for-sandbox.sh 240
+cd packages/sdk
+pnpm test:sandbox:parallel --shard="$shard" --maxWorkers=3 \
+  --exclude 'test/fpc/**' \
+  --exclude '**/*.live.test.ts' \
+  --exclude 'test/paylink/email/**' \
+  --exclude 'test/oidcKeyRegistry/**'

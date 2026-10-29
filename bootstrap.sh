@@ -14,6 +14,8 @@
 # Env:
 #   CI3_BUILD_CACHE=1     Restore and save package outputs through ci3's cache (S3, or CACHE_LOCAL_DIR).
 #   CI3_BASE=<ref>        Base ref for ci-fast selection.
+#   CI3_SANDBOX=1         Also run the SDK sandbox shards, each in its own sandbox group
+#                         (ci3-local/sandbox_group), when the plan selects them.
 #   CI3_RUN_TIMEOUT=45m   Hard limit on one ci-* run.
 #   BUILD_TIMEOUT=900s    Hard limit on one package build. Tests take TIMEOUT from graph.json.
 if [ ! -f "$(git rev-parse --show-toplevel)/ci3/source" ]; then
@@ -121,6 +123,9 @@ function build_and_test {
     wait -p finished -n $make_pid $test_engine_pid &>/dev/null
     if [ "$finished" == "$make_pid" ]; then
       make_pid=
+      if [ "${CI3_SANDBOX:-0}" -eq 1 ] && jq -e .capabilities.sandboxSdk $gen_dir/plan.json >/dev/null; then
+        ci3-local/sandbox_test_cmds | filter_test_cmds | atomic_append $test_cmds_file
+      fi
       echo STOP >>$test_cmds_file
     fi
     if [ "$finished" == "$test_engine_pid" ]; then
@@ -139,20 +144,34 @@ function ci_docker {
   local git_dir
   git_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
   # The checkout and its git directory keep their host paths, so worktree and submodule links resolve.
+  # Sandbox groups are siblings started on this machine's daemon, so the clone must sit on a host
+  # path too: a work directory mounted at the same path.
+  local work= repo=/home/node/repo sandbox_args=()
+  if [ "${CI3_SANDBOX:-0}" -eq 1 ]; then
+    work=${CI3_WORKDIR:-$HOME/.cache/obsidion-ci3/work}/$name
+    repo=$work/repo
+    mkdir -p $work
+    sandbox_args=(-v $work:$work -v /var/run/docker.sock:/var/run/docker.sock
+      --group-add $(stat -c %g /var/run/docker.sock) -e CI3_SANDBOX)
+  fi
+  local code=0
   docker run --rm --name $name \
     -v $root:$root:ro -v $git_dir:$git_dir:ro \
     --tmpfs /tmp:exec,size=8g \
     -e CI=1 -e CI3_BUILD_CACHE -e CI3_BASE -e CI3_RUN_TIMEOUT -e CACHE_LOCAL_DIR -e NO_CACHE \
     -e CI_SSM_MODE=1 -e NO_FAIL_FAST -e MAKE_JOBS -e BUILD_TIMEOUT -e DENOISE \
     ${CACHE_LOCAL_DIR:+-v $CACHE_LOCAL_DIR:$CACHE_LOCAL_DIR} \
+    "${sandbox_args[@]}" \
     ${CI3_DOCKER_ARGS:-} \
     $image bash -c "
       set -euo pipefail
-      git clone -q $root /home/node/repo && cd /home/node/repo
+      git clone -q $root $repo && cd $repo
       git config submodule.vendor/oxide.url $root/vendor/oxide
       git config submodule.ci3.url $root/ci3
       git -c protocol.file.allow=always submodule update -q --init vendor/oxide ci3
-      ./bootstrap.sh $*"
+      ./bootstrap.sh $*" || code=$?
+  [ -z "$work" ] || rm -rf $work
+  return $code
 }
 
 case "$cmd" in

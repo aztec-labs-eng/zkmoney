@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Prints the SDK sandbox shards as ci3 test commands, one sandbox group each. The hash is the SDK
+# package hash, so ci3's test cache reruns a shard only when the SDK closure changes.
+NO_CD=1 source $(git rev-parse --show-toplevel)/ci3/source
+cd "$root"
+
+shards=${SDK_SANDBOX_SHARDS:-4}
+mapfile -t inputs < <(jq -r '.[] | select(.name == "@obsidion/sdk") | .inputs[]' .ci3/graph.json)
+hash=$(cache_content_hash "${inputs[@]}")
+for i in $(seq 1 $shards); do
+  echo "$hash:TIMEOUT=20m:CPUS=8:MEM=24g:NAME=sandbox-sdk-$i ci3-local/sandbox_group sdk-$i 'ci3-local/sdk_sandbox_shard $i/$shards'"
+done

@@ -34,6 +34,17 @@ ci3 stores artifacts in S3 when the machine has AWS credentials. `CACHE_LOCAL_DI
 
 The first failing test stops the run (`NO_FAIL_FAST=1` turns this off). Without Redis, ci3 keeps no test logs, so `bootstrap.sh` prints a failing test's log.
 
+## Sandbox groups
+
+A sandbox group is one command that brings up a sandbox and tests against it. `ci3-local/sandbox_group <name> <command>` runs it in a privileged container from the CI image, so several groups run at once on one machine:
+
+- The container has its own network namespace and publishes no ports. Every sandbox port (8080, 8545, 8083, 5060 and the others) is private to the group.
+- The checkout is an overlay on the built checkout, at the same absolute path. The group's writes (`.env.sandbox` files, manifests, PXE stores, Oxide builds) go to its own upper directory. The checkout itself is mounted read-only.
+- The group runs its own dockerd, so `docker compose up` in `pnpm sandbox:up` starts its datastores inside the group. The outer daemon's `postgres:16-alpine` and `redis:7-alpine` images are copied in instead of pulled.
+- The group has its own PID namespace, so the sandbox scripts' `pkill` and port kills stay inside it.
+
+With `CI3_SANDBOX=1`, a ci3 run adds the four SDK sandbox shards (`ci3-local/sdk_sandbox_shard`) as test commands, one group each, when the plan selects the SDK sandbox suite. `ci-docker` then mounts the Docker socket and clones into a work directory on the host, so the groups can mount the clone. The GitHub sandbox jobs stay as they are.
+
 ## Run it locally
 
 ```sh

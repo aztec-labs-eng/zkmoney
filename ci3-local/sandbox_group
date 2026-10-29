@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Runs one sandbox group: a command that brings up a sandbox and tests against it, in a container
+# with private state, so several groups run at once on one machine.
+#   - Network: the container's own namespace on a bridge, with no published ports. Every sandbox
+#     port (8080, 8545, 8083, 5060, ...) is private to the group.
+#   - Checkout: an overlay on the built checkout at the same absolute path. Writes (.env.sandbox,
+#     manifests, PXE stores, oxide builds) land in the group's own upper directory.
+#   - Docker: the group's own dockerd, so `docker compose up` in sandbox:up publishes inside the
+#     group. Images in SANDBOX_GROUP_IMAGES are copied from the outer daemon instead of pulled.
+#   - Processes: a private PID namespace, so the sandbox scripts' pkill and port kills stay inside.
+# The checkout itself is mounted read-only and is never written.
+#
+# Usage: sandbox_group <name> <command>
+# Env:
+#   SANDBOX_GROUP_OUT    Directory that receives the group's logs (default .ci3/sandbox-groups/<name>).
+#   SANDBOX_GROUP_IMAGE  CI image to run (default: the image `bootstrap.sh ci-docker` builds).
+NO_CD=1 source $(git rev-parse --show-toplevel)/ci3/source
+
+name=${1:?usage: sandbox_group <name> <command>}
+cmd=${2:?usage: sandbox_group <name> <command>}
+out=${SANDBOX_GROUP_OUT:-$root/.ci3/sandbox-groups/$name}
+image=${SANDBOX_GROUP_IMAGE:-obsidion-ci3:$(cache_content_hash '^ci3-local/Dockerfile$')}
+images=${SANDBOX_GROUP_IMAGES:-postgres:16-alpine redis:7-alpine}
+# Unique per invocation, so concurrent runs of the same group never share a container.
+container=obsidion-sandbox-group-$name-$$-$RANDOM
+git_dir=$(cd "$(git -C "$root" rev-parse --git-common-dir)" && pwd -P)
+mkdir -p "$out"
+# The bb.js CRS, copied into the group when this machine already has it.
+crs_mount=()
+[ -d "$HOME/.bb-crs" ] && crs_mount=(-v "$HOME/.bb-crs:/cache/bb-crs:ro")
+
+cid=
+function cleanup {
+  # -v removes the group's anonymous volumes: its overlay state and its dockerd's storage.
+  [ -z "$cid" ] || docker rm -f -v "$cid" &>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 143' SIGINT SIGTERM
+
+# Root only for the overlay and dockerd. The command runs as the image's uid 1000 user.
+entry=$(cat <<'EOF'
+set -euo pipefail
+mkdir -p /group/upper /group/work "$REPO"
+mount -t overlay overlay -o "lowerdir=/lower,upperdir=/group/upper,workdir=/group/work" "$REPO"
+dockerd --group node --data-root /var/lib/docker >/out/dockerd.log 2>&1 &
+for _ in $(seq 60); do docker info &>/dev/null && break; sleep 1; done
+docker info &>/dev/null || { echo "sandbox_group: dockerd did not start" >&2; exit 1; }
+touch /group/ready
+while [ ! -f /group/images-loaded ]; do sleep 1; done
+[ -d /cache/bb-crs ] && cp -r /cache/bb-crs /home/node/.bb-crs && chown -R node:node /home/node/.bb-crs
+cd "$REPO"
+set +e
+setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/home/node bash -c "$GROUP_CMD" \
+  > >(tee /out/group.log) 2>&1
+code=$?
+cp -r /tmp/webwallet-sandbox-logs /out/sandbox-logs 2>/dev/null || true
+chown -R "$OUT_UID" /out
+exit $code
+EOF
+)
+
+cid=$(docker run -d --name "$container" --privileged --user root \
+  --network bridge \
+  --hostname "$name" \
+  -v "$root:/lower:ro" -v "$git_dir:$git_dir:ro" \
+  -v /group -v /var/lib/docker \
+  -v "$out:/out" \
+  "${crs_mount[@]}" \
+  --tmpfs /tmp:exec,size=${TMPFS_SIZE:-8g} \
+  --cpus="${CPUS:-8}" --memory="${MEM:-24g}" \
+  -e REPO="$root" -e GROUP_CMD="$cmd" -e OUT_UID="$(id -u):$(id -g)" \
+  -e CI=1 -e AZTEC_VERSION \
+  "$image" bash -c "$entry")
+
+# Copy the compose images in once the group's dockerd answers.
+until docker exec "$cid" test -f /group/ready 2>/dev/null; do
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || break
+  sleep 1
+done
+for img in $images; do
+  if docker image inspect "$img" &>/dev/null; then
+    docker save "$img" | docker exec -i "$cid" docker load -q >/dev/null
+  fi
+done
+docker exec "$cid" touch /group/images-loaded 2>/dev/null || true
+
+docker logs -f "$cid" &
+logs_pid=$!
+# Wait in the background: the builtin wait returns on a signal, so cancellation reaches cleanup.
+docker wait "$cid" >"$out/exit-code" &
+wait $!
+kill $logs_pid &>/dev/null || true
+exit "$(cat "$out/exit-code")"
