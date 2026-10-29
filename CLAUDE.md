@@ -5,6 +5,8 @@ version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The n
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
+What the wallet trusts rather than defends against is in [trust assumptions](./docs/conventions/trust-assumptions.md). A bug or security report that needs one to fail is out of scope; cite its ID when triaging.
+
 ## Workflow rule: keep CloudFront Functions small
 
 CloudFront Functions (`iac/**/function/`) are lightweight edge functions with a strict size limit. Keep them to request routing and headers; business logic belongs elsewhere.
