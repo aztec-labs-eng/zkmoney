@@ -69,7 +69,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { WithdrawEtherfiScreen } = await import("../../../src/features/withdraw/WithdrawEtherfiScreen")
+const { WithdrawEtherfiScreen } = await import(
+  "../../../src/features/withdraw/WithdrawEtherfiScreen"
+)
 
 describe("WithdrawEtherfiScreen", () => {
   let container: HTMLDivElement
@@ -152,6 +154,15 @@ describe("WithdrawEtherfiScreen", () => {
       }
     },
   )
+
+  it("lets an ether.fi Cash account that has never been funded continue, with a warning", async () => {
+    factory.kind = "account"
+    await render()
+    await type(RECIPIENT)
+    expect(button("Continue").disabled).toBe(false)
+    expect(text()).toContain("Confirm this ether.fi Cash address")
+    expect(text()).toContain("hasn't received funds on Ethereum before")
+  })
 
   it("lets an unanswered check continue, with a warning", async () => {
     factory.kind = "unknown"

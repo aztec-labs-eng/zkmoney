@@ -61,9 +61,9 @@ export function WithdrawEtherfiScreen() {
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
   const verdict = useEtherfiAddressVerdict(target, VERDICT_WAIT_MS)
   const copy =
-    verdict.kind === "confirmed" || verdict.kind === "rejected" || verdict.kind === "unknown"
-      ? ETHERFI_VERDICT_COPY[verdict.kind]
-      : undefined
+    verdict.kind === "idle" || verdict.kind === "checking"
+      ? undefined
+      : ETHERFI_VERDICT_COPY[verdict.kind]
 
   const type = (value: string) => setQuery(value)
   const paste = () =>
