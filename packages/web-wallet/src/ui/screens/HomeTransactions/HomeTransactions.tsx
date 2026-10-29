@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react"
-import { ActivityListSkeleton } from "../Skeletons"
+import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./HomeTransactions.copy"
+import styles from "./HomeTransactions.module.css"
 
 const TABS = ["transactions", "pending"] as const
 
@@ -21,8 +22,8 @@ export function HomeTransactions<T extends { id: string; pending: boolean }>({
 
   return (
     <div className="ww-home-txns">
-      <div className="ww-home-txns__bar">
-        <div className="ww-home-txns__tabs">
+      <div className={styles.homeTxnsBar}>
+        <div className={styles.homeTxnsTabs}>
           {TABS.map((t) => (
             <button
               aria-pressed={tab === t}
@@ -36,15 +37,19 @@ export function HomeTransactions<T extends { id: string; pending: boolean }>({
             </button>
           ))}
         </div>
-        <button type="button" className="zkm-btn-reset ww-home-txns__viewall" onClick={onViewAll}>
+        <button
+          type="button"
+          className={`zkm-btn-reset ${styles.homeTxnsViewall}`}
+          onClick={onViewAll}
+        >
           {copy.viewAll}
         </button>
       </div>
-      <div className="ww-home-txns__rows">
+      <div className={styles.homeTxnsRows}>
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && visible.map((item) => <Fragment key={item.id}>{row(item)}</Fragment>)}
         {hydrated && visible.length === 0 && (
-          <span className="ww-home-txns__empty">
+          <span className={styles.homeTxnsEmpty}>
             {tab === "pending" ? copy.emptyPending : copy.empty}
           </span>
         )}

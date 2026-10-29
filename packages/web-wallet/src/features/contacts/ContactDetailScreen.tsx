@@ -36,7 +36,10 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useSession } from "../../platform/session"
 import { wallClock } from "../../lib/clock"
-import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "../../ui/activity/feedSources"
 import { useFeed } from "../../ui/activity/useFeed"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"

@@ -82,7 +82,7 @@ import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAcco
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
-import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { applyPreBootNavigation, PreBootRouterBridge } from "./ui/preBootTaps"
@@ -112,8 +112,8 @@ const ProfilePanel =
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
-import { ActivityScreen } from "./ui/screens/ActivityScreen"
-import { HomeScreen } from "./ui/screens/HomeScreen"
+import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
+import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
@@ -212,7 +212,7 @@ export function BootHold() {
 }
 
 const DemoEmptyBalance = import.meta.env.DEV
-  ? lazy(() => import("./dev/DemoEmptyBalance"))
+  ? lazy(() => import("./dev/DemoEmptyBalance/DemoEmptyBalance"))
   : () => null
 
 /**

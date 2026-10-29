@@ -207,20 +207,8 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     padding-top: 0;
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__head {
-    padding: 16px 20px;
-    gap: 12px;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications > .ww-notifications__list {
-    min-height: 0;
-    flex-shrink: 1;
-    overscroll-behavior: contain;
-  }
   :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__row {
     flex-wrap: wrap;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__body {
-    flex-basis: 150px;
   }
   :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__title {
     white-space: normal;

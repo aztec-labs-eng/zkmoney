@@ -9,23 +9,24 @@ import {
   type NotificationEntry,
   type OperationRecord,
 } from "@obsidion/front-core"
-import { createExternalState } from "../lib/externalState"
-import { fmt } from "../lib/fmt"
-import { getActiveStorageId } from "../platform/storage/activeStorage"
-import { rowTimestamp } from "./format"
-import { Modal } from "./Modal"
-import { usePhoneLayout } from "./usePhoneLayout"
-import copy from "./notifications.copy"
-import { notificationText } from "./notificationText"
-import { flowCopy } from "../features/operations/operationCopy"
-import { openMigrationDialog } from "../features/migration/migrationDialog"
-import type { Bell } from "../features/notifications/notifications"
-import { useSession } from "../platform/session"
-import { operationIdOf } from "../features/operations/operationEntries"
-import { openTicketClaimReview } from "../features/paylink/claimPrompt"
-import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
-import { TabLine, type TabPlace } from "../features/operations/TabLine"
-import { getOperationStore, operationsLoaded } from "../features/operations/operations"
+import { createExternalState } from "../../lib/externalState"
+import { fmt } from "../../lib/fmt"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { rowTimestamp } from "../format"
+import { Modal } from "../Modal"
+import { usePhoneLayout } from "../usePhoneLayout"
+import copy from "../notifications.copy"
+import { notificationText } from "../notificationText"
+import { flowCopy } from "../../features/operations/operationCopy"
+import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import type { Bell } from "../../features/notifications/notifications"
+import { useSession } from "../../platform/session"
+import { operationIdOf } from "../../features/operations/operationEntries"
+import { openTicketClaimReview } from "../../features/paylink/claimPrompt"
+import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
+import { TabLine, type TabPlace } from "../../features/operations/TabLine"
+import { getOperationStore, operationsLoaded } from "../../features/operations/operations"
+import styles from "./NotificationsPanel.module.css"
 
 const panelOpen = createExternalState(false)
 
@@ -274,11 +275,11 @@ export function NotificationsPanel({
 
   const content = (
     <>
-      <div className="ww-notifications__head">
+      <div className={styles.notificationsHead}>
         <span>{copy.panel.title}</span>
-        <span className="ww-notifications__head-actions">
+        <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <span className="ww-notifications__new">
+            <span className={styles.notificationsNew}>
               {fmt(copy.panel.new, { count: unreadCount })}
             </span>
           )}
@@ -294,8 +295,8 @@ export function NotificationsPanel({
           {phone && <TopNavIconButton icon="x" ariaLabel={copy.panel.close} onClick={onClose} />}
         </span>
       </div>
-      <div className="ww-notifications__list">
-        {rows.length === 0 && <p className="ww-notifications__empty">{copy.panel.empty}</p>}
+      <div className={styles.notificationsList}>
+        {rows.length === 0 && <p className={styles.notificationsEmpty}>{copy.panel.empty}</p>}
         {rows.map(({ key, op, entry }) =>
           op ? (
             <OperationRow key={key} operation={op} place={place} />
@@ -337,7 +338,7 @@ function EntryRow({
         <div className="zkm-avatar__disc zkm-activity-row__glyph">
           <Icon name={ICON[entry.icon] ?? "bell"} size={20} color="#fff" />
         </div>
-        <span className="ww-notifications__body">
+        <span className={styles.notificationsBody}>
           <span className="ww-notifications__title">{title}</span>
           <span className="ww-notifications__desc">{description}</span>
         </span>
@@ -377,7 +378,7 @@ function OperationRow({ operation, place }: { operation: OperationRecord; place?
         <div className="zkm-avatar__disc zkm-activity-row__glyph">
           <Icon name={ICON[flow.icon] ?? "bell"} size={20} color="#fff" />
         </div>
-        <span className="ww-notifications__body">
+        <span className={styles.notificationsBody}>
           <span className="ww-notifications__title">{flow.live}</span>
           <span className="ww-notifications__desc">
             {stage && stage !== flow.live

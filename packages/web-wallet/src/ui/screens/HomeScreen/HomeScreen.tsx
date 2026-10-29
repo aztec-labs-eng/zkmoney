@@ -18,58 +18,67 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
-import { DepositArt } from "../DepositArt"
-import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
-import { PhoneIcon } from "../PhoneIcon"
-import { usePhoneLayout } from "../usePhoneLayout"
-import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
-import { inviteLink, useInvite } from "../../features/invite/useInvite"
-import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
-import { ActivationHome } from "../../features/onboarding/ActivationHome"
-import { useNameClaimPending } from "../../features/onboarding/openRegistration"
-import { useActionGuard } from "../../features/actionGate"
-import { getConfig } from "../../config/env"
-import { useSession } from "../../platform/session"
-import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
-import { discoverRegistrationDeposits } from "../../features/onboarding/registrationRederive"
-import { peekClaimStash } from "../../features/paylink/claimStash"
-import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
-import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
-import { AccountSwitcher, type SavingsAccount } from "../../features/savings/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/EarningsCalculator"
-import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
-import { SavingsArt } from "../../features/savings/SavingsArt"
-import { SavingsCards } from "../../features/savings/SavingsCards"
+import { DepositArt } from "../../DepositArt"
+import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"
+import { PhoneIcon } from "../../PhoneIcon"
+import { usePhoneLayout } from "../../usePhoneLayout"
+import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard"
+import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard"
+import { ActivationHome } from "../../../features/onboarding/ActivationHome"
+import { useNameClaimPending } from "../../../features/onboarding/openRegistration"
+import { useActionGuard } from "../../../features/actionGate"
+import { getConfig } from "../../../config/env"
+import { useSession } from "../../../platform/session"
+import { healRegistrationDeposits } from "../../../features/onboarding/registrationDepositSeed"
+import { discoverRegistrationDeposits } from "../../../features/onboarding/registrationRederive"
+import { peekClaimStash } from "../../../features/paylink/claimStash"
+import {
+  takeClaimPromptRequest,
+  useClaimPromptRequest,
+} from "../../../features/paylink/claimPrompt"
+import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
+import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
+import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
+import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet"
+import { SavingsArt } from "../../../features/savings/SavingsArt"
+import { SavingsCards } from "../../../features/savings/SavingsCards"
 import {
   ESTIMATE_TITLE,
   splitTicking,
   useSavingsEstimate,
-} from "../../features/savings/savingsEstimate"
-import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
-import { usdAtomicFloor } from "../format"
-import { useHideBalances } from "../prefs"
-import { BalanceSkeleton } from "../Skeletons"
-import { customEndpointsLabel } from "../EndpointsModal"
-import { HomeActions, type HomeAction } from "./HomeActions"
-import { HomeTransactions } from "./HomeTransactions"
-import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
-import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
-import earnCoin from "../../assets/home/earn-coin.webp"
-import gift from "../../assets/home/gift.webp"
-import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
-import { PreviousAccountLine } from "../../features/backupPasskey/PreviousAccountLine"
-import { RotationApprovalLine } from "../../features/backupPasskey/RotationApprovalLine"
-import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
-import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../features/migration/oldVersionLeftovers"
-import { useUpgradeLock } from "../../features/migration/upgradeLock"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import iosApp from "../../assets/home/ios-app.webp"
-import quickFresh from "../../assets/home/quick-fresh.webp"
-import quickPaylink from "../../assets/home/quick-paylink.webp"
-import shareTag from "../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
-import { useCopy, useLinkSharing } from "../hooks"
+} from "../../../features/savings/savingsEstimate"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { usdAtomicFloor } from "../../format"
+import { useHideBalances } from "../../prefs"
+import { BalanceSkeleton } from "../../Skeletons"
+import { customEndpointsLabel } from "../../EndpointsModal"
+import { HomeActions, type HomeAction } from "../HomeActions"
+import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
+import earnCoin from "../../../assets/home/earn-coin.webp"
+import gift from "../../../assets/home/gift.webp"
+import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
+import { PreviousAccountLine } from "../../../features/backupPasskey/PreviousAccountLine"
+import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
+import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
+import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
+import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
+import { useUpgradeLock } from "../../../features/migration/upgradeLock"
+import { loadWalletIdentity } from "../../../features/identity/walletIdentity"
+import iosApp from "../../../assets/home/ios-app.webp"
+import quickFresh from "../../../assets/home/quick-fresh.webp"
+import quickPaylink from "../../../assets/home/quick-paylink.webp"
+import shareTag from "../../../assets/home/share-tag.webp"
+import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import { useCopy, useLinkSharing } from "../../hooks"
+import styles from "./HomeScreen.module.css"
+import copy from "./HomeScreen.copy"
+import { fmt } from "../../../lib/fmt"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
@@ -79,18 +88,20 @@ import { useCopy, useLinkSharing } from "../hooks"
 const QUICK_SLIDES = [
   {
     id: "fresh",
-    label: "Withdraw to a fresh address",
-    title: "Exit money to a fresh address",
-    body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
+    label: copy.quick.fresh.label,
+    title: copy.quick.fresh.title,
+    body: copy.quick.fresh.body,
+    className: styles.quickSlideFresh,
     art: quickFresh,
     path: "/withdraw/fresh",
     action: "withdraw" as const,
   },
   {
     id: "paylink",
-    label: "Create payment link",
-    title: "Send money to anyone via paylink",
-    body: "Generate a shareable paylink. You can pay anyone, no account needed.",
+    label: copy.quick.paylink.label,
+    title: copy.quick.paylink.title,
+    body: copy.quick.paylink.body,
+    className: styles.quickSlidePaylink,
     art: quickPaylink,
     path: "/links/new",
     action: "link" as const,
@@ -110,12 +121,13 @@ function QuickActions() {
       ? [
           {
             id: "savings",
-            label: "Open Savings",
+            label: copy.quick.savings.label,
             title:
               apy === undefined
-                ? "Earn on your savings"
-                : `Earn ${apyPercent(apy)} APY on your savings`,
-            body: "Watch your balance tick up in real time.",
+                ? copy.quick.savings.title
+                : fmt(copy.quick.savings.titleApy, { apy: apyPercent(apy) }),
+            body: copy.quick.savings.body,
+            className: styles.quickSlideSavings,
             art: earnCoin,
             path: "/savings",
           },
@@ -135,15 +147,15 @@ function QuickActions() {
     row.current?.scrollBy({ left: views * row.current.clientWidth, behavior: "smooth" })
 
   return (
-    <div className="ww-quick">
-      <div className="ww-quick__head">
-        <span>Quick actions</span>
+    <div className={styles.quick}>
+      <div className={styles.quickHead}>
+        <span>{copy.quick.title}</span>
         {paged && (
           <span className="ww-quick__arrows">
             <button
               type="button"
               className="zkm-btn-reset"
-              aria-label="Scroll back"
+              aria-label={copy.quick.back}
               onClick={() => scrollRow(-1)}
             >
               <Icon name="chevron-right" size={8.5} color="#fff" />
@@ -151,7 +163,7 @@ function QuickActions() {
             <button
               type="button"
               className="zkm-btn-reset"
-              aria-label="Scroll forward"
+              aria-label={copy.quick.forward}
               onClick={() => scrollRow(1)}
             >
               <Icon name="chevron-right" size={8.5} color="#fff" />
@@ -159,12 +171,12 @@ function QuickActions() {
           </span>
         )}
       </div>
-      <div className="ww-quick__slides" ref={row}>
+      <div className={styles.quickSlides} ref={row}>
         {slides.map((slide, i) => (
           <button
             key={slide.id}
             type="button"
-            className={`zkm-btn-reset ww-banner ww-quick__slide ww-quick__slide--${slide.id}`}
+            className={`zkm-btn-reset ww-banner ${styles.quickSlide} ${slide.className}`}
             aria-label={slide.label}
             onClick={() =>
               "action" in slide
@@ -177,8 +189,8 @@ function QuickActions() {
               <span className="ww-banner__body">{slide.body}</span>
             </span>
             {paged && (
-              <span className="ww-quick__stepper">
-                <span className="ww-quick__track">
+              <span className={styles.quickStepper}>
+                <span className={styles.quickTrack}>
                   <span style={{ width: `${(100 * (i + 1)) / slides.length}%` }} />
                 </span>
                 {i + 1}/{slides.length}
@@ -193,8 +205,6 @@ function QuickActions() {
 }
 
 const HIDDEN = "$••••••"
-const EARNED_TITLE =
-  "What your Savings balance is worth above what it cost you, at today's share price."
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -271,7 +281,7 @@ function Home() {
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
-  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, copy.invite.title)
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
@@ -297,7 +307,7 @@ function Home() {
     )
   const onSavings = account === "savings"
   const apy = savings.position?.apy
-  const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
+  const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated, ledger: savingsLedger } = feed.savings
@@ -409,41 +419,46 @@ function Home() {
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {
-    title: "Receive",
+    title: copy.actions.receive,
     icon: "arrow-down",
     phoneIcon: "arrow-down",
     run: () => guard("receive", () => navigate("/receive")),
   }
   const send: HomeAction = {
-    title: "Send",
+    title: copy.actions.send,
     icon: "send",
     phoneIcon: "send",
     run: () => guard("send", () => navigate("/send")),
   }
   const withdraw: HomeAction = {
-    title: "Withdraw",
+    title: copy.actions.withdraw,
     icon: "tray-withdraw",
     phoneIcon: "tray-withdraw",
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
   const actions: HomeAction[] = onSavings
     ? [
-        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => openMove("in") },
         {
-          title: "Move to Main Account",
+          title: copy.actions.addToSavings,
+          icon: "earn",
+          phoneIcon: "earn",
+          run: () => openMove("in"),
+        },
+        {
+          title: copy.actions.moveToMain,
           icon: "payments-arrows-horizontal",
           run: () => openMove("out"),
         },
       ]
     : phone
     ? [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: copy.actions.deposit, icon: "coins", phoneIcon: "coins", run: openDeposit },
         receive,
         send,
         withdraw,
       ]
     : [
-        { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
+        { title: copy.actions.deposit, icon: "coins", phoneIcon: "coins", run: openDeposit },
         send,
         receive,
         withdraw,
@@ -451,9 +466,9 @@ function Home() {
 
   const claimPending = useNameClaimPending()
   const card = (
-    <section className="ww-home__wallet">
+    <section className={styles.homeWallet}>
       <div className="ww-home__balance">
-        <div className="ww-home__balance-label">
+        <div className={styles.homeBalanceLabel}>
           {savings.available ? (
             <AccountSwitcher
               selected={account}
@@ -464,12 +479,12 @@ function Home() {
               apyLabel={apyLabel}
             />
           ) : (
-            <span>Balance</span>
+            <span>{copy.balance}</span>
           )}
           <button
             type="button"
             className="zkm-btn-reset"
-            aria-label="Toggle balance visibility"
+            aria-label={copy.toggleBalance}
             style={{ display: "inline-flex", color: "inherit" }}
             onClick={() => setHideBal(!hideBal)}
           >
@@ -484,8 +499,8 @@ function Home() {
               <LiquidGlassPill
                 label={
                   balance.progress === null
-                    ? "Syncing deposits"
-                    : `Syncing deposits - ${Math.round(balance.progress * 100)}%`
+                    ? copy.syncing
+                    : fmt(copy.syncingProgress, { percent: Math.round(balance.progress * 100) })
                 }
                 customIcon={
                   balance.progress === null ? (
@@ -511,7 +526,7 @@ function Home() {
         ) : (
           <span
             className={`ww-home__balance-value${
-              phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
+              phone && balanceText.length > 12 ? ` ${styles.homeBalanceValueLong}` : ""
             }${syncing ? " ww-home__balance-value--syncing" : ""}`}
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing}
@@ -524,17 +539,14 @@ function Home() {
           </span>
         )}
         {onSavings && (apyLabel || (!hideBal && (earned !== undefined || calculating))) && (
-          <div className="ww-home__balance-meta">
+          <div className={styles.homeBalanceMeta}>
             {apyLabel && (
-              <span
-                className="ww-pill ww-pill--green"
-                title="Current APY. The rate is variable and set by Sky."
-              >
+              <span className={`${styles.pill} ${styles.pillGreen}`} title={copy.apyTitle}>
                 {apyLabel}
               </span>
             )}
             {!hideBal && earned !== undefined && (
-              <span className="ww-home__earned" title={EARNED_TITLE}>
+              <span className="ww-home__earned" title={copy.earnedTitle}>
                 <b data-positive={earned > 0n || undefined}>
                   {earned > 0n ? "+" : ""}
                   {earned < 0n || !savingsLedger ? (
@@ -545,13 +557,13 @@ function Home() {
                       at={(value) => savingsEarned(savingsLedger, value, sharesHeld) ?? earned}
                     />
                   )}{" "}
-                  earned
+                  {copy.earned}
                 </b>
               </span>
             )}
             {!hideBal && earned === undefined && calculating && (
-              <span className="ww-home__earned" title={EARNED_TITLE}>
-                <b data-testid="earned-calculating">Calculating earnings…</b>
+              <span className="ww-home__earned" title={copy.earnedTitle}>
+                <b data-testid="earned-calculating">{copy.calculating}</b>
               </span>
             )}
           </div>
@@ -563,9 +575,12 @@ function Home() {
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
-          <div className="ww-home__cta">
+          <div className={styles.homeCta}>
             <SavingsArt />
-            <PrimaryGradientButton title="Add to Savings" onClick={() => openMove("in")} />
+            <PrimaryGradientButton
+              title={copy.actions.addToSavings}
+              onClick={() => openMove("in")}
+            />
           </div>
         ) : (
           <HomeTransactions
@@ -584,7 +599,7 @@ function Home() {
           )}
           {hydrated &&
             requestItems.map((item) => (
-              <div key={item.id} className="ww-home__request">
+              <div key={item.id} className={styles.homeRequest}>
                 <ActivityRow item={item} />
               </div>
             ))}
@@ -594,9 +609,9 @@ function Home() {
           !frozen &&
           !oldHoldings.pending &&
           oldHoldings.total === 0n ? (
-            <div className="ww-home__cta">
+            <div className={styles.homeCta}>
               <DepositArt />
-              <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
+              <PrimaryGradientButton title={copy.depositFunds} onClick={openDeposit} />
             </div>
           ) : (
             <HomeTransactions
@@ -618,11 +633,11 @@ function Home() {
       <LostRegistrationNoticeCard />
       {!claimPending && <ActivationHome />}
       <RegisterNameCard />
-      <div className="ww-home">
+      <div className={styles.home}>
         {claimPending ? (
           <ActivationHome />
         ) : onSavings ? (
-          <div className="ww-savings__main">
+          <div className={styles.savingsMain}>
             {card}
             <SavingsCards onCalculator={() => setSheet("calculator")} />
           </div>
@@ -632,18 +647,18 @@ function Home() {
 
         {/* The onboarding takes the full width until the name is claimed. */}
         {!phone && !claimPending && (
-          <aside className="ww-home__rail">
+          <aside className={styles.homeRail}>
             <QuickActions />
 
             <button
               type="button"
-              className="zkm-btn-reset ww-banner ww-banner--row"
+              className={`zkm-btn-reset ww-banner ${styles.bannerRow}`}
               onClick={() => guard("receive", () => navigate("/receive"))}
             >
               <img src={shareTag} alt="" />
               <span className="ww-banner__text">
-                <span className="ww-banner__title">Share your @tag</span>
-                <span className="ww-banner__body">Let your friend find you directly.</span>
+                <span className="ww-banner__title">{copy.shareTag.title}</span>
+                <span className="ww-banner__body">{copy.shareTag.body}</span>
               </span>
               <span className="ww-banner__chevron">
                 <Icon name="chevron-right" size={8.5} color="#fff" />
@@ -651,54 +666,54 @@ function Home() {
             </button>
 
             {inviteOpen && inviteUrl && (
-              <div className="ww-invite-card">
-                <span className="ww-invite-card__title">Invite friends</span>
+              <div className={styles.inviteCard}>
+                <span className={styles.inviteCardTitle}>{copy.invite.title}</span>
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-invite-card__close"
-                  aria-label="Dismiss"
+                  className={`zkm-btn-reset ${styles.inviteCardClose}`}
+                  aria-label={copy.invite.dismiss}
                   onClick={() => setInviteOpen(false)}
                 >
                   <Icon name="x" size={14} />
                 </button>
-                <img className="ww-invite-card__art" src={gift} alt="" />
-                <div className="ww-invite-card__field">
-                  <span>Referral link</span>
+                <img className={styles.inviteCardArt} src={gift} alt="" />
+                <div className={styles.inviteCardField}>
+                  <span>{copy.invite.referral}</span>
                   <code>{inviteText}</code>
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    aria-label={inviteCopied ? "Copied" : "Copy referral link"}
+                    aria-label={inviteCopied ? copy.invite.copied : copy.invite.copyReferral}
                     onClick={() => void copyInvite(inviteUrl)}
                   >
                     <Icon name={inviteCopied ? "check" : "copy"} size={16} />
                   </button>
                 </div>
-                <div className="ww-invite-card__buttons">
+                <div className={styles.inviteCardButtons}>
                   <button
                     type="button"
                     className="zkm-btn-reset"
                     onClick={() => void copyInvite(inviteUrl)}
                   >
-                    {inviteCopied ? "Copied!" : "Copy link"}
+                    {inviteCopied ? copy.invite.linkCopied : copy.invite.copyLink}
                   </button>
                   <button
                     type="button"
                     className="zkm-btn-reset"
                     onClick={() => void shareInvite()}
                   >
-                    {inviteShared ? "Link copied!" : "Share"}
+                    {inviteShared ? copy.invite.shared : copy.invite.share}
                     <Icon name="share-box" size={20} color="#fff" />
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="ww-banner ww-banner--row ww-banner--ios">
+            <div className={`ww-banner ${styles.bannerRow} ${styles.bannerIos}`}>
               <img src={iosApp} alt="" />
               <span className="ww-banner__text">
-                <span className="ww-banner__title">iOS app release</span>
-                <span className="ww-banner__body">Coming out soon.</span>
+                <span className="ww-banner__title">{copy.ios.title}</span>
+                <span className="ww-banner__body">{copy.ios.body}</span>
               </span>
             </div>
           </aside>

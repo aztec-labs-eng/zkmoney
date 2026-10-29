@@ -11,32 +11,32 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { LocalConfigStore, WalletError } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { App, type ActiveTabBoot } from "./App"
-import { getConfig, type WebBootConfig } from "./config/env"
-import { isDemoMode } from "./dev/demoFlag"
-import { ErrorModalHost } from "./errors/ErrorModalHost"
-import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
-import { bindAnalyticsConsent } from "./lib/analytics"
-import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
-import { findRetiredSession } from "./platform/auth/retiredSession"
-import { warmBarretenberg } from "./platform/bbWasm"
-import { bindWalletAuth } from "./platform/auth/useAuthenticator"
-import { activeNamespace, switchSession } from "./platform/session"
-import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
-import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
-import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
-import { originWasFresh } from "./platform/storage/freshOrigin"
-import { carryRetiredConfig } from "./platform/storage/retiredConfig"
-import { activeRollup, removeOldWalletKeys } from "./platform/storage/rollupStorage"
+import { App, type ActiveTabBoot } from "../App"
+import { getConfig, type WebBootConfig } from "../config/env"
+import { isDemoMode } from "../dev/demoFlag"
+import { ErrorModalHost } from "../errors/ErrorModalHost"
+import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
+import { bindAnalyticsConsent } from "../lib/analytics"
+import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
+import { findRetiredSession } from "../platform/auth/retiredSession"
+import { warmBarretenberg } from "../platform/bbWasm"
+import { bindWalletAuth } from "../platform/auth/useAuthenticator"
+import { activeNamespace, switchSession } from "../platform/session"
+import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
+import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
+import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
+import { originWasFresh } from "../platform/storage/freshOrigin"
+import { carryRetiredConfig } from "../platform/storage/retiredConfig"
+import { activeRollup, removeOldWalletKeys } from "../platform/storage/rollupStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
   openWalletStore,
   reloadPage,
-} from "./platform/storage/walletStorage"
-import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { startPageWallet } from "./platform/wallet"
-import { BootErrorScreen } from "./ui/BootErrorScreen"
+} from "../platform/storage/walletStorage"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { startPageWallet } from "../platform/wallet"
+import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
@@ -47,7 +47,8 @@ import {
   reportBootFailure,
   verifiedIdentity,
   type PxeBootTarget,
-} from "./ui/PxeBoot"
+} from "../ui/PxeBoot"
+import copy from "./ActiveTabGate.copy"
 
 interface OpenedWallet {
   node: AztecNode
@@ -213,13 +214,10 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
       return <BootSplash />
     case "inactive":
       return (
-        <TabNotice title="zk.money is open in another tab">
-          <p style={{ margin: 0 }}>
-            Only one tab can run zk.money at a time. Switching here will interrupt activity in the
-            other tab. Transactions already submitted may still complete.
-          </p>
+        <TabNotice title={copy.otherTab}>
+          <p style={{ margin: 0 }}>{copy.otherTabBody}</p>
           <PrimaryGradientButton
-            title="Use this tab"
+            title={copy.useThisTab}
             isLoading={state.claiming}
             onClick={tab.takeOver}
           />
@@ -228,13 +226,9 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
     case "opening":
       if (!state.takeover && !state.stalled) return <BootSplash />
       return (
-        <TabNotice title={state.takeover ? "Switching to this tab…" : "Loading zk.money…"}>
+        <TabNotice title={state.takeover ? copy.switching : copy.loading}>
           <Spinner size={28} />
-          {state.stalled && (
-            <p style={{ margin: 0 }}>
-              The other tab hasn't released the wallet yet. Close it to continue.
-            </p>
-          )}
+          {state.stalled && <p style={{ margin: 0 }}>{copy.stalled}</p>}
         </TabNotice>
       )
     case "ready":
@@ -251,7 +245,7 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
     case "displaced":
       // Only while this page closes its databases, before it reloads.
       return (
-        <TabNotice title="zk.money is open in another tab">
+        <TabNotice title={copy.otherTab}>
           <Spinner size={28} />
         </TabNotice>
       )

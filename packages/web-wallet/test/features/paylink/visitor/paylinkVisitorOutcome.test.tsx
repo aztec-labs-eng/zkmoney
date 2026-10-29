@@ -50,7 +50,9 @@ vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
 vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: () => null,
 }))
-vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
+vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
+  NotificationsBell: () => null,
+}))
 await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, screener: {} }),

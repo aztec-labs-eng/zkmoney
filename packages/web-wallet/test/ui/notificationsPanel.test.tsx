@@ -11,8 +11,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { scannedRow, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
-import { NotificationsBell } from "../../src/ui/NotificationsBell"
-import { NotificationsPanel, freshToasts, toastKey } from "../../src/ui/NotificationsPanel"
+import { NotificationsBell } from "../../src/ui/NotificationsBell/NotificationsBell"
+import {
+  NotificationsPanel,
+  freshToasts,
+  toastKey,
+} from "../../src/ui/NotificationsPanel/NotificationsPanel"
 import { testWalletDbs } from "../support/fakeWalletDb"
 
 declare global {

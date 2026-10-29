@@ -26,7 +26,10 @@ import {
   session,
 } from "../../../src/platform/session"
 import { operationEntry } from "../../support/operations"
-import { NotificationsPanel, useNotificationList } from "../../../src/ui/NotificationsPanel"
+import {
+  NotificationsPanel,
+  useNotificationList,
+} from "../../../src/ui/NotificationsPanel/NotificationsPanel"
 import { OPERATION_COPY } from "../../../src/features/operations/operationCopy"
 import { tabLineText } from "../../../src/features/operations/TabLine"
 import copy from "../../../src/ui/notifications.copy"

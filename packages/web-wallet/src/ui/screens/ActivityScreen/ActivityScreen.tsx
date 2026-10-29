@@ -15,18 +15,22 @@ import {
   type ActivityFilter,
   type ActivityPages,
 } from "@obsidion/front-core"
-import { useSession } from "../../platform/session"
-import { isDemoMode } from "../../dev/demoFlag"
+import { useSession } from "../../../platform/session"
+import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
-import { NonContactRequestsEntry } from "../../features/requests/NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
-import { fmt } from "../../lib/fmt"
-import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
-import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
-import { PageEnd, pagedItems } from "../activity/pagedRows"
-import { mergedRows } from "../activity/feedSources"
-import { ActivityListSkeleton } from "../Skeletons"
+import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { fmt } from "../../../lib/fmt"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
+import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
+import { mergedRows } from "../../activity/feedSources"
+import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./ActivityScreen.copy"
+import styles from "./ActivityScreen.module.css"
 
 const FILTERS = ["All", "Sent", "Received", "Pending"] as const satisfies readonly ActivityFilter[]
 
@@ -127,15 +131,15 @@ function Activity({ pages }: { pages: ActivityPages }) {
         {!savings && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
         {!savings && filter === "Pending" && (
-          <NonContactRequestsEntry className="ww-activity__requests-entry" />
+          <NonContactRequestsEntry className={styles.activityRequestsEntry} />
         )}
         {!hydrated && <ActivityListSkeleton rows={5} />}
         {hydrated && list.length > 0 && (
-          <div className="ww-activity__list">
+          <div className={styles.activityList}>
             {list.map(([label, rows]) => (
               <div key={label} className="ww-contacts__section">
                 <span className="ww-contacts__label">{label}</span>
-                <div className="ww-activity__group">{rows}</div>
+                <div className={styles.activityGroup}>{rows}</div>
               </div>
             ))}
           </div>
@@ -156,7 +160,7 @@ function Activity({ pages }: { pages: ActivityPages }) {
         {!savings && filter === "Pending" && (
           <button
             type="button"
-            className="zkm-btn-reset ww-activity__contacts"
+            className={`zkm-btn-reset ${styles.activityContacts}`}
             onClick={() => navigate("/contacts")}
           >
             {copy.seeContacts}
@@ -164,10 +168,10 @@ function Activity({ pages }: { pages: ActivityPages }) {
         )}
       </div>
       {hydrated && total > 0 && walletToken && (
-        <div className="ww-activity__foot">
+        <div className={styles.activityFoot}>
           <button
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-activity__export"
+            className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
               const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)

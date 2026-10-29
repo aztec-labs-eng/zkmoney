@@ -21,30 +21,30 @@ import {
   type WithdrawalExit,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { ensClient } from "../../lib/ens"
-import { fmt } from "../../lib/fmt"
-import { REMIND_TITLE } from "../../features/contacts/useRemind"
-import { contactDisplayName } from "../../features/contacts/contactsView"
-import { SavingsMoveRow } from "../../features/savings/SavingsMoveRow"
-import { paylinkRowShareUrl } from "../../features/shortLinks"
-import { upgradeRunTitle } from "../../features/migration/upgradeCopy"
-import { upgradeRunAccount } from "../../features/migration/upgradeRunAccount"
+import { ensClient } from "../../../lib/ens"
+import { fmt } from "../../../lib/fmt"
+import { REMIND_TITLE } from "../../../features/contacts/useRemind"
+import { contactDisplayName } from "../../../features/contacts/contactsView"
+import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
+import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
+import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
   withdrawalSent,
-} from "../../features/withdraw/oldVersionWithdrawals"
-import { l1TxUrl } from "../detailRows"
-import { rowTimestamp, shortL1Addr, usdFigure } from "../format"
-import { usePhoneLayout } from "../usePhoneLayout"
+} from "../../../features/withdraw/oldVersionWithdrawals"
+import { l1TxUrl } from "../../detailRows"
+import { rowTimestamp, shortL1Addr, usdFigure } from "../../format"
+import { usePhoneLayout } from "../../usePhoneLayout"
 import {
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   txRowView,
   upgradeRowStatusLabel,
-} from "../screens/activityView"
-import copy from "./ActivityRow.copy"
-import { useActivityHost } from "./ActivityDetailHost"
+} from "../../screens/activityView"
+import copy from "../ActivityRow.copy"
+import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
