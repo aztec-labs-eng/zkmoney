@@ -12,7 +12,7 @@ pnpm --dir packages/sdk test:paylink-relayer
 VITE_PROVER_ENABLED=false pnpm --dir packages/web-wallet test:e2e paylink-swap/
 ```
 
-`test:paylink-relayer` runs both SDK suites; pass a filename filter (`paylinkEmailSwap`) for one. The email suite proves the zkJWT circuit with `aztec-nargo` and bb.js, and dirties `packages/contracts/circuits/zkJWT/{Prover.toml,target/proof}`; restore them before committing.
+`test:paylink-relayer` runs both SDK suites; pass a filename filter (`paylinkEmailSwap`) for one. The email suite proves the pinned zkJWT circuit with noir_js and bb.js, and compiles nothing.
 
 The SDK test creates two ECDSA account fixtures and uses a funded ClaimFPC with synthetic NameClaim witnesses. It funds the creator through the real portal, creates the paylink, and submits the sponsored claim plus swap broadcast in the same L2 transaction. It checks the published burn and waits for the external relayer to deliver the USDC. This isolates the SDK/TEE/relayer composition from passkeys and onboarding.
 
