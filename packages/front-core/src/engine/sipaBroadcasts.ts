@@ -8,7 +8,7 @@
  */
 import type { OperationStore } from "../core/services/operations/OperationStore"
 import { bestEffort, WalletError, toFailure } from "./errors"
-import type { RecordSet } from "./persistentStore"
+import { loadRecords, type RecordSet } from "./persistentStore"
 import type { Resource } from "./resource"
 import { task, within, type Task } from "./runtime"
 import type {
@@ -293,10 +293,10 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       whenHidden: SENT_POLL_MS,
       backoff: { baseMs: 5_000, maxMs: 60_000 },
       async run({ wallet, signal }) {
-        await within(store.ready, "sipaBroadcasts", { signal })
+        const records = await within(loadRecords(store.view), "sipaBroadcasts", { signal })
         if (!recovered) {
           // Jobs an earlier page was building are owed again, or decided by the chain.
-          for (const job of jobs().filter((j) => j.state === "proving"))
+          for (const job of broadcastJobs(records).filter((j) => j.state === "proving"))
             await store.apply(job.address, { type: "broadcastInterrupted" })
           recovered = true
         }

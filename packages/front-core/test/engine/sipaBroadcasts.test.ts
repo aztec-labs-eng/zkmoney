@@ -101,13 +101,23 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.stop()
 })
 
-const open = () => createSipaDeposits({ db: openDatabase(backend), account: true })
+const open = (on: DatabaseBackend = backend) =>
+  createSipaDeposits({ db: openDatabase(on), account: true })
+
+/** The shared database, its records read a moment after the store opens. */
+const slowRecords = (): DatabaseBackend => ({
+  ...backend,
+  range: async (prefix, opts) => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return backend.range(prefix, opts)
+  },
+})
 
 /** One page: its store, operation store, prover and task over the shared database. */
-function page(opts: { busy?: () => boolean; executors?: "slot" } = {}) {
+function page(opts: { busy?: () => boolean; executors?: "slot"; backend?: DatabaseBackend } = {}) {
   OperationStore.reset()
   const operations = OperationStore.get(operationsStorage)
-  const store = open()
+  const store = open(opts.backend)
   const prover = new FakeProver(chain, async () => open())
   const broadcasts = sipaBroadcasts<object>({
     wallet: fixed("wallet", {}),
@@ -181,6 +191,21 @@ describe("sipaBroadcasts", () => {
     await next.drain()
     expect(next.prover.sent).toEqual([address(1)])
     expect(next.operations.get(operationId)?.state).toBe("settled")
+    expect(next.job(1)?.state).toBe("landed")
+  })
+
+  it("owes again a build an earlier page left, however late its records load", async () => {
+    const first = page()
+    await first.owe(1)
+    first.prover.next = "hang"
+    void first.runtime.wake(first.broadcasts.task)
+    await settle()
+    expect(first.job(1)?.state).toBe("proving")
+    first.runtime.stop()
+
+    const next = page({ backend: slowRecords() })
+    await next.drain()
+    expect(next.prover.sent).toEqual([address(1)])
     expect(next.job(1)?.state).toBe("landed")
   })
 
