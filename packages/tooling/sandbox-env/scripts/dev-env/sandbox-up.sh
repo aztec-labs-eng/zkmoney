@@ -106,28 +106,66 @@ P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890
 
 anvil_up() { curl -sf -m 2 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' >/dev/null 2>&1; }
 
-if anvil_up; then
-  say "anvil already on 8545"
-else
-  say "starting anvil"
+# ANVIL_LOAD_STATE, when set, is a dump to start from.
+start_anvil() {
   # Foundry ≤1.3 ships --odyssey; later anvils reach the same P256 precompile via osaka.
-  if anvil --help 2>/dev/null | grep -q -- --odyssey; then
-    ANVIL_FLAGS="--odyssey"
-  else
-    ANVIL_FLAGS="--hardfork osaka"
-  fi
+  local flags=(--hardfork osaka)
+  anvil --help 2>/dev/null | grep -q -- --odyssey && flags=(--odyssey)
   if [ "${SANDBOX_ANVIL_DETERMINISTIC_FEES:-0}" = "1" ]; then
     # Shared E2E runs several transaction-heavy suites concurrently. A large block limit keeps
     # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
     # becoming hundreds of sandbox tokens as the base fee compounds across the run.
     say "using deterministic Anvil fees for shared E2E"
-    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
-      --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
-  else
-    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+    flags+=(--base-fee 1 --gas-price 1 --gas-limit 1000000000)
   fi
+  [ -n "${ANVIL_LOAD_STATE:-}" ] && flags+=(--load-state "$ANVIL_LOAD_STATE")
+  nohup anvil "${flags[@]}" --host 0.0.0.0 --port 8545 --chain-id 31337 >> "$LOG_DIR/anvil.log" 2>&1 &
   for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
+  # A loaded anvil mines at wall-clock time, but the automine sequencer had run L1 ahead of it, so
+  # proposals would land in slots the rollup already holds. Resume at the later of the two.
+  if [ -n "${ANVIL_LOAD_STATE:-}" ]; then
+    local head
+    head=$(cast block latest --field timestamp --rpc-url http://127.0.0.1:8545)
+    cast rpc evm_setNextBlockTimestamp "$(( head >= $(date +%s) ? head + 1 : $(date +%s) ))" \
+      --rpc-url http://127.0.0.1:8545 > /dev/null
+    cast rpc evm_mine --rpc-url http://127.0.0.1:8545 > /dev/null
+  fi
+}
+
+# ── 0b. Snapshot restore (SANDBOX_SNAPSHOT_RESTORE=<dir>) ────────────────────
+# A snapshot from SANDBOX_SNAPSHOT_SAVE replaces both deploys. Anvil starts from its dump and the
+# node from its data directory; the services start below as they do after a deploy.
+# Absolute, so the steps below can change directory.
+SNAPSHOT_RESTORE=""
+SNAPSHOT_SAVE=""
+if [ -n "${SANDBOX_SNAPSHOT_RESTORE:-}" ]; then
+  SNAPSHOT_RESTORE=$(cd "$SANDBOX_SNAPSHOT_RESTORE" && pwd) || {
+    echo "SANDBOX_SNAPSHOT_RESTORE: no directory $SANDBOX_SNAPSHOT_RESTORE"; exit 1; }
+fi
+if [ -n "${SANDBOX_SNAPSHOT_SAVE:-}" ]; then
+  SNAPSHOT_SAVE=$(mkdir -p "$SANDBOX_SNAPSHOT_SAVE" && cd "$SANDBOX_SNAPSHOT_SAVE" && pwd)
+fi
+# Outside LOG_DIR, which CI uploads: the node keeps its stores here so a save can archive them.
+SANDBOX_STATE_DIR="${TMPDIR:-/tmp}/obsidion-sandbox-state"
+NODE_DATA_DIR="$SANDBOX_STATE_DIR/aztec-node"
+# shellcheck source=snapshot.sh
+. "$HERE/snapshot.sh"
+if [ -n "$SNAPSHOT_RESTORE" ]; then
+  if anvil_up || port_in_use 8080; then
+    echo "SANDBOX_SNAPSHOT_RESTORE needs a stopped sandbox: run \`pnpm sandbox:down\` first."
+    exit 1
+  fi
+  say "restoring the deployed chain from $SNAPSHOT_RESTORE"
+  snapshot_unpack "$SNAPSHOT_RESTORE"
+fi
+
+if anvil_up; then
+  say "anvil already on 8545"
+else
+  say "starting anvil"
+  : > "$LOG_DIR/anvil.log"
+  start_anvil
 fi
 
 probe=$(cast call 0x0000000000000000000000000000000000000100 "$P256_PROBE_INPUT" --rpc-url http://127.0.0.1:8545 2>/dev/null || true)
@@ -194,6 +232,34 @@ fi
 export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
 aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
 
+# NODE_RESUME_ENV, when set, names the rollup a restored anvil holds, and resume-node.mjs starts the
+# node on it without the local network's L1 deploy.
+start_aztec_node() {
+  source "$REPO_ROOT/packages/tooling/sandbox-env/scripts/dev-env/sandbox-publisher.sh"
+  if [ -z "${NODE_RESUME_ENV:-}" ]; then
+    rm -rf "$NODE_DATA_DIR"
+    # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
+    # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails
+    # to bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently
+    # lands on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
+    DATA_DIRECTORY="$NODE_DATA_DIR" ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" \
+      nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 >> "$LOG_DIR/aztec.log" 2>&1 &
+    return
+  fi
+  (
+    set -a
+    . "$NODE_RESUME_ENV"
+    # The settings aztec.sh exports for `start --local-network`.
+    ARCHIVER_POLLING_INTERVAL_MS=500 P2P_BLOCK_CHECK_INTERVAL_MS=500 SEQ_TX_POLLING_INTERVAL_MS=500
+    WS_BLOCK_CHECK_INTERVAL_MS=500 ARCHIVER_VIEM_POLLING_INTERVAL_MS=500 L1_CHAIN_ID=31337
+    LOG_LEVEL="${LOG_LEVEL:-info;silent:sequencer;verbose:debug_log}"
+    DATA_DIRECTORY="$NODE_DATA_DIR" AZTEC_NODE_MODULES="$AZTEC_BIN_DIR/../node_modules"
+    RESUME_VALIDATOR_PRIVATE_KEY=$(cast wallet private-key 'test test test test test test test test test test test junk' 0)
+    set +a
+    nohup node --no-warnings "$HERE/resume-node.mjs" >> "$LOG_DIR/aztec.log" 2>&1 &
+  )
+}
+
 if aztec_up; then
   say "aztec node already on $AZTEC_NODE_URL"
 elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
@@ -201,12 +267,8 @@ elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
   exit 1
 else
   say "starting aztec local network (30-60s)"
-  source "$REPO_ROOT/packages/tooling/sandbox-env/scripts/dev-env/sandbox-publisher.sh"
-  # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
-  # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
-  # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
-  # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
-  ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  : > "$LOG_DIR/aztec.log"
+  start_aztec_node
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.
@@ -383,11 +445,18 @@ ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
-say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
-# The run emits its manifest slice at $ENVELOPE_JSON — the profile generator's input.
-(cd "$SANDBOX_ENV_DIR" && MANIFEST_SLICE_PATH="$ENVELOPE_JSON" \
-  pnpm deploy:contracts --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
-  echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
+if [ -n "$SNAPSHOT_RESTORE" ]; then
+  say "obsidion contracts restored from the snapshot (version $DEPLOY_VERSION)"
+  # The deploy builds this dist, and zkmoney-api and account-service import it.
+  (cd "$REPO_ROOT" && pnpm build:service-runtime) > "$LOG_DIR/service-runtime-build.log" 2>&1 || {
+    echo "@obsidion/service-runtime build failed (see $LOG_DIR/service-runtime-build.log)"; exit 1; }
+else
+  say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
+  # The run emits its manifest slice at $ENVELOPE_JSON — the profile generator's input.
+  (cd "$SANDBOX_ENV_DIR" && MANIFEST_SLICE_PATH="$ENVELOPE_JSON" \
+    pnpm deploy:contracts --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
+    echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
+fi
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
 node -e '
@@ -427,6 +496,21 @@ say "funding the resolver L2 account's fee juice"
 fund_resolver &
 FUND_RESOLVER_PID=$!
 [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && wait_fund_resolver
+
+# ── 4c. Snapshot save (SANDBOX_SNAPSHOT_SAVE=<dir>) ──────────────────────────
+# The chain is deployed and nothing else writes to it yet. Saving stops anvil and the node, so both
+# restart from the snapshot just written, the same way a restore starts them.
+if [ -n "$SNAPSHOT_SAVE" ]; then
+  wait_fund_resolver
+  say "saving the deployed chain to $SNAPSHOT_SAVE"
+  snapshot_save "$SNAPSHOT_SAVE"
+  snapshot_unpack "$SNAPSHOT_SAVE"
+  start_anvil
+  start_aztec_node
+  for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
+  aztec_up || { echo "aztec node did not resume (see $LOG_DIR/aztec.log)"; exit 1; }
+  say "snapshot saved ($(du -sh "$SNAPSHOT_SAVE" | cut -f1))"
+fi
 
 if port_in_use 5090; then
   say "zkmoney-api already on 5090"

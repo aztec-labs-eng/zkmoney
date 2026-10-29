@@ -10,7 +10,8 @@
 # manifest and redeploys, so a warm down→up is fast. Flag:
 #   --wipe       also drop postgres volumes + all generated per-sandbox state
 #                (oxide manifest, config profile, generated .env.sandbox files,
-#                relayer sqlite, resolver data dirs, sdk test PXE stores, logs)
+#                relayer sqlite, resolver data dirs, sdk test PXE stores, the aztec
+#                node's data dir, logs)
 #                for a cold start.
 set -uo pipefail # no -e: teardown keeps going when a target is already gone
 
@@ -73,6 +74,7 @@ if [ "$WIPE" = "1" ]; then
   # sandbox — a fresh chain reuses the dir and anchors on dead block hashes
   # ("Block hash not found ... possibly a reorg").
   rm -rf "$REPO_ROOT/packages/sdk"/pxe-0x*
+  rm -rf "${TMPDIR:-/tmp}/obsidion-sandbox-state"
   rm -f "$AZTEC_LOG"
   rm -rf "$LOG_DIR"
 fi
