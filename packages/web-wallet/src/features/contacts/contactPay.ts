@@ -15,6 +15,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  bestEffort,
   ContactStorage,
   getActiveNetworkId,
   RequestBroadcaster,
@@ -231,8 +232,12 @@ async function sendResolved(
     const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    if (isFlowCancelled(err)) activity.remove(operationId)
-    else activity.fail(operationId, toFailure(err, "tx.failed"))
+    await bestEffort<unknown>(
+      "unknown",
+      isFlowCancelled(err)
+        ? activity.remove(operationId)
+        : activity.fail(operationId, toFailure(err, "tx.failed")),
+    )
     throw err
   } finally {
     submission.stop()
@@ -242,7 +247,7 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
 
-  activity.settle(operationId, txHash)
+  await bestEffort("unknown", activity.settle(operationId, txHash))
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
   else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)

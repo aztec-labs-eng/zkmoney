@@ -10,10 +10,12 @@ import {
 } from "@aztec-labs/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
-import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
+import { healNonceGaps, makeRpc } from "./reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { createActivity, type Activity } from "../../src/engine/activity"
-import { createMemoryKv } from "../../src/engine/kv"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import {
   ReorgMonitor,
   type ConfirmationOutcome,
@@ -253,7 +255,7 @@ describe("reorg e2e (sandbox)", () => {
   }
 
   const rowFor = async (hash: string) => {
-    const row = storage.byHash(hash)
+    const row = await storage.byHash(hash)
     if (!row) throw new Error(`no row for ${hash}`)
     return row
   }
@@ -292,7 +294,10 @@ describe("reorg e2e (sandbox)", () => {
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
-    storage = createActivity({ kv: createMemoryKv(), networkId: () => rollupAddress })
+    storage = createActivity({
+      db: openDatabase(memoryBackend()),
+      networkId: () => rollupAddress,
+    })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
@@ -327,16 +332,18 @@ describe("reorg e2e (sandbox)", () => {
         to: "0xrecipient",
       })
     } else {
-      storage.upsertScanned({
-        amountAtomic: 25n,
-        txHash: hash,
-        from: "reorg-sender",
-        senderL2Address: adminAddress.toString(),
-        to: adminAddress.toString(),
-        token: tokenInTx(25),
-        timestamp: Date.now(),
-        blockNumber,
-      })
+      await storage.record(
+        scannedRow({
+          amountAtomic: 25n,
+          txHash: hash,
+          from: "reorg-sender",
+          senderL2Address: adminAddress.toString(),
+          to: adminAddress.toString(),
+          token: tokenInTx(25),
+          timestamp: Date.now(),
+          blockNumber,
+        }),
+      )
     }
   }
 

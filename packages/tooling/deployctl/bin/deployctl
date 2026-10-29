@@ -33,14 +33,16 @@ Usage: pnpm deployctl <layer> <action> --target <target>
                     -> backend build -> profile publish -> pinned backend roll under one identity
                     and one source commit; infra and contracts compose their profile slices locally,
                     then --promote points `current` at the version only after the roll succeeds.
-                    --web additionally publishes packages/web-wallet/dist (opt-in for now; build
-                    the bundle first). --bootstrap-generation starts the artifact history of a
+                    --web additionally publishes the wallet: named playground targets build it
+                    automatically; build legacy target bundles first.
+                    --bootstrap-generation starts the artifact history of a
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump).
                     It derives the preceding generation's version-profile URL automatically.
                     Use --no-previous-generation when starting a fresh tier.
 
 Named targets use playground/<deployment>; protocol selection comes from environment inputs.
   target resolve --target <target> prints the selected deployment and source generation.
+  target prepare --target playground/<deployment> prepares secrets, infra, and the database.
 Legacy targets are defined in targets/<target>.json.
 EOF
 }
@@ -84,6 +86,8 @@ done
   die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
 [ "${no_previous_generation}" = false ] || [ "${bootstrap_generation}" = true ] ||
   die "--no-previous-generation requires --bootstrap-generation"
+export PLYG_NODE_OVERRIDE="${NODE_URL:-}"
+export PLYG_ARCHIVE_NODE_OVERRIDE="${V5_ARCHIVE_NODE_URL:-}"
 source "${REPO_ROOT}/.github/scripts/target-env.sh" "${target}"
 target="${TARGET}"
 target_file="${TARGET_FILE}"
@@ -117,6 +121,16 @@ case "${layer} ${action}" in
   "target resolve")
     cat "${target_file}"
     exit 0
+    ;;
+  "target prepare")
+    [ -n "${TARGET_DEPLOYMENT}" ] || die "target prepare requires playground/<deployment>"
+    [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}${dry_run}" = falsefalsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "target prepare takes only --target"
+    check_aws_account
+    iac/scripts/seed-secrets.sh "${target}"
+    "${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl" infra deploy --target "${target}"
+    node packages/tooling/deployctl/src/playground.ts database "${target}"
     ;;
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
@@ -199,13 +213,13 @@ case "${layer} ${action}" in
     [ "${skip_backend}" = true ] || [ "${dry_run}" = true ] || need docker
 
     # Assert the expensive prerequisites before the first mutation, not 20 minutes into an apply.
-    if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
+    if [ "${skip_contracts}" != true ]; then
       [ -d packages/contracts/src/artifacts/target ] ||
         die "no compiled contract artifacts — run 'pnpm build-contracts && pnpm codegen' first"
     fi
     [ "${skip_contracts}" = true ] || [ -d node_modules ] ||
       die "workspace not installed — run 'pnpm install' first (the contract deployer runs from it)"
-    [ "${web}" != true ] || [ -f packages/web-wallet/dist/index.html ] ||
+    [ "${web}" != true ] || [ -n "${TARGET_DEPLOYMENT}" ] || [ -f packages/web-wallet/dist/index.html ] ||
       die "no web-wallet bundle — --web publishes packages/web-wallet/dist, build it first"
     check_aws_account
 
@@ -216,6 +230,20 @@ case "${layer} ${action}" in
     fi
     commit="$(source_commit)"
     echo "deployctl: end-to-end deploy of ${target} at ${commit}"
+
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${web}" = true ] && [ "${dry_run}" != true ]; then
+      need pnpm
+      phase "prepare — web wallet dependencies and v5 source generation"
+      v5_status=0
+      pnpm --filter @obsidion/generation-v5 fetch:bundle || v5_status=$?
+      if [ "${v5_status}" = 2 ]; then
+        pnpm --filter @obsidion/generation-v5 build:bundle
+      elif [ "${v5_status}" != 0 ]; then
+        exit "${v5_status}"
+      fi
+      pnpm --filter @obsidion/generation-v5 check:bundle
+      OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps
+    fi
 
     # The contracts publish merges an envelope the deploy writes. Each run allocates a directory
     # of its own, so an earlier or concurrent run's envelope cannot be picked up; the trap keeps
@@ -233,6 +261,11 @@ case "${layer} ${action}" in
     fi
 
     self="${REPO_ROOT}/packages/tooling/deployctl/bin/deployctl"
+
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" != true ]; then
+      iac/scripts/seed-secrets.sh "${target}"
+      source .github/scripts/playground-env.sh "${target}"
+    fi
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
@@ -256,7 +289,7 @@ case "${layer} ${action}" in
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
-    if [ "${skip_contracts}" != true ]; then
+    if [ "${skip_contracts}" != true ] && { [ -z "${TARGET_DEPLOYMENT}" ] || [ "${skip_infra}" = true ]; }; then
       p_args=("${target}" --preflight)
       [ -z "${slot}" ] || p_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || p_args+=(--dry-run)
@@ -272,10 +305,17 @@ case "${layer} ${action}" in
       i_args=(infra deploy --target "${target}")
       [ "${dry_run}" != true ] || i_args+=(--dry-run)
       "${self}" "${i_args[@]}"
+      if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" != true ]; then
+        node packages/tooling/deployctl/src/playground.ts database "${target}"
+      fi
       [ "${dry_run}" = true ] ||
         .github/scripts/publish-manifest.sh infra "${target}" "${commit}"
     else
       phase "1/3 infra — skipped"
+    fi
+
+    if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${skip_backend}" != true ] && [ "${dry_run}" != true ]; then
+      node packages/tooling/deployctl/src/playground.ts check-database "${target}"
     fi
 
 
@@ -304,21 +344,21 @@ case "${layer} ${action}" in
       # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
       # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
+    fi
 
-      # A complete profile must exist before the roll so new tasks can pin the exact bytes this
-      # run composed. Leave current alone until every downstream mutation has succeeded.
-      if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
-        phase "publish — config-service version (${target})"
-        profile_output="${run_dir}/publish-output"
-        : > "${profile_output}"
-        .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
-        GITHUB_OUTPUT="${profile_output}" \
-          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
-        profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
-        [ -n "${profile_version}" ] || die "profile publisher returned no version"
-        profile_published=true
-      fi
+    if [ "${dry_run}" != true ] && [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
+      phase "publish — config-service version (${target})"
+      profile_output="${run_dir}/publish-output"
+      : > "${profile_output}"
+      .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
+      GITHUB_OUTPUT="${profile_output}" \
+        .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
+      [ -n "${profile_version}" ] || die "profile publisher returned no version"
+      profile_published=true
+    fi
 
+    if [ "${skip_backend}" != true ] && [ "${dry_run}" != true ]; then
       phase "3/3 backend — roll (${target})"
       if [ "${profile_published}" = true ]; then
         CONFIG_VERSION="${profile_version}" \
@@ -334,6 +374,10 @@ case "${layer} ${action}" in
       if [ "${dry_run}" = true ]; then
         phase "web wallet — skipped (dry run)"
       else
+        if [ -n "${TARGET_DEPLOYMENT}" ]; then
+          CONFIG_VERSION="${profile_version}" REQUIRE_SOURCE_GENERATIONS=true \
+            .github/scripts/build-target-wallet.sh "${target}"
+        fi
         phase "web wallet — publish (${target})"
         .github/scripts/web-wallet-publish.sh "${target}"
       fi

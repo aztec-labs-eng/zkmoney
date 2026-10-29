@@ -34,6 +34,6 @@ export const SANDBOX_ENVELOPE_PATH = resolve(SANDBOX_DEPLOY_STATE_DIR, "manifest
 /** The deployer's resume state, pending bridge claims included. */
 export const SANDBOX_DEPLOY_STATE_PATH = resolve(SANDBOX_DEPLOY_STATE_DIR, "state.json")
 export const RESTART_SERVICES_SCRIPT = resolve(
-  REPO_ROOT,
+  SANDBOX_ENV_ROOT,
   "scripts/dev-env/restart-services-sandbox.sh",
 )

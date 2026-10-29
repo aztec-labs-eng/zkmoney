@@ -36,7 +36,8 @@ import {
 } from "../deposit/sipaRecovery"
 import { getL1Clients } from "../deposit/l1Wallet"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
-import { getWithdrawalStore, ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
+import { ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
+import { session } from "../../platform/session"
 
 
 export interface SwapExitOptions {
@@ -99,7 +100,7 @@ export async function executeSwapWithdrawal(
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({ record, channel, reader, store: getWithdrawalStore() })
+  return await runSwapEscrowExecute({ record, channel, reader, store: session().withdrawals })
 }
 
 /**
@@ -137,7 +138,7 @@ export async function recoverSwapWithdrawal(
     record,
     channel,
     reader,
-    store: getWithdrawalStore(),
+    store: session().withdrawals,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     signAccount,
     target,

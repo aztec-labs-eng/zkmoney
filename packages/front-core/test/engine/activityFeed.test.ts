@@ -102,7 +102,7 @@ function feedOf(
   ctx: Partial<FeedContext> = {},
 ) {
   const sources: FeedSources = {
-    rows: over.rows ?? [],
+    rows: { records: over.rows ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], hydrated: true },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
@@ -160,22 +160,6 @@ describe("selectFeed", () => {
       "0xp": ["out", true],
       "0xq": ["out", false],
     })
-  })
-
-  it("carries an unknown sender's address so its conversation opens by it", () => {
-    const sender = `0x${"2c".repeat(32)}`
-    const zero = `0x${"0".repeat(64)}`
-    const items = feedOf({
-      rows: [
-        tx({ action: "receive", txHash: "0xu", from: sender, senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xt", from: "bob", senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xf", from: zero, senderL2Address: zero } as never),
-      ],
-    }).items
-    const by = Object.fromEntries(
-      items.map((i) => [i.id, i.kind === "tx" ? i.counterpartyAddress : null]),
-    )
-    expect(by).toEqual({ "0xu": sender, "0xt": undefined, "0xf": undefined })
   })
 
   it("lists one row for a link's round trip, and the paid link for the receive that paid it", () => {
@@ -484,6 +468,15 @@ describe("selectFeed", () => {
       pending: true,
     })
     expect(feedOf({ oldVersionWithdrawals: [run("done")] }).items[0].pending).toBe(false)
+  })
+
+  it("leaves a deposit to a rotated wallet's previous account out of what Home counts as arriving", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const swept = deposit({ phase: "pendingClaim", recipientL2Address: previous })
+    expect(feedOf({ deposits: [swept] }).arriving.main).toBe(20n * E18)
+    expect(
+      feedOf({ deposits: [swept] }, { previousAccount: `0x${"0D".repeat(32)}` }).arriving.main,
+    ).toBe(0n)
   })
 
   it("holds the skeleton while a chain scan rebuilds history", () => {

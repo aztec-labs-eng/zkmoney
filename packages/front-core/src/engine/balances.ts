@@ -70,9 +70,9 @@ export interface WalletSources {
   account: ReadonlyStore<Sourced<AccountRow>>
   tokens: ReadonlyStore<Sourced<TokenRows>>
   /** The live token address, or null before it resolves. */
-  active: ReadonlyStore<string | null>
-  /** The active token row's decimals are not yet checked against its immutables. */
-  decimalsPending: ReadonlyStore<boolean>
+  activeToken: ReadonlyStore<string | null>
+  /** False while the token service's row awaits its check against the token's immutables. */
+  decimalsChecked: ReadonlyStore<boolean>
 }
 
 export interface Balances {
@@ -173,15 +173,13 @@ export function selectHomeMain(
   home: {
     arriving: bigint
     lock: { checked: boolean; held: boolean; main?: bigint }
-    oldVersionsPending: boolean
     upgradesLoaded: boolean
   },
 ): { shown: bigint | undefined; known: boolean } {
   const { lock } = home
-  const settled = view.known && !home.oldVersionsPending && home.upgradesLoaded
   return {
     shown: lock.held ? lock.main : (view.main?.atomic ?? 0n) + home.arriving,
-    known: lock.checked && (lock.held || settled),
+    known: lock.checked && (lock.held || (view.known && home.upgradesLoaded)),
   }
 }
 
@@ -219,9 +217,9 @@ export function createBalances(
     entries: source.list().flatMap(toEntry),
   })
   const main = derived(
-    [wallet.account, wallet.tokens, wallet.active, wallet.decimalsPending],
-    (account, tokens, active, pending) =>
-      selectWallet(wallet.network, account, tokens, active, pending),
+    [wallet.account, wallet.tokens, wallet.activeToken, wallet.decimalsChecked],
+    (account, tokens, active, checked) =>
+      selectWallet(wallet.network, account, tokens, active, !checked),
     sameWallet,
   )
   const mirror = (list: readonly BalanceRecord[], hydrated = store.get().hydrated) =>

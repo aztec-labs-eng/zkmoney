@@ -19,18 +19,17 @@
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import {
-  DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -43,15 +42,15 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
-import { shouldProfile } from "../../utils/testFlags.js"
-import { inspectTransaction } from "../../utils/txInspector.js"
-import { createTransferEventSource } from "../../../src/services/transferEventSource.js"
+import { shouldProfile } from "../../utils/bench/testFlags.js"
+import { inspectTransaction } from "../../utils/bench/txInspector.js"
+import { createTransferEventSource } from "../../../src/services/token/transferEventSource.js"
 import { expectRejects } from "../../utils/expectRejects.js"
 import {
   writeBenchmarkReport,
   BenchmarkEntry,
   profileStepsFor,
-} from "../../utils/benchmarkReporter.js"
+} from "../../utils/bench/benchmarkReporter.js"
 
 const profile = shouldProfile()
 
@@ -60,7 +59,6 @@ const REFUND_MEMO = "rent, refunded"
 describe("PaylinkDirect: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
-  let deployerAccount: BaseAccount
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
@@ -97,7 +95,6 @@ describe("PaylinkDirect: deposit flows", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
 
@@ -205,7 +202,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams,
-      {} as any, // DirectClaimInput — empty
+      {},
       { profile },
     )
     await claimResult.txHash
@@ -316,7 +313,7 @@ describe("PaylinkDirect: deposit flows", () => {
       receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkDirect,
         paylinkParams,
-        {} as any,
+        {},
         { profile },
       ),
     )
@@ -347,7 +344,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams,
-      {} as any,
+      {},
       { profile },
     )
     await claimResult.txHash

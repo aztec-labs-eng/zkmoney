@@ -11,30 +11,42 @@ import {
   createActivity,
   createNotifications,
   createRequests,
+  createWithdrawals,
   derived,
   getActiveNetworkId,
   memoryStore,
-  prefixedKv,
+  openDatabase,
   useStore,
   watchNotifications,
   watchPayerApprovals,
   type Activity,
-  type KvStore,
+  type Database,
   type Notifications,
   type ReadonlyStore,
   type SipaProcessingObserver,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
 import { walletIdentity } from "../features/identity/walletIdentity"
-import { bell, notificationSources } from "../features/notifications/notifications"
+import { bell, bellRows, notificationSources } from "../features/notifications/notifications"
 import { wallClock } from "../lib/clock"
-import { contactActivity, feedSources, registrationRecords } from "../ui/activity/feedSources"
+import {
+  activityReads,
+  contactActivity,
+  mergedRows,
+  feedBase,
+  feedSources,
+  registrationRecords,
+} from "../ui/activity/feedSources"
 import { getActiveStorageId } from "./storage/activeStorage"
 import { contactsWriteLock } from "./storage/contactsLock"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { walletStorage } from "./storage/walletStorage"
+import { opfsBackend } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
+
+/** The page's one `Database` over the wallet database: its writes run one at a time. */
+const walletDatabase = openDatabase(opfsBackend)
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Account = { readonly id: string | null; readonly prefix: string }
@@ -49,43 +61,59 @@ export const activeAccount = (): Account => accountOf(getActiveStorageId())
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
-  kv: KvStore,
+  db: Database,
   activity: Activity,
+  withdrawals: Withdrawals,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
 ) {
+  const reads = activityReads(activity)
   const requests = createRequests({
-    kv,
-    payments: derived([activity.rows, depositRecords()] as const, (rows, sipa) => ({
-      rows,
+    db,
+    payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
+      rows: rows.records,
       deposits: sipa.records,
+      loaded: rows.loaded && sipa.hydrated,
+      failed: rows.failed,
     })),
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const feed = feedSources(activity, requests, observer)
-  const sources = notificationSources(feed, identity)
+  const base = feedBase(requests, withdrawals, observer)
+  const sources = notificationSources(base, bellRows(activity, notifications, reads.open), identity)
+  // Home: the window, with every pending row, escrowed link and request payment.
+  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
     requests,
     identity,
-    feed,
-    contactActivity: contactActivity(activity, requests),
+    reads,
+    base,
+    homeRows,
+    feed: feedSources(base, homeRows),
+    contactActivity: contactActivity(activity, requests, withdrawals),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
     sources,
   }
 }
 
-function build(account: Account, storage: KvStore) {
+function build(account: Account, database: Database) {
   const ended = new AbortController()
-  const kv = prefixedKv(storage, account.prefix, ended.signal)
-  const activity = createActivity({ kv, networkId: getActiveNetworkId })
-  const notifications = createNotifications(kv)
+  const db = database.scoped(account.prefix, ended.signal)
+  const activity = createActivity({ db, networkId: getActiveNetworkId })
+  const withdrawals = createWithdrawals({ db, networkId: getActiveNetworkId })
+  const notifications = createNotifications(db)
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(kv, activity, notifications, account.id ? sipaProcessingObserver() : undefined)
+    built = views(
+      db,
+      activity,
+      withdrawals,
+      notifications,
+      account.id ? sipaProcessingObserver() : undefined,
+    )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (account.id) {
       const contacts = ContactStorage.get(webStorage, contactsWriteLock)
@@ -93,7 +121,7 @@ function build(account: Account, storage: KvStore) {
       stops.push(
         watchPayerApprovals({
           requests: built.requests,
-          rows: activity.rows,
+          rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
       )
@@ -103,9 +131,11 @@ function build(account: Account, storage: KvStore) {
   if (account.id) open()
   return {
     account,
-    /** The account's namespace: a scan cursor kept here saves with the rows. */
-    kv,
+    /** The account's database: a scan cursor kept here saves with the rows. */
+    db,
     activity,
+    /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
+    withdrawals,
     notifications,
     get requests() {
       return open().requests
@@ -113,7 +143,19 @@ function build(account: Account, storage: KvStore) {
     get identity() {
       return open().identity
     },
-    /** The records the activity feed reads. */
+    /** What every activity feed reads beside its rows. */
+    get feedBase() {
+      return open().base
+    },
+    /** Home's reads beside its window. */
+    get reads() {
+      return open().reads
+    },
+    /** Home's rows. */
+    get homeRows() {
+      return open().homeRows
+    },
+    /** Home's feed: the newest rows. */
     get feed() {
       return open().feed
     },
@@ -155,15 +197,15 @@ export function servesAnotherAccount(): boolean {
  * the open session; an open account's session stays until it closes. Another account's never opens
  * on this page: its sign-in reloads first, and reaching here instead is a bug.
  */
-export function openSession(account: Account, storage: KvStore = walletStorage): Session {
+export function openSession(account: Account, database: Database = walletDatabase): Session {
   const open = current.get()
   if (account.id !== null && (pageAccount ??= account.id) !== account.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? openSession(accountOf(null), storage)
+    return open ?? openSession(accountOf(null), database)
   }
   if (open && (open.account.id === account.id || open.account.id !== null)) return open
   open?.close()
-  const session = build(account, storage)
+  const session = build(account, database)
   current.set(session)
   return session
 }

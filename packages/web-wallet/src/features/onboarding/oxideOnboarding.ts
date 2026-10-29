@@ -120,6 +120,7 @@ import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { nameGrantToken } from "./nameGrant"
+import { attributeInboundInvite } from "../invite/inboundInvite"
 export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -425,11 +426,12 @@ export interface PasskeyHints {
  * Which passkey a ceremony asks for: a tag's account and its keys, a known credential, or the open
  * chooser. `discover` runs a discoverable ceremony (no credential pinned); `chooser` bypasses the
  * cache so no saved key answers; `phone` steers a laptop's prompt to the phone and bypasses the
- * cache the same way.
+ * cache the same way. `chosen` marks `credentialId` as the key the user picked among the account's.
  */
 export type CeremonyRequest = {
   account?: AccountPasskeys
   credentialId?: string
+  chosen?: boolean
   discover?: boolean
   chooser?: boolean
   phone?: boolean
@@ -487,7 +489,11 @@ async function ceremonyFor(
   if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.account
     ? await getAuthService().adoptAccountPasskey({ ...request.account, ...cancel })
-    : await getAuthService().beginRecovery({ credentialId: request.credentialId, ...cancel })
+    : await getAuthService().beginRecovery({
+        credentialId: request.credentialId,
+        ...(request.chosen ? { chosen: true } : {}),
+        ...cancel,
+      })
 }
 
 /** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
@@ -684,8 +690,11 @@ async function keysFor(
   }
 }
 
-/** What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers. */
-export type SignInHints = AccountPasskeys | { credentialId: string }
+/**
+ * What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers.
+ * `chosen`: the user picked this credential among its account's keys.
+ */
+export type SignInHints = AccountPasskeys | { credentialId: string; chosen?: boolean }
 
 const isAccountHints = (hints: SignInHints): hints is AccountPasskeys => "keys" in hints
 
@@ -701,9 +710,9 @@ function signInRequest(options: {
 }): CeremonyRequest | undefined {
   const phone = options.phone ? { phone: true } : {}
   if (options.hints) {
-    return isAccountHints(options.hints)
-      ? { account: options.hints, ...phone }
-      : { credentialId: options.hints.credentialId, ...phone }
+    if (isAccountHints(options.hints)) return { account: options.hints, ...phone }
+    const { credentialId, chosen } = options.hints
+    return { credentialId, ...(chosen ? { chosen } : {}), ...phone }
   }
   if (options.chooser || currentDevicePosture() === "laptop") {
     return { discover: true, ...(options.chooser ? { chooser: true } : {}), ...phone }
@@ -1061,6 +1070,8 @@ export async function claimTag(
     const refund = await assertRegistrationRefunded(refundedRecord, config)
     entry = refundedEntry(refundedRecord, refund)
   }
+  // Settled before anything registers: account-service refuses an invitee who already is.
+  await attributeInboundInvite(accountServiceFor(config, keys))
   const deps = await registrationSessionDeps(handle, keys, config, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint

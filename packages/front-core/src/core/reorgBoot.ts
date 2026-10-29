@@ -11,17 +11,18 @@ import {
   bootPriority,
   ReorgMonitor,
   SIPADepositStore,
-  WithdrawalStorage,
   WithdrawalTrackingService,
   type ConfirmationListener,
 } from "./services"
 import type { ReorgNodeLike } from "./services/chain/receiptTypes"
 import type { Activity } from "../engine/activity"
+import type { Withdrawals } from "../engine/withdrawals"
 
 export interface CreateReorgMonitorOptions {
   wallet: Pick<ObsidionWallet, "node" | "pxe">
   storage: IStorageAdapter
   activity: Activity
+  withdrawals: Withdrawals
   onOutcome: ConfirmationListener
 }
 
@@ -29,6 +30,7 @@ export function createReorgMonitor({
   wallet,
   storage,
   activity,
+  withdrawals,
   onOutcome,
 }: CreateReorgMonitorOptions): ReorgMonitor {
   // Structural adapter: status/executionResult pass through as the @aztec enums; only branded
@@ -48,7 +50,7 @@ export function createReorgMonitor({
   const monitor = new ReorgMonitor({
     node: receiptNode,
     transactionStorage: activity,
-    withdrawalStorage: WithdrawalStorage.get(storage),
+    withdrawalStorage: withdrawals,
     sipaDepositStore: SIPADepositStore.get(storage),
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's

@@ -1,7 +1,18 @@
-import { persistentStore } from "./persistentStore"
-import type { KvStore } from "./kv"
-import { legacyNotificationEvents, legacyNotificationState } from "./notificationsLegacy"
-import type { ReadonlyStore } from "./store"
+import type { Database, Write } from "./database"
+import {
+  APP_NOTIFICATION_STORAGE_KEY,
+  legacyNotificationEvents,
+  legacyNotificationState,
+} from "./notificationsLegacy"
+import {
+  decodeRecord,
+  encodeRecord,
+  loadRecords,
+  persistentStore,
+  timeKey,
+  type RecordSet,
+} from "./persistentStore"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
 
 /** How long after its record settles an entry still rings when first seen; older ones never show. */
 export const NOTIFICATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -156,15 +167,20 @@ export function notificationTransition(
 }
 
 /**
- * The bell's stored state. Every write goes through `notificationTransition` and saves in one
- * transaction, which resolves once durable; `state` and `events` hold only what has landed.
+ * The bell's stored state, one record per id. Every write goes through `notificationTransition` and
+ * commits in one transaction, which resolves once saved. The records loaded are the unread ones and
+ * those first seen since 24 hours before the store opened; `state` and `events` hold them.
  */
 export interface Notifications {
   readonly state: ReadonlyStore<ReadonlyMap<string, NotificationState>>
   readonly events: ReadonlyStore<ReadonlyMap<string, NotificationEvent>>
+  /** The unread records. */
+  readonly unread: ReadonlyStore<RecordSet<NotificationRecord>>
+  /** Ids the writer found or gave a state row this page, loaded or not. */
+  readonly stamped: ReadonlyStore<ReadonlySet<string>>
   readonly ready: Promise<void>
   /** The fact under this id is saved. */
-  has(id: string): boolean
+  has(id: string): Promise<boolean>
   markRead(ids: readonly string[], at?: number): Promise<void>
   dismiss(ids: readonly string[], at?: number): Promise<void>
   record(event: NotificationEvent): Promise<void>
@@ -173,7 +189,7 @@ export interface Notifications {
   /**
    * The one writer of `firstSeenAt`: stamps every listed id, forgets `retired` ids nothing lists,
    * and keeps the limit. `complete`: every source has loaded, so an unlisted id is really gone; only
-   * then does the limit drop anything.
+   * then does the limit drop anything, once per page.
    */
   observe(
     listed: readonly Stampable[],
@@ -183,81 +199,138 @@ export interface Notifications {
   ): Promise<void>
 }
 
-export function createNotifications(kv: KvStore): Notifications {
-  const state = persistentStore<NotificationState>(kv, {
-    scope: "acct",
-    name: "notificationState",
-    version: 1,
-    migrate: (from, saved, kv) => {
-      if (from !== undefined) throw new Error(`notificationState: unknown version ${from}`)
-      const records = legacyNotificationState(kv)
-      for (const [id, row] of saved) records.push([id, row as NotificationState])
-      return { records }
-    },
-  })
-  const events = persistentStore<NotificationEvent>(kv, {
-    scope: "acct",
-    name: "notificationEvents",
-    version: 1,
-    migrate: (from, saved, kv) => {
-      if (from !== undefined) throw new Error(`notificationEvents: unknown version ${from}`)
-      const records = legacyNotificationEvents(kv)
-      for (const [id, row] of saved) records.push([id, row as NotificationEvent])
-      return { records }
-    },
-  })
+const PREFIX = "acct/notifications"
+/** Where the two stores of the previous version kept their records. */
+const STATE_PREFIX = "acct/notificationState/"
+const EVENTS_PREFIX = "acct/notificationEvents/"
 
-  /** Returns whether the id changed. */
-  const change = (id: string, next: NotificationChange): boolean => {
-    const after = notificationTransition(
-      { id, state: state.latest(id), event: events.latest(id) },
-      next,
-    )
-    if (!after) return false
-    if (after.state) state.put(id, after.state)
-    else state.remove(id)
-    if (after.event) events.put(id, after.event)
-    else events.remove(id)
-    return true
+const UNREAD = "1"
+
+/** Imports the previous version's two stores, or, before them, the legacy blob; they stay as they were. */
+async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
+  if (from !== undefined) throw new Error(`notifications: unknown version ${from}`)
+  const [stateVersion, eventsVersion, blob] = await w.getMany([
+    "acct/meta/notificationState",
+    "acct/meta/notificationEvents",
+    APP_NOTIFICATION_STORAGE_KEY,
+  ])
+  const records = new Map<string, NotificationRecord>()
+  const at = (id: string) => records.get(id) ?? { id }
+  const states = stateVersion === undefined ? legacyNotificationState(blob) : []
+  const events = eventsVersion === undefined ? legacyNotificationEvents(blob) : []
+  for (const [key, raw] of await db.range(STATE_PREFIX))
+    states.push([key.slice(STATE_PREFIX.length), decodeRecord(raw) as NotificationState])
+  for (const [key, raw] of await db.range(EVENTS_PREFIX))
+    events.push([key.slice(EVENTS_PREFIX.length), decodeRecord(raw) as NotificationEvent])
+  for (const [id, state] of states) records.set(id, { ...at(id), state })
+  for (const [id, event] of events) records.set(id, { ...at(id), event })
+  for (const [id, record] of records) {
+    if (!id.includes("/")) w.put(`${PREFIX}/${id}`, encodeRecord(record))
   }
-  /** Saves `write`'s changes in one transaction; listeners hear them once it lands. */
-  const apply = (write: () => void): Promise<void> => kv.batch(write)
+}
+
+export function createNotifications(db: Database): Notifications {
+  const store = persistentStore<NotificationRecord, "seen" | "unread">(db, {
+    prefix: PREFIX,
+    version: 1,
+    id: (record) => record.id,
+    migrate: (from, w) => migrate(db, from, w),
+    indexes: {
+      // The later of its first showing and its fact: a fact reported anew enters the last day.
+      seen: (record) => {
+        const times = [record.state?.firstSeenAt, record.event?.at].filter(
+          (at): at is number => at !== undefined,
+        )
+        return times.length === 0 ? [] : [timeKey(Math.max(...times))]
+      },
+      unread: (record) => (record.state && record.state.readAt === undefined ? [UNREAD] : []),
+    },
+    load: { index: "unread", key: UNREAD },
+  })
+  const recent = store.query("seen", { after: timeKey(Date.now() - NOTIFICATION_WINDOW_MS) })
+  const loaded = derived([store.view, recent] as const, (unread, recent) => {
+    const byId = new Map<string, NotificationRecord>()
+    for (const record of [...recent.records, ...unread.records]) byId.set(record.id, record)
+    return [...byId.values()]
+  })
+  const state = derived([loaded], (records) => {
+    const map = new Map<string, NotificationState>()
+    for (const { id, state } of records) if (state) map.set(id, state)
+    return map as ReadonlyMap<string, NotificationState>
+  })
+  const events = derived([loaded], (records) => {
+    const map = new Map<string, NotificationEvent>()
+    for (const { id, event } of records) if (event) map.set(id, event)
+    return map as ReadonlyMap<string, NotificationEvent>
+  })
+  const stamped = memoryStore<ReadonlySet<string>>(new Set())
+  let capped = false
+
+  const writing = async <T>(fn: (w: Write) => Promise<T>): Promise<T> => {
+    await store.ready
+    return db.write(fn)
+  }
+  /** Applies `next` to the id within `w`; the record as it now stands. */
+  const change = async (w: Write, id: string, next: NotificationChange) => {
+    const current = (await store.get(id, w)) ?? { id }
+    const after = notificationTransition(current, next)
+    if (!after) return current
+    if (after.state || after.event) await store.put(after, w)
+    else await store.remove(id, w)
+    return after
+  }
   const each = (ids: readonly string[], next: NotificationChange) =>
-    apply(() => {
-      for (const id of ids) change(id, next)
+    writing(async (w) => {
+      for (const id of ids) await change(w, id, next)
     })
 
   return {
     state,
     events,
-    ready: Promise.all([state.ready, events.ready]).then(() => undefined),
-    has: (id) => events.get().has(id),
+    unread: store.view,
+    stamped: stamped.readonly,
+    ready: store.ready,
+    has: async (id) => !!(await store.get(id))?.event,
     markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
     dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
     record: (event) => each([event.id], { type: "recorded", event }),
     report: (event) => each([event.id], { type: "reported", event }),
     retract: (id) => each([id], { type: "retracted" }),
-    observe: (listed, retired, now, complete) =>
-      apply(() => {
+    async observe(listed, retired, now, complete) {
+      let trimmed = false
+      const seen = await writing(async (w) => {
         const live = new Set(listed.map((entry) => entry.id))
-        for (const id of retired) change(id, { type: "retired", listed: live.has(id) })
-        const known = (id: string) => !!state.latest(id)
+        for (const id of retired) await change(w, id, { type: "retired", listed: live.has(id) })
+        const shown = new Set<string>()
+        const known = async (id: string) => shown.has(id) || !!(await store.get(id, w))?.state
         for (const entry of listed) {
-          change(entry.id, { type: "listed", at: now, old: isOld(entry, known, now) })
+          const seenWith = entry.seenWith !== undefined && (await known(entry.seenWith))
+          const old = isOld(entry, () => seenWith, now)
+          if ((await change(w, entry.id, { type: "listed", at: now, old })).state)
+            shown.add(entry.id)
         }
-        if (!complete) return
-        // Events are always listed, so the limit drops only rows whose records are gone. Rows as
-        // last written: the saved ones and those this pass stamps.
-        const ids = new Set([...state.get().keys(), ...live])
-        const rows = [...ids].flatMap((id) => state.latest(id) ?? [])
+        if (!complete || capped) return shown
+        trimmed = true
+        // The limit drops only rows whose records are gone: a fact keeps its row, listed or not, so
+        // recording it again never rings.
+        const saved = await loadRecords(store.query("seen", {}))
+        const ids = new Set([...saved.map((record) => record.id), ...live])
+        const current = await Promise.all([...ids].map((id) => store.get(id, w)))
+        const rows = current.flatMap((record) => (record?.state ? [record] : []))
         let over = rows.length - NOTIFICATION_LIMIT
         const oldest = rows
-          .filter((row) => !live.has(row.id))
+          .filter((record) => !record.event && !live.has(record.id))
+          .map((record) => record.state!)
           .sort((a, b) => a.firstSeenAt - b.firstSeenAt)
         for (const row of oldest) {
           if (over <= 0) break
-          if (change(row.id, { type: "capped", listed: false })) over--
+          if (!(await change(w, row.id, { type: "capped", listed: false })).state) over--
         }
-      }),
+        return shown
+      })
+      // Once per page, counted only once a trim saved.
+      if (trimmed) capped = true
+      stamped.set(new Set([...stamped.get(), ...seen]))
+    },
   }
 }

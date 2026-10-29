@@ -68,8 +68,8 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     config: opts.config,
     tag: identity.persisted.tag,
     hooks: {
-      onTransferStored: (input) => {
-        log.raw({ kind: "transfer-verified", ...input })
+      onTransferStored: (row) => {
+        log.raw({ kind: "transfer-verified", ...row })
         void status("transfer-verified")
       },
       onIncomingRequest: (input) => {
@@ -117,7 +117,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   }
   const runtime = startRuntime(
     [transferScanTask((pass) => pipeline.scanner.pass(scanContext, pass))],
-    { kv: storage.kv, whenReady: async () => {} },
+    { db: storage.db, whenReady: async () => {} },
   )
   await runtime.wake("transferScan")
   await status("ready")

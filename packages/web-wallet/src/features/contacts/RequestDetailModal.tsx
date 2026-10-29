@@ -100,13 +100,21 @@ export function RequestDetailModal({
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
   const { requests } = useSession()
-  const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
-
   useEffect(() => {
-    const found = findRequest(requestId)
-    if (found) setRow(found)
-    else onClose()
+    let open = true
     // Loads once per open — the modal owns the row for its lifetime.
+    requests.all().then(
+      (rows) => {
+        if (!open) return
+        const found = rows.find((r) => r.id === requestId)
+        if (found) setRow(found)
+        else onClose()
+      },
+      () => open && onClose(),
+    )
+    return () => {
+      open = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId])
 
@@ -125,7 +133,7 @@ export function RequestDetailModal({
         return
       }
       // Lost the race to a terminal status: show what the row became.
-      const fresh = findRequest(requestId)
+      const fresh = (await requests.all()).find((r) => r.id === requestId)
       if (fresh) setRow(fresh)
       else onClose()
       setStep("detail")

@@ -17,7 +17,6 @@ import {
   useContractServiceContext,
   WalletSyncCoordinator,
   within,
-  WithdrawalStorage,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
@@ -28,11 +27,10 @@ import {
   importHistoricActivityOnce,
   importHistoricContactsOnce,
 } from "../features/migration/historicActivityImport"
-import { upgradeFirst } from "../features/migration/upgradeFirst"
 import { savingsRescanToken } from "../features/savings/savingsGateway"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals } from "../features/withdraw/withdrawGateway"
-import { oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
+import { mergedRows, oldVersionWithdrawalRecords } from "../ui/activity/feedSources"
 import { useSession } from "./session"
 import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
@@ -56,7 +54,7 @@ export function useWalletRuntime(enabled: boolean): void {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const { activity, kv } = useSession()
+  const { activity, reads, withdrawals, db } = useSession()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -72,11 +70,7 @@ export function useWalletRuntime(enabled: boolean): void {
         networkId,
         endpointScope: getConfig().nodeEndpointDigest,
       },
-      // The v6 balance sync waits for the upgrade's probe of a stale record.
-      token: async () => {
-        await upgradeFirst.v6MayStart()
-        return tokenService.fetchTokenInformation()
-      },
+      token: () => tokenService.fetchTokenInformation(),
       visible: documentVisible,
       // The balance of the account the page runs on.
       main: {
@@ -94,7 +88,7 @@ export function useWalletRuntime(enabled: boolean): void {
             accountAddress: identity.address,
             contractService: contractService ?? undefined,
           }),
-          kv,
+          db,
           transactionStore: activity,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
@@ -108,8 +102,9 @@ export function useWalletRuntime(enabled: boolean): void {
             ),
             tokenAddress: token.address,
           },
-          transactions: activity.rows,
-          withdrawals: WithdrawalStorage.get(webStorage),
+          // A pending row settles wherever it sits, even past the newest rows.
+          transactions: mergedRows([activity.view, reads.pending]),
+          withdrawals: withdrawals.list,
         }),
     })
     const runtime = startRuntime(
@@ -148,7 +143,7 @@ export function useWalletRuntime(enabled: boolean): void {
         }),
       ],
       {
-        kv,
+        db,
         whenReady: (stage) => bootPriority.whenReady(stage),
         visible: documentVisible,
       },
@@ -165,6 +160,8 @@ export function useWalletRuntime(enabled: boolean): void {
     currentNetwork,
     contractService,
     activity,
-    kv,
+    reads,
+    withdrawals,
+    db,
   ])
 }

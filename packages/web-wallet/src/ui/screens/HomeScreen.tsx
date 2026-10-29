@@ -56,6 +56,7 @@ import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
 import earnCoin from "../../assets/home/earn-coin.webp"
 import gift from "../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../features/migration/UpgradeIntro"
+import { PreviousAccountLine } from "../../features/backupPasskey/PreviousAccountLine"
 import { RotationApprovalLine } from "../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../features/migration/OldVersionLeftoversNotice"
@@ -305,7 +306,6 @@ function Home() {
   const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
     arriving: arriving.main,
     lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
-    oldVersionsPending: oldHoldings.pending,
     upgradesLoaded,
   })
   const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
@@ -313,7 +313,7 @@ function Home() {
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = savingsFrozen
     ? lock.savings
-    : oldHoldings.pending || estimate.value === undefined
+    : estimate.value === undefined
     ? undefined
     : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
@@ -375,9 +375,7 @@ function Home() {
   }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings
-    ? !oldHoldings.pending && (savingsFrozen || savings.hydrated)
-    : mainKnown
+  const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
@@ -555,6 +553,7 @@ function Home() {
       </div>
       <UpgradeBanner />
       <RotationApprovalLine />
+      <PreviousAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

@@ -25,7 +25,7 @@ if [ "${TIER}" = playground ]; then
   source_manifest="$MANIFEST"
   MANIFEST="$(mktemp)"
   trap 'rm -f "$MANIFEST"' EXIT
-  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not))' "$source_manifest" > "$MANIFEST"
+  jq '.entries |= map(select(.path | test("^(oidc-jwk-cron|zkmoney-api)/|^web-wallet/ZKMONEY_METRICS_KEY$") | not) | .source = (.playgroundSource // .source))' "$source_manifest" > "$MANIFEST"
 fi
 
 # DATABASE_URL → rds-bootstrap.sh patches it in post-bootstrap.
@@ -40,6 +40,10 @@ params_json=$(aws "${PROFILE_ARGS[@]}" ssm get-parameters-by-path \
   --with-decryption \
   --query 'Parameters[].{Name:Name,Value:Value}' \
   --output json)
+
+# Retired cron credentials can remain in SSM without blocking active services.
+params_json="$(jq --arg retired "${PATH_PREFIX}oidc-jwk-cron/" \
+  'map(select(.Name | startswith($retired) | not))' <<< "$params_json")"
 
 if [ "$TIER" = playground ]; then
   params_json="$(jq 'map(select(.Name | test("/(oidc-jwk-cron|zkmoney-api)/|/web-wallet/ZKMONEY_METRICS_KEY$") | not))' <<< "$params_json")"

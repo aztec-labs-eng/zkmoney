@@ -1,13 +1,16 @@
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { memoryStore } from "../../../src/engine/store"
-import { createMemoryKv } from "../../../src/engine/kv"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
-import { fakeIncomingTokenTx } from "../../utils/xmtpReceiveFixtures"
+import { seededActivity } from "../../utils/activityFixture"
+import type { RecordSet } from "../../../src/engine/persistentStore"
+import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime"
 import { transferScanTask } from "../../../src/engine/transferScan"
 
@@ -32,11 +35,19 @@ function deferred<T>() {
 const stops: (() => void)[] = []
 
 function harness(
-  opts: { head?: () => number; balance?: () => bigint; others?: () => Record<string, bigint> } = {},
+  opts: {
+    head?: () => number
+    balance?: () => bigint
+    others?: () => Record<string, bigint>
+    withdrawalsLoaded?: boolean
+  } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
   const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
-  const withdrawalListeners = new Set<(r: readonly WithdrawalRecord[]) => void>()
+  const withdrawals = memoryStore<{ records: readonly WithdrawalRecord[]; hydrated: boolean }>({
+    records: [],
+    hydrated: opts.withdrawalsLoaded ?? true,
+  })
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const readBalances = async () => ({ "0xtok": await readBalance(), ...opts.others?.() })
@@ -52,8 +63,13 @@ function harness(
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
   }
-  const transactions = memoryStore<readonly never[]>([])
-  const publish = () => transactions.set([...txs] as never[])
+  const transactions = memoryStore<RecordSet<Transaction>>({
+    records: [],
+    loaded: true,
+    failed: false,
+  })
+  const publish = () =>
+    transactions.set({ records: [...txs] as Transaction[], loaded: true, failed: false })
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
   const balanceStore = {
     updateBalance: vi.fn<
@@ -71,17 +87,11 @@ function harness(
     ),
   }
   const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
-  const kv = createMemoryKv()
+  const activity = seededActivity()
   const coordinator = new WalletSyncCoordinator({
     source,
-    kv,
-    transactionStore: {
-      hasTxHash: () => false,
-      upsertScanned: (input) => ({
-        tx: fakeIncomingTokenTx(input),
-        inserted: true,
-      }),
-    },
+    db: activity.db,
+    transactionStore: activity,
     tags,
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },
@@ -91,18 +101,12 @@ function harness(
       tokenAddress: "0xtok",
     },
     transactions: transactions.readonly,
-    withdrawals: {
-      list: () => [],
-      onListChanged: (l) => {
-        withdrawalListeners.add(l)
-        return () => withdrawalListeners.delete(l)
-      },
-    },
+    withdrawals: withdrawals.readonly,
     boot,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   const runtime = startRuntime([transferScanTask((pass) => coordinator.pass(ctx, pass))], {
-    kv: createMemoryKv(),
+    db: openDatabase(memoryBackend()),
     whenReady: async () => {},
   })
   const wake = () => runtime.wake("transferScan")
@@ -124,7 +128,7 @@ function harness(
     txs,
     listIncoming,
     readBalance,
-    withdrawalListeners,
+    withdrawals,
     source,
     publish,
     tags,
@@ -211,13 +215,37 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
+  it("a pending send that settles outside the rows read triggers a refresh", async () => {
+    const h = harness()
+    h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
+    h.publish()
+    await h.start()
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
+    // Settled past the newest rows: it leaves the pending rows and is in no other read.
+    h.txs.splice(0, 1)
+    h.publish()
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(2)
+    h.stop()
+  })
+
   it("a withdrawal leaving `submitting` triggers a refresh", async () => {
     const h = harness()
     await h.start()
     const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
-    h.withdrawalListeners.forEach((l) => l([record]))
+    h.withdrawals.set({ records: [record], hydrated: true })
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
+    h.stop()
+  })
+
+  it("a withdrawal list that lands from storage triggers nothing", async () => {
+    const h = harness({ withdrawalsLoaded: false })
+    await h.start()
+    const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
+    h.withdrawals.set({ records: [record], hydrated: true })
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
     h.stop()
   })
 

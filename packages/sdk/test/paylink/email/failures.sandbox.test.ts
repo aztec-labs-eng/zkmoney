@@ -28,7 +28,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -36,24 +36,23 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
 import {
   ensureZkJwtFixtureForCaller,
   generateZkJwtFixtureForCaller,
-} from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/generateZkJwtFixture.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
 import { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { shouldProfile } from "../../utils/testFlags.js"
+import { shouldProfile } from "../../utils/bench/testFlags.js"
 
 const profile = shouldProfile()
 
@@ -114,8 +113,7 @@ describe("PaylinkEmail: failure cases", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
+      wallet as never,
       deployerAccount,
       networkID.toString(),
       contractService,

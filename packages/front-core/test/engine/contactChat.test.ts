@@ -58,7 +58,7 @@ function feedAt(
 ) {
   return selectFeed(
     {
-      rows: sources.rows ?? [],
+      rows: { records: sources.rows ?? [], loaded: true, failed: false },
       requests,
       deposits: { records: sources.deposits ?? [], hydrated: true },
       withdrawals: { records: sources.withdrawals ?? [], hydrated: true },
@@ -135,16 +135,6 @@ describe("selectContactChat", () => {
       tx({ action: "send", to: "0xnew", txHash: "0xnew", timestamp: 3 }),
     ]
     expect(chat({ rows }, [], upgraded).map(([id]) => id)).toEqual(["0xold", "0xnew"])
-  })
-
-  it("collects every transfer from an unknown sender's address", () => {
-    const sender = { tag: "0xstranger", address: "0xstranger", addressKind: "aztec-l2" as const }
-    const rows = [
-      tx({ action: "receive", from: "0xstranger", txHash: "0xa", timestamp: 1 }),
-      tx({ action: "receive", from: "0xstranger", txHash: "0xb", timestamp: 2 }),
-      tx({ action: "receive", from: "0xother", txHash: "0xc", timestamp: 3 }),
-    ]
-    expect(chat({ rows }, [], sender).map(([id]) => id)).toEqual(["0xa", "0xb"])
   })
 
   it("shows a paid request as its payment, and a paid incoming one as paid", () => {

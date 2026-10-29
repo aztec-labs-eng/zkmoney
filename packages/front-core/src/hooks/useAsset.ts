@@ -8,7 +8,7 @@ import {
   getTokenServiceFactory,
 } from "src/core"
 import { createBalances } from "src/engine/balances"
-import { memoryStore, derived } from "src/engine/store"
+import { memoryStore } from "src/engine/store"
 import { useStore } from "./useStore"
 import {
   TokenService,
@@ -76,12 +76,11 @@ export const useAsset = (options?: UseAssetOptions) => {
   // placeholder for the pre-network render.
   const assetConstants = resolveAssetConstants(currentNetwork?.type ?? Network.SANDBOX)
 
-  // A store, so the balances read the token address the moment the service resolves.
-  const [tokenServiceStore] = useState(() => memoryStore<TokenService | null>(null))
-  const tokenService = useStore(tokenServiceStore)
-  // The service whose token row's decimals were checked against its immutables.
-  const [decimalsCheckedStore] = useState(() => memoryStore<TokenService | null>(null))
-  const decimalsCheckedFor = useStore(decimalsCheckedStore)
+  const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  // Facts the balances read: the service's token address, and whether its row's decimals are checked.
+  const [activeToken] = useState(() => memoryStore<string | null>(null))
+  const [decimalsChecked] = useState(() => memoryStore(true))
+  const checked = useStore(decimalsChecked)
   const [teeSigner, setTeeSignerState] = useState<RegisteredTeeSigner | undefined>(undefined)
   // Last connect failure; cleared by the next successful connect so the UI can say why payments
   // are unavailable while the retry loop runs.
@@ -105,20 +104,12 @@ export const useAsset = (options?: UseAssetOptions) => {
           network,
           account: AccountStorage.get().current,
           tokens: TokenStorage.get().rows,
-          // Read through a nullable accessor: `tokenAddress` throws before the address resolves.
-          active: derived(
-            [tokenServiceStore],
-            (service) => service?.tokenAddressOrNull?.toString() ?? null,
-          ),
-          // No balance counts as live until the service has checked the row's decimals.
-          decimalsPending: derived(
-            [tokenServiceStore, decimalsCheckedStore],
-            (service, checked) => !!service && service !== checked,
-          ),
+          activeToken,
+          decimalsChecked,
         },
         bootPriority.balanceSync,
       ),
-    [network, tokenServiceStore, decimalsCheckedStore],
+    [network, activeToken, decimalsChecked],
   )
 
   // Initialize services and persist the wallet token's row
@@ -178,7 +169,10 @@ export const useAsset = (options?: UseAssetOptions) => {
         })
       }
       // Published once the rows exist: the decimals repair it starts checks the row this loop writes.
-      tokenServiceStore.set(newTokenService)
+      decimalsChecked.set(false)
+      // Read through a nullable accessor: `tokenAddress` throws before the address resolves.
+      activeToken.set(newTokenService.tokenAddressOrNull?.toString() ?? null)
+      setTokenService(newTokenService)
     }
 
     initializeTokenService()
@@ -292,7 +286,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const repair = (attempt: number) =>
       refreshStalePersistedTokenDecimals(tokenService).then(
         () => {
-          if (active) decimalsCheckedStore.set(tokenService)
+          if (active) decimalsChecked.set(true)
         },
         (error) => {
           if (!active) return
@@ -309,7 +303,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       active = false
       clearTimeout(retryTimer)
     }
-  }, [tokenService, decimalsCheckedStore])
+  }, [tokenService, decimalsChecked])
 
   return {
     // services
@@ -333,7 +327,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     balances,
     /** The active token row's decimals were checked against its immutables. */
-    decimalsChecked: !!tokenService && decimalsCheckedFor === tokenService,
+    decimalsChecked: !!tokenService && checked,
     /** Sync the chain view now; the balance lands through `balances`. */
     loadAssets: WalletSyncCoordinator.refresh,
   }

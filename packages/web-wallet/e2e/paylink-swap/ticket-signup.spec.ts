@@ -7,7 +7,7 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   bellEntries,
-  readAccountStorage,
+  readAccountRecords,
   FLOW_TIMEOUT,
 } from "../support/browser"
 import {
@@ -113,11 +113,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(record?.sipaAddress).toMatch(/^0x/)
     const sipa = record!.sipaAddress.toLowerCase()
     const burn = async () => {
-      const records = await readAccountStorage<Record<string, StoredBurn>>(
-        visitor,
-        "@obsidion/withdrawals/records",
-      )
-      return Object.values(records ?? {}).find((r) => r.recipient.toLowerCase() === sipa) ?? null
+      const records = await readAccountRecords<StoredBurn>(visitor, "withdrawals")
+      return records.find((r) => r.recipient.toLowerCase() === sipa) ?? null
     }
     await expect
       .poll(

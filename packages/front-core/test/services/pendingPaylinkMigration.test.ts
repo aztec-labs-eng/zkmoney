@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { createMemoryKv } from "../../src/engine/kv"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createNotifications, type Notifications } from "../../src/engine/notifications"
 import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/PendingPaylinkMigrationStore"
 import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
@@ -44,12 +45,19 @@ const unspent: CheckSpent = async (rows) => new Map(rows.map((r) => [r.txHash, f
 afterEach(() => setActiveNetworkId(undefined))
 
 /** The reclaim notices the bell holds. */
+/** A bell store whose loaded facts are watched, as the session's are. */
+function watchedNotifications(): Notifications {
+  const notifications = createNotifications(openDatabase(memoryBackend()))
+  notifications.events.subscribe(() => {})
+  return notifications
+}
+
 const notices = (notifications: Notifications) => [...notifications.events.get().values()]
 
 /** `checkSpent: null` builds a service that has no nullifier read yet. */
 function build(rows: Transaction[], checkSpent: CheckSpent | null = unspent) {
   const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
-  const notifications = createNotifications(createMemoryKv())
+  const notifications = watchedNotifications()
   const service = new PendingPaylinkMigrationService({
     store,
     notifications,
@@ -90,7 +98,7 @@ describe("PendingPaylinkMigrationService", () => {
   it("records the other links' notices when one fails to save", async () => {
     const other = row({ txHash: "0xOther" })
     const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
-    const bell = createNotifications(createMemoryKv())
+    const bell = watchedNotifications()
     const notifications: Notifications = {
       ...bell,
       record: (event) =>
@@ -157,7 +165,7 @@ describe("PendingPaylinkMigrationService", () => {
     const second = row({ txHash: "0xSecond" })
     const service = new PendingPaylinkMigrationService({
       store: new PendingPaylinkMigrationStore(scoped),
-      notifications: createNotifications(createMemoryKv()),
+      notifications: watchedNotifications(),
       accountTransactions: async () => [row(), second],
       checkSpent: async (rows) => {
         reached()
@@ -250,7 +258,7 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("leaves records untouched when the transactions read throws or returns null", async () => {
     const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
-    const notifications = createNotifications(createMemoryKv())
+    const notifications = watchedNotifications()
     const throwing = new PendingPaylinkMigrationService({
       store,
       notifications,

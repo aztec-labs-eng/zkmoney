@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/database"
+import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { planSwapOnWithdraw, type ScannedWithdrawEvent } from "@obsidion/sdk"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../../__test-helpers__/resetSingleton"
-import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
+import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals"
 import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { swapEscrowTarget } from "../../../src/core/services/bridge/swapEscrowArgs"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
@@ -69,10 +69,9 @@ function makeSource(
   }
 }
 
-async function newStore(): Promise<WithdrawalStorage> {
-  resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
-  const store = WithdrawalStorage.get(new InMemoryStorageAdapter())
-  await store.load()
+async function newStore(): Promise<Withdrawals> {
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+  await store.ready
   return store
 }
 
@@ -102,10 +101,6 @@ describe("rebuildWithdrawals", () => {
     expect(syncCatchUp.status.get()).toBe(false)
   })
 
-  beforeEach(() => {
-    resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
-  })
-
   it("creates a mined record per unknown burn, oldest first, and leaves stored ones alone", async () => {
     const store = await newStore()
     await store.create({
@@ -132,10 +127,10 @@ describe("rebuildWithdrawals", () => {
 
     expect(source.listWithdrawals).toHaveBeenCalledWith(1, 41)
     expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, ESCROW_TX])
-    expect(store.list()).toHaveLength(3)
-    expect(store.get("known")?.phase).toBe("done")
+    expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
+    expect((await store.get("known"))?.phase).toBe("done")
 
-    const direct = store.getByL2TxHash(DIRECT_TX)!
+    const direct = (await store.byHash(DIRECT_TX))!
     expect(direct).toMatchObject({
       phase: "l2_mined",
       blockNumber: 10,
@@ -172,11 +167,11 @@ describe("rebuildWithdrawals", () => {
       deployment: DEPLOYMENT,
     })
 
-    expect(store.getByL2TxHash(DIRECT_TX)).toMatchObject({
+    expect(await store.byHash(DIRECT_TX)).toMatchObject({
       deployment: { ...DEPLOYMENT, executor: EXECUTOR },
       withdrawalFee: TIP.toString(),
     })
-    expect(store.getByL2TxHash(ESCROW_TX)).toMatchObject({
+    expect(await store.byHash(ESCROW_TX)).toMatchObject({
       deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
       withdrawalFee: (3n * TIP).toString(),
     })
@@ -203,7 +198,7 @@ describe("rebuildWithdrawals", () => {
       await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 }),
     ).toEqual([])
 
-    expect(store.get("known")).toMatchObject({
+    expect(await store.get("known")).toMatchObject({
       version: 2,
       phase: "awaiting_proven",
       deployment: { ...DEPLOYMENT, executor: SWAPPED_EXECUTOR },
@@ -242,7 +237,7 @@ describe("rebuildWithdrawals", () => {
 
     await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
 
-    const record = store.getByL2TxHash(SWAP_TX)!
+    const record = (await store.byHash(SWAP_TX))!
     expect(record).toMatchObject({
       phase: "l2_mined",
       recipient: RECIPIENT,
@@ -286,7 +281,7 @@ describe("rebuildWithdrawals", () => {
 
     await rebuildWithdrawals({ source, store, tokenSymbol: "sUSDS", tokenDecimals: 18, report })
 
-    const record = store.getByL2TxHash(SKY_TX)!
+    const record = (await store.byHash(SKY_TX))!
     expect(record.skyMove).toEqual({
       direction: "out",
       factory: FACTORY,
@@ -311,7 +306,7 @@ describe("rebuildWithdrawals", () => {
     const store = await newStore()
     await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
 
-    const record = store.getByL2TxHash(ESCROW_TX)!
+    const record = (await store.byHash(ESCROW_TX))!
     expect(record).toMatchObject({ phase: "l2_mined", recipient: ESCROW, startTime: 2_000 })
     expect(record.deployment).toBeUndefined()
     expect(record.swapOutput).toBeUndefined()
@@ -326,7 +321,7 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds no move from a plain burn", async () => {
     const store = await newStore()
     await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
-    expect(savingsMoveOfWithdrawal(store.getByL2TxHash(DIRECT_TX)!)).toBeUndefined()
+    expect(savingsMoveOfWithdrawal((await store.byHash(DIRECT_TX))!)).toBeUndefined()
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {
@@ -354,6 +349,6 @@ describe("rebuildWithdrawals", () => {
       now: () => 4_242,
     })
     expect(again).toEqual([])
-    expect(store.list()).toHaveLength(3)
+    expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
   })
 })

@@ -146,7 +146,7 @@ describe("exceedsBalance", () => {
 
 describe("selectHomeMain", () => {
   const open = { checked: true, held: false }
-  const args = { arriving: 3n, lock: open, oldVersionsPending: false, upgradesLoaded: true }
+  const args = { arriving: 3n, lock: open, upgradesLoaded: true }
 
   it("adds funds on their way to Main's balance", () => {
     expect(selectHomeMain(live(10n), args)).toEqual({ shown: 13n, known: true })
@@ -161,12 +161,15 @@ describe("selectHomeMain", () => {
     })
   })
 
-  it.each([
-    { lock: { checked: false, held: false } },
-    { oldVersionsPending: true },
-    { upgradesLoaded: false },
-  ])("waits on %o", (over) => {
-    expect(selectHomeMain(live(10n), { ...args, ...over }).known).toBe(false)
+  it.each([{ lock: { checked: false, held: false } }, { upgradesLoaded: false }])(
+    "waits on %o",
+    (over) => {
+      expect(selectHomeMain(live(10n), { ...args, ...over }).known).toBe(false)
+    },
+  )
+
+  it("does not wait on the old versions' reads", () => {
+    expect(selectHomeMain(live(10n, { syncing: true }), args)).toEqual({ shown: 13n, known: true })
   })
 })
 
@@ -192,7 +195,7 @@ describe("createBalances", () => {
     const tokens = new TokenStorage(adapter)
     const sync = memoryStore<BalanceSync>(SETTLED)
     const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)
-    const decimalsPending = memoryStore(false)
+    const decimalsChecked = memoryStore(true)
     // Writes stamp the wall clock, long after this session start.
     const balances = createBalances(
       storage,
@@ -200,8 +203,8 @@ describe("createBalances", () => {
         network: "sandbox",
         account: accounts.current,
         tokens: tokens.rows,
-        active,
-        decimalsPending,
+        activeToken: active,
+        decimalsChecked,
       },
       sync.readonly,
       () => START,
@@ -209,7 +212,7 @@ describe("createBalances", () => {
     const stop = balances.view.subscribe(() => {})
     await storage.load()
     await settle()
-    return { storage, accounts, tokens, active, decimalsPending, sync, balances, stop }
+    return { storage, accounts, tokens, active, decimalsChecked, sync, balances, stop }
   }
 
   it("hydrates from storage and mirrors every write as a live read", async () => {
@@ -225,11 +228,11 @@ describe("createBalances", () => {
   })
 
   it("counts a read as live once the token row's decimals are checked", async () => {
-    const { storage, decimalsPending, balances } = await setup()
-    decimalsPending.set(true)
+    const { storage, decimalsChecked, balances } = await setup()
+    decimalsChecked.set(false)
     await storage.updateBalance(SCOPE, MAIN, 5n, 10)
     expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: false })
-    decimalsPending.set(false)
+    decimalsChecked.set(true)
     expect(balances.view.get().live).toBe(true)
   })
 
@@ -289,7 +292,7 @@ describe("createBalances", () => {
   })
 
   it("joins the boot sync, so a cached figure waits while it runs", async () => {
-    const { storage, accounts, tokens, active, decimalsPending, sync } = await setup()
+    const { storage, accounts, tokens, active, decimalsChecked, sync } = await setup()
     await storage.updateBalance(SCOPE, MAIN, 5n, 1)
     const cached = createBalances(
       storage,
@@ -297,8 +300,8 @@ describe("createBalances", () => {
         network: "sandbox",
         account: accounts.current,
         tokens: tokens.rows,
-        active,
-        decimalsPending,
+        activeToken: active,
+        decimalsChecked,
       },
       sync.readonly,
       () => Date.now() + 60_000,

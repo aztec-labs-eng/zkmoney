@@ -123,10 +123,6 @@ oxideRoots.push(...manifest.oxideSourceRoots)
 mkdirSync(output, { recursive: true })
 
 const projectFiles = [
-  "scripts/build-oxide-tee.mjs",
-  "scripts/build_contracts.sh",
-  "scripts/codegen.sh",
-  "scripts/transform-artifact.js",
   "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",

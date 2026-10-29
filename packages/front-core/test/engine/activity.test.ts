@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
-import { createActivity } from "../../src/engine/activity"
-import { createMemoryKv, type KvStore } from "../../src/engine/kv"
-import { diskKv } from "./diskKv"
+import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import {
+  activityPages,
+  createActivity,
+  OPEN,
+  PENDING,
+  type Activity,
+} from "../../src/engine/activity"
+import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
+import { encodeRecord, loadRecords, timeKey } from "../../src/engine/persistentStore"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
-import type { PaylinkTransaction, TokenTransaction } from "../../src/types/transactions"
+import { payoutRow, scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import type { NewIncomingTokenTx } from "../../src/xmtp/receiverTypes"
+import type {
+  PaylinkTransaction,
+  TokenTransaction,
+  Transaction,
+} from "../../src/types/transactions"
 
 const token = {
   address: "0xtoken",
@@ -28,33 +41,59 @@ const pendingSend = (over: Partial<TokenTransaction> = {}): TokenTransaction => 
   ...over,
 })
 
-const scanned = (over: Record<string, unknown> = {}) => ({
-  txHash: "0xAA",
-  from: "@alice",
-  senderL2Address: "0xalice",
-  to: "@me",
-  token,
-  amountAtomic: 1_500_000n,
-  timestamp: 2_000,
-  ...over,
-})
+const scanned = (over: Partial<NewIncomingTokenTx> = {}) =>
+  scannedRow({
+    txHash: "0xAA",
+    from: "@alice",
+    senderL2Address: "0xalice",
+    to: "@me",
+    token,
+    amountAtomic: 1_500_000n,
+    timestamp: 2_000,
+    ...over,
+  })
 
-const link = {
-  flavor: "direct" as const,
+const link = (txHash: string, over: Partial<PaylinkTransaction> = {}): PaylinkTransaction => ({
+  id: txHash,
+  action: PaylinkActionEnum.PAY,
+  emailPaymentAction: PaylinkActionEnum.PAY,
+  status: "success",
+  flavor: "direct",
   token,
   amountAtomic: 1n,
   timestamp: 1,
-  blockNumber: 1,
-  payToEmailSecret: "s",
-  obsidionAccountAddress: "0xme",
-  tokenAddress: "0xtoken",
+  txHash,
+  payToEmailSecret: "0xs",
   paylink: "url",
-  fallbackSecret: "f",
-  networkId: "net",
+  ...over,
+})
+
+/** A backend whose commits wait while `held`. */
+function gated(inner: MemoryBackend = memoryBackend()) {
+  let release: () => void = () => {}
+  let gate: Promise<void> | undefined
+  const backend: DatabaseBackend = {
+    ...inner,
+    async apply(ops) {
+      await gate
+      return inner.apply(ops)
+    },
+  }
+  return {
+    backend,
+    inner,
+    hold() {
+      gate = new Promise((resolve) => (release = resolve))
+    },
+    land() {
+      gate = undefined
+      release()
+    },
+  }
 }
 
-function open(kv: KvStore = createMemoryKv()) {
-  return { activity: createActivity({ kv, networkId: () => "net" }), kv }
+function open(backend: DatabaseBackend = memoryBackend()): Activity {
+  return createActivity({ db: openDatabase(backend), networkId: () => "net" })
 }
 
 async function isSettled(p: Promise<unknown>): Promise<boolean> {
@@ -64,210 +103,305 @@ async function isSettled(p: Promise<unknown>): Promise<boolean> {
   return done
 }
 
+const ids = async (activity: Activity) => (await activity.all()).map((row) => row.id).sort()
+
 describe("activity: the submit boundary", () => {
-  it("resolves insertPending only once durable, with the row readable at once", async () => {
-    const disk = diskKv()
-    const { activity } = open(disk.kv)
-    await disk.land()
-    disk.hold(true)
+  it("resolves insertPending only once saved", async () => {
+    const disk = gated()
+    const activity = open(disk.backend)
+    await activity.ready
+    disk.hold()
     const insert = activity.insertPending(pendingSend())
-    expect(activity.latest("op-1")?.networkId).toBe("net")
-    expect(activity.rows.get()).toEqual([])
     expect(await isSettled(insert)).toBe(false)
-    await disk.land()
-    expect(await isSettled(insert)).toBe(true)
-    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1"])
+    expect(await activity.get("op-1")).toBeUndefined()
+    disk.land()
+    await insert
+    expect((await activity.get("op-1"))?.networkId).toBe("net")
   })
 
-  it("resolves setHash only once durable and stamps the hash once", async () => {
-    const disk = diskKv()
-    const { activity } = open(disk.kv)
+  it("resolves setHash only once saved and stamps the hash once", async () => {
+    const disk = gated()
+    const activity = open(disk.backend)
     await activity.insertPending(pendingSend())
-    disk.hold(true)
+    disk.hold()
     const stamp = activity.setHash("op-1", "0xBEEF")
-    expect(activity.latest("op-1")?.detailedStatus).toBe(QueueStatus.MINING)
     expect(await isSettled(stamp)).toBe(false)
-    await disk.land()
-    disk.hold(false)
+    disk.land()
     expect(await stamp).toBe(true)
-    expect(activity.byHash("0xbeef")?.id).toBe("op-1")
+    expect((await activity.byHash("0xbeef"))?.detailedStatus).toBe(QueueStatus.MINING)
     expect(await activity.setHash("op-1", "0xOTHER")).toBe(true)
-    expect(activity.latest("op-1")?.txHash).toBe("0xBEEF")
+    expect((await activity.get("op-1"))?.txHash).toBe("0xBEEF")
     expect(await activity.setHash("missing", "0x1")).toBe(false)
   })
 
-  it("finds a hash still saving, so the scan does not file it twice", async () => {
-    const disk = diskKv()
-    const { activity } = open(disk.kv)
+  it("files a scanned copy of a hash still saving once it lands, beside nothing", async () => {
+    const disk = gated()
+    const activity = open(disk.backend)
     await activity.insertPending(pendingSend())
-    disk.hold(true)
+    disk.hold()
     const stamp = activity.setHash("op-1", "0xAA")
-    expect(activity.upsertScanned(scanned({ action: "send" })).inserted).toBe(false)
-    await disk.land()
+    const filed = activity.record(scanned({ action: "send" }))
+    disk.land()
     await stamp
-    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1"])
+    expect((await filed).inserted).toBe(false)
+    expect(await ids(activity)).toEqual(["op-1"])
   })
 
   it("stops finding a hash whose save failed", async () => {
-    const disk = diskKv()
-    const { activity } = open(disk.kv)
+    const backend = memoryBackend()
+    const activity = open(backend)
     await activity.insertPending(pendingSend())
-    disk.fail(true)
+    backend.failing.commits = true
     await expect(activity.setHash("op-1", "0xAA")).rejects.toThrow()
-    disk.fail(false)
-    expect(activity.byHash("0xaa")).toBeUndefined()
+    backend.failing.commits = false
+    expect(await activity.byHash("0xaa")).toBeUndefined()
+    expect((await activity.get("op-1"))?.txHash).toBe("")
   })
 })
 
 describe("activity: rows by hash", () => {
   it("files a scanned transfer once, and never beside the row this device started", async () => {
-    const { activity } = open()
+    const activity = open()
     await activity.insertPending(pendingSend())
     await activity.setHash("op-1", "0xAA")
-    expect(activity.upsertScanned(scanned({ action: "send" })).inserted).toBe(false)
-    const receive = activity.upsertScanned(scanned({ txHash: "0xBB" }))
-    expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", amountAtomic: 1_500_000n } })
-    const replay = activity.upsertScanned(scanned({ txHash: "0xbb", from: "@mallory" }))
-    expect(replay.tx.from).toBe("@alice")
-    expect(activity.rows.get().map((r) => r.id)).toEqual(["op-1", "0xbb"])
+    expect((await activity.record(scanned({ action: "send" }))).inserted).toBe(false)
+    const receive = await activity.record(scanned({ txHash: "0xBB" }))
+    expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", txHash: "0xbb" } })
+    const replay = await activity.record(scanned({ txHash: "0xbb", from: "@mallory" }))
+    expect((replay.tx as TokenTransaction).from).toBe("@alice")
+    expect(await ids(activity)).toEqual(["0xbb", "op-1"])
   })
 
-  it("knows a refund's hash, and fills a missing memo", () => {
-    const { activity } = open()
-    activity.addRecoveredPaylink({
-      ...link,
-      txHash: "0xPAY",
-      isRefunded: true,
-      refundTxHash: "0xR",
-    })
-    expect(activity.hasTxHash("0xr")).toBe(true)
-    expect((activity.byHash("0xpay") as PaylinkTransaction).paylink).toBeUndefined()
-    expect(activity.backfillMemo("0xpay", "hi")).toBe(true)
-    expect(activity.backfillMemo("0xpay", "again")).toBe(false)
+  it("knows a refund's hash, and fills a missing memo", async () => {
+    const activity = open()
+    await activity.record(link("0xpay", { isRefunded: true, refundTxHash: "0xR" }))
+    expect(await activity.hasTxHash("0xr")).toBe(true)
+    expect((await activity.byHash("0xr"))?.id).toBeUndefined()
+    expect(await activity.backfillMemo("0xpay", "hi")).toBe(true)
+    expect(await activity.backfillMemo("0xpay", "again")).toBe(false)
   })
 
-  it("upgrades a scanned send to a recovered link and a scanned receive to a payout, in place", () => {
-    const { activity } = open()
-    activity.upsertScanned(scanned({ action: "send", txHash: "0x01" }))
-    activity.upsertScanned(scanned({ txHash: "0x02" }))
-    const created = activity.addRecoveredPaylink({ ...link, txHash: "0x01" })
-    expect(created).toMatchObject({
-      inserted: true,
-      tx: { id: "0x01", action: PaylinkActionEnum.PAY },
-    })
-    expect(activity.addRecoveredPaylink({ ...link, txHash: "0x01" }).inserted).toBe(false)
-    const payout = { ...link, action: PaylinkActionEnum.CLAIM as const }
-    expect(activity.addRecoveredPayout({ ...payout, txHash: "0x02" })).toBe(true)
-    expect(activity.addRecoveredPayout({ ...payout, txHash: "0x01" })).toBe(false)
-    expect(activity.rows.get().map((r) => r.action)).toEqual([
-      PaylinkActionEnum.PAY,
+  it("upgrades a scanned send to a link and a scanned receive to a payout, in place", async () => {
+    const activity = open()
+    await activity.record(scanned({ action: "send", txHash: "0x01" }))
+    await activity.record(scanned({ txHash: "0x02" }))
+    const created = await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })
+    expect(created).toMatchObject({ inserted: true, tx: { id: "0x01", action: "Pay To Email" } })
+    expect((await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })).inserted).toBe(
+      false,
+    )
+    const payout = (txHash: string) =>
+      payoutRow({
+        action: PaylinkActionEnum.CLAIM,
+        txHash,
+        flavor: "direct",
+        token,
+        amountAtomic: 1n,
+        timestamp: 3,
+        blockNumber: 1,
+        networkId: "net",
+      })
+    const replaces = { replaces: TokenActionEnum.RECEIVE }
+    expect((await activity.record(payout("0x02"), replaces)).inserted).toBe(true)
+    expect((await activity.record(payout("0x01"), replaces)).inserted).toBe(false)
+    const rows = await activity.all()
+    expect(rows.map((r) => r.action).sort()).toEqual([
       PaylinkActionEnum.CLAIM,
+      PaylinkActionEnum.PAY,
     ])
+  })
+})
+
+describe("activity: indexes", () => {
+  it("moves a row's entries when its time or counterparty changes", async () => {
+    const activity = open()
+    await activity.record(scanned({ action: "send", txHash: "0x01", to: "0xBob", timestamp: 5 }))
+    await activity.record(link("0x01", { timestamp: 9 }), { replaces: TokenActionEnum.SEND })
+    expect(await loadRecords(activity.query("peer", "0xbob"))).toEqual([])
+    expect((await loadRecords(activity.query("time", { before: timeKey(6) }))).length).toBe(0)
+    expect((await loadRecords(activity.query("link", "0xs"))).map((r) => r.id)).toEqual(["0x01"])
+  })
+
+  it("reads a contact's rows by address and by tag, and a request's by its id", async () => {
+    const activity = open()
+    await activity.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xA1" }))
+    await activity.record(scanned({ txHash: "0x02", from: "@carol", requestId: "0xR" }))
+    await activity.insertPending(pendingSend({ to: "0xa1", toTag: "alice" }))
+    const peer = async (value: string) =>
+      (await loadRecords(activity.query("peer", value))).map((r) => r.id).sort()
+    expect(await peer("0xa1")).toEqual(["0x01", "op-1"])
+    expect(await peer("alice")).toEqual(["0x01", "op-1"])
+    const paying = await loadRecords(activity.query("request", "0xr"))
+    expect(paying.map((r) => r.id)).toEqual(["0x02"])
+  })
+
+  it("keeps the pending rows under one key, until they end", async () => {
+    const activity = open()
+    await activity.insertPending(pendingSend())
+    await activity.record(scanned())
+    const pending = activity.query("pending", PENDING)
+    expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["op-1"])
+    await activity.settle("op-1", "0x9")
+    expect(await loadRecords(pending)).toEqual([])
+  })
+
+  it("keeps a created link under open while escrowed, and under its claim time once claimed", async () => {
+    const activity = open()
+    await activity.record(link("0xl"))
+    const escrowed = async () => (await loadRecords(activity.query("open", OPEN))).map((r) => r.id)
+    const claimed = async () => (await loadRecords(activity.query("claimed", {}))).map((r) => r.id)
+    expect(await escrowed()).toEqual(["0xl"])
+    await activity.apply("0xl", { type: "claimed", at: 7, refundInFlight: false, by: "chain" })
+    expect(await escrowed()).toEqual([])
+    expect(await claimed()).toEqual(["0xl"])
+    expect(await loadRecords(activity.query("claimed", { after: timeKey(8) }))).toEqual([])
+    // A reorg that undoes the claim keeps its time, so the bell still reads the reversal.
+    await activity.apply("0xl", { type: "unclaimed" })
+    expect(await claimed()).toEqual(["0xl"])
+    await activity.apply("0xl", { type: "refunded" })
+    expect(await escrowed()).toEqual([])
+  })
+
+  it("holds the newest rows in its view, newest first", async () => {
+    const activity = open()
+    for (let i = 1; i <= 12; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const stop = activity.view.subscribe(() => {})
+    await activity.ready
+    await new Promise((r) => setTimeout(r, 0))
+    const { records, loaded } = activity.view.get()
+    expect(loaded).toBe(true)
+    expect(records.map((r) => r.timestamp)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
+    stop()
+  })
+})
+
+describe("activity: pages", () => {
+  it("reads one more page at a time, and keeps the last shown while the next loads", async () => {
+    const activity = open()
+    for (let i = 1; i <= 5; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const pages = activityPages(activity, 2)
+    const seen: number[] = []
+    const stop = pages.rows.subscribe(() => seen.push(pages.rows.get().records.length))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get()).toMatchObject({ loaded: true, complete: false })
+    pages.more()
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get()).toMatchObject({ loaded: true, complete: true })
+    expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4, 3, 2, 1])
+    expect(seen.slice(seen.indexOf(2))).not.toContain(0)
+    stop()
+  })
+})
+
+describe("activity: pages failing", () => {
+  it("keeps the page shown when the next one fails, and reads it again on the next more", async () => {
+    const backend = memoryBackend()
+    const activity = open(backend)
+    for (let i = 1; i <= 5; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const pages = activityPages(activity, 2)
+    const stop = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    backend.failing = { reads: true }
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get()).toMatchObject({ loaded: true, failed: false, complete: false })
+    expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4])
+    backend.failing = {}
+    pages.more()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pages.rows.get().records.map((r) => r.timestamp)).toEqual([5, 4, 3, 2])
+    stop()
   })
 })
 
 describe("activity: lifecycle", () => {
   it("fails only this device's hashless rows older than the cutoff", async () => {
-    const { activity } = open()
+    const activity = open()
     await activity.insertPending(pendingSend({ timestamp: 100 }))
     await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2", timestamp: 900 }))
     await activity.insertPending(pendingSend({ id: "op-3", operationId: "op-3", timestamp: 100 }))
     await activity.setHash("op-3", "0x3")
-    activity.upsertScanned(scanned({ timestamp: 100 }))
-    expect(activity.failInterrupted(1_000, 500).map((r) => r.id)).toEqual(["op-1"])
-    expect(activity.latest("op-1")).toMatchObject({
+    await activity.record(scanned({ timestamp: 100 }))
+    expect((await activity.failInterrupted(1_000, 500)).map((r) => r.id)).toEqual(["op-1"])
+    expect(await activity.get("op-1")).toMatchObject({
       status: "failed",
       failure: { code: "tx.interrupted" },
     })
   })
 
   it("settles and fails rows, and a flow's second outcome changes nothing", async () => {
-    const { activity } = open()
+    const activity = open()
     await activity.insertPending(pendingSend())
     await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
-    expect(activity.settle("op-1", "0x9")).toBe(true)
-    expect(activity.latest("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
-    expect(activity.fail("op-2", { code: "tx.failed", detail: "boom" })).toBe(true)
-    expect(activity.latest("op-2")).toMatchObject({
-      status: "failed",
-      failure: { code: "tx.failed" },
-    })
-    expect(activity.fail("op-1", { code: "tx.failed" })).toBe(false)
-    expect(activity.latest("op-1")?.status).toBe("success")
+    expect(await activity.settle("op-1", "0x9")).toBe(true)
+    expect(await activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
+    expect(await activity.fail("op-2", { code: "tx.failed", detail: "boom" })).toBe(true)
+    expect((await activity.get("op-2"))?.failure).toEqual({ code: "tx.failed", detail: "boom" })
+    expect(await activity.fail("op-1", { code: "tx.failed" })).toBe(false)
+    expect((await activity.get("op-1"))?.status).toBe("success")
   })
 
   it("keeps a demote that lands while the flow waits, against the flow's late settle", async () => {
-    const { activity } = open()
+    const activity = open()
     await activity.insertPending(pendingSend())
     await activity.setHash("op-1", "0x9")
-    // The flow waits (a registration burn mining) while the reorg monitor demotes its row.
-    expect(activity.demoteByTxHash("0x9").reorgEpoch).toBe(1)
-    expect(activity.settle("op-1", "0x9")).toBe(false)
-    expect(activity.latest("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
-    activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
-    expect(activity.latest("op-1")).toMatchObject({ status: "success", endTime: 5 })
-  })
-
-  it("keeps a freeze that lands while the flow waits, against the flow's late settle", async () => {
-    const { activity } = open()
-    await activity.insertPending(pendingSend())
-    await activity.setHash("op-1", "0x9")
-    activity.demoteByTxHash("0x9", { terminal: "failed" })
-    expect(activity.settle("op-1")).toBe(false)
-    expect(activity.latest("op-1")?.status).toBe("failed")
+    expect((await activity.demoteByTxHash("0x9")).reorgEpoch).toBe(1)
+    expect(await activity.settle("op-1", "0x9")).toBe(false)
+    expect(await activity.get("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
+    await activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
+    expect(await activity.get("op-1")).toMatchObject({ status: "success", endTime: 5 })
   })
 
   it("never lets a field patch move a row's status or claim state", async () => {
-    const { activity } = open()
+    const activity = open()
     await activity.insertPending(pendingSend())
-    activity.patch("op-1", (row) => ({ ...row, status: "success", txHash: "0x1", memo: "hi" }))
-    expect(activity.latest("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
+    await activity.patch("op-1", (row) => ({
+      ...row,
+      status: "success",
+      txHash: "0x1",
+      memo: "hi",
+    }))
+    expect(await activity.get("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
   })
 
-  it("fences a stale settle after a reorg demote", () => {
-    const { activity } = open()
-    activity.upsertScanned(scanned())
-    const { reorgEpoch } = activity.demoteByTxHash("0xaa")
-    expect(activity.byHash("0xaa")?.status).toBe("pending")
-    activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5)
-    expect(activity.byHash("0xaa")?.status).toBe("pending")
-    activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
-    expect(activity.byHash("0xaa")).toMatchObject({ status: "success", endTime: 5 })
-    expect(activity.demoteByTxHash("0xaa", { terminal: "failed" })).toEqual({
+  it("fences a stale settle after a reorg demote", async () => {
+    const activity = open()
+    await activity.record(scanned())
+    const { reorgEpoch } = await activity.demoteByTxHash("0xaa")
+    expect((await activity.byHash("0xaa"))?.status).toBe("pending")
+    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5)
+    expect((await activity.byHash("0xaa"))?.status).toBe("pending")
+    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
+    expect(await activity.byHash("0xaa")).toMatchObject({ status: "success", endTime: 5 })
+    expect(await activity.demoteByTxHash("0xaa", { terminal: "failed" })).toEqual({
       matched: true,
       reorgEpoch: 2,
     })
-    expect(activity.byHash("0xaa")?.status).toBe("failed")
   })
 
-  it("keeps its rows across a reopen", async () => {
-    const kv = createMemoryKv()
-    const first = open(kv).activity
-    await first.insertPending(pendingSend())
-    first.upsertScanned(scanned())
-    expect(open(kv).activity.rows.get()).toEqual(first.rows.get())
-  })
-})
-
-describe("activity: writes in flight", () => {
-  it("lets each writer read the last write, while rows wait for it to land", async () => {
-    const disk = diskKv()
-    const { activity } = open(disk.kv)
+  it("commits writes that share a transaction together, or not at all", async () => {
+    const backend = memoryBackend()
+    const db = openDatabase(backend)
+    const activity = createActivity({ db, networkId: () => "net" })
     await activity.insertPending(pendingSend())
-    disk.hold(true)
-    activity.patch("op-1", (row) => ({ ...row, memo: "hi" }))
-    activity.settle("op-1", "0x9")
-    activity.upsertScanned(scanned({ txHash: "0xBB", memo: "first" }))
-    expect(activity.backfillMemo("0xbb", "later")).toBe(false)
-    expect(activity.byHash("0xbb")?.id).toBe("0xbb")
-    expect(activity.rows.get().map((row) => row.status)).toEqual(["pending"])
-    await disk.land()
-    expect(activity.latest("op-1")).toMatchObject({ status: "success", txHash: "0x9", memo: "hi" })
-    expect(activity.rows.get().map((row) => row.id)).toEqual(["op-1", "0xbb"])
+    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
+    backend.failing.commits = true
+    await expect(
+      db.write(async (w) => {
+        await activity.apply("op-1", { type: "sent", txHash: "0x1" }, w)
+        await activity.apply("op-2", { type: "sent", txHash: "0x2" }, w)
+      }),
+    ).rejects.toThrow()
+    backend.failing.commits = false
+    expect(await activity.hasTxHash("0x1")).toBe(false)
+    expect(await activity.hasTxHash("0x2")).toBe(false)
   })
 })
 
-describe("activity: migration from the legacy blob", () => {
+describe("activity: migration", () => {
   const interrupted =
     "This payment was interrupted before it was sent. The amount is still in your balance."
   const legacy = [
@@ -319,91 +453,58 @@ describe("activity: migration from the legacy blob", () => {
     },
     { action: "contract_call", timestamp: 6, status: "success", txHash: "" },
   ]
+  const legacyIds = ["0xc", "0xd", "legacy-6-5", "op-a", "op-b", "op-e"]
 
-  it("carries every row, keyed and converted, and leaves the legacy key in place", async () => {
-    const kv = createMemoryKv()
-    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
-    const { activity } = open(kv)
+  it("carries every legacy row, keyed and converted, and leaves the legacy key in place", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+    const activity = open(backend)
     await activity.ready
-    const byId = new Map(activity.rows.get().map((r) => [r.id, r]))
-    expect([...byId.keys()]).toEqual(["op-a", "op-b", "0xc", "0xd", "op-e", "legacy-6-5"])
-    expect(byId.get("op-a")).toMatchObject({
-      operationId: "op-a",
-      failure: { code: "tx.interrupted" },
-    })
-    expect(byId.get("op-b")?.failure).toEqual({ code: "tx.failed", detail: "boom" })
-    expect(byId.get("0xc")?.amountAtomic).toBe(42n)
-    expect(byId.get("0xd")).toMatchObject({ amountAtomic: 10n ** 17n, toTag: "bob" })
-    expect(byId.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
-    expect(byId.get("legacy-6-5")?.amountAtomic).toBe(0n)
-    for (const row of byId.values()) expect(row).not.toHaveProperty("queueId")
-    expect(kv.getItem(TRANSACTIONS_STORAGE_KEY)).not.toBeNull()
-    expect(kv.getItem("acct/meta/activity")).toBe("1")
+    const rows = new Map((await activity.all()).map((r): [string, Transaction] => [r.id, r]))
+    expect([...rows.keys()].sort()).toEqual(legacyIds)
+    expect(rows.get("op-a")).toMatchObject({ failure: { code: "tx.interrupted" } })
+    expect(rows.get("op-b")?.failure).toEqual({ code: "tx.failed", detail: "boom" })
+    expect(rows.get("0xc")?.amountAtomic).toBe(42n)
+    expect(rows.get("0xd")).toMatchObject({ amountAtomic: 10n ** 17n, toTag: "bob" })
+    expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
+    for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
+    expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
+    expect(backend.entries.get("acct/meta/activity")).toBe("3")
+    expect((await activity.byHash("0xc"))?.id).toBe("0xc")
   })
 
-  it("carries the account blob's rows where no build split them out, never over the split key", () => {
-    const kv = createMemoryKv()
-    kv.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify({ name: "me", transactions: legacy }))
-    const ids = ["op-a", "op-b", "0xc", "0xd", "op-e", "legacy-6-5"]
-    expect(
-      open(kv)
-        .activity.rows.get()
-        .map((r) => r.id),
-    ).toEqual(ids)
-
-    const split = createMemoryKv()
-    split.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify({ transactions: legacy }))
-    split.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacy[2]]))
-    expect(
-      open(split)
-        .activity.rows.get()
-        .map((r) => r.id),
-    ).toEqual(["0xc"])
+  it("carries the account blob's rows where no build split them out, never over the split key", async () => {
+    const account = memoryBackend()
+    account.entries.set(ACCOUNT_STORAGE_KEY, JSON.stringify({ transactions: legacy }))
+    expect(await ids(open(account))).toEqual(legacyIds)
+    const split = memoryBackend()
+    split.entries.set(ACCOUNT_STORAGE_KEY, JSON.stringify({ transactions: legacy }))
+    split.entries.set(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacy[2]]))
+    expect(await ids(open(split))).toEqual(["0xc"])
   })
 
-  it("reads the legacy key once", () => {
-    const kv = createMemoryKv()
-    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
-    open(kv)
-    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([{ ...legacy[2], txHash: "0xNEW" }]))
-    expect(open(kv).activity.byHash("0xnew")).toBeUndefined()
+  it("builds the indexes of rows a previous version saved, and reads the legacy key once", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+    backend.entries.set("acct/meta/activity", "1")
+    backend.entries.set("acct/activity/0xee", encodeRecord(scanned({ txHash: "0xee" })))
+    const activity = open(backend)
+    expect(await ids(activity)).toEqual(["0xee"])
+    expect((await activity.byHash("0xee"))?.id).toBe("0xee")
   })
 
-  it("runs a failed import again until it lands, keeping rows written meanwhile", async () => {
-    vi.useFakeTimers()
-    try {
-      const disk = diskKv()
-      disk.kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
-      await disk.land()
-      disk.fail(true)
-      const { activity } = open(disk.kv)
-      await vi.advanceTimersByTimeAsync(0)
-      expect(activity.rows.get()).toEqual([])
-      disk.fail(false)
-      activity.upsertScanned(scanned({ txHash: "0xNEW" }))
-      await vi.advanceTimersByTimeAsync(1_000)
-      await activity.ready
-      const ids = activity.rows.get().map((row) => row.id)
-      expect(ids).toEqual(expect.arrayContaining(["op-a", "0xc", "0xnew"]))
-      expect(disk.kv.getItem("acct/meta/activity")).toBe("1")
-    } finally {
-      vi.useRealTimers()
-    }
+  it("opens empty from a malformed or missing blob", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(TRANSACTIONS_STORAGE_KEY, "{not json")
+    expect(await ids(open(backend))).toEqual([])
+    expect(await ids(open())).toEqual([])
   })
 
-  it("keeps saved rows when the import runs again after its version write was lost", () => {
-    const kv = createMemoryKv()
-    kv.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
-    const first = open(kv).activity
-    first.settle("op-e", "0xE")
-    kv.removeItem("acct/meta/activity")
-    expect(open(kv).activity.latest("op-e")).toMatchObject({ status: "success", txHash: "0xE" })
-  })
-
-  it("opens empty from a malformed or missing blob", () => {
-    const kv = createMemoryKv()
-    kv.setItem(TRANSACTIONS_STORAGE_KEY, "{not json")
-    expect(open(kv).activity.rows.get()).toEqual([])
-    expect(open().activity.rows.get()).toEqual([])
+  it("adds a retired rollup's rows once, failed where unfinished", async () => {
+    const activity = open()
+    await activity.record(scanned({ txHash: "0xC" }))
+    expect(await activity.importHistoricRows(legacy)).toBe(1)
+    expect(await activity.importHistoricRows(legacy)).toBe(0)
+    expect((await activity.byHash("0xd"))?.status).toBe("success")
   })
 })

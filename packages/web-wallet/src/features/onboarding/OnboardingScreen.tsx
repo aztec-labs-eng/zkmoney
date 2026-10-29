@@ -30,8 +30,14 @@ import { getConfig } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib/analytics"
-import { landingSource } from "../../lib/trafficSource"
+import {
+  failureCode,
+  fireEvent,
+  fireOnboardingEvent,
+  lapTimer,
+  reportLanding,
+} from "../../lib/analytics"
+import { firstInTab } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { peekPreBootCreate, takePreBootCreate } from "../../ui/preBootTaps"
@@ -129,7 +135,6 @@ import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../paylink/registrationProverTip"
 import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
@@ -253,6 +258,7 @@ import {
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
 } from "./registrationFunnel"
+import { session } from "../../platform/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
@@ -429,9 +435,6 @@ export interface OnboardingScreenProps {
    *  passes none. */
   paylinkKit?: PaylinkKit
 }
-
-// One start per page load: /claim and the Home draft it hands to are one signup.
-let startedReported = false
 
 export function OnboardingScreen({
   embedded = false,
@@ -784,18 +787,19 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
-    // A ticket signup's start is the link page's offer, reported there.
-    if (fromPaylink || startedReported) return
-    startedReported = true
-    fireOnboardingEvent("onboarding_started", {
-      entry: entryCohort,
-      source: landingSource(),
-    })
+    // A ticket signup's start is the link page's offer, reported there. One start per tab: /claim,
+    // the Home draft it hands to and a reload are one signup.
+    if (fromPaylink || !firstInTab("onboarding_started")) return
+    reportLanding("signup")
+    fireOnboardingEvent("onboarding_started", { entry: entryCohort })
   }, [routeHandle, entryCohort])
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const address = loadWalletIdentity()?.address
-    const report = () => fireOnboardingEvent("wallet_entered", { entry: entryCohort })
+    const report = () =>
+      fireOnboardingEvent("wallet_entered", {
+        entry: fromPaylink ? "ticket" : entryCohort,
+      })
     if (address === undefined) report()
     else void firstWalletEntry(address).then((first) => first && report())
     intoWallet()
@@ -1910,12 +1914,10 @@ export function OnboardingScreen({
     const rec = record
     if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
     // Decided at the click, not the render: lapsed terms or a burn already out are sent to their own
-    // step before the batch spends the note.
-    const ticket = ticketActivation(
-      rec,
-      loadRegistrationTerms(rec.account, rec.tag),
-      getWithdrawalStore().list(),
-    )
+    // step before the batch spends the note. Nothing is decided before the burns load.
+    const burns = session().withdrawals.list.get()
+    if (!burns.hydrated) return
+    const ticket = ticketActivation(rec, loadRegistrationTerms(rec.account, rec.tag), burns.records)
     if (!ticket) return
     if (ticket.state !== "ready") {
       setInlineNotice(ticketHoldNotice(ticket.state, rec.tag))
@@ -2106,15 +2108,16 @@ export function OnboardingScreen({
   const alreadyEntered = loadOnboardedIdentity() !== null
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const stage = useRegistrationStage(record)
+  // Unknown while the withdrawals load: nothing is owed or held until then.
   const openPending =
     record !== null &&
-    stage !== null &&
+    stage != null &&
     (depositOwed(stage) || stage === "funding" || fundsIn(stage))
-  const custodyHeld = openPending && fundsIn(stage)
+  const custodyHeld = openPending && stage != null && fundsIn(stage)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
-  const awaitingDeposit = openPending && !fundsIn(stage)
+  const awaitingDeposit = openPending && stage != null && !fundsIn(stage)
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)

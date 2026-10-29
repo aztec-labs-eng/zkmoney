@@ -6,6 +6,8 @@ import {
   UpgradeActivity,
   derived,
   onRefundInFlightChanged,
+  OPEN,
+  PENDING,
   processingStates,
   legacyRecords,
   refundsInFlight,
@@ -18,11 +20,13 @@ import {
   type OldVersionWithdrawal,
   type PendingRegistrationRecord,
   type ReadonlyStore,
+  type RecordSet,
   type Registrations,
   type Requests,
   type SipaProcessingObserver,
   type Sourced,
-  type WithdrawalRecord,
+  type Transaction,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { bridgeActivityFeed } from "../../features/deposit/sipaProcessing"
 import {
@@ -30,7 +34,6 @@ import {
   replacedRegistrationRecords,
 } from "../../features/onboarding/webRegistration"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
-import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { depositRecords } from "../../platform/storage/requests"
@@ -54,22 +57,52 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
 }
 
 // A record source mirrors its list for the page's life, so each is built once per page.
-let withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>> | undefined
 let moves: ReadonlyStore<FeedSources["moves"]> | undefined
 let pending: ReadonlyStore<Loaded<PendingRegistrationRecord>> | undefined
 let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
 
-export const withdrawalRecords = () => (withdrawals ??= legacyRecords(getWithdrawalStore()))
 const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
 export const pendingRegistrations = () => (pending ??= legacyRecords(getPendingStore()))
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
-export function feedSources(
-  activity: Activity,
+/**
+ * The activity rows Home reads beside its window: every pending row, every link still in escrow,
+ * and every row that pays a request.
+ */
+export interface ActivityReads {
+  pending: ReadonlyStore<RecordSet<Transaction>>
+  open: ReadonlyStore<RecordSet<Transaction>>
+  paying: ReadonlyStore<RecordSet<Transaction>>
+}
+
+export function activityReads(activity: Activity): ActivityReads {
+  return {
+    pending: activity.query("pending", PENDING),
+    open: activity.query("open", OPEN),
+    paying: activity.query("request", {}),
+  }
+}
+
+/** Several row reads as one, each row once: loaded once all are, failed if any is. */
+export function mergedRows(
+  sets: readonly ReadonlyStore<RecordSet<Transaction>>[],
+): ReadonlyStore<RecordSet<Transaction>> {
+  return derived(sets, (...read) => ({
+    records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
+    loaded: read.every((set) => set.loaded),
+    failed: read.some((set) => set.failed),
+  }))
+}
+
+export type FeedBase = Omit<FeedSources, "rows">
+
+/** What every feed reads beside its rows. */
+export function feedBase(
   requests: Requests,
+  withdrawals: Withdrawals,
   observer: SipaProcessingObserver | undefined,
-): ReadonlyStore<FeedSources> {
+): ReadonlyStore<FeedBase> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
   bridgeActivityFeed(observer)
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
@@ -78,10 +111,10 @@ export function feedSources(
   }
   return derived(
     [
-      activity.rows,
       requests.view,
+      requests.loaded,
       depositRecords(),
-      withdrawalRecords(),
+      withdrawals.list,
       upgradesStore(),
       savingsMoves(),
       oldVersionWithdrawalRecords(),
@@ -91,8 +124,8 @@ export function feedSources(
       wallClock,
     ] as const,
     (
-      rows,
       requests,
+      requestsLoaded,
       deposits,
       withdrawals,
       upgrades,
@@ -103,8 +136,8 @@ export function feedSources(
       catching,
       now,
     ) => ({
-      rows,
       requests,
+      requestsLoaded,
       deposits,
       withdrawals,
       upgrades: upgrades.value,
@@ -118,6 +151,22 @@ export function feedSources(
   )
 }
 
+/** A feed listing `rows`. */
+export function feedSources(
+  base: ReadonlyStore<FeedBase>,
+  rows: ReadonlyStore<RecordSet<Transaction>>,
+): ReadonlyStore<FeedSources> {
+  return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
+}
+
+/** The rows exchanged with these L2 addresses. */
+export function peerRows(
+  activity: Pick<Activity, "query">,
+  addresses: readonly string[],
+): ReadonlyStore<RecordSet<Transaction>> {
+  return mergedRows(addresses.map((address) => activity.query("peer", address.toLowerCase())))
+}
+
 /** This wallet's registrations, live and replaced. */
 export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
   return derived(
@@ -126,15 +175,20 @@ export function registrationRecords(): ReadonlyStore<Registrations["records"]> {
   )
 }
 
-/** What `recentContacts` reads: every interaction with a contact, whatever the feed shows. */
+/** The newest rows the recent people are read from. */
+const RECENT_PEOPLE_ROWS = 100
+
+/** What `recentContacts` reads: the newest interactions with contacts, whatever the feed shows. */
 export function contactActivity(
   activity: Activity,
   requests: Requests,
+  withdrawals: Withdrawals,
 ): ReadonlyStore<ContactActivitySources> {
+  const recent = activity.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
-    [activity.rows, requests.view, depositRecords(), withdrawalRecords()] as const,
+    [recent, requests.view, depositRecords(), withdrawals.list] as const,
     (transactions, requests, deposits, burns) => ({
-      transactions,
+      transactions: transactions.records,
       requests,
       sipaDeposits: deposits.records,
       withdrawals: burns.records,

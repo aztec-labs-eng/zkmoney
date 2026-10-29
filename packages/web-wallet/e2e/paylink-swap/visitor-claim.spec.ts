@@ -8,11 +8,12 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
+  storedRecords,
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { liveSwapSandbox } from "../../../sdk/test/utils/liveSwapSandbox"
+import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must finalize the burn AND execute the advertised swap.
@@ -65,10 +66,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     await visitor.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
     const readSwap = async () => {
-      const [raw] = Object.entries(await walletEntries(visitor))
-        .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
-        .map(([, v]) => v)
-      const records = Object.values(JSON.parse(raw ?? "{}")) as {
+      const records = storedRecords<{
         recipient: string
         phase: string
         swapOutput?: string
@@ -76,7 +74,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
         swapEstimatedOut?: string
         l2TxHash?: string
         error?: string
-      }[]
+      }>(await walletEntries(visitor), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
     }
     const waitForSubmittedSwap = async () => {

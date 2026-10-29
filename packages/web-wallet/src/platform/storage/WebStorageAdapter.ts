@@ -82,19 +82,15 @@ export class WebStorageAdapter implements IStorageAdapter {
   async clear(): Promise<void> {
     const id = getActiveStorageId()
     if (!id) return
-    const prefix = `${WEB_STORAGE_PREFIX}${id}.`
-    await walletStorage.batch(() => {
-      for (const key of walletStorage.keys()) {
-        if (key.startsWith(prefix)) walletStorage.removeItem(key)
-      }
-    })
+    await walletStorage.commitRemoveUnder(`${WEB_STORAGE_PREFIX}${id}.`)
   }
 }
 
 /** Whether this browser holds any account-scoped key for `storageId` on this rollup. */
-export function holdsAccountRecords(storageId: string): boolean {
+export async function holdsAccountRecords(storageId: string): Promise<boolean> {
   const prefix = `${WEB_STORAGE_PREFIX}${storageId}.`
-  return walletStorage.keys().some((key) => key.startsWith(prefix))
+  if (walletStorage.keys().some((key) => key.startsWith(prefix))) return true
+  return (await walletStorage.rangeQueued(`${prefix}acct/`, { limit: 1 })).length > 0
 }
 
 /** The app-wide adapter instance. */

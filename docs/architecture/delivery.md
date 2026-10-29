@@ -27,7 +27,7 @@ flowchart LR
 
 ## Pull request checks
 
-`ci.yml` runs a planner (`scripts/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`.
+`ci.yml` runs a planner (`packages/tooling/ci-planner/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`.
 
 Superseded runs are cancelled through GitHub's native concurrency groups. The gate and sandbox cleanup, summaries, and report uploads use `!cancelled()`: they still run after test failures, but skip workflow cancellation so obsolete runs release their concurrency slots sooner. Disposable runners provide process isolation after cancellation. Internal and step timeouts can still leave failure reports; a hard job timeout may prevent uploads.
 
@@ -111,7 +111,7 @@ sequenceDiagram
 
 - Image tags are `<service>-<full 40-char git sha>`. The repo is immutable, so a tag is never overwritten.
 - A failed deploy rolls back by itself: every ECS service has a deployment circuit breaker.
-- `oidc-jwk-cron` is a scheduled task. The roll registers its new revision and the next hourly run picks it up.
+- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The retired `oidc-jwk-cron` has no image or schedule.
 - Terraform reads the running image back (`*_track_deployed_image = true`), so a later apply does not revert a roll.
 
 ## Production release

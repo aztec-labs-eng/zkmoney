@@ -2,7 +2,6 @@ import { parseUnits } from "viem"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 import type { Failure } from "./errors"
-import type { KvStore } from "./kv"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
 /** The texts older builds stored on a row the tab closed on before it was sent. */
@@ -42,21 +41,7 @@ function parse(raw: string | null | undefined): unknown {
   }
 }
 
-/**
- * Every legacy row (`legacyRows`), keyed as the store keys it. Rows the chain could rebuild are
- * carried too: the current token, which tells them apart from a retired deployment's rows and
- * links announced before the payout lane, is only known once the wallet's token service loads.
- */
-export function legacyActivity(kv: Pick<KvStore, "getItem">): [string, Transaction][] {
-  const out = new Map<string, Transaction>()
-  legacyRows((key) => kv.getItem(key)).forEach((row, i) => {
-    const converted = convert(row as LegacyRow, i)
-    out.set(converted.id, converted)
-  })
-  return [...out]
-}
-
-/** One row of a legacy blob, as `legacyActivity` converts it; `index` is its place in the blob. */
+/** One row of a legacy blob, keyed as the store keys it; `index` is its place in the blob. */
 export function legacyRow(row: object, index: number): Transaction {
   return convert(row as LegacyRow, index)
 }
@@ -65,7 +50,10 @@ function convert(legacy: LegacyRow, index: number): Transaction {
   const { queueId, error, amountAtomic, ...row } = legacy
   const operationId = row.operationId ?? queueId
   const txHash = row.txHash ?? ""
-  const id = operationId ?? (txHash ? txHash.toLowerCase() : `legacy-${row.timestamp}-${index}`)
+  // A key segment holds no "/".
+  const id = (
+    operationId ?? (txHash ? txHash.toLowerCase() : `legacy-${row.timestamp}-${index}`)
+  ).replaceAll("/", "_")
   const token = (row as { token?: TokenInTxService }).token
   const atomic =
     amountAtomic !== undefined

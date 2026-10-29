@@ -12,7 +12,8 @@ export function decide({ eventName, labels, jobs }) {
   if (labels.includes(OPT_OUT_LABEL))
     return { cancel: false, reason: `the PR has the ${OPT_OUT_LABEL} label` }
   const failing = jobs.filter(
-    ({ name, conclusion }) => name.startsWith(PACKAGE_JOB_PREFIX) && conclusion === "failure",
+    ({ name, conclusion }) =>
+      name.startsWith(PACKAGE_JOB_PREFIX) && ["failure", "timed_out"].includes(conclusion),
   )
   if (failing.length === 0) return { cancel: false, reason: "no package job failed" }
   const remaining = jobs.filter(

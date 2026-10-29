@@ -1,9 +1,11 @@
-import { Fragment, useState, type ReactNode } from "react"
+import { Fragment, useMemo, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   activityCsv,
   activityCsvFileName,
+  activityPages,
+  bestEffort,
   csvWalletToken,
   formatDateLabel,
   savingsCsv,
@@ -13,7 +15,9 @@ import {
   useStore,
   type ActivityCsvToken,
   type ActivityFilter,
+  type ActivityPages,
 } from "@obsidion/front-core"
+import { useSession } from "../../platform/session"
 import { isDemoMode } from "../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../features/requests/NonContactRequestsScreen"
@@ -21,6 +25,8 @@ import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnava
 import { fmt } from "../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../activity/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../activity/ActivityRow"
+import { PageEnd, pagedItems } from "../activity/pagedRows"
+import { mergedRows } from "../activity/feedSources"
 import { ActivityListSkeleton } from "../Skeletons"
 import copy from "./ActivityScreen.copy"
 
@@ -63,28 +69,35 @@ function useWalletToken(): ActivityCsvToken | undefined {
  * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
  */
 export function ActivityScreen() {
+  const { activity, reads } = useSession()
+  const pages = useMemo(() => activityPages(activity), [activity])
+  // A paid link's row dates it, wherever the row sits.
+  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
   return (
-    <ActivityDetailHost>
-      <Activity />
+    <ActivityDetailHost rows={rows}>
+      <Activity pages={pages} />
     </ActivityDetailHost>
   )
 }
 
-function Activity() {
+function Activity({ pages }: { pages: ActivityPages }) {
   const { feed } = useActivityHost()
+  const { activity } = useSession()
+  const page = useStore(pages.rows)
+  const items = pagedItems(feed.items, page)
   const walletToken =
     useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
   const hydrated = savings ? feed.savings.hydrated : feed.hydrated
-  const total = savings ? feed.savings.items.length : feed.items.length
+  const total = savings ? feed.savings.items.length : items.length
   const list: [string, ReactNode[]][] = savings
     ? groupByDay(selectActivity(feed.savings.items, filter)).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
-    : groupByDay(selectActivity(feed.items, filter)).map(([label, items]) => [
+    : groupByDay(selectActivity(items, filter)).map(([label, items]) => [
         label,
         items.map((item) => (
           <Fragment key={item.id}>
@@ -130,6 +143,10 @@ function Activity() {
             ))}
           </div>
         )}
+        {/* Keyed by the page, so each page watches the end afresh. */}
+        {!savings && hydrated && !page.complete && (
+          <PageEnd key={page.records.length} onReach={pages.more} />
+        )}
         {hydrated && list.length === 0 && (
           <div className="ww-empty">
             <span>
@@ -154,14 +171,18 @@ function Activity() {
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-activity__export"
-            onClick={() =>
-              downloadCsv(
-                savings
-                  ? savingsCsv({ ...feed.savingsCsv, walletToken })
-                  : activityCsv({ ...feed.csv, walletToken }),
-                activityCsvFileName(new Date(), savings ? "savings" : "main"),
+            onClick={() => {
+              const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
+              if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
+              // Every row, read once for the file.
+              const csv = activity
+                .all()
+                .then((transactions) => activityCsv({ ...feed.csv, transactions, walletToken }))
+              void bestEffort(
+                "unknown",
+                csv.then((text) => downloadCsv(text, name)),
               )
-            }
+            }}
           >
             {copy.export}
             <Icon name="tray-deposit" size={14} />

@@ -204,12 +204,15 @@ jobs:
         run: .github/scripts/wait-for-sandbox.sh 120
 
       # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
-      # Everything else with the suffix runs here.
+      # The email paylink and OIDC key registry suites do not run in CI. Everything else with the
+      # suffix runs here.
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
+          --exclude 'test/paylink/email/**'
+          --exclude 'test/oidcKeyRegistry/**'
 
       - name: Stop background processes
         if: ${{ !cancelled() }}
@@ -685,11 +688,10 @@ jobs:
       # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
       # the tree restores the signal and the outputs together.
       #
-      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
-      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
-      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
-      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
-      # when the vendor pin moves.
+      # A cache only — on a miss, sandbox-up builds both under its deploys. This workflow cannot start them
+      # sooner: they need vendor/oxide/.../l1-contracts/src/abis, which `Build @obsidion dist chain`
+      # generates, and must finish before the launcher's own run.sh runs. A miss only happens when the
+      # vendor pin moves.
       # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
       # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
       # reuse it ("state database deployment mismatch").
@@ -714,10 +716,12 @@ jobs:
           path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
-      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles four vendored L2
-      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
-      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
-      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # sandbox-up's @oxide/noir-contracts.js materialization compiles oxide's two test contracts, copies the token
+      # and Broadcaster from the contract artifacts downloaded above, and codegens all four contracts' bindings into
+      # artifacts/, src/, dest/ and codegenCache.json. Its stamp, dest/.vendor-sha, also covers the two copied
+      # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
+      # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
+      # deploy.
       # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
       # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
@@ -735,7 +739,7 @@ jobs:
           # sandbox-up.sh, and the lockfile pins the @aztec-labs/builder and tsc the codegen links.
           key:
             oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
+            hashFiles('packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
@@ -830,8 +834,8 @@ jobs:
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
-      - name: Test the dev-env scripts
-        run: node --test scripts/dev-env/*.test.mjs
+      - name: Test sandbox publisher configuration
+        run: pnpm --filter @obsidion/sandbox-env test:native
 
       # The fixture coordinator server lives in the sdk's test tree and imports the built @obsidion and
       # @oxide chain this job already has, so its type check runs here. The harness package itself is

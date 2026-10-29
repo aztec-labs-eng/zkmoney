@@ -33,14 +33,17 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   vkBase64ToFields,
   type ZkJwtFixture,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+} from "../../utils/jwt/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
 import {
   escrowBalance,
   escrowInstance,
@@ -48,7 +51,7 @@ import {
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
-} from "../../utils/paylinkL1Claim.js"
+} from "../../utils/paylink/paylinkL1Claim.js"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -56,9 +59,9 @@ import {
   paylinkL1Caller,
   plainUserPayload,
 } from "../../../src/index.js"
-import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -130,8 +133,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const registryServer = new OidcKeyRegistryServer(
-      // @ts-ignore
-      wallet,
+      wallet as never,
       deployerAccount,
       networkID.toString(),
       contractService,

@@ -1,0 +1,48 @@
+# Keep the docker build context small.
+# Compile from source without host outputs or wallet contract artifacts.
+**/dist
+**/dest
+**/out
+**/target
+packages/contracts/src/artifacts
+**/node_modules
+**/.tsbuildinfo
+**/.next
+**/build
+**/.turbo
+
+# Web is archived.
+packages/wallet-web
+packages/example-app
+
+# Tests + fixtures
+**/test
+**/tests
+**/__tests__
+**/coverage
+# Exception: vendor/oxide/l1-contracts/test/ contains Solidity test fixtures
+# (MockCertManager, MockNitroValidator, TestCertManager) that gen_abis.mjs
+# reads from Foundry's artifacts to emit ABI .ts exports. The full SDK build chain depends
+# on those ABI files, so forge must compile them, so they must reach the
+# build context. The broader `**/test` exclusion would otherwise drop them.
+!vendor/oxide/l1-contracts/test
+!vendor/oxide/l1-contracts/test/**
+
+# Local state
+**/.env
+**/.env.local
+**/*.log
+**/pxe-*
+**/data
+# Exception: account-service serves the past-user list from its data directory.
+!packages/backend/account-service/data
+!packages/backend/account-service/data/**
+
+# Git + editor
+**/.git
+**/.terraform
+.context
+.deploy-state
+.github
+.vscode
+.idea

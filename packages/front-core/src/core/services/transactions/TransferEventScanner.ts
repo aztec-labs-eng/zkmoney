@@ -45,6 +45,7 @@
  */
 
 import type { TokenInTxService } from "../../../types/tokens"
+import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../../types/transactions"
 import type {
   ScannedTransferEvent,
   TransferEventSource,
@@ -54,14 +55,16 @@ import type {
 import type {
   ContactsByL2,
   ITagForwardResolver,
+  NewIncomingTokenTx,
+  NewPaylinkPayoutTx,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
 import { syncCatchUp, type CatchUp } from "src/engine/catchUp"
 import { bestEffort } from "src/engine/errors"
-import type { KvStore } from "src/engine/kv"
+import type { Database, Write } from "src/engine/database"
 import { within } from "src/engine/runtime"
 import { logger } from "src/utils/logger"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -95,9 +98,9 @@ export function transferScanNetworkOf(key: string): string | undefined {
   return key.slice(TRANSFER_SCAN_CURSOR_PREFIX.length).split("/")[0] || undefined
 }
 
-function loadBlock(kv: Pick<KvStore, "getItem">, key: string): number | undefined {
-  const raw = kv.getItem(key)
-  const n = raw === null ? NaN : Number(raw)
+async function loadBlock(db: Pick<Database, "get">, key: string): Promise<number | undefined> {
+  const raw = await db.get(key)
+  const n = raw === undefined ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
@@ -115,9 +118,11 @@ export interface TransferScanContext {
 
 export interface TransferEventScannerOptions {
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
-  /** The activity's own database: the cursor saves in one transaction with the rows it covers. */
-  kv: KvStore
+  /** The account's database: the cursor saves in one transaction with the rows it covers. */
+  db: Database
   transactionStore: TransactionStoreWrites
+  /** The rows a chunk filed, once saved. */
+  onFiled?: (rows: readonly Transaction[]) => void
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
@@ -188,7 +193,7 @@ export class TransferEventScanner {
     catchUp: () => void,
   ): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
-    let cursor = this.loadCursor(ctx)
+    let cursor = await this.loadCursor(ctx)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -297,16 +302,22 @@ export class TransferEventScanner {
    * Saves a chunk's rows, with the cursor once they are all in, as one transaction: a cursor saved
    * without its rows would skip them for good.
    */
-  private save(
+  private async save(
     ctx: TransferScanContext,
-    writes: readonly (() => void)[],
+    writes: readonly Filing[],
     cursor: number | undefined,
   ): Promise<void> {
-    const { kv } = this.opts
-    return kv.batch(() => {
-      for (const write of writes) write()
-      if (cursor !== undefined) kv.setItem(cursorKey(ctx), String(cursor))
+    if (writes.length === 0 && cursor === undefined) return
+    const filed = await this.opts.db.write(async (w) => {
+      const rows: Transaction[] = []
+      for (const write of writes) {
+        const row = await write(w)
+        if (row) rows.push(row)
+      }
+      if (cursor !== undefined) w.put(cursorKey(ctx), String(cursor))
+      return rows
     })
+    if (filed.length > 0) this.opts.onFiled?.(filed)
   }
 
   /** Each event's row write, run by `save`; an event that cannot be read yet holds the cursor. */
@@ -314,9 +325,9 @@ export class TransferEventScanner {
     ctx: TransferScanContext,
     events: ScannedTransferEvent[],
     signal: AbortSignal | undefined,
-  ): Promise<{ complete: boolean; writes: (() => void)[] }> {
+  ): Promise<{ complete: boolean; writes: Filing[] }> {
     let complete = true
-    const writes: (() => void)[] = []
+    const writes: Filing[] = []
     /** Hashes this chunk files, which the store holds only once `save` runs. */
     const filed = new Set<string>()
     for (const event of events) {
@@ -374,28 +385,31 @@ export class TransferEventScanner {
     degraded: boolean,
     filed: Set<string>,
     signal: AbortSignal | undefined,
-  ): Promise<(() => void) | undefined> {
+  ): Promise<Filing | undefined> {
     const store = this.opts.transactionStore
     // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
     // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
     // on any other row, so a claim row is never duplicated.
-    if (action === "receive" && event.paylinkPayout && store.addRecoveredPayout) {
+    if (action === "receive" && event.paylinkPayout) {
       const { flavor } = event.paylinkPayout
       const timestamp = await this.timestampOf(event, signal)
       if (signal?.aborted) return undefined
-      return () => {
-        const written = store.addRecoveredPayout?.({
-          action: PaylinkActionEnum.CLAIM,
-          txHash: event.txHash,
-          flavor,
-          token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
-          amountAtomic: BigInt(event.amount),
-          timestamp,
-          blockNumber: event.blockNumber,
-          memo: event.memo,
-          networkId: ctx.networkId,
-        })
-        if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      const row = payoutRow({
+        action: PaylinkActionEnum.CLAIM,
+        txHash: event.txHash,
+        flavor,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        amountAtomic: BigInt(event.amount),
+        timestamp,
+        blockNumber: event.blockNumber,
+        memo: event.memo,
+        networkId: ctx.networkId,
+      })
+      return async (w) => {
+        const { tx, inserted } = await store.record(row, { replaces: TokenActionEnum.RECEIVE }, w)
+        if (!inserted) return undefined
+        logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+        return tx
       }
     }
 
@@ -405,9 +419,14 @@ export class TransferEventScanner {
     // also what keeps a send this client made itself from being filed twice. The payout carries the
     // creator's memo, which a claim or refund row written before the tx mined does not have yet.
     const hash = event.txHash.toLowerCase()
-    if (store.hasTxHash(event.txHash) || filed.has(hash)) {
+    if (filed.has(hash) || (await store.hasTxHash(event.txHash))) {
       const { memo } = event
-      return memo ? () => store.backfillMemo?.(event.txHash, memo) : undefined
+      return memo
+        ? async (w) => {
+            await store.backfillMemo(event.txHash, memo, w)
+            return undefined
+          }
+        : undefined
     }
 
     const counterparty =
@@ -425,22 +444,25 @@ export class TransferEventScanner {
     // The awaits above can outlive a stop; never write once the pass is stopped.
     if (signal?.aborted) return undefined
     filed.add(hash)
-    return () => {
-      const { inserted } = store.upsertScanned({
-        action,
-        txHash: event.txHash,
-        from: action === "receive" ? counterparty : ctx.accountTag,
-        senderL2Address: event.from,
-        to: action === "receive" ? ctx.accountTag : counterparty,
-        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
-        timestamp,
-        memo: event.memo,
-        blockNumber: event.blockNumber,
-        requestId: event.requestId,
-        amountAtomic: BigInt(event.amount),
-        networkId: ctx.networkId,
-      })
-      if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+    const row = scannedRow({
+      action,
+      txHash: event.txHash,
+      from: action === "receive" ? counterparty : ctx.accountTag,
+      senderL2Address: event.from,
+      to: action === "receive" ? ctx.accountTag : counterparty,
+      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+      timestamp,
+      memo: event.memo,
+      blockNumber: event.blockNumber,
+      requestId: event.requestId,
+      amountAtomic: BigInt(event.amount),
+      networkId: ctx.networkId,
+    })
+    return async (w) => {
+      const { tx, inserted } = await store.record(row, {}, w)
+      if (!inserted) return undefined
+      logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+      return tx
     }
   }
 
@@ -512,13 +534,46 @@ export class TransferEventScanner {
     return true
   }
 
-  private loadCursor(ctx: TransferScanContext): number | undefined {
-    return loadBlock(this.opts.kv, cursorKey(ctx))
+  private loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    return loadBlock(this.opts.db, cursorKey(ctx))
   }
 
   /** A rewind covers no rows, so it saves alone. */
   private saveCursor(ctx: TransferScanContext, block: number): Promise<void> {
-    return this.opts.kv.commitTransaction([[cursorKey(ctx), String(block)]])
+    return this.opts.db.write(async (w) => w.put(cursorKey(ctx), String(block)))
+  }
+}
+
+/** One row's write in a chunk's transaction; the row when it was filed. */
+type Filing = (w: Write) => Promise<Transaction | undefined>
+
+/** The row a scanned transfer files. */
+export function scannedRow(input: NewIncomingTokenTx): TokenTransaction {
+  return {
+    id: input.txHash.toLowerCase(),
+    action: input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE,
+    token: input.token,
+    amountAtomic: input.amountAtomic,
+    timestamp: input.timestamp,
+    status: "success",
+    txHash: input.txHash,
+    from: input.from,
+    to: input.to,
+    senderL2Address: input.senderL2Address,
+    memo: input.memo,
+    networkId: input.networkId,
+    blockNumber: input.blockNumber,
+    requestId: input.requestId,
+  }
+}
+
+/** The claim or refund row a paylink escrow's payout to this account files. */
+export function payoutRow(input: NewPaylinkPayoutTx): PaylinkTransaction {
+  return {
+    ...input,
+    id: input.txHash.toLowerCase(),
+    emailPaymentAction: input.action,
+    status: "success",
   }
 }
 

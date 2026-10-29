@@ -31,6 +31,13 @@ test("a pull request run cancels when a package job fails and other jobs still r
   )
 })
 
+test("a timed-out package job cancels like a failed one", () => {
+  const jobs = failedRun.map((j) =>
+    j.conclusion === "failure" ? { ...j, conclusion: "timed_out" } : j,
+  )
+  assert.equal(decide({ eventName: "pull_request", labels: [], jobs }).cancel, true)
+})
+
 test("pushes, schedules, merge queue and manual runs never cancel", () => {
   for (const eventName of ["push", "schedule", "merge_group", "workflow_dispatch"]) {
     assert.equal(decide({ eventName, labels: [], jobs: failedRun }).cancel, false, eventName)

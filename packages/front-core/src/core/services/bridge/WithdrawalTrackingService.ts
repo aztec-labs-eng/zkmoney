@@ -14,8 +14,8 @@
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
  *                            → recovered         (the user's recoverERC20 emptied it: the escrow's recovery log)
  *
- * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
- * burn, then `markMined` + `watch(record)` to arm this service. From there each
+ * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the
+ * burn, then marks it mined and calls `watch(record)` to arm this service. From there each
  * tick reads chain:
  *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
  *     which lags mining by a moment — a missing effect is retryable, never a
@@ -29,7 +29,7 @@
  *
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
- * or from a reorg-dropped burn (`WithdrawalStorage.demote`
+ * or from a reorg-dropped burn (a `demoted` event
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every phase
@@ -55,11 +55,13 @@ import {
 
 import type { Hex } from "viem"
 
-import { WithdrawalStorage } from "./WithdrawalStorage"
+import type { Withdrawals } from "src/engine/withdrawals"
+import type { WithdrawalPatch } from "src/engine/withdrawalTransition"
 import { swapEscrowTarget } from "./swapEscrowArgs"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
+import type { Write } from "../../../engine/database"
 import { makeLimiter } from "src/utils/makeLimiter"
 import { isFailedSubmission, trackSubmission } from "../transactions/trackSubmission"
 
@@ -73,25 +75,33 @@ const liveSubmissions = new Set<string>()
  * withdrawal that is already on chain. `announce: false` for a record riding another's tx.
  */
 export function trackWithdrawalSubmission(
-  store: WithdrawalStorage,
+  store: Withdrawals,
   localId: string,
   operationId: string,
   opts: { announce?: boolean } = {},
 ) {
   liveSubmissions.add(localId)
   const submission = trackSubmission(operationId, opts)
+  const stampIn = async (txHash: string, w?: Write): Promise<void> => {
+    if (!(await store.get(localId, w))) throw new Error(`withdrawal: no record ${localId} to stamp`)
+    await store.apply(
+      localId,
+      { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
+      w,
+    )
+  }
   return {
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
     },
-    async stamp(txHash: string): Promise<void> {
-      await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex }, { strict: true })
-    },
+    stamp: (txHash: string) => stampIn(txHash),
+    /** The stamp inside the caller's transaction. */
+    stampIn,
     /** The record while the burn may still land, else null. */
     async recover(node: Pick<AztecNode, "getTxReceipt">) {
       if (!(await submission.survived(node))) return null
-      return store.get(localId)
+      return (await store.get(localId)) ?? null
     },
     stop() {
       submission.stop()
@@ -106,23 +116,27 @@ export function trackWithdrawalSubmission(
  * it. Such a record goes back to `submitting` for the tracker. Null when no withdrawal sent it.
  */
 export async function revivePendingWithdrawal(
-  store: WithdrawalStorage,
+  store: Withdrawals,
   txHash: string,
 ): Promise<WithdrawalRecord | null> {
-  await store.load()
-  const record = store.getByL2TxHash(txHash)
-  if (!record || record.phase !== "failed") return record
-  return store.patch(record.localId, {
-    phase: "submitting",
-    error: undefined,
-    endTime: undefined,
-    droppedBurn: undefined,
-    burnDroppedAt: undefined,
-    // The tracker derives these again from the burn's receipt, which moves it on to mined.
-    withdrawalId: undefined,
-    blockNumber: undefined,
-    reorgEpoch: record.reorgEpoch,
+  await store.ready
+  const record = await store.byHash(txHash)
+  if (!record || record.phase !== "failed") return record ?? null
+  const revived = await store.apply(record.localId, {
+    type: "patch",
+    fields: {
+      phase: "submitting",
+      failure: undefined,
+      endTime: undefined,
+      droppedBurn: undefined,
+      burnDroppedAt: undefined,
+      // The tracker derives these again from the burn's receipt, which moves it on to mined.
+      withdrawalId: undefined,
+      blockNumber: undefined,
+      reorgEpoch: record.reorgEpoch,
+    },
   })
+  return revived ?? record
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
@@ -244,7 +258,7 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
 export type WithdrawalTrackerNode = AztecNode
 
 export interface WithdrawalTrackingServiceOptions {
-  store: WithdrawalStorage
+  store: Withdrawals
   node: WithdrawalTrackerNode
   finalizationReader: WithdrawalFinalizationReader
   /**
@@ -289,7 +303,7 @@ function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
 export class WithdrawalTrackingService {
   private static instance: WithdrawalTrackingService | null = null
 
-  private store: WithdrawalStorage
+  private store: Withdrawals
   private node: WithdrawalTrackerNode
   private finalizationReader: WithdrawalFinalizationReader
   private deployment: WithdrawalDeployment
@@ -378,8 +392,8 @@ export class WithdrawalTrackingService {
   // ============================================================================
 
   /**
-   * Arm the watcher for a mined withdrawal. Called after the hook's
-   * `markMined`. Persists the record if the caller hasn't, backfills
+   * Arm the watcher for a mined withdrawal, once the flow marked it mined.
+   * Persists the record if the caller hasn't, backfills
    * `phaseEnteredAt` for the delayed derivation, and starts the poll loop.
    *
    * Non-throwing and does NOT derive `withdrawalId` up front — the burn's tx
@@ -388,13 +402,13 @@ export class WithdrawalTrackingService {
    * which is negligible against the ~40-min proven cadence.
    */
   async watch(record: WithdrawalRecord): Promise<void> {
-    await this.store.load()
-    if (!this.store.get(record.localId)) {
-      // Defensive: the normal flow calls markMined before watch, but persist
+    await this.store.ready
+    if (!(await this.store.get(record.localId))) {
+      // Defensive: the normal flow marks it mined before watch, but persist
       // here too so arming never silently drops a record.
       await this.store.create(record)
     }
-    const current = this.store.get(record.localId)
+    const current = await this.store.get(record.localId)
     if (current) await this.backfillPhaseEnteredAt(current)
     this.ensureLoop()
   }
@@ -407,8 +421,8 @@ export class WithdrawalTrackingService {
    * are left alone.
    */
   async resumeAll(): Promise<void> {
-    await this.store.load()
-    for (const record of this.store.list()) {
+    await this.store.ready
+    for (const record of await this.store.all()) {
       await this.backfillPhaseEnteredAt(record)
     }
     this.ensureLoop()
@@ -423,7 +437,7 @@ export class WithdrawalTrackingService {
    * unknown record; never throws.
    */
   async retry(l2TxHash: string): Promise<void> {
-    const record = this.store.getByL2TxHash(l2TxHash)
+    const record = await this.store.byHash(l2TxHash)
     if (!record || isTerminalPhase(record.phase)) return
     this.ensureLoop()
     await this.syncOnce()
@@ -456,7 +470,7 @@ export class WithdrawalTrackingService {
     if (!isPostMineNonTerminal(record.phase)) return
     if (record.phaseEnteredAt !== undefined) return
     if (!record.l2TxHash) return
-    await this.store.patch(record.l2TxHash, {
+    await this.patch(record.l2TxHash, {
       phase: record.phase,
       phaseEnteredAt: this.now(),
       reorgEpoch: record.reorgEpoch,
@@ -489,13 +503,13 @@ export class WithdrawalTrackingService {
   }
 
   private async stepAll(): Promise<void> {
-    await this.store.load()
+    await this.store.ready
     const limit = makeLimiter(STEP_CONCURRENCY)
     await Promise.all(
-      this.store
-        .list()
-        // Pre-mine records without a hash are the hook's.
-        .filter((record) => !isTerminalPhase(record.phase) && record.l2TxHash)
+      this.store.list
+        .get()
+        // Pre-mine records without a hash are the flow's.
+        .records.filter((record) => !isTerminalPhase(record.phase) && record.l2TxHash)
         .map((record) =>
           limit(() => this.step(record)).catch((err) => {
             // Fail loud, stay non-terminal, retry next pass. A mined burn is
@@ -546,13 +560,12 @@ export class WithdrawalTrackingService {
       if (liveSubmissions.has(record.localId)) return
       const receipt = await this.node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
-        await this.store.patch(record.localId, {
+        await this.patch(record.localId, {
           phase: "failed",
-          error:
-            receipt.error ||
-            (record.source === "paylink"
-              ? "The withdrawal transaction was dropped or reverted. You can retry the link."
-              : "The withdrawal transaction was dropped or reverted. You can try again."),
+          failure: {
+            code: "withdrawal.dropped",
+            ...(receipt.error ? { detail: receipt.error } : {}),
+          },
         })
         return
       }
@@ -572,7 +585,12 @@ export class WithdrawalTrackingService {
         if (withdrawal && record.phase === "submitting") {
           const receipt = await this.node.getTxReceipt(txHash)
           if (receipt.blockNumber === undefined) return
-          record = await this.store.markMined(record.localId, l2TxHash, receipt.blockNumber)
+          const mined = await this.store.apply(record.localId, {
+            type: "mined",
+            l2TxHash,
+            blockNumber: receipt.blockNumber,
+          })
+          record = mined ?? record
         }
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
@@ -581,7 +599,7 @@ export class WithdrawalTrackingService {
         return
       }
       if (!derivedId) return // no withdrawal log yet — defer
-      record = await this.store.patch(l2TxHash, {
+      record = await this.patch(l2TxHash, {
         phase: record.phase,
         withdrawalId: derivedId,
         reorgEpoch: record.reorgEpoch,
@@ -622,13 +640,13 @@ export class WithdrawalTrackingService {
         phase === "done"
           ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
           : undefined
-      const released = await this.store.patch(l2TxHash, {
+      const released = await this.patch(l2TxHash, {
         phase,
         phaseEnteredAt: this.now(),
         l1TxHash,
         ...(endTime === undefined ? {} : { endTime }),
         ...(received === undefined ? {} : { receivedAmount: received.toString() }),
-        error: undefined,
+        failure: undefined,
         reorgEpoch: record.reorgEpoch,
       })
       if (released.phase === "swapping") await this.stepSwap(released)
@@ -664,7 +682,7 @@ export class WithdrawalTrackingService {
         reader.recoveredTxHash(record.swapEscrow),
       ])
       if (recovered && !executed) {
-        await this.store.patch(l2TxHash, {
+        await this.patch(l2TxHash, {
           phase: "recovered",
           recoveryTxHash: recovered.txHash,
           recoveryTarget: recovered.target,
@@ -672,7 +690,7 @@ export class WithdrawalTrackingService {
         })
         return
       }
-      await this.store.patch(l2TxHash, {
+      await this.patch(l2TxHash, {
         phase: "done",
         swapExecuteTxHash: executed ?? record.swapExecuteTxHash,
         endTime: rebuiltSettledAt(record),
@@ -692,11 +710,20 @@ export class WithdrawalTrackingService {
     }
   }
 
+  /** `fields` on the record, or the record as it stands when the transition refused them. */
+  private async patch(keyOrHash: string, fields: WithdrawalPatch): Promise<WithdrawalRecord> {
+    const record =
+      (await this.store.apply(keyOrHash, { type: "patch", fields })) ??
+      (await this.store.get(keyOrHash))
+    if (!record) throw new Error(`withdrawal: no record for ${keyOrHash}`)
+    return record
+  }
+
   private async advancePhase(
     record: WithdrawalRecord,
     phase: WithdrawalPhase,
   ): Promise<WithdrawalRecord> {
-    return this.store.patch(record.l2TxHash!, {
+    return this.patch(record.l2TxHash!, {
       phase,
       phaseEnteredAt: this.now(),
       reorgEpoch: record.reorgEpoch,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { paylinkRefundEligibility } from "../../src/core/services/paylink/refundParamsFromRow"
-import type { PaylinkTransaction, Transaction } from "../../src/types"
+import type { PaylinkTransaction } from "../../src/types"
 import { seededActivity } from "../utils/activityFixture"
 
 // A successful refund writes `isRefunded` (and scrubs `paylink`) through the activity store; every
@@ -29,31 +29,21 @@ const refundablePayRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkT
     ...overrides,
   } as PaylinkTransaction)
 
-// Finds the row by the same fields a refund write matches on.
-const matchesEmailPayment = (payToEmailSecret: string, account: string) => (tx: Transaction) => {
-  const p = tx as PaylinkTransaction
-  return (
-    p.emailPaymentAction === "Pay To Email" &&
-    p.payToEmailSecret === payToEmailSecret &&
-    p.obsidionAccountAddress === account
-  )
-}
-
 describe("paylink refund eligibility re-read after a refund write (R11)", () => {
-  it("flips the same PAY row's CTA from eligible to ineligible after isRefunded is written", () => {
+  it("flips the same PAY row's CTA from eligible to ineligible after isRefunded is written", async () => {
     const storage = seededActivity([refundablePayRow()])
 
     // Before the refund write, the CTA is eligible (expired window).
-    const before = storage.rows.get()[0] as PaylinkTransaction
+    const before = (await storage.get("0xrow")) as PaylinkTransaction
     expect(paylinkRefundEligibility(before, 3000)).toEqual({ eligible: true })
 
     // The refund write: sets `isRefunded`, scrubs `paylink`.
-    const wrote = storage.apply(matchesEmailPayment(SECRET, ACCOUNT), { type: "refunded" })
+    const wrote = await storage.apply("0xrow", { type: "refunded" })
     expect((wrote as PaylinkTransaction | undefined)?.isRefunded).toBe(true)
 
     // Re-reading the same row yields ineligible — `refunded` wins over the scrubbed-link
     // `unavailable` reason.
-    const after = storage.rows.get()[0] as PaylinkTransaction
+    const after = (await storage.get("0xrow")) as PaylinkTransaction
     expect(after.isRefunded).toBe(true)
     expect(paylinkRefundEligibility(after, 3000)).toEqual({
       eligible: false,

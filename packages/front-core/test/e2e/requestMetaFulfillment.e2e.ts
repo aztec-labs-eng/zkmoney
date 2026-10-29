@@ -5,7 +5,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
-import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
@@ -15,7 +15,9 @@ import {
   type StoredRequest,
 } from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
-import { createMemoryKv } from "../../src/engine/kv"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { derived } from "../../src/engine/store"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -25,7 +27,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
  * the `requestId` option — and B's rows read paid via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
  * this file**: B's ingest is exactly what the receive pipeline writes after verification
- * (`verifyTransferClaims` → `upsertScanned`), and `resolveRequests` reads the payment from the row.
+ * (`verifyTransferClaims` → `record`), and `resolveRequests` reads the payment from the row.
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
  *
  * Needs `aztec start --local-network`; run via `pnpm test:e2e:requests`.
@@ -70,14 +72,14 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     setActiveNetworkId("aztec-sandbox-e2e")
-    transactions = createActivity({
-      kv: createMemoryKv(),
-      networkId: () => undefined,
-    })
+    transactions = createActivity({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+    const paying = transactions.query("request", {})
     requests = createRequests({
-      kv: createMemoryKv(),
-      payments: derived([transactions.rows], (rows) => ({ rows, deposits: [] })),
+      db: openDatabase(memoryBackend()),
+      payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
+    // Watched, so the view follows the payments.
+    requests.view.subscribe(() => {})
   }, TIMEOUT)
 
   afterAll(() => {
@@ -133,7 +135,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     expect(verified.ok).toBe(true)
     if (!verified.ok) throw new Error("unreachable")
 
-    transactions.upsertScanned({
+    await transactions.record(scannedRow({
       txHash: sent.txHash.toString(),
       from: fromTag,
       senderL2Address: verified.event.from.toString(),
@@ -151,7 +153,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       blockNumber: sent.blockNumber,
       requestId: verified.event.requestId,
       amountAtomic: BigInt(verified.event.amount),
-    })
+    }))
     return verified.event.requestId
   }
 

@@ -51,7 +51,7 @@ Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:
 
 Local network: `AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network` (30–45 s to come up; health-check via the `node_getNodeInfo` JSON-RPC call in CLAUDE.md). Anvil listens on `http://localhost:8545`, the L2 node on `http://localhost:8080`, and the node-admin API on `http://localhost:8880` (override with `SANDBOX_L1_RPC_URL`, `SANDBOX_URL`, and `AZTEC_NODE_ADMIN_URL` respectively).
 
-Driver script: [`scripts/reorg-l1.mjs`](../scripts/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
+Driver script: [`packages/front-core/test/e2e/reorg-l1.mjs`](../packages/front-core/test/e2e/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
 
 ## Scenario A — L1 reorg (sandbox-runnable)
 
@@ -59,11 +59,11 @@ Exercises: demote on receipt regression, grace-window self-heal, no alert on re-
 drop.
 
 1. `aztec start --local-network`, then `.github/scripts/wait-for-sandbox.sh` (waits for the node and removes anvil's block timestamp interval).
-2. Backend services up per `scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
+2. Backend services up per `packages/tooling/sandbox-env/scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
    normally run). Open the web wallet with a funded account.
 3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
    txHash receipt with its block anchor stamped on the row.
-4. Force the reorg: `node scripts/reorg-l1.mjs 3`. Expected: script prints
+4. Force the reorg: `node packages/front-core/test/e2e/reorg-l1.mjs 3`. Expected: script prints
    `L1 reorg done: tip N -> N-3 (depth 3)`; the L2 node's archiver sees the L1 unwind and drops the
    L2 blocks whose proposals were reorged out.
 5. Watch the wallet. The monitor's next pass re-reads the receipt. The receipt regresses (status
@@ -107,7 +107,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
 1. Sandbox + app up, payment sent and **confirmed**, and enough chain history: the L1 tip must
    exceed the rollback depth (let the sandbox run, or send a few txs — the sandbox mines on
    activity).
-2. Foreground variant: `node scripts/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
+2. Foreground variant: `node packages/front-core/test/e2e/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
    every non-finalized receipt and reconciles the rows.
 3. App-closed variant: kill the app first, then run the rollback, then reopen. Expected: the on-open
    reconcile walks receipts per txHash before anything else.

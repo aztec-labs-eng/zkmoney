@@ -74,6 +74,7 @@ import {
   type WithdrawalExit,
 } from "./feedRules"
 import type { Loaded } from "./recordSource"
+import type { RecordSet } from "./persistentStore"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
@@ -84,8 +85,16 @@ export interface Money {
 
 /** The stored records the feed reads, and wall time. */
 export interface FeedSources {
-  rows: readonly Transaction[]
+  /**
+   * The activity rows the feed lists, with every pending row, paylink row and request payment, so
+   * lookups by hash, link or request find theirs. `loaded` once every read landed.
+   */
+  rows: RecordSet<Transaction>
+  /** The time of the oldest row listed while older rows are not read: older items wait for them. */
+  cutoff?: number
   requests: readonly PaymentRequest[]
+  /** False until the saved requests load. */
+  requestsLoaded?: boolean
   deposits: Loaded<SIPADepositRecord>
   withdrawals: Loaded<WithdrawalRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
@@ -122,6 +131,8 @@ export interface FeedContext {
   sharePrice?: bigint
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
+  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  previousAccount?: string
 }
 
 interface Base {
@@ -153,8 +164,6 @@ export type FeedItem = Base &
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
         counterpartyTag?: string
-        /** An unknown sender's address: with no tag, its conversation opens by it. */
-        counterpartyAddress?: string
         link?: PaylinkRowView
         paylinkStatus?: PaylinkStatusKind
         refundStatus?: Transaction["status"]
@@ -362,7 +371,6 @@ function txItems(
         : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
-      let counterpartyAddress: string | undefined
       if (!view && tx.action === "send") {
         const to = (tx as TokenTransaction).to
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
@@ -375,13 +383,6 @@ function txItems(
             : undefined
         counterpartyTag =
           from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
-        if (
-          !contact &&
-          !counterpartyTag &&
-          validateAddress(senderL2Address ?? "") &&
-          !isZeroAddress(senderL2Address)
-        )
-          counterpartyAddress = senderL2Address
       }
       const paylinkStatus = view?.refunded ? "refunded" : linkStatus
       const out = tx.action === "send" || create
@@ -396,7 +397,6 @@ function txItems(
         amount: { atomic: tx.amountAtomic, decimals: tx.token?.decimals ?? DEFAULT_DECIMALS },
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
-        counterpartyAddress,
         link: view,
         paylinkStatus,
         refundStatus,
@@ -656,6 +656,7 @@ export function arrivingFunds(input: {
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
   oldVersions?: ArrivingFunds
+  previousAccount?: string
 }): ArrivingFunds {
   const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
@@ -672,10 +673,12 @@ export function arrivingFunds(input: {
     !!claimLanded &&
     claimLanded.inboxIndex === inboxIndex &&
     (balanceReadAt.main ?? 0) >= claimLanded.at
+  const previous = input.previousAccount && lower(input.previousAccount)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
-    if (swept(record) && !held(record) && !upgrade) main += BigInt(record.netAmount!)
+    const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
+    if (swept(record) && !held(record) && !upgrade && !toPrevious) main += BigInt(record.netAmount!)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -721,6 +724,7 @@ export function arrivingFunds(input: {
 /** Every source merged into the feed. */
 export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const { now } = sources
+  const rows = sources.rows.records
   const directory = directoryOf(ctx.contacts.rows)
   const bridge = bridgeOf(sources)
   const deposits = sources.deposits.records
@@ -740,8 +744,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   )
   const { registration } = ctx
   const items: FeedItem[] = [
-    ...requestItems(sources.requests, sources.rows, deposits, directory, ctx, now),
-    ...txItems(sources.rows, sources.requests, directory, sources, ctx),
+    ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
+    ...txItems(rows, sources.requests, directory, sources, ctx),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",
@@ -780,7 +784,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
           },
         ]
       : []),
-  ].sort((a, b) => b.ts - a.ts)
+  ]
+    .filter((item) => sources.cutoff === undefined || item.ts >= sources.cutoff)
+    .sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const savingsItems = moves.map(
@@ -799,6 +805,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     groups,
     upgradeRuns,
     hydrated:
+      sources.rows.loaded &&
+      !sources.rows.failed &&
+      sources.requestsLoaded !== false &&
       sources.deposits.hydrated &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
@@ -811,10 +820,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
-      rows: sources.rows,
+      rows,
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
       oldVersions: ctx.oldVersions,
+      previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,
     savings: {
@@ -822,7 +832,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       hydrated: sources.moves.hydrated,
       ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
     },
-    csv: { transactions: sources.rows, items: bridge, requests: sources.requests },
+    csv: { transactions: rows, items: bridge, requests: sources.requests },
     savingsCsv: { moves, burns },
   }
 }

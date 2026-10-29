@@ -290,19 +290,32 @@ Where the v6 branch stands against this model:
 |---|---|---|
 | Holds | One driver; funds through the deposit pipeline; artifacts by class id and sha256; pinned bundle; per-pass verification; generations passed in (sdk, front-core) | `advanceMetadataMigration`, `directMigrationDeposits`, `generation-v5` |
 | Cheap | Worker around the typed bundle session; one transition kind for both flows; registry grown from `WalletSourceRollup`; web-wallet globals into a session object; migrate-at-open for run records | seams exist |
-| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into `kv.batch` | future slices |
+| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
 
 ### 4.3 Persistence
 
-- **Keep `walletStorage`'s kernel:** one OPFS sqlite database per rollup, reads sync from memory, writes committed in call order. A failed write drops out of every read.
-- **A persistent store keeps one key per record** (`acct/‹name›/‹id›` under the account's prefix), with its schema version in `acct/meta/‹name›`. There are no whole-collection blobs.
-- **A persistent store holds saved records only.** It updates when a write lands. A writer reads its latest write, saved or not, through `latest(id)`.
-- **A new schema version runs the store's `migrate` at open, in one transaction.** Data the chain can rebuild migrates to empty (`migrate: () => ({ records: [] })`) and the scan refills it; data it cannot is carried forward. A failed migration runs again until it lands, keeping writes made since. The old key is kept for one release.
-- **Migrate only what the chain can't give back.**
-- **`put` saves in the background.** `kv.batch` saves several writes as one transaction and resolves once they are durable; await it before anything irreversible.
+- **A platform implements one interface, `DatabaseBackend`:** `get`, `getMany`, `range(prefix, { after, before, limit, reverse })` in key order, and an all-or-nothing `apply(ops)`. `memoryBackend` serves tests, `opfsBackend` the web over the wallet database's OPFS sqlite map, `fileBackend` the xmtp bot, and later SQLite on mobile. One contract suite in front-core (`test/engine/backendContract.ts`) runs against every backend.
+- **`openDatabase(backend)` gives the `Database`, once per page:** committed reads, `scoped(prefix)`, and one serialized writer, `db.write(async (w) => …)`. Inside a write, `w.get` sees committed state plus that write's staged changes. The staged changes commit as one transaction when the function resolves, and nothing commits if it throws. The wallet runs in one tab, so there is no optimistic concurrency.
+- **Writes that form one fact commit together.** A store write takes an optional `w`: a fact that spans stores opens one `db.write` and passes `w` to each. There is no transaction manager.
+- **A persistent store keeps one key per record** (`acct/‹store›/‹id›` under the account's prefix) and one per index entry (`acct/‹store›.i/‹index›/‹value›/‹id›`, time values zero-padded). Its schema version is `acct/meta/‹store›`. There are no whole-collection blobs.
+- **Index entries are written in the same transaction as their record.** The store diffs old against new, so an entry moves when its indexed field changes.
+- **A new schema version runs the store's async `migrate` at open, then rebuilds its indexes** in chunks of about 200 records, each committed with its cursor, so an interrupted build resumes. `ready` resolves after the build. Migrations read legacy keys through the `Database`, never through `walletStorage`'s copy.
+- **Migrate only what the chain can't give back.** Data the chain can rebuild migrates to empty and the scan refills it; data it cannot is carried forward. The old key is kept for one release.
+- **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.query(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
+- **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
+- **`walletStorage` keeps its synchronous full load only for code not yet converted** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
 - **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
 - **Device keys** (≤10) live behind one typed `localStorage` helper. **Cross-navigation stashes** go through one `sessionStorage` helper.
 - **Nothing else touches storage.** A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage.
+
+**What each store loads**
+
+| Store | Loads | Indexes and their readers |
+|---|---|---|
+| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `link` (a paylink row's secret): keyed lookups by the claim reconciler and the creator-row writes. `open`: the created links still in escrow, which Home and the bell read. `claimed` (claim time): the bell's claim and reversal entries. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
+| Notifications | the unread ones | `unread`: the load, and the bell's activity range, which starts 24 hours before the oldest unread receive or claim. `seen` (first seen, or reported anew): the last 24 hours, which the bell lists with the load, and the limit's trim, once per page. "Already rang" checks read one record by id. |
+| Requests | all (§12) | — |
+| Withdrawals | all | `hash` (burn hash): the tracker's submit and hash lookups, and the adopt check of the withdrawal rescan and the historic import. |
 
 ### 4.4 State
 
@@ -313,8 +326,8 @@ Where the v6 branch stands against this model:
 3. **Computed values are never stored.** A request's "paid" is computed from its payments.
 4. **React never writes engine state.** A store gets its inputs when it is built (§4.6), never from an effect.
 5. **Each record type changes state through one `<record>Transition`.** A fence (a guard that drops a stale or out-of-order event) lives only there, so every write path gets it.
-6. **A store shows saved records only.** A writer reads its own pending write through `latest(id)`; a failed write never shows anywhere.
-7. **Writes that form one fact save together, in one `kv.batch`.** A scan pass's rows and its cursor land together, or neither does.
+6. **A store shows committed records only.** Its view and queries change once a commit lands; a failed write never shows anywhere. There are no pending reads, no `latest()`, no write counters and no synchronous reads.
+7. **Writes that form one fact commit together, in one `db.write`.** A scan pass's rows and its cursor land together, or neither does.
 8. **On abort, a run releases everything it holds, and every wait ends.**
 9. **Records hold codes, never English:** `failure: { code: "tx.interrupted" }`.
 10. **Amounts are bigint until they are formatted on screen.**
@@ -330,56 +343,51 @@ Where the v6 branch stands against this model:
 One domain, from disk to screen: payment requests. A request is created from a contact chat ("Request"), the Receive screen's code, or a request link. It is paid when funds arrive one of two ways: a private transfer that carries its id (filed as an activity row) or an Ethereum deposit to its address that gets claimed (a SIPA deposit). So "paid" is computed from those two, never stored.
 
 ```ts
-// 1. Where an account's data lives: its own slice of the wallet database.
-const kv = prefixedKv(walletStorage, account.prefix)
+// 1. Where an account's data lives: its own slice of the page's one wallet database.
+const db = wallet.scoped(account.prefix) // wallet = openDatabase(opfsBackend), once per page
 
-// 2. The records: one key per request, saved on disk.
-//    saved — a store whose value is the saved requests; a write shows once it lands.
-//    saved.latest(id) — the latest write, saved or not: what a writer reads.
-const saved = persistentStore<StoredRequest>(kv, {
-  scope: "acct", name: "requests", version: 2,
-  migrate: (from, saved, kv) => ({ records: legacyRequests(kv.getItem(REQUEST_STORAGE_KEY)) }),
+// 2. The records: one key per request, and one index entry per request's status.
+//    saved.view — what `load` declares, here the pending requests; it changes once a commit lands.
+const saved = persistentStore<StoredRequest, "status">(db, {
+  prefix: "acct/requests", version: 4, id: (r) => r.id,
+  indexes: { status: (r) => [r.status] },
+  load: { index: "status", key: "pending" },
+  migrate: (from, w) => importLegacyRequests(from, w), // reads the legacy blob through w
 })
 
-// 3. What pays a request: the account's activity rows and its SIPA deposits.
-//    derived(inputs, fn) — a store whose value is fn(inputs), recomputed when an input changes.
-const payments = derived([activity.rows, deposits.list], (rows, deposits) => ({ rows, deposits }))
+// 3. A screen's read of one request: the request, and the activity rows filed under its id, read
+//    through activity's `request` index. A query loads on first subscribe and follows commits.
+const request = useStore(saved.view, ({ records }) => records.find((r) => r.id === id))
+const payments = useStore(activity.query("request", id))
 
-// 4. The view the screens read: every request with its status. Computed, never stored.
-const list = derived([saved], (requests) =>
-  [...requests.values()].sort((a, b) => a.createdAt - b.createdAt))
-const view = derived([list, payments], resolveRequests)
+// 4. What it shows is a pure selector over loaded records: computed, never stored.
+const status = selectRequestStatus(request, payments.records)
 
-// 5. A write: through the transition, durable when the promise resolves.
-async function cancel(id: string) {
-  const row = saved.latest(id)
-  if (!row) return { applied: false }
-  const paid = row.status === "paid" || view.get().find((r) => r.id === id)?.status === "fulfilled"
-  const next = requestTransition(row, { type: "cancel" }, paid ? "fulfilled" : row.status)
-  if (!next) return { applied: false }
-  await kv.batch(() => saved.put(id, next))
-  return { applied: true }
-}
+// 5. A write: through the transition, committed when the promise resolves.
+const cancel = (id: string) =>
+  saved.apply(id, (row) => row && requestTransition(row, { type: "cancel" }, row.status))
 
-// 6. The account's stores are built once per page, after sign-in.
+// 6. One fact across stores: one transaction, its `w` passed to each write.
+await db.write(async (w) => {
+  for (const row of found) await activity.record(row, {}, w)
+  w.put(SCAN_CURSOR, String(head))
+})
+
+// 7. The account's stores are built once per page, after sign-in.
 function openSession(account: Account) {
-  const kv = prefixedKv(walletStorage, account.prefix)
-  const activity = createActivity({ kv })
-  const deposits = createDeposits({ kv })
-  const requests = createRequests({
-    kv,
-    payments: derived([activity.rows, deposits.list], (rows, deposits) => ({ rows, deposits })),
-  })
-  return { kv, activity, deposits, requests }
+  const db = wallet.scoped(account.prefix, ended.signal)
+  const activity = createActivity({ db })
+  const requests = createRequests({ db, activity })
+  return { db, activity, requests }
 }
 
-// 7. A screen: reads a view, calls an action. It never builds or writes a store.
+// 8. A screen: reads a view, calls an action. It never builds or writes a store.
 const { requests } = useSession()
-const all = useStore(requests.view)
+const pending = useStore(requests.view)
 <button onClick={() => requests.cancel(id)}>Cancel</button>
 ```
 
-Steps 1–5 are `createRequests`, trimmed. Steps 6–7 are the target shape: `openSession`, `useSession` and `createDeposits` replace today's wiring (§12).
+Steps 1–6 are the shape `createRequests` and the scan take on the async storage model. Steps 7–8 are `openSession` and `useSession`.
 
 **Primitives**
 
@@ -388,8 +396,9 @@ Steps 1–5 are `createRequests`, trimmed. Steps 6–7 are the target shape: `op
 | `memoryStore(initial)` | A value in memory, gone on reload: `get`, `set`, `subscribe`. Its owner keeps it and hands out `.readonly`. Values are immutable: write a new object. |
 | `derived(inputs, fn)` | A store whose value is `fn(inputs)`. Recomputes only when an input changed; `fn` is pure. |
 | `batch(fn)` | Several store writes, heard as one change. |
-| `persistentStore(kv, spec)` | Records saved on disk, as a store: its value is the saved records by id. `latest(id)` is the writer's read; `put` and `remove` write; `ready` settles once the open's migration is saved. Versioned; migrates at open. |
-| `kv.batch(fn)` | Several disk writes as one transaction; resolves once they are saved. |
+| `openDatabase(backend)` | The `Database` over a platform's `DatabaseBackend`: committed `get`, `getMany` and `range`, `scoped(prefix)`, and one serialized writer. |
+| `db.write(fn)` | One transaction. `fn` stages writes through its `w`, and `w.get` sees them. They commit when `fn` resolves, and nothing commits if it throws. |
+| `persistentStore(db, spec)` | Saved records with indexes. `view` holds what `load` declares; `query(index, key \| range)` is a shared live read of `{ records, loaded, failed }`; `get`, `put`, `remove` and `apply` take an optional `w`; `ready` settles after the open's migration and index build. |
 | `useStore(store, select?)` | The React read. Re-renders when the selection changes. |
 
 `memoryStore` or `persistentStore`? If losing it on reload would be wrong, it is persistent. If it is rebuilt every session anyway (a running flag, sync progress, the clock), it is a memory store.
@@ -400,7 +409,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 - **The runtime runs every background job.** A task declares its boot stage, cadence and backoff. The runtime owns timers, visibility, single flight, persisted backoff and the abort signal.
 - **Runs are idempotent.** Running one twice gives the same state.
-- **Progress saves with its records, in one `kv.batch`.**
+- **Progress saves with its records, in one `db.write`.**
 - **A watcher that writes, sends or rings acts on saved records only,** which is what every store holds.
 - **Durable jobs are ledgers that check the chain (`landed()`) before every attempt.**
 - **Boot reconciles saved hashes before it fails anything.** A probe that throws means "unknown", never "none".
@@ -695,7 +704,7 @@ Slice 1's code review kept finding the same four bug shapes in different files. 
 | Shape | What goes wrong | Primitive | Rule |
 |---|---|---|---|
 | **A. Engine state fed by React or by timing** | An effect pushes data into a store, or a store input is read once at first render. A change between that read and the subscribe is lost, and the screen stays on its placeholder. Seen in: the balances' token rows, the feed's upgrade-runs flag, identity and replaced registrations read inside a compute, migration notices written from effects. | A store gets its inputs when it is built, in `openSession`; a source not yet converted enters through `legacyStore`, which subscribes first, then reads | React never writes engine state. Stores derive from stores. A `derived` compute reads only its arguments. |
-| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `kv.batch(write)`: the rows and the cursor save as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact save together. A persistent store holds saved records only; a writer reads its own pending write through `latest(id)`. |
+| **B. Progress saved apart from what it covers** | A cursor or "seen" marker lands while the records it covers are still in a background write. If the page dies or the write fails, those records are skipped forever. Seen in: transfer-scan rows vs cursor, paylink-rescan rows vs cursor, notification event vs state, the reorg "alerted" flag kept in memory. | `db.write(async (w) => …)`: the rows and the cursor commit as one transaction; a failed one leaves no trace in any read | A cursor commits with its records. Writes that form one fact commit together, each store's write taking the same `w`. A persistent store holds committed records only; inside the write, `w` reads what it staged. |
 | **C. Transitions spread across methods** | Each write path re-implements part of a record's rules, so a fence (reorg epoch, terminal state, refund vs claim) holds in some paths and not others. Seen in: activity `settle`/`fail` vs `settleByHash`, a link's claimed/refunded flips, request cancel vs a payment landing, the notification cap re-ringing forgotten entries. | One pure `<record>Transition(record, event)` per record type (`activityTransition`, `requestTransition`, `notificationTransition`), tested as a table of every event against every state | Every write path calls the transition. No method patches a field the transition owns. |
 | **D. Holds and waits across start, stop and abort** | Moving a loop from a component to the runtime changed when things start and stop. An aborted run kept a shared flag held, so Activity stayed loading after a restart. A wait inside a run outlived the run. | `within(work, label, { ms, signal })`: a wait that ends on its work, its timeout or the run's abort | On abort, a run releases everything it holds at once, and every wait ends. Nothing waits on a runtime that hasn't started. Every task has a start, hide, stop, restart and show test table. |
 
@@ -719,15 +728,17 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, withdrawals, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
 | Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
-| `useAsset`: the token service and its decimals repair retry on timers in React. They need the PXE wallet and the unlocked account, which are `AztecProvider` and `AccountProvider` state written from effects, with no store; the token service also serves `/link` and the ticket-funded `/claim` | A token-service task in a session-owned runtime, once the PXE wallet and the account enter the session as stores. |
+| Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | The SIPA slice (ZKM-1624) decides how to bound request payments once deposit records are on the `Database`, without storing a computed "paid" (§4.4 rule 3). |
+| `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
+| `useAsset`: the token service and its decimals repair retry on timers in React, and React writes the two facts the balances read: the active token address and whether its row's decimals are checked. The service needs the PXE wallet and the unlocked account, which are `AztecProvider` and `AccountProvider` state written from effects, with no store; it also serves `/link` and the ticket-funded `/claim` | A token-service task in a session-owned runtime (ZKM-1623), once the PXE wallet and the account enter the session as stores; the task then writes the facts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
-| Older test suites that mock `platform/session` | Converting them to the real `openSession`. |
+| Four migration suites mock `platform/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
+| The withdrawal tracker (`WithdrawalTrackingService`) runs outside the runtime: it keeps polling a hidden tab at a third of its pace, it runs for visitors before sign-in, and `checkAgain`, the reorg monitor and the Savings rescan wake it. The runtime pauses hidden periodic tasks, runs only after unlock, and its handle lives in one React effect (ZKM-1623) | A session-owned runtime. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
-| A registration-funding claim saves its row and its burn record in two stores; a failed burn save leaves the claim row with an unsent hash, marked failed | The burn record moves into the account's persistent stores, saved in one `kv.batch` with the row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |

@@ -40,10 +40,10 @@ import {
   openRailSpec,
   TEST_RAIL_REGISTERED,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
-import { inspectTransaction } from "../utils/txInspector.js"
-import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
+import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/bench/benchmarkReporter.js"
 
 const REPORT_NAME = "claim-fpc-merkle"
 const NAME_HASH = toBytes(keccak256(toBytes("bench")))

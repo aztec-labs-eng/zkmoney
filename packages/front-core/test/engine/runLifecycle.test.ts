@@ -1,9 +1,11 @@
+import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WalletBalances } from "@obsidion/sdk"
 import { WalletSyncCoordinator } from "../../src/core/services/transactions/WalletSyncCoordinator"
 import { createCatchUp } from "../../src/engine/catchUp"
-import { createMemoryKv, type KvStore } from "../../src/engine/kv"
+import { seededActivity } from "../utils/activityFixture"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 import { createTransferScan, type TransferScan } from "../../src/engine/transferScan"
@@ -19,7 +21,7 @@ const flush = () => vi.advanceTimersByTimeAsync(0)
 const hung = new Promise<never>(() => {})
 
 function harness() {
-  const kv = createMemoryKv()
+  const activity = seededActivity()
   const catchUp = createCatchUp()
   const visible = memoryStore(true)
   const reads = { hang: false, count: 0 }
@@ -44,13 +46,8 @@ function harness() {
           },
           readBalanceSnapshot: async () => ({ balances: await balances(), anchorBlock: 100 }),
         },
-        kv,
-        transactionStore: {
-          hasTxHash: () => false,
-          upsertScanned: () => {
-            throw new Error("no events")
-          },
-        },
+        db: activity.db,
+        transactionStore: activity,
         tags: { resolveL2: async () => null },
         contacts: { findByL2Address: async () => null },
         token,
@@ -64,7 +61,6 @@ function harness() {
       })),
   })
   return {
-    kv,
     visible,
     reads,
     scan,
@@ -76,9 +72,9 @@ function harness() {
 type Harness = ReturnType<typeof harness>
 const running: { runtime: Runtime; scan: TransferScan }[] = []
 
-function run(h: Harness, kv: KvStore = createMemoryKv()) {
+function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
   const runtime = startRuntime([h.scan.task], {
-    kv,
+    db: openDatabase(backend),
     whenReady: async () => {},
     visible: h.visible.readonly,
   })
@@ -148,8 +144,8 @@ describe("transfer scan run lifecycle", () => {
   ])("a pass %s mid-read lets go of everything it holds at once", async (_, end) => {
     const h = harness()
     h.reads.hang = true
-    const kv = createMemoryKv()
-    const rt = run(h, kv)
+    const backend = memoryBackend()
+    const rt = run(h, backend)
     await flush()
     // A fresh device: the first pass holds the activity skeleton while its read hangs.
     expect(h.catchingUp()).toBe(true)
@@ -162,7 +158,7 @@ describe("transfer scan run lifecycle", () => {
     expect(await settled(drained)).toBe(true)
     expect(await settled(woken)).toBe(true)
     // Ended, not failed: no backoff is kept.
-    expect(kv.keys()).toEqual([])
+    expect([...backend.entries.keys()].filter((k) => k.startsWith("runtime/"))).toEqual([])
   })
 
   it("a restart passes while the stopped pass's read still hangs", async () => {
