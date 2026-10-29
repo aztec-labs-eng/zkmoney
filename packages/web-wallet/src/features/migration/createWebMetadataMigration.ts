@@ -74,6 +74,8 @@ export async function createWebMetadataMigration(params: {
   account: ObsidionAccount
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
+  /** The account's name: its registration addresses are found from it. */
+  handle: string | undefined
   contractService: ContractService
   toTokenService: TokenService
   historic: OxideEnvTuple
@@ -117,6 +119,7 @@ export async function createWebMetadataMigration(params: {
       publicClient: client,
       masterSecret: keys.secretKey,
       scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+      handle: params.handle,
     }
     const [sipas, savings] = await Promise.all([
       sourceSweptDeposits(scan),

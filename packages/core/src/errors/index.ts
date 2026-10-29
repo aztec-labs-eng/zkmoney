@@ -29,6 +29,7 @@ export type ErrorCode =
   | "messaging.starting"
   | "passkey.unasked"
   | "deposit.registrationMoved"
+  | "migration.noResolverRegistry"
   | "savings.feeUnsettled"
   | "config.invalid"
   | "timeout"

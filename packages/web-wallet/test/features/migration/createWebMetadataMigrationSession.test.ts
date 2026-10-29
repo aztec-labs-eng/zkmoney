@@ -81,6 +81,7 @@ async function compose(): Promise<Run> {
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
+    handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
     historic: tuple,
