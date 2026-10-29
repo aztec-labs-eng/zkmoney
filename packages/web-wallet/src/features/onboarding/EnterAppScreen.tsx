@@ -7,9 +7,9 @@ import {
   StoredAddressMismatchError,
   composeWireNameHash,
   normalizeTag,
-  useAccountContext,
-  useAztecContext,
   useContractServiceContext,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
@@ -31,7 +31,7 @@ import {
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { servesAnotherAccount } from "../../platform/session"
+import { handOffAccount, servesAnotherAccount, useSession } from "../../platform/session"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
@@ -314,9 +314,8 @@ export function EnterAppScreen() {
   }, [])
   const [params] = useSearchParams()
   const config = getConfig()
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
-  const { setObsidionAccount } = useAccountContext()
   // Router state normally, and the URL when this screen replaced its own document. Only a path
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const next = walletPath(useNextRoute() ?? params.get("next") ?? undefined)
@@ -558,7 +557,7 @@ export function EnterAppScreen() {
     method: LoginMethod = "chooser",
   ) => {
     if (!live()) return
-    setObsidionAccount(account)
+    handOffAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
     if (!live()) return
     fireOnboardingEvent("login_succeeded", { method })
@@ -590,7 +589,8 @@ export function EnterAppScreen() {
       if (!live()) return
       const keys = await collectOnboardingKeys(result.account)
       if (!live()) return
-      outcome = await claimTag(tag, keys, config, obsidionWallet!)
+      if (!obsidionWallet) throw new WalletError("wallet.notReady")
+      outcome = await claimTag(tag, keys, config, obsidionWallet)
     } catch (e) {
       if (!live()) return
       failEntry({ action: entry.action, code: failureCode(e) })
@@ -614,7 +614,7 @@ export function EnterAppScreen() {
     const record = getPendingStore().get(outcome.oxideAccount)
     if (record) confirmRegistrationTag(record)
     if (!live()) return
-    setObsidionAccount(result.account)
+    handOffAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
     fireOnboardingEvent("login_succeeded", { method: LOGIN_METHODS[entry.action] })

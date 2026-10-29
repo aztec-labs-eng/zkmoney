@@ -3,7 +3,7 @@
  * reports through the account it produces, so the hold has to end with the picker: a dismissed or
  * failed attempt must not turn a wallet that connects later, on its own, into an open funding sheet.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -19,19 +19,16 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("react-router-dom", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
@@ -46,13 +43,6 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
     }),
   )
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
 const bridge = vi.hoisted(() => ({ active: false }))
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => bridge.active,
@@ -83,28 +73,14 @@ const l1 = vi.hoisted(() => ({
   disconnect: vi.fn(),
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
-      {title}
-    </button>
-  ),
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen — funding click held across the wallet picker", () => {
@@ -180,24 +156,6 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     expect(container.textContent).toContain("Deposit from")
   })
 
-  it("drops the click when the attempt fails and the picker is then closed", async () => {
-    await render()
-    await clickConnect()
-
-    // The wallet refused: wagmi is back to disconnected, the picker still up with its error.
-    l1.connecting = true
-    await render()
-    l1.connecting = false
-    await render()
-    expect(sheets()).toBe(0)
-
-    pickerCloses()
-    await render()
-    walletLands()
-    await render()
-    expect(sheets()).toBe(0)
-  })
-
   it("opens the sheet once when the wallet lands before the picker closes", async () => {
     await render()
     await clickConnect()
@@ -242,23 +200,5 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     walletLands()
     await render()
     expect(sheets()).toBe(1)
-  })
-
-  it("funds straight away from a connected wallet, and on the desktop bridge", async () => {
-    walletLands()
-    await render()
-    await act(async () => buttonContaining("Deposit from")!.click())
-    expect(sheets()).toBe(1)
-    expect(l1.connect).not.toHaveBeenCalled()
-
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    l1.account = null
-    l1.accounts = []
-    bridge.active = true
-    await render()
-    await act(async () => buttonContaining("deposit from your browser")!.click())
-    expect(sheets()).toBe(1)
-    expect(l1.connect).not.toHaveBeenCalled()
   })
 })

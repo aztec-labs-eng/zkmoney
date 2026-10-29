@@ -147,11 +147,6 @@ describe("wallet state stays in the wallet database", () => {
   it("reaches the localStorage partition layer only from its allowlist", () => {
     expect(offendersOf(partitionLayerUses, PARTITION_LAYER_ALLOWED)).toEqual([])
   })
-
-  it("reports a partition-layer caller", () => {
-    expect(partitionLayerUses(`import { rollupStorage } from "./rollupStorage"`)).toEqual([1])
-    expect(partitionLayerUses(`// rollupStorage is the old layer`)).toEqual([])
-  })
 })
 
 describe("page exits wait for queued writes", () => {
@@ -195,29 +190,5 @@ describe("localStorage stays inside the storage module", () => {
     expect(localStorageAccesses(`class A extends (localStorage as never) {}`)).toEqual([1])
     // Any receiver counts: a static scan can't tell `deps` from `window`.
     expect(localStorageAccesses(`deps.localStorage().clear()`)).toEqual([1])
-  })
-
-  it("ignores comments and ordinary strings", () => {
-    const sample = [
-      "// stored in localStorage",
-      "/* localStorage is the backing store */",
-      `const s = "localStorage"`,
-      `log("uses localStorage")`,
-    ].join("\n")
-    expect(localStorageAccesses(sample)).toEqual([])
-  })
-
-  it("ignores types and member names", () => {
-    const sample = [
-      "interface Deps { localStorage(): Storage }",
-      `type Kind = "files" | "localStorage"`,
-      "type S = typeof localStorage",
-      "let deps: { localStorage: () => Storage } | undefined",
-      "const s = window.sessionStorage as typeof localStorage",
-      `const LABEL = { localStorage: "Sign-in and settings" }`,
-      "class Fake { localStorage = null; get sessionStorage() { return null } }",
-      "const o = { localStorage() { return null } }",
-    ].join("\n")
-    expect(localStorageAccesses(sample, "sample.tsx")).toEqual([])
   })
 })

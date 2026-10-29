@@ -6,12 +6,10 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   useStore,
   withdrawalMaxNet,
+  useResource,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -58,6 +56,7 @@ import {
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
+import { useSession } from "../../platform/session"
 
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. The typed amount is
@@ -95,11 +94,13 @@ export function WithdrawToWalletModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const balances = useSession().balances
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
+  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -319,7 +320,8 @@ export function WithdrawToWalletModal({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>Amount to send</span>
               <span>
-                Available: <b>{usdFigureGrouped(fixedCents(wallet.main))}</b>
+                Available:{" "}
+                <b>{usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">

@@ -31,7 +31,6 @@ import {
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { localRefusalCount, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
-import { UNASKED_PASSKEY_MESSAGE } from "../../../src/platform/auth/unaskedPasskey"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -161,6 +160,8 @@ const sealFor = (
     credentialId: holder.credentialId,
   })
 const hex = (bytes: Uint8Array) => `0x${Buffer.from(bytes).toString("hex")}`
+
+const UNASKED = { code: "passkey.unasked" }
 
 describe("metadata consent challenge", () => {
   it("passes the exact digest to the active credential without PRF or another signing prefix", async () => {
@@ -1343,9 +1344,9 @@ describe("WebAlphaAuthService.beginRecovery", () => {
     })
     const answer = ceremony.assert.bind(ceremony)
     ceremony.assert = (request) => answer({ ...request, credentialIds: [other.credentialId] })
-    await expect(service.beginRecovery({ credentialId: created.credentialId })).rejects.toThrow(
-      /not the one this browser asked for/,
-    )
+    await expect(
+      service.beginRecovery({ credentialId: created.credentialId }),
+    ).rejects.toMatchObject(UNASKED)
   })
 })
 
@@ -1688,7 +1689,9 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
       prfSlot: created.prfSlot,
       isMskRoot: true,
     })
-    const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
+    const { WebPasskeyIdentityMap } = await import(
+      "../../../src/platform/auth/WebPasskeyIdentityMap"
+    )
     await new WebPasskeyIdentityMap(storage, "localhost").setInferredTransports(
       created.credentialId,
       ["usb"],
@@ -2281,7 +2284,7 @@ describe("WebAlphaAuthService a chosen key", () => {
     ceremony.opts.assertOverride = () => root.credentialId
     await expect(
       service.adoptAccountPasskey({ ...keys, chosen: backup.credentialId }),
-    ).rejects.toThrow(UNASKED_PASSKEY_MESSAGE)
+    ).rejects.toMatchObject(UNASKED)
     expect(service.isUnlocked()).toBe(false)
   })
 
@@ -2504,8 +2507,8 @@ describe("WebAlphaAuthService a chosen key", () => {
       service.clear()
       ceremony.assertRequests = []
       for (const credentialId of ["unknown", other.credentialId]) {
-        await expect(service.unlock(deriveFor(root, ADDR), { credentialId })).rejects.toThrow(
-          UNASKED_PASSKEY_MESSAGE,
+        await expect(service.unlock(deriveFor(root, ADDR), { credentialId })).rejects.toMatchObject(
+          UNASKED,
         )
       }
       expect(ceremony.assertRequests).toEqual([])
@@ -2660,7 +2663,9 @@ describe("WebAlphaAuthService cached key restore", () => {
     for (const shape of ["missing", "no-address", "rotated", "wrong-rp"] as const) {
       const { restore, fresh, inject, storage, created } = await committed()
       try {
-        const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
+        const { WebPasskeyIdentityMap } = await import(
+          "../../../src/platform/auth/WebPasskeyIdentityMap"
+        )
         const map = new WebPasskeyIdentityMap(storage, "localhost")
         if (shape === "missing") await map.clear()
         if (shape === "wrong-rp") {

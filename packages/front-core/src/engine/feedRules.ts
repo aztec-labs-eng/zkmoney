@@ -11,7 +11,7 @@ import {
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
-} from "../core/services/bridge/WithdrawalTrackingService"
+} from "../core/services/bridge/withdrawalPhases"
 import {
   isAwaitingSweep,
   sipaSweepAllowed,

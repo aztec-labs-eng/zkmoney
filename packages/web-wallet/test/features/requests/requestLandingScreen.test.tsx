@@ -11,11 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
-import {
-  encodeRequestInline,
-  getActiveNetworkId,
-  type RequestInlinePacket,
-} from "@obsidion/front-core"
+import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
 
 const SIPA = `0x${"aa".repeat(20)}`
@@ -247,8 +243,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("validates the packet against the portal's rollup, with no identity pinned", async () => {
-    // Mounted outside AccountGate: nothing has published a network id yet.
-    expect(getActiveNetworkId()).toBeUndefined()
+    // No wallet has booted, so no network id is known yet.
     resolve.mockReturnValue(new Promise(() => {}))
     await render(fragmentFor())
 

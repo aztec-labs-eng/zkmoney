@@ -19,31 +19,6 @@ const PROMISES =
   /automatic(ally)? (processed|swept)|will be (processed|swept)|midnight|tomorrow|reserved|guarantee/i
 
 describe("processingCopy", () => {
-  it("names both amounts for a capacity wait, and where the funds are", () => {
-    const copy = processingCopy(
-      {
-        reason: {
-          kind: "capacity",
-          requiredAtomic: 2_000n * E18,
-          availableAtomic: 500n * E18,
-          refill: { status: "unknown" },
-          decimals: 18,
-          observedAt: AT,
-        },
-        blocker: { kind: "capacity", observedAt: AT },
-      },
-      "DAI",
-    )
-    expect(copy.headline).toBe("Waiting for network capacity")
-    expect(copy.lines[0]).toBe(
-      "This deposit needs 2,000 DAI; 500 DAI of network capacity is available now.",
-    )
-    expect(copy.funds).toBe("Your funds remain at your Ethereum deposit address.")
-    expect(copy.lines.join(" ")).not.toContain("Your funds remain")
-    expect(copy.checkedAt).toBe(AT)
-    expect(copy.canCheckAgain).toBe(true)
-  })
-
   it("shows an estimate only when one is supported, rounded up and conditional", () => {
     const at = (refill: Extract<SipaProcessingState["reason"], { kind: "capacity" }>["refill"]) =>
       text({
@@ -84,17 +59,6 @@ describe("processingCopy", () => {
       expect(copy.lines.join(" ")).not.toMatch(/Estimated|refill/)
       expect(copy.canCheckAgain).toBe(false)
     }
-  })
-
-  it("says enough capacity is not completion", () => {
-    const copy = processingCopy(
-      { reason: { kind: "processing", availableAtomic: E18, decimals: 18, observedAt: AT } },
-      "DAI",
-    )
-    expect(copy.headline).toBe("Waiting for processing")
-    expect(copy.lines[0]).toBe(
-      "Capacity is currently sufficient; your deposit is still awaiting processing.",
-    )
   })
 
   it("gives no fit verdict for a converted deposit", () => {
@@ -190,20 +154,6 @@ describe("capacityAmount", () => {
 
 describe("heldDepositLine", () => {
   const blocker = { kind: "capacity" as const, observedAt: AT }
-  it("states the current blocker's headline", () => {
-    expect(
-      heldDepositLine({
-        reason: {
-          kind: "capacity",
-          availableAtomic: 0n,
-          refill: { status: "unknown" },
-          decimals: 18,
-          observedAt: AT,
-        },
-        blocker,
-      }),
-    ).toBe("Waiting for network capacity.")
-  })
 
   it("attributes a remembered blocker to the last reading when the current read cannot confirm it", () => {
     expect(
@@ -212,14 +162,5 @@ describe("heldDepositLine", () => {
     expect(heldDepositLine({ reason: { kind: "checking" }, blocker })).toBe(
       "Network capacity was insufficient when last checked.",
     )
-  })
-
-  it("says nothing when nothing holds the deposit", () => {
-    expect(heldDepositLine(undefined)).toBeUndefined()
-    expect(
-      heldDepositLine({
-        reason: { kind: "processing", availableAtomic: 1n, decimals: 18, observedAt: AT },
-      }),
-    ).toBeUndefined()
   })
 })

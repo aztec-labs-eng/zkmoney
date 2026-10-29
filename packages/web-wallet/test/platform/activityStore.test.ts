@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { TRANSACTIONS_STORAGE_KEY } from "@obsidion/front-core"
-import { closeSession, openSession } from "../../src/platform/session"
+import { closeSession, switchSession } from "../../src/platform/session"
 import { walletStorage } from "../../src/platform/storage/walletStorage"
 
 const pending = {
@@ -22,7 +22,7 @@ describe("the web activity store", () => {
       `obsidion.acct-c.${TRANSACTIONS_STORAGE_KEY}`,
       JSON.stringify([{ ...pending, id: undefined }]),
     )
-    const { activity } = openSession({ id: "acct-c", prefix: "obsidion.acct-c." })
+    const { activity } = switchSession({ id: "acct-c", prefix: "obsidion.acct-c." })
     await activity.ready
     expect((await activity.get("op-c"))?.amountAtomic).toBe(1_000_000n)
   })

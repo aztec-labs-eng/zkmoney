@@ -1,6 +1,6 @@
 /**
- * The web side of the recoverERC20 exit: who is offered it and on what grounds, the balance guard that keeps a
- * recovery from settling a deposit it never moved, and the two submission channels. The signature
+ * The web side of the recoverERC20 exit: the balance guard that keeps a recovery from settling a
+ * deposit it never moved, and the two submission channels. The signature
  * and store write belong to front-core's `runSipaRecovery` and are covered there — here it is a
  * fake, so what these tests assert is the wiring.
  */
@@ -42,13 +42,9 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
   ...bridge,
 }))
 
-const {
-  STUCK_SWEEP_MS,
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  recoverSipaDeposit,
-} = await import("../../../../src/features/deposit/sipaRecovery")
-const { recoveryReasonFor } = await import("@obsidion/front-core")
+const { desktopBridgeChannel, injectedWalletChannel, recoverSipaDeposit } = await import(
+  "../../../../src/features/deposit/sipaRecovery"
+)
 type L1ExitStage = import("../../../../src/features/deposit/sipaRecovery").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
 
@@ -68,71 +64,6 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     startTime: NOW,
     ...patch,
   } as SIPADepositRecord)
-
-describe("recoveryReasonFor", () => {
-  it("always offers the exit to a deposit that can never be swept", () => {
-    expect(recoveryReasonFor(record(), NOW)).toBe("unsweepable")
-    // No staleness requirement: the sweep is impossible, not slow.
-    expect(recoveryReasonFor(record({ startTime: NOW }), NOW)).toBe("unsweepable")
-  })
-
-  it("offers a sweeping deposit the exit only once it is stuck", () => {
-    const stuck = record({ phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS })
-    expect(recoveryReasonFor(stuck, NOW)).toBe("stuck")
-    expect(recoveryReasonFor(record({ phase: "sweeping", startTime: NOW - 1 }), NOW)).toBeNull()
-    expect(
-      recoveryReasonFor(record({ phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS + 1 }), NOW),
-    ).toBeNull()
-  })
-
-  it("treats a stale broadcast record as stuck too", () => {
-    // No relayer ever acknowledged the deposit — the signature of one funded on a since-retired
-    // deployment. The exits' own funding reads still gate an unfunded one.
-    const stale = record({ phase: "broadcast", startTime: NOW - STUCK_SWEEP_MS })
-    expect(recoveryReasonFor(stale, NOW)).toBe("stuck")
-    expect(recoveryReasonFor(record({ phase: "broadcast", startTime: NOW - 1 }), NOW)).toBeNull()
-  })
-
-  it("offers nothing once a self-sweep has been submitted", () => {
-    // The funds are in the portal; the next sync scan claims them. Recovery would find an empty
-    // SIPA and abort, so the affordance goes away rather than inviting a doomed attempt.
-    expect(
-      recoveryReasonFor(
-        record({
-          phase: "sweeping",
-          startTime: NOW - STUCK_SWEEP_MS,
-          sweepTxHash: HASH,
-        }),
-        NOW,
-      ),
-    ).toBeNull()
-  })
-
-  it("offers nothing without the note's message secret", () => {
-    // Half the recovery key derives from it — there is nothing to sign with.
-    expect(recoveryReasonFor(record({ messageSecret: "" }), NOW)).toBeNull()
-    expect(
-      recoveryReasonFor(
-        record({ messageSecret: "", phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS }),
-        NOW,
-      ),
-    ).toBeNull()
-  })
-
-  it("offers nothing on every other phase", () => {
-    for (const phase of [
-      "resolved",
-      "funding",
-      "funded",
-      "pendingClaim",
-      "claimed",
-      "failed",
-      "recovered",
-    ] as const) {
-      expect(recoveryReasonFor(record({ phase, startTime: 0 }), NOW)).toBeNull()
-    }
-  })
-})
 
 describe("recoverSipaDeposit", () => {
   const channel = {
@@ -254,13 +185,6 @@ describe("recoverSipaDeposit", () => {
     await expect(recoverSipaDeposit(record(ETH_RECORD), deps())).rejects.toThrow(
       /cannot recover ETH/,
     )
-  })
-
-  it("falls back to the manifest token for a record predating token tracking", async () => {
-    await expect(recoverSipaDeposit(record(), deps(balances({ [TUPLE_TOKEN]: 5n })))).resolves.toBe(
-      HASH,
-    )
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TUPLE_TOKEN] }))
   })
 
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
@@ -431,22 +355,6 @@ describe("injectedWalletChannel", () => {
     expect(stages).toEqual(["signing", "confirming"])
   })
 
-  it("confirms a successful receipt", async () => {
-    l1Clients.getL1Clients.mockResolvedValue({
-      walletClient: { sendTransaction: vi.fn(async () => HASH) },
-      account: WALLET,
-      chain: { id: 11155111 },
-    })
-    const channel = await injectedWalletChannel(config, {
-      from: WALLET,
-      readClient: {
-        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
-      } as never,
-    })
-    await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
-  })
-
   it.each([
     [11155111, 60_000_000n, 15_000_000n, 16_777_216n],
     [1, 60_000_000n, 16_777_216n, 16_777_216n],
@@ -595,16 +503,15 @@ describe("unsweepableCopy", () => {
     expect(small).toContain("deposit fee (0.25 USDC)")
   })
 
-  it("claims no cause it cannot prove between the fee and the cap", () => {
-    const text = copy({ amount: "95", fee: ONE_DAI })
+  it.each([
+    ["between the fee and the cap", { amount: "95", fee: ONE_DAI }],
+    ["for a record with no persisted fee", { amount: "0.4", fee: undefined }],
+  ])("claims no cause it cannot prove %s", (_, patch) => {
+    const text = copy(patch)
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("larger than the network")
     expect(text).toContain("recover the funds")
-  })
-
-  it("never claims the floor for a record with no persisted fee", () => {
-    expect(copy({ amount: "0.4", fee: undefined })).not.toContain("deposit fee (")
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {

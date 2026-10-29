@@ -1,9 +1,8 @@
 // Receipt-driven reorg layer. One serialized pass rewrites every non-finalized txHash-bearing
 // record on the active network from its receipt: demote on regression (with a grace-window alert
 // debounce), quiet re-confirm on re-inclusion, terminal-fail on drop/revert, anchor + tier rewrite
-// as the chain advances. The pass runs on demand (boot / foreground / manual) and on a fixed tick
-// while started — the receipt is the source of truth, so reorgs need no separate detection channel.
-// Side effects (withdrawal-finalization re-arm, PXE sync kick) run only on demand passes.
+// as the chain advances. The session's reorg task (engine/reorg.ts) runs the passes — the receipt is
+// the source of truth, so reorgs need no separate detection channel.
 
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
@@ -13,7 +12,6 @@ import {
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
-import { getActiveNetworkId } from "../../activeNetworkId"
 import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
@@ -23,6 +21,7 @@ import type { Withdrawals } from "../../../engine/withdrawals"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { Transaction } from "src/types"
+import { stampedOn } from "src/types/networkStamp"
 import { makeLimiter } from "src/utils/makeLimiter"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 
@@ -46,23 +45,21 @@ export type ReorgTransactionStore = Pick<
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgSipaStore = Pick<SIPADepositStore, "load" | "list" | "demote">
 
-export interface ReorgMonitorDeps {
+/** What a pass reads the chain through. */
+export interface ReorgChain {
   node: ReorgNodeLike
+  /** Only records stamped with it are checked: a node that never saw a hash reads it as dropped. */
+  networkId: string
+}
+
+export interface ReorgMonitorDeps {
   /** Injected store surfaces; an omitted store's surface is skipped. */
   transactionStorage?: ReorgTransactionStore
   withdrawalStorage?: ReorgWithdrawalStore
   sipaDepositStore?: ReorgSipaStore
-  /** Cold-start re-arm of the withdrawal phase watcher. Runs on side-effect passes only. */
-  rerunWithdrawalFinalization?: () => Promise<void>
-  /** Invoked once after all record writes, on side-effect passes only. */
-  kickPxeSync?: () => Promise<void>
-  /** Defaults to getActiveNetworkId(); records with a differing stamped networkId are skipped. */
-  networkId?: string
   concurrency?: number
-  pollIntervalMs?: number
   /** How long a demoted payment may stay un-re-included before the alert fires. */
   graceWindowMs?: number
-  /** Per-record outcome hook; equivalent to subscribe(). */
   onOutcome?: ConfirmationListener
   /** Optional clock for tests; defaults to `Date.now`. */
   now?: () => number
@@ -76,7 +73,6 @@ export interface ReorgPassSummary {
 }
 
 const DEFAULT_CONCURRENCY = 8
-const DEFAULT_POLL_INTERVAL_MS = 30_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
 /** How far back a pass reads settled rows; a pending row is read at any age. */
 export const REORG_MARGIN_MS = 24 * 60 * 60 * 1000
@@ -97,110 +93,36 @@ const DROPPED_BURN_SETTLE_MS = 5 * 60_000
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
-  private readonly pollIntervalMs: number
   private readonly graceWindowMs: number
   private readonly now: () => number
 
-  private readonly listeners = new Set<ConfirmationListener>()
   /** txHash (lowercase) → alert debounce for a demoted payment. In-memory: a restart re-seeds a fresh window. */
   private readonly grace = new Map<string, { deadline: number; alerted: boolean }>()
 
-  private intervalHandle: ReturnType<typeof setInterval> | null = null
-  private passRunning = false
-  private passQueued = false
-  private queuedSideEffects = false
-
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
-    this.pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.graceWindowMs = deps.graceWindowMs ?? DEFAULT_GRACE_WINDOW_MS
     this.now = deps.now ?? Date.now
-    if (deps.onOutcome) this.listeners.add(deps.onOutcome)
-  }
-
-  subscribe(listener: ConfirmationListener): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
-
-  start(): void {
-    if (this.intervalHandle) return
-    this.intervalHandle = setInterval(() => this.requestPass(), this.pollIntervalMs)
-  }
-
-  stop(): void {
-    if (!this.intervalHandle) return
-    clearInterval(this.intervalHandle)
-    this.intervalHandle = null
-  }
-
-  /**
-   * Fire-and-forget pass trigger with a trailing edge: a trigger landing mid-pass queues exactly
-   * one re-run instead of interleaving receipt walks. Side-effect requests survive coalescing.
-   */
-  requestPass(opts: { sideEffects?: boolean } = {}): void {
-    if (this.passRunning) {
-      this.passQueued = true
-      this.queuedSideEffects ||= opts.sideEffects ?? false
-      return
-    }
-    void (async () => {
-      this.passRunning = true
-      let sideEffects = opts.sideEffects ?? false
-      try {
-        do {
-          this.passQueued = false
-          await this.doRunPass(sideEffects).catch((err) => {
-            console.warn("[ReorgMonitor] pass failed:", err)
-          })
-          sideEffects = this.queuedSideEffects
-          this.queuedSideEffects = false
-        } while (this.passQueued)
-      } finally {
-        this.passRunning = false
-      }
-    })()
-  }
-
-  /** One awaited pass; test-facing. Concurrent callers coalesce onto requestPass instead. */
-  async runPass(opts: { sideEffects?: boolean } = {}): Promise<ReorgPassSummary | null> {
-    if (this.passRunning) {
-      this.requestPass(opts)
-      return null
-    }
-    this.passRunning = true
-    try {
-      return await this.doRunPass(opts.sideEffects ?? false)
-    } finally {
-      this.passRunning = false
-    }
   }
 
   private emit(outcome: ConfirmationOutcome): void {
-    for (const listener of this.listeners) {
-      try {
-        listener(outcome)
-      } catch (err) {
-        console.warn("[ReorgMonitor] listener threw:", err)
-      }
+    try {
+      this.deps.onOutcome?.(outcome)
+    } catch (err) {
+      console.warn("[ReorgMonitor] listener threw:", err)
     }
   }
 
-  private async doRunPass(sideEffects: boolean): Promise<ReorgPassSummary | null> {
+  /** One pass; its caller runs one at a time. */
+  async runPass({ node, networkId }: ReorgChain): Promise<ReorgPassSummary> {
     const summary: ReorgPassSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0 }
-    const networkId = this.deps.networkId ?? getActiveNetworkId()
-    // Ownership is positive: once the active network is known, an unstamped legacy record is
-    // never reconciled — a node that has never seen its hash reads it as dropped and would
-    // terminal-fail real history from another network.
-    const isActiveNetwork = (recordNetworkId: string | undefined) =>
-      networkId === undefined || recordNetworkId === networkId
     const limit = makeLimiter(this.deps.concurrency ?? DEFAULT_CONCURRENCY)
 
     // Throw → null: transient RPC failure leaves the record unchanged, never classifies as dropped.
     const fetchReceipt = async (txHash: string): Promise<ReorgTxReceiptLike | null> => {
       summary.checked++
       try {
-        return await this.deps.node.getTxReceipt(txHash)
+        return await node.getTxReceipt(txHash)
       } catch {
         return null
       }
@@ -230,7 +152,7 @@ export class ReorgMonitor {
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
           tx.detailedStatus !== QueueStatus.CANCELLED &&
-          isActiveNetwork(tx.networkId),
+          stampedOn(tx, networkId),
       )
       for (const row of rows) {
         push(() => this.reconcileTxRow(txStore, row, fetchReceipt, summary))
@@ -250,8 +172,8 @@ export class ReorgMonitor {
       })
 
     // Withdrawals: post-mine phases re-verify the burn receipt, and a dropped-burn failure stays
-    // in the walk so its burn showing up revives it. Phase advancement stays owned by
-    // WithdrawalTrackingService.
+    // in the walk so its burn showing up revives it. Phase advancement stays owned by the
+    // withdrawal tracker.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
       const rows = (await withdrawalStore.all()).filter(
@@ -260,7 +182,7 @@ export class ReorgMonitor {
           r.phase !== "done" &&
           (r.phase !== "failed" || !!r.droppedBurn) &&
           r.phase !== "submitting" &&
-          isActiveNetwork(r.networkId),
+          stampedOn(r, networkId),
       )
       for (const row of rows) {
         push(() => this.reconcileWithdrawal(withdrawalStore, row, fetchReceipt, summary))
@@ -273,7 +195,7 @@ export class ReorgMonitor {
       await sipaStore.load()
       const rows = sipaStore
         .list()
-        .filter((r) => r.phase === "claimed" && !!r.claimTxHash && isActiveNetwork(r.networkId))
+        .filter((r) => r.phase === "claimed" && !!r.claimTxHash && stampedOn(r, networkId))
       for (const row of rows) {
         checkRegression(row.claimTxHash as string, async () => {
           await sipaStore.demote(row.sipaAddress, "pendingClaim")
@@ -284,24 +206,6 @@ export class ReorgMonitor {
     }
 
     await Promise.all(jobs)
-
-    if (sideEffects && this.deps.rerunWithdrawalFinalization) {
-      try {
-        await this.deps.rerunWithdrawalFinalization()
-      } catch (err) {
-        console.warn("[ReorgMonitor] withdrawal re-check failed:", err)
-      }
-    }
-
-    // Records are settled; now let note state catch up.
-    if (sideEffects) {
-      try {
-        await this.deps.kickPxeSync?.()
-      } catch (err) {
-        console.warn("[ReorgMonitor] PXE sync kick failed:", err)
-      }
-    }
-
     return summary
   }
 

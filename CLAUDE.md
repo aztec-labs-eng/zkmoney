@@ -231,7 +231,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -258,8 +258,8 @@ stores only what the user did, its payment read from the chain by `resolveReques
 only through `requestTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
-inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
-a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
+never a `*Mount` component; web's `openSession` starts each session's tasks. The React contexts,
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
@@ -353,9 +353,9 @@ never the reverse.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
-  (node RPC plus an injected sdk finalization reader), writing transition events to the session's
-  withdrawal store. Node RPC, not contract interaction — it stays in front-core.
+- `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
+  watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
+  the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
 - `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
   moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
   over records, node-tested.

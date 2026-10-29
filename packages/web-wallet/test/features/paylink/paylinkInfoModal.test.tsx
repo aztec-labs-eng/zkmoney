@@ -15,12 +15,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/features/contacts/recentPeople", () => ({ recentPeople: () => [] }))
 const deps = vi.hoisted(() => ({ current: undefined as object | undefined }))
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps.current }))
+vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => deps.current,
+}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ voucherAvailable: vi.fn() }))
 
 const { SendScreen } = await import("../../../src/features/contacts/SendScreen")
 const { voucherAvailable } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/platform/session"
+)
 
 const TITLE = "Send funds via paylink"
 
@@ -51,7 +55,7 @@ describe("SendScreen paylink explainer", () => {
     vi.clearAllMocks()
     localStorage.clear()
     deps.current = undefined
-    openSession(activeAccount())
+    switchSession(activeNamespace())
     await mount()
   })
 

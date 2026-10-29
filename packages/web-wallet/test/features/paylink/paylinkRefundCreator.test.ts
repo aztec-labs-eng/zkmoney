@@ -35,7 +35,7 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 
@@ -58,6 +58,7 @@ const link: PaylinkTransaction = {
 const deps = (account: string) =>
   ({
     wallet: {
+      networkId: "0xnet",
       node: {
         getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
       },
@@ -76,7 +77,7 @@ const deps = (account: string) =>
 
 beforeEach(async () => {
   refund.mockClear()
-  await openSession(activeAccount()).activity.importHistoricRows([link])
+  await switchSession(activeNamespace()).activity.importHistoricRows([link])
 })
 afterEach(closeSession)
 
