@@ -54,7 +54,7 @@ vi.mock("../../src/features/contacts/contactPay", () => ({
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
@@ -132,9 +132,11 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen")
+const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
 const { WithdrawToWalletModal } = await import("../../src/features/withdraw/WithdrawToWalletModal")
-const { ContactPayScreen } = await import("../../src/features/contacts/ContactPayScreen")
+const { ContactPayScreen } = await import(
+  "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
+)
 
 /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {

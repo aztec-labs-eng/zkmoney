@@ -45,7 +45,7 @@ import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@o
 import { paylinkRowShareUrl } from "../../features/shortLinks"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
+import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { useTabLine } from "../../features/operations/operations"
 import { HashRow } from "../detailRows"

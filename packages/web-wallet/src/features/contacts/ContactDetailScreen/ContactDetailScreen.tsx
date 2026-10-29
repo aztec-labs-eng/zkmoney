@@ -1,7 +1,7 @@
-import { amountError, decimalInput, parseAmount } from "../../ui/format"
+import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useActionGuard } from "../actionGate"
+import { useActionGuard } from "../../actionGate"
 import {
   ContactStorage,
   contactRowFromEntry,
@@ -27,33 +27,33 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
-import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { useBack } from "../../ui/hooks"
-import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../ui/keyboardInset"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useSession } from "../../platform/session"
-import { wallClock } from "../../lib/clock"
+import { getConfig } from "../../../config/env"
+import { showReportableError } from "../../../errors/errorModal"
+import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
+import { useBack } from "../../../ui/hooks"
+import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { useSession } from "../../../platform/session"
+import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
   useActivityHost,
-} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "../../ui/activity/feedSources"
-import { useFeed } from "../../ui/activity/useFeed"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { peerRows } from "../../../ui/activity/feedSources"
+import { useFeed } from "../../../ui/activity/useFeed"
+import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
   getXmtpInboxState,
   subscribeXmtpInboxState,
-} from "../../platform/xmtp/xmtpLifecycle"
-import emptyArt from "../../assets/contacts/empty-txns.webp"
-import { ChatBubble } from "./ChatBubble"
-import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
-import { TxDetailModal } from "../../ui/screens/TxDetailModal"
-import { txNoteFor, txRowView, type ActivityRowView } from "../../ui/screens/activityView"
-import { chatContactOf, chatMessageOf, type ChatMessage } from "./contactChat"
+} from "../../../platform/xmtp/xmtpLifecycle"
+import emptyArt from "../../../assets/contacts/empty-txns.webp"
+import { ChatBubble } from "../ChatBubble/ChatBubble"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
+import { TxDetailModal } from "../../../ui/screens/TxDetailModal"
+import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
+import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -62,14 +62,17 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "./contactsView"
-import { declineRequestById, resolveXmtpAddress } from "./requestActions"
-import { REMIND_TITLE, useRemind } from "./useRemind"
-import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
-import { RequestDetailModal } from "./RequestDetailModal"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { useRecipientUpgraded } from "./useRecipientUpgraded"
-import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
+} from "../contactsView"
+import { declineRequestById, resolveXmtpAddress } from "../requestActions"
+import { REMIND_TITLE, useRemind } from "../useRemind"
+import { announceOutgoingRequest, newOutgoingRequest } from "../requestFlow"
+import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
+import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { useRecipientUpgraded } from "../useRecipientUpgraded"
+import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import styles from "./ContactDetailScreen.module.css"
+import copy from "./ContactDetailScreen.copy"
+import { fmt } from "../../../lib/fmt"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -234,7 +237,7 @@ function ContactDetail() {
       const result = await saveUnsavedContact(entry)
       if (!sameVisit()) return
       if (result === "changed") {
-        setAddError("This tag's details changed. Search for it again to add it.")
+        setAddError(copy.errors.changed)
         return
       }
       const stored = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
@@ -243,7 +246,7 @@ function ContactDetail() {
       setSaved(true)
     } catch (e) {
       console.warn(e)
-      if (sameVisit()) setAddError("Couldn't add this contact. Try again.")
+      if (sameVisit()) setAddError(copy.errors.addFailed)
     } finally {
       if (sameVisit()) setAdding(false)
     }
@@ -282,7 +285,7 @@ function ContactDetail() {
         // A 0x… name reads as a messaging address saved before the tag resolved, so it would
         // never show.
         if (/^0x[0-9a-f]+$/i.test(alias.trim())) {
-          setRenameError("Use a name, not an address.")
+          setRenameError(copy.errors.aliasIsAddress)
           return
         }
         // Blank goes back to the tag, which is what every zk.money contact saves under.
@@ -293,7 +296,7 @@ function ContactDetail() {
       setRenaming(false)
     } catch (e) {
       if (e instanceof Error && e.message === "Duplicate entry - name") {
-        setRenameError("Another contact already has this name.")
+        setRenameError(copy.errors.aliasTaken)
       } else {
         showReportableError(e, "contact:rename")
       }
@@ -401,17 +404,23 @@ function ContactDetail() {
   const requestActions = (m: ChatMessage) => {
     if (m.role === "request-in") {
       const decline = {
-        label: "Decline",
+        label: copy.actions.decline,
         onClick: () => void declineRequestById(m.id).catch(console.warn),
         secondary: true,
       }
       if (notUpgraded) return [decline]
-      return [decline, { label: "Send", onClick: () => void payRequest(m).catch(console.warn) }]
+      return [
+        decline,
+        { label: copy.actions.send, onClick: () => void payRequest(m).catch(console.warn) },
+      ]
     }
     if (m.role === "request-out") {
       const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
-        { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
+        {
+          label: copy.actions.cancel,
+          onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
+        },
         {
           label: REMIND_TITLE[state],
           loading: state === "sending",
@@ -428,21 +437,17 @@ function ContactDetail() {
     return (
       <div className="ww-panel">
         <div className="ww-chat__head">
-          <GlassCircleButton ariaLabel="Back" onClick={back}>
+          <GlassCircleButton ariaLabel={copy.back} onClick={back}>
             <Icon name="arrow-left" size={20} color="#fff" />
           </GlassCircleButton>
-          <span>Contact</span>
+          <span>{copy.contact}</span>
           <span style={{ width: 40 }} />
         </div>
         <div className="ww-empty">
           {entry === undefined ? (
             <Spinner size={20} />
           ) : (
-            <span>
-              {lookupFailed
-                ? "Couldn't look up this contact. Check your connection and try again."
-                : "Contact not found."}
-            </span>
+            <span>{lookupFailed ? copy.errors.lookupFailed : copy.errors.notFound}</span>
           )}
         </div>
       </div>
@@ -455,7 +460,7 @@ function ContactDetail() {
   const avatarKey = isL1 ? header.title : handle
   const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
   const renamable = saved && (isL1 || Boolean(entry.tag))
-  const ownHandle = loadWalletIdentity()?.handle ?? "me"
+  const ownHandle = loadWalletIdentity()?.handle ?? copy.me
   // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
   // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const chat = chatContactOf(entry)
@@ -467,16 +472,16 @@ function ContactDetail() {
   return (
     <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
-        <GlassCircleButton ariaLabel="Back" onClick={back}>
+        <GlassCircleButton ariaLabel={copy.back} onClick={back}>
           <Icon name="arrow-left" size={20} color="#fff" />
         </GlassCircleButton>
-        <span className="ww-chat__who">
+        <span className={styles.chatWho}>
           {renamable ? (
             <button
               type="button"
               className="zkm-btn-reset"
               onClick={startRename}
-              aria-label="Rename contact"
+              aria-label={copy.rename}
             >
               <GradientText size={18} weight={600}>
                 {header.title}
@@ -489,15 +494,15 @@ function ContactDetail() {
           )}
           <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
         </span>
-        <span className="ww-chat__head-actions">
+        <span className={styles.chatHeadActions}>
           {renamable && !renaming && (
-            <GlassCircleButton ariaLabel="Rename contact" size={32} onClick={startRename}>
+            <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
           )}
           {saved && !confirmingDelete && (
             <GlassCircleButton
-              ariaLabel="Delete contact"
+              ariaLabel={copy.remove}
               size={32}
               onClick={() => {
                 setRenaming(false)
@@ -512,22 +517,22 @@ function ContactDetail() {
       </div>
 
       {!saved && (
-        <div className="ww-chat__unsaved">
-          <span>Not in your contacts</span>
+        <div className={styles.chatUnsaved}>
+          <span>{copy.unsaved.title}</span>
           {!notUpgraded && (
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
+              className={`zkm-btn-reset zkm-pressable ${styles.chatUnsavedAdd}`}
               disabled={adding}
               onClick={() => void addToContacts()}
             >
-              {adding ? "Adding…" : "Add contact"}
+              {adding ? copy.unsaved.adding : copy.unsaved.add}
             </button>
           )}
         </div>
       )}
       {addError && (
-        <p role="alert" className="ww-chat__unsaved-error">
+        <p role="alert" className={styles.chatUnsavedError}>
           {addError}
         </p>
       )}
@@ -535,9 +540,10 @@ function ContactDetail() {
       <MessagingBanner />
 
       {inboxState === "catching-up" && !isL1 && (
-        <div className="ww-chat__catchup">
+        <div className={styles.chatCatchup}>
           <Spinner size={14} />
-          Catching up on messages…
+
+          {copy.catchingUp}
         </div>
       )}
 
@@ -545,18 +551,16 @@ function ContactDetail() {
         <div className="ww-empty">
           <img src={emptyArt} alt="" width={118} height={121} />
           <GradientText size={18} weight={700}>
-            No transactions yet
+            {copy.empty.title}
           </GradientText>
-          <span>
-            {payable ? "Send or request funds" : isL1 ? "Send or receive funds" : "No activity yet"}
-          </span>
+          <span>{payable ? copy.empty.payable : isL1 ? copy.empty.l1 : copy.empty.none}</span>
         </div>
       ) : (
         <div className="ww-chat__body" ref={chatBody}>
           {messages.map((m, i) => (
             <Fragment key={`${m.id}-${i}`}>
               {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
-                <div className="ww-chat__date">{m.dateLabel}</div>
+                <div className={styles.chatDate}>{m.dateLabel}</div>
               )}
               <ChatBubble
                 message={m}
@@ -572,7 +576,7 @@ function ContactDetail() {
 
       <div className="ww-chat__foot" ref={chatFooter}>
         {notUpgraded && !inlineCard && (
-          <div role="status" className="ww-chat__not-upgraded">
+          <div role="status" className={styles.chatNotUpgraded}>
             <strong>{recipientNotUpgradedCopy.title(handle)}</strong>
             <span>{recipientNotUpgradedCopy.chatHint}</span>
           </div>
@@ -582,13 +586,13 @@ function ContactDetail() {
           <>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
               onClick={() => guard("deposit", () => navigate("/deposit"))}
             >
-              Receive
+              {copy.actions.receive}
             </button>
             <PrimaryGradientButton
-              title="Send"
+              title={copy.actions.send}
               style={{ flex: 1 }}
               onClick={() =>
                 guard("withdraw", () =>
@@ -605,13 +609,13 @@ function ContactDetail() {
           <>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
               onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
             >
-              Request
+              {copy.actions.request}
             </button>
             <PrimaryGradientButton
-              title="Send"
+              title={copy.actions.send}
               style={{ flex: 1 }}
               onClick={() =>
                 guard("send", () =>
@@ -636,7 +640,7 @@ function ContactDetail() {
               <TwoPartyAmountCard
                 role="youRequest"
                 cornerStyle="top"
-                className={["ww-request-card", requestAmountError && "ww-chat__request-card--error"]
+                className={[styles.requestCard, requestAmountError && styles.chatRequestCardError]
                   .filter(Boolean)
                   .join(" ")}
                 person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
@@ -649,7 +653,7 @@ function ContactDetail() {
                     onChange={(e) =>
                       setRequestDraft({ ...requestDraft, amount: decimalInput(e.target.value) })
                     }
-                    aria-label="Request amount"
+                    aria-label={copy.requestForm.amount}
                     style={{
                       width: 96,
                       background: "transparent",
@@ -665,11 +669,11 @@ function ContactDetail() {
                 }
               />
               <div
-                className="zkm-two-party-card ww-request-card"
+                className={`zkm-two-party-card ${styles.requestCard}`}
                 style={{ borderRadius: "4px 4px 12px 12px" }}
               >
                 <input
-                  placeholder="Add note (optional)"
+                  placeholder={copy.requestForm.note}
                   value={requestDraft.note}
                   onChange={(e) =>
                     setRequestDraft({
@@ -680,7 +684,7 @@ function ContactDetail() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && validRequestAmount && !submitting) void submitRequest()
                   }}
-                  aria-label="Request note"
+                  aria-label={copy.requestForm.noteLabel}
                   style={{
                     width: "100%",
                     background: "transparent",
@@ -701,13 +705,13 @@ function ContactDetail() {
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
                 onClick={() => setRequestDraft(undefined)}
               >
-                Cancel
+                {copy.actions.cancel}
               </button>
               <PrimaryGradientButton
-                title={submitting ? "Requesting…" : "Request"}
+                title={submitting ? copy.actions.requesting : copy.actions.request}
                 style={{ flex: 1 }}
                 isDisabled={!validRequestAmount || submitting || upgraded !== true}
                 onClick={() => void submitRequest()}
@@ -718,36 +722,34 @@ function ContactDetail() {
 
         {renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 12 }}>Rename contact</div>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>{copy.rename}</div>
             <TextField
-              label="Name"
-              placeholder="Contact name"
+              label={copy.renameForm.name}
+              placeholder={copy.renameForm.placeholder}
               autoFocus
               value={alias}
               onChange={setAlias}
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-              {isL1
-                ? "Leave blank to show the address instead."
-                : `Leave blank to show @${handle} instead.`}
+              {isL1 ? copy.renameForm.blankAddress : fmt(copy.renameForm.blankTag, { handle })}
             </div>
             {renameError && (
-              <p role="alert" className="ww-chat__unsaved-error">
+              <p role="alert" className={styles.chatUnsavedError}>
                 {renameError}
               </p>
             )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
                 disabled={savingAlias}
                 onClick={() => setRenaming(false)}
               >
-                Cancel
+                {copy.actions.cancel}
               </button>
               <PrimaryGradientButton
-                title={savingAlias ? "Saving…" : "Save"}
+                title={savingAlias ? copy.renameForm.saving : copy.renameForm.save}
                 style={{ flex: 1 }}
                 isDisabled={savingAlias}
                 onClick={() => void saveRename()}
@@ -758,20 +760,22 @@ function ContactDetail() {
 
         {confirmingDelete && !renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Delete {header.title}?</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              {fmt(copy.deleteConfirm.title, { name: header.title })}
+            </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
-              This only removes them from your device.
+              {copy.deleteConfirm.body}
             </div>
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
                 onClick={() => setConfirmingDelete(false)}
               >
-                Keep
+                {copy.deleteConfirm.keep}
               </button>
               <PrimaryGradientButton
-                title="Delete"
+                title={copy.deleteConfirm.delete}
                 buttonStyle="danger"
                 style={{ flex: 1 }}
                 onClick={() => void remove()}

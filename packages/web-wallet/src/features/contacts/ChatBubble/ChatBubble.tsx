@@ -1,6 +1,7 @@
-import { bubbleViewOf, type ChatMessage } from "./contactChat"
-import copy from "./contactChat.copy"
+import { bubbleViewOf, type ChatMessage } from "../contactChat"
+import copy from "../contactChat.copy"
 import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
+import styles from "./ChatBubble.module.css"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
@@ -31,11 +32,11 @@ export function ChatBubble({
   const right = view.side === "right"
   const avatarName = right ? rightName : leftName
   return (
-    <div className="ww-chat__row" data-side={view.side}>
+    <div className={styles.chatRow} data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
       <div className="ww-bubble" data-side={view.side} data-error={view.error || undefined}>
         <div
-          className="ww-bubble__body"
+          className={styles.bubbleBody}
           role="button"
           aria-label={view.request ? copy.aria.request : copy.aria.transaction}
           tabIndex={0}
@@ -48,7 +49,7 @@ export function ChatBubble({
           }}
         >
           <span
-            className="ww-bubble__pill"
+            className={styles.bubblePill}
             data-gold={view.request || undefined}
             data-settled={view.settled || undefined}
           >
@@ -56,14 +57,14 @@ export function ChatBubble({
             <Icon name={view.icon} size={12} color="currentColor" />
           </span>
           <span
-            className="ww-bubble__amount"
+            className={styles.bubbleAmount}
             style={{ textDecoration: view.struck ? "line-through" : undefined }}
           >
             {view.request || view.settled ? message.amount.replace(/^[+-]/, "") : message.amount}
           </span>
           {message.memo && <span className="ww-bubble__memo">{message.memo}</span>}
           {!view.request && (
-            <span className="ww-bubble__time">
+            <span className={styles.bubbleTime}>
               {message.timeLabel}
               {view.tick === "proving" && <Spinner size={12} />}
               {/* A received row is only ever recorded once it is on-chain, so it never doubles. */}
@@ -79,12 +80,12 @@ export function ChatBubble({
           )}
         </div>
         {actions && actions.length > 0 && (
-          <span className="ww-bubble__actions">
+          <span className={styles.bubbleActions}>
             {actions.map((a, i) => (
               <button
                 key={a.label}
                 type="button"
-                className="zkm-btn-reset ww-bubble__btn"
+                className={`zkm-btn-reset ${styles.bubbleBtn}`}
                 data-primary={(i === actions.length - 1 && !a.secondary) || undefined}
                 disabled={a.disabled || a.loading}
                 aria-busy={a.loading || undefined}

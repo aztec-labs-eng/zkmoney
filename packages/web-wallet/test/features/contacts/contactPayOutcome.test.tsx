@@ -45,9 +45,9 @@ vi.mock("../../../src/features/contacts/contactPay", () => ({
   recipientUpgraded: m.upgraded,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../src/features/actionGate", () => ({ useActionVerdict: () => "open" }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen", () => ({
+vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => null,
 }))
 vi.mock("../../../src/features/contacts/PayAmountForm", () => ({ PayAmountForm: () => null }))
@@ -65,7 +65,7 @@ vi.mock("../../../src/features/contacts/PayConfirmForm", () => ({
   ),
 }))
 
-import { ContactPayScreen } from "../../../src/features/contacts/ContactPayScreen"
+import { ContactPayScreen } from "../../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { openTestSession } from "../../support/session"
 

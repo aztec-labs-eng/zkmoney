@@ -11,10 +11,10 @@ vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({
   useSponsoredRailPending,
 }))
 const claimSponsorContext = vi.fn()
-vi.mock("../../../../src/features/contacts/ContactDetailScreen", () => ({
+vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-vi.mock("../../../../src/features/contacts/SendScreen", () => ({
+vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({

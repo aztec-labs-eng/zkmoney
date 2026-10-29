@@ -2,18 +2,19 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
   useActivityHost,
-} from "../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../ui/activity/ActivityRow/ActivityRow"
-import { ActivityListSkeleton } from "../../ui/Skeletons"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { NonContactRequestsEntry } from "./NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice"
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
+import { ActivityListSkeleton } from "../../../ui/Skeletons"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { NonContactRequestsEntry } from "../NonContactRequestsScreen"
+import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice"
 import copy from "./RequestsScreen.copy"
-import { useNonContactRequests } from "./useNonContactRequests"
+import { useNonContactRequests } from "../useNonContactRequests"
+import styles from "./RequestsScreen.module.css"
 
 type Box = "sent" | "received"
 
@@ -53,22 +54,22 @@ function Requests() {
   )
 
   return (
-    <div className="ww-panel ww-receive ww-requests">
+    <div className={`ww-panel ww-receive ${styles.requests}`}>
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
           {copy.title}
         </GradientText>
       </div>
-      <div className="ww-panel__scroll ww-requests__body">
-        <div className="ww-requests__code">
-          <span className="ww-requests__qr" aria-hidden>
+      <div className={`ww-panel__scroll ${styles.requestsBody}`}>
+        <div className={styles.requestsCode}>
+          <span className={styles.requestsQr} aria-hidden>
             <Icon name="qr-code" size={36} color="#141413" />
           </span>
-          <span className="ww-requests__code-text">
+          <span className={styles.requestsCodeText}>
             <b>{copy.getPaid}</b>
             <span>{copy.getPaidBody}</span>
           </span>
-          <div className="ww-chip-row ww-requests__code-actions">
+          <div className={`ww-chip-row ${styles.requestsCodeActions}`}>
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-activity__chip"
@@ -94,13 +95,13 @@ function Requests() {
         )}
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
-          <div className={`ww-requests__list${phone ? "" : " ww-requests__list--hover"}`}>
+          <div className={`${styles.requestsList}${phone ? "" : ` ${styles.requestsListHover}`}`}>
             {visible.map((item) => (
               <ActivityRow key={item.id} item={item} compact={phone} />
             ))}
             {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
             {visible.length === 0 && (box === "sent" || others === 0) && (
-              <span className="ww-requests__empty">
+              <span className={styles.requestsEmpty}>
                 {box === "received" ? copy.emptyReceived : copy.emptySent}
               </span>
             )}
