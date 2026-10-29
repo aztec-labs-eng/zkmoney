@@ -39,6 +39,8 @@ import {
   deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
+  computeStealthRecipientHash,
+  deriveSelfSipaSecret,
   deriveSharedSecret,
   readDepositFee,
   type SipaRoute,
@@ -197,6 +199,34 @@ export function legacyRegistrationSalt(
   const { day, nonce } = registrationDayNonce(nameHash)
   const scalar = deriveStealthKey(masterSecret).scalar
   return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
+}
+
+/**
+ * The salt and recipient commitment of each registration address this wallet may have handed out for
+ * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
+ * portal deposit is found from these alone.
+ */
+export async function registrationCommitments(
+  masterSecret: FieldLike,
+  nameHash: Hex,
+  l2Address: Hex,
+  resolverPublicKeys: readonly SipaK1Point[],
+): Promise<{ salt: Hex; commitment: Hex }[]> {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const { selfSipaKey } = selfSipaResolverKeys(masterSecret)
+  const salts = [
+    deriveSelfSipaSecret(selfSipaKey, day, nonce).toString() as Hex,
+    ...resolverPublicKeys.map((key) => legacyRegistrationSalt(masterSecret, key, nameHash)),
+  ]
+  const recipient = AztecAddress.fromStringUnsafe(l2Address)
+  return Promise.all(
+    [...new Set(salts)].map(async (salt) => ({
+      salt,
+      commitment: (
+        await computeStealthRecipientHash(Fr.fromHexString(salt), recipient)
+      ).toString() as Hex,
+    })),
+  )
 }
 
 /**

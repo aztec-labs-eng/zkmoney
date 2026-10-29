@@ -1,16 +1,21 @@
 /**
  * A retired deployment's SIPAs and their swept deposits, found from chain data alone: the source
- * rollup's `SIPA` events and the L1 `Sweep` and `Deposit` logs. A new device finds them too.
+ * rollup's `SIPA` events, the account's registration commitments and the L1 `Sweep` and `Deposit`
+ * logs. A new device finds them too.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
+  composeWireNameHash,
   deploymentScanRange,
   deriveBootstrapKey,
   deriveRefundableSipaSources,
   deriveStealthKey,
+  directDepositKey,
+  registrationCommitments,
   scanSweptDeposits,
   setupSipaDiscovery,
+  type RefundableSipaSource,
 } from "@obsidion/front-core"
 import {
   fetchHistoricalSipaResolverOperators,
@@ -18,9 +23,10 @@ import {
   fetchSipaEvents,
   predictAccountAddress,
 } from "@obsidion/sdk"
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import type { SourceChain } from "./historicTokenContext"
 
 export interface SourceSipaScan {
@@ -45,50 +51,97 @@ async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
     : undefined
 }
 
-/** What another generation's session needs to find the deployment's SIPAs, in plain data. */
-export async function sourceSipaScanParams(
-  o: Omit<SourceSipaScan, "chain">,
-): Promise<SourceSipaScanParams> {
+/** The deployment's resolver operators over its whole life. */
+async function resolverRecords(o: Omit<SourceSipaScan, "chain">) {
   const { tuple, publicClient } = o
   if (!tuple.accountMetadataRegistry)
     throw new Error("The source deployment has no resolver registry")
+  return fetchHistoricalSipaResolverOperators(
+    publicClient,
+    tuple.accountMetadataRegistry as Address,
+    await deploymentScanRange(publicClient, tuple, o.scanHead),
+    {
+      forwardingTable: tuple.forwardingTable ?? tuple.portal,
+      resolverGatewayUrl: tuple.resolverGatewayUrl,
+      ...resolverSelectionPolicy(getConfig().network),
+    },
+  )
+}
+
+type ResolverRecords = Awaited<ReturnType<typeof resolverRecords>>
+
+/** What another generation's session needs to find the deployment's SIPAs, in plain data. */
+export async function sourceSipaScanParams(
+  o: Omit<SourceSipaScan, "chain">,
+  records?: ResolverRecords,
+): Promise<SourceSipaScanParams> {
   const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
-  const senders = (
-    await fetchHistoricalSipaResolverOperators(
-      publicClient,
-      tuple.accountMetadataRegistry as Address,
-      await deploymentScanRange(publicClient, tuple, o.scanHead),
-      {
-        forwardingTable: tuple.forwardingTable ?? tuple.portal,
-        resolverGatewayUrl: tuple.resolverGatewayUrl,
-        ...resolverSelectionPolicy(getConfig().network),
-      },
-    )
-  ).map((record) => record.l2Address)
   return {
-    tuple,
-    resolverL2Addresses: senders,
+    tuple: o.tuple,
+    resolverL2Addresses: (records ?? (await resolverRecords(o))).map((record) => record.l2Address),
     stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
     recoveryAccount: await sipaRecoveryAccount(o),
   }
+}
+
+/**
+ * The account's registration addresses, by the commitment their sweeps deposit to. An address the
+ * wallet never announced has no `SIPA` event, but its funds wait in the portal all the same.
+ */
+async function registrationSources(
+  o: Omit<SourceSipaScan, "chain">,
+  recipient: string,
+  records: () => Promise<ResolverRecords>,
+): Promise<RefundableSipaSource[]> {
+  const handle = loadWalletIdentity()?.handle
+  const { tuple } = o
+  if (!handle || !tuple.ensDomain || !tuple.registrationSIPAImplementation) return []
+  const found = await registrationCommitments(
+    o.masterSecret,
+    composeWireNameHash(handle, tuple.ensDomain),
+    recipient as Hex,
+    (await records()).map((record) => record.resolverPublicKey),
+  )
+  return found.map(({ salt, commitment }) => ({
+    sipaAddress: directDepositKey(commitment),
+    recipientL2Address: recipient,
+    messageSecret: salt,
+    recipientCommitment: commitment,
+    direct: true,
+  }))
 }
 
 export async function sourceSipaSources(o: SourceSipaScan) {
   const { chain, tuple } = o
   // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
   if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
+  let read: Promise<ResolverRecords> | undefined
+  const records = () => (read ??= resolverRecords(o))
+  let recipient: string
+  let announced: RefundableSipaSource[]
   if (chain.kind === "generation") {
-    const sources = await chain.session.sipaSources(await sourceSipaScanParams(o))
-    return sources.map((source) => ({ ...source, origin: "sipa-event" as const }))
+    recipient = chain.session.address
+    announced = (
+      await chain.session.sipaSources(await sourceSipaScanParams(o, await records()))
+    ).map((source) => ({ ...source, origin: "sipa-event" as const }))
+  } else {
+    const synced = await pxeSipaEvents({ ...o, chain })
+    recipient = synced.recipient
+    announced = await deriveRefundableSipaSources({
+      events: synced.events,
+      recipientL2Address: recipient,
+      stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
+      tuple,
+      recoveryAccount: await sipaRecoveryAccount(o),
+    })
   }
-  const { recipient, events } = await pxeSipaEvents({ ...o, chain })
-  return deriveRefundableSipaSources({
-    events,
-    recipientL2Address: recipient,
-    stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
-    tuple,
-    recoveryAccount: await sipaRecoveryAccount(o),
-  })
+  const registrations = await registrationSources(o, recipient, records)
+  if (!registrations.length) return announced
+  const known = new Set(announced.map((source) => source.recipientCommitment.toLowerCase()))
+  return [
+    ...announced,
+    ...registrations.filter((source) => !known.has(source.recipientCommitment.toLowerCase())),
+  ]
 }
 
 /** The `SIPA` events on a rollup this release's PXE reads. */
