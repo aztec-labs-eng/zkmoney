@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   sourceFrozenEscrows: vi.fn(),
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
-  importOnce: vi.fn(async () => null),
+  importOnce: vi.fn(async (_storageId: string, _from?: never) => null),
   settled: vi.fn<(account: string, source: string) => boolean>(() => false),
   recordRead: vi.fn(),
   candidate: vi.fn<(account: string, source: string) => unknown>(),
@@ -49,7 +49,6 @@ vi.mock("@obsidion/front-core", async (original) => ({
     }
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
-  bootPriority: { whenReady: async () => {} },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
@@ -130,10 +129,10 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
   "../../../src/features/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
-const { closeSession, openSession } = await import("../../../src/platform/session")
-const { memoryBackend, openDatabase } = await import("@obsidion/front-core")
+const { closeSession, switchSession } = await import("../../../src/platform/session")
 
-const wallet = { node: {}, pxe: {} } as never
+const NETWORK = "0xrollup"
+const wallet = { node: {}, pxe: {}, networkId: NETWORK } as never
 const account = {
   getAddress: () => ({ toString: () => "0xacct" }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
@@ -164,7 +163,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  openSession({ id: null, prefix: "" }, openDatabase(memoryBackend()))
+  const { milestones } = switchSession({ id: null, prefix: "" })
+  milestones.mark("firstBalance")
+  milestones.mark("depositsReplayed")
+  milestones.mark("historyAtHead")
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
@@ -311,7 +313,7 @@ describe("probeAccountResiduals — frozen sources", () => {
       { tuple, frozenLinks: [], paylinkCandidates: [legacy] },
     ])
     await probeAccountResiduals(wallet, account)
-    expect(h.recordPending).toHaveBeenCalledWith([legacy])
+    expect(h.recordPending).toHaveBeenCalledWith([legacy], NETWORK)
     expect(h.retire).toHaveBeenCalledWith(["0xb"])
   })
 })
@@ -457,7 +459,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   it("checks a frozen source's links for L1 refunds once both imports are in", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     const order: string[] = []
-    h.importOnce.mockImplementation(async (from?: unknown) => {
+    h.importOnce.mockImplementation(async (_storageId, from?: unknown) => {
       order.push(from ? "replay" : "browser")
       return null
     })
@@ -477,7 +479,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("still checks the links when the history replay fails", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.importOnce.mockImplementation(async (from?: unknown) => {
+    h.importOnce.mockImplementation(async (_storageId, from?: unknown) => {
       if (from) throw new Error("short read")
       return null
     })
@@ -557,7 +559,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         kind: "generation",
         session: { ...session, rollupAddress: "0xv5rollup", history },
       })
-      h.importOnce.mockImplementation(async (from?: { read(): Promise<unknown> }) => {
+      h.importOnce.mockImplementation(async (_storageId, from?: { read(): Promise<unknown> }) => {
         await from?.read()
         return null
       })
@@ -633,10 +635,44 @@ describe("probeAccountResiduals — pending paylinks", () => {
     h.latestChainSeconds.mockResolvedValue(42)
     const checkSpent = vi.fn()
     await reconcilePendingPaylinks(wallet, checkSpent)
-    expect(h.reconcile).toHaveBeenCalledWith(42)
+    expect(h.reconcile).toHaveBeenCalledWith(42, NETWORK)
     expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
     expect(h.detect).not.toHaveBeenCalled()
     expect(h.probe).not.toHaveBeenCalled()
+  })
+
+  it("stamps a link with the wallet's network and leaves another network's link alone", async () => {
+    const real = await vi.importActual<typeof import("@obsidion/front-core")>(
+      "@obsidion/front-core",
+    )
+    const { InMemoryStorageAdapter } = await import("../../support/memoryStorage")
+    h.latestChainSeconds.mockResolvedValue(42)
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    h.probe.mockResolvedValue([lockedSummary])
+    h.serviceDeps.length = 0
+    await probeAccountResiduals(wallet, account)
+    await reconcilePendingPaylinks(wallet)
+    // The services each path built, over one real store, run on the network each path passed.
+    const store = new real.PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
+    type Deps = ConstructorParameters<typeof real.PendingPaylinkMigrationService>[0]
+    const [probe, reconcile] = h.serviceDeps.map(
+      (deps) => new real.PendingPaylinkMigrationService({ ...(deps as Deps), store }),
+    )
+    const [, recordedOn] = h.recordPending.mock.calls.at(-1) as [unknown, string]
+    await probe?.recordPending([{ ...lockedRow, txHash: "0xown" }] as never, recordedOn)
+    await store.set({
+      txHash: "0xother",
+      untilClaimable: lockedRow.untilClaimable,
+      networkId: "0xelsewhere",
+      flavor: "direct",
+      status: "waiting",
+      detectedAtMs: 0,
+      updatedAtMs: 0,
+    })
+    const [, reconciledOn] = h.reconcile.mock.calls.at(-1) as [number, string]
+    await reconcile?.reconcile(42, reconciledOn)
+    expect(store.get("0xown")).toMatchObject({ networkId: NETWORK, status: "resolved" })
+    expect(store.get("0xother")?.status).toBe("waiting")
   })
 
   it("reconcilePendingPaylinks skips reconcile when the tip is unreadable", async () => {

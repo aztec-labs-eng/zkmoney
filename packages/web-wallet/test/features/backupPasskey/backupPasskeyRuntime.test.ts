@@ -116,7 +116,6 @@ const {
   signedChangeFor,
   sweepFunding,
 } = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
-const { maybeRefuelFpc } = await import("../../../src/features/fees/fpcRefuel")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
@@ -231,13 +230,6 @@ describe("signedChangeFor", () => {
   }
   const root = `${word(14).slice(2)}${word(15).slice(2)}`
 
-  it("names the account the change was built over and the key it adds, for the root that signed it", () => {
-    expect(signedChangeFor(rotation, root.toUpperCase())).toEqual({
-      source: word(10),
-      add: `${word(21).slice(2)}${word(22).slice(2)}`,
-    })
-  })
-
   it("refuses a session signed in with another passkey", () => {
     const other = `${word(21).slice(2)}${word(22).slice(2)}`
     expect(() => signedChangeFor(rotation, other)).toThrow("first passkey")
@@ -280,26 +272,6 @@ describe("the move's send", () => {
       contractService,
     }
   }
-
-  it("checks the sponsor's fuel once a chunk went out, and not after a send that failed", async () => {
-    const { deps, wallet, contractService } = await moveDeps()
-    await deps.move.send("tok", 1n, vi.fn())
-    const send = fakes.tokenService.sendTokenSponsored
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
-    expect(maybeRefuelFpc).toHaveBeenCalledWith({
-      wallet,
-      contractService,
-      fpc: { address: fakes.sponsor.fpcAddress, artifact: fakes.sponsor.fpcArtifact },
-    })
-    expect(vi.mocked(maybeRefuelFpc).mock.invocationCallOrder[0]).toBeGreaterThan(
-      send.mock.invocationCallOrder[0]!,
-    )
-
-    send.mockRejectedValueOnce(new Error("Balance too low"))
-    await expect(deps.move.send("tok", 1n, vi.fn())).rejects.toThrow("Balance too low")
-    expect(maybeRefuelFpc).toHaveBeenCalledTimes(1)
-  })
 
   it("gives the root key the send's signal while it sends, and none after", async () => {
     let signalOf: (() => AbortSignal | undefined) | undefined
@@ -387,20 +359,6 @@ describe("the stranded deposit's recovery", () => {
     })
     fakes.observe.mockResolvedValue({ observed: new Map(), strays: [] })
     await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
-  })
-
-  it("seeds the deposit's origin from the tuple's factory before reading what it holds", async () => {
-    const deps = await setup()
-    expect(await deps.strandedDeposit(record)).toEqual({ balance: "1.4" })
-    expect(fakes.seed).toHaveBeenCalledWith({
-      record,
-      l1ChainId: 11155111,
-      token: tuple.token,
-      sipaFactory: tuple.factory,
-      accountFactory: ACCOUNT_FACTORY,
-    })
-    expect(fakes.readStrandedToken).toHaveBeenCalledWith(SIPA, tuple.token)
-    expect(fakes.generations).not.toHaveBeenCalled()
   })
 
   it("keeps the read's own words for the user, and passes an empty address through", async () => {

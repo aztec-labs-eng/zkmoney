@@ -8,7 +8,11 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../../support/submitBoundary"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -58,7 +62,9 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
 }))
-vi.mock("../../../../src/features/token/oxideToken", () => ({ txAmountCap: async () => TX_AMOUNT_CAP }))
+vi.mock("../../../../src/features/token/oxideToken", () => ({
+  txAmountCap: async () => TX_AMOUNT_CAP,
+}))
 vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   withdrawalExecutor: async () => ({ fee: FEE }),
@@ -123,11 +129,11 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError } = await import("@obsidion/front-core")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -139,7 +145,7 @@ const clearWithdrawals = () =>
 
 const deps = () =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
@@ -282,6 +288,7 @@ describe("claimLinkToL1", () => {
   it("puts back to pending an earlier withdrawal the node still holds, and keeps no refused burn", async () => {
     const EARLIER = `0x${"0e".repeat(32)}` as Hex
     await withdrawals().create({
+      networkId: "0xnet",
       localId: "earlier",
       l2TxHash: EARLIER,
       recipient: RECIPIENT,

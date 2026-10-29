@@ -8,13 +8,8 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import {
-  bootPriority,
-  scannedRow,
-  type NotificationEntry,
-  type NotificationEvent,
-} from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession, session } from "../../src/platform/session"
+import { scannedRow, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
+import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../../src/ui/NotificationsBell"
 import { NotificationsPanel, freshToasts, toastKey } from "../../src/ui/NotificationsPanel"
@@ -53,6 +48,7 @@ const scan = (txHash: string, action: "send" | "receive" = "receive") =>
   act(async () => {
     await session().activity.record(
       scannedRow({
+        networkId: "0xnet",
         action,
         txHash,
         from: "alice",
@@ -81,7 +77,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  openSession(activeAccount())
+  switchSession(activeNamespace())
 })
 
 afterEach(async () => {
@@ -153,7 +149,6 @@ describe("NotificationsPanel", () => {
 })
 
 describe("the bell", () => {
-  // First in the bell's tests: the boot stage it reaches stays reached for the rest of the file.
   it("toasts no receive the boot's history replay lists, and one that arrives after it", async () => {
     await act(async () =>
       root.render(
@@ -166,10 +161,17 @@ describe("the bell", () => {
     await scan("0x4e91a7")
     expect(state("transfer:receive:0x4e91a7")).toBeDefined()
     await act(async () => {
-      bootPriority.notesSynced()
-      bootPriority.depositsReplayed()
-      bootPriority.historyReplayed()
-      await bootPriority.whenReady("notifications")
+      const { milestones } = session()
+      milestones.mark("firstBalance")
+      milestones.mark("depositsReplayed")
+      milestones.mark("historyAtHead")
+      // Started after the bell's wait on the same milestones, so it ends after it.
+      await milestones.after({
+        firstBalance: 0,
+        depositsReplayed: 0,
+        movesReplayed: 0,
+        historyAtHead: 0,
+      })
     })
     expect(toast()).toBeNull()
     await scan("0x4e91a8")
@@ -177,6 +179,10 @@ describe("the bell", () => {
   })
 
   it("toasts an entry first seen while it is up, never the backlog or a dismissed one", async () => {
+    const { milestones } = session()
+    milestones.mark("firstBalance")
+    milestones.mark("depositsReplayed")
+    milestones.mark("historyAtHead")
     await report(contact("0xold"))
     await act(async () =>
       root.render(

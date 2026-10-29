@@ -1,12 +1,13 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   exceedsBalance,
   parseEscrowAmount,
   TxInFlightError,
-  useAssetContext,
   useStore,
+  useResource,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -54,6 +55,7 @@ import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { paylinkRowUrl } from "../shortLinks"
+import { useSession } from "../../platform/session"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -71,8 +73,9 @@ export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/send")
   const deps = usePaylinkDeps()
-  const balance = useStore(useAssetContext().balances.view)
+  const balance = useStore(useSession().balances.view)
   const main = balance.main
+  const decimals = useResource(useSession().token)?.metadata.decimals
 
   const [phase, setPhase] = useState<Phase>("amount")
   const previousPhase = PREVIOUS_PHASE[phase]
@@ -119,13 +122,10 @@ export function NewLinkScreen() {
   // after the passkey prompt, and the link never exists.
   const overspent =
     !hasPendingDeposits() &&
-    exceedsBalance(
-      balance,
-      validAmount ? parseEscrowAmount(amount, main?.decimals ?? 0).atomic : 0n,
-    )
+    exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
-  // The asset layer connects async after mount; the CTA waits for the full deps set.
+  // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -144,7 +144,6 @@ export function NewLinkScreen() {
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
   const { offer } = useGoldenTicketOffer()
-  const decimals = main?.decimals
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =
@@ -256,7 +255,10 @@ export function NewLinkScreen() {
               <div className="ww-pay__form">
                 <div className="ww-pay__field">
                   <span className="ww-pay__available">
-                    Available: <b>${fixedCents(main)}</b>
+                    Available:{" "}
+                    <b>
+                      ${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}
+                    </b>
                   </span>
                   <TextField
                     label="Amount"
@@ -277,7 +279,11 @@ export function NewLinkScreen() {
                       <button
                         type="button"
                         className="zkm-btn-reset ww-pay__max"
-                        onClick={() => main && setAmount(floorToCents(main.atomic, main.decimals))}
+                        onClick={() =>
+                          main &&
+                          decimals !== undefined &&
+                          setAmount(floorToCents(main.atomic, decimals))
+                        }
                       >
                         MAX
                       </button>

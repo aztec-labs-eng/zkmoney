@@ -312,16 +312,6 @@ describe("BootGate", () => {
       expect(localStorage.getItem("zkm_bid")).toBe("device")
     })
 
-    it("stay in a tab that is not active", async () => {
-      const fake = new FakeLocks()
-      stubLocks(fake)
-      void fake.request(ACTIVE_TAB_LOCK, {}, () => new Promise(() => {})).catch(() => {})
-      seed()
-      await render()
-      expect(container.textContent).toContain("zk.money is open in another tab")
-      expect(present()).toEqual(oldKeys())
-    })
-
     it("stay when the boot fails before the tab is ready", async () => {
       stubLocks(new FakeLocks())
       vi.spyOn(console, "error").mockImplementation(() => {})

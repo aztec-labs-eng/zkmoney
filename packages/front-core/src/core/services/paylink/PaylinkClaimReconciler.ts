@@ -1,7 +1,7 @@
 import type { PaylinkTransaction, Transaction } from "src/types"
+import { stampedOn } from "../../../types/networkStamp"
 import type { Activity } from "../../../engine/activity"
 import { loadRecords } from "../../../engine/persistentStore"
-import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
 import { refundParamsFromRow } from "./refundParamsFromRow"
@@ -68,11 +68,8 @@ function isCandidate(row: PaylinkTransaction): boolean {
 
 /** A claimed creator PAY row eligible for the reverse (reorg) recheck: still
  * carrying the material `checkSpent` needs and no refund/migration signal.
- * Ownership is positive: `checkSpent` reads the active chain, so a row from
- * another network (or an unstamped legacy row) would read unspent there and
- * be falsely demoted — once the active network is known, only its rows pass. */
-function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
-  const activeNetworkId = getActiveNetworkId()
+ * `checkSpent` reads `networkId`'s chain, where another network's row reads unspent. */
+function isClaimedRecheckCandidate(row: PaylinkTransaction, networkId: string): boolean {
   return (
     row.emailPaymentAction === "Pay To Email" &&
     row.isClaimed === true &&
@@ -81,7 +78,7 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
     !!row.paylink &&
     !!row.fallbackSecret &&
     !!row.txHash &&
-    (activeNetworkId === undefined || row.networkId === activeNetworkId)
+    stampedOn(row, networkId)
   )
 }
 
@@ -129,14 +126,14 @@ export class PaylinkClaimReconciler {
   }
 
   /** Sweep all creator PAY rows — forward (claim detection) plus the reverse
-   * reorg recheck over claimed rows. Never throws. */
-  public async reconcile(): Promise<void> {
+   * reorg recheck over `networkId`'s claimed rows. Never throws. */
+  public async reconcile(networkId: string): Promise<void> {
     try {
       const rows = (await loadRecords(this.storage.query("link", {}))).filter(isPaylinkRow)
       await this.settleSubmittedRefunds(rows)
       await this.reconcileCandidates(
         rows.filter(isCandidate),
-        rows.filter(isClaimedRecheckCandidate),
+        rows.filter((row) => isClaimedRecheckCandidate(row, networkId)),
       )
     } catch (error) {
       logger.warn("[PaylinkClaimReconciler] reconcile failed:", error)
@@ -203,16 +200,13 @@ export class PaylinkClaimReconciler {
         // The transition re-checks the live row, so a refund that started
         // between the read and this write (the claim-vs-refund race) aborts the
         // flip. It applies only on the genuine unclaimed -> claimed transition.
-        const flipped = await this.storage.apply(
-          row.id,
-          {
-            type: "claimed",
-            at: Date.now(),
-            epoch: epochAtRead.get(row.txHash),
-            refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
-            by: "chain",
-          },
-        )
+        const flipped = await this.storage.apply(row.id, {
+          type: "claimed",
+          at: Date.now(),
+          epoch: epochAtRead.get(row.txHash),
+          refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
+          by: "chain",
+        })
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {
         logger.warn("[PaylinkClaimReconciler] row flip failed:", row.txHash, error)

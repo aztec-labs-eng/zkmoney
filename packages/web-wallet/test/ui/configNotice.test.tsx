@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation } from "../support/operations"
 import { BakedProfileNotice, CustomProfileNotice } from "../../src/ui/ConfigNotice"
 import { AppShell } from "../../src/ui/AppShell"
-import { activeAccount, closeSession, openSession } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/platform/session"
 
 let container: HTMLDivElement
 let root: Root
@@ -22,16 +22,15 @@ afterEach(async () => {
 })
 
 describe("BakedProfileNotice", () => {
-  it("says what the wallet is running on and offers a reload", async () => {
+  it("says when the shipped configuration was published and offers a reload", async () => {
     const reload = vi.fn()
     await act(async () => {
       root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={reload} />)
     })
 
     const status = container.querySelector('[role="status"]')
-    expect(status?.textContent).toContain("configuration service could not be reached")
     expect(status?.textContent).toContain("2026")
-    expect(status?.textContent).toContain("may be outdated")
+    expect(container.querySelector("a")).toBeNull()
     await act(async () => container.querySelector("button")!.click())
     expect(reload).toHaveBeenCalledTimes(1)
   })
@@ -71,8 +70,7 @@ describe("CustomProfileNotice", () => {
     })
 
     const status = container.querySelector('[role="status"]')
-    expect(status?.textContent).toContain("https://elsewhere.example/p.json")
-    expect(status?.textContent).toContain("instead of zk.money's own")
+    expect(status?.querySelector("strong")?.textContent).toBe("https://elsewhere.example/p.json")
     expect(container.querySelector("a")?.getAttribute("href")).toBe("/desktop-settings")
   })
 
@@ -89,7 +87,7 @@ describe("CustomProfileNotice", () => {
 })
 
 describe("AppShell", () => {
-  beforeEach(() => void openSession(activeAccount()))
+  beforeEach(() => void switchSession(activeNamespace()))
   afterEach(closeSession)
 
   const render = (notice?: React.ReactNode) =>
@@ -98,7 +96,7 @@ describe("AppShell", () => {
         <MemoryRouter initialEntries={["/page"]}>
           <Routes>
             <Route element={<AppShell notice={notice} />}>
-              <Route path="page" element={<p>the page</p>} />
+              <Route path="page" element={<p>page</p>} />
             </Route>
           </Routes>
         </MemoryRouter>,
@@ -109,11 +107,11 @@ describe("AppShell", () => {
     await render(<div data-testid="notice">snapshot</div>)
     const shell = container.querySelector(".zkm-root")!
     expect(shell.querySelector('[data-testid="notice"]')).not.toBeNull()
-    expect(shell.textContent).toBe("snapshotthe page")
+    expect(shell.textContent).toBe("snapshotpage")
   })
 
   it("renders exactly as before when there is no notice", async () => {
     await render()
-    expect(container.querySelector(".zkm-root")!.textContent).toBe("the page")
+    expect(container.querySelector(".zkm-root")!.textContent).toBe("page")
   })
 })

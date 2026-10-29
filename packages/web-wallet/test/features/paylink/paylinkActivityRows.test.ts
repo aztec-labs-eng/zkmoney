@@ -6,8 +6,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/sdk"
-import { TxInFlightError, type Activity, type PaylinkTransaction, type Transaction } from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession } from "../../../src/platform/session"
+import {
+  TxInFlightError,
+  type Activity,
+  type PaylinkTransaction,
+  type Transaction,
+} from "@obsidion/front-core"
+import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
   failPaylinkRow,
@@ -31,6 +36,7 @@ const SECRET = `0x${"44".repeat(32)}`
 const usd = (human: number) => ({ atomic: BigInt(human) * 10n ** 6n, human })
 
 const deps = {
+  wallet: { networkId: "0xnet" },
   tokenService: {
     fetchTokenInformation: async () => ({
       address: TOKEN_ADDR,
@@ -45,13 +51,13 @@ const deps = {
 /** The rows once every background write has landed. */
 async function savedRows() {
   await walletStorage.flush()
-  return (await store.all())
+  return await store.all()
 }
 
 let store: Activity
 
 beforeEach(() => {
-  store = openSession(activeAccount()).activity
+  store = switchSession(activeNamespace()).activity
 })
 afterEach(closeSession)
 
@@ -111,7 +117,7 @@ describe("paylink activity rows", () => {
       )
       const refundHash = `0x${"ef".repeat(32)}`
       await finishPaylinkRow(backId, refundHash)
-        await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash, "cancel")
+      await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash, "cancel")
 
       const rows = (await savedRows()) as PaylinkTransaction[]
       const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
@@ -157,11 +163,9 @@ describe("paylink activity rows", () => {
       usd(5),
     )
     await store.setHash(operationId, TX_HASH)
-    store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" }) as Transaction)
+    store.patch(operationId, (tx) => ({ ...tx, paylink: "https://x/l#f" } as Transaction))
     await failPaylinkRow(operationId, new DOMException("Aborted", "AbortError"))
-    expect((await savedRows())).toMatchObject([
-      { txHash: TX_HASH, paylink: "https://x/l#f" },
-    ])
+    expect(await savedRows()).toMatchObject([{ txHash: TX_HASH, paylink: "https://x/l#f" }])
   })
 
   // The tab closes after the refund reaches the node: no finish, no refunded flag, only the hash.
@@ -190,7 +194,7 @@ describe("paylink activity rows", () => {
 
     const spent = async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, true]))
     await walletStorage.flush()
-    await new PaylinkClaimReconciler({ checkSpent: spent, storage: store }).reconcile()
+    await new PaylinkClaimReconciler({ checkSpent: spent, storage: store }).reconcile("0xnet")
 
     const create = ((await savedRows()) as PaylinkTransaction[]).find(
       (r) => r.emailPaymentAction === PaylinkActionEnum.PAY,

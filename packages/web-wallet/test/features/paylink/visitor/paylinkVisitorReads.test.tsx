@@ -54,23 +54,21 @@ vi.mock("../../../../src/features/withdraw/useWithdrawals", () => ({
 }))
 // Stable identities: the screen and the hooks memoize their deps off these.
 const CTX = {
-  account: { obsidionAccount: undefined },
-  asset: { tokenService: undefined, teeSigner: { _id: "signer" } },
-  aztec: { obsidionWallet: { _id: "wallet", node: {} }, rollupAddress: "0xrollup" },
+  teeSigner: { _id: "signer" },
+  wallet: { _id: "wallet", node: {}, networkId: "0xrollup" },
   cs: { contractService: { _id: "cs" } },
 }
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => CTX.account,
-  useAssetContext: () => CTX.asset,
-  useAztecContext: () => CTX.aztec,
   useContractServiceContext: () => CTX.cs,
 }))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({ loadOnboardedIdentity: () => null }))
+vi.mock("../../../../src/features/identity/walletIdentity", () => ({
+  loadOnboardedIdentity: () => null,
+}))
 vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: null, failed: false, retry: vi.fn() }),
 }))
@@ -78,7 +76,9 @@ vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
   ticketSignupResumable: () => false,
 }))
-vi.mock("../../../../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 10_000 }))
+vi.mock("../../../../src/features/paylink/chainTime", () => ({
+  usePolledChainSeconds: () => 10_000,
+}))
 await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -88,9 +88,6 @@ vi.mock("../../../../src/lib/analytics", () => ({
 vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => null,
   hasClaimReceipt: () => false,
-}))
-vi.mock("../../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
 }))
 vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
@@ -126,6 +123,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../../../../src/features/paylink/LinkViewScreen")
+const { openTestSession } = await import("../../../support/session")
 
 let container: HTMLDivElement
 let root: Root
@@ -141,6 +139,7 @@ beforeEach(() => {
   chain.noteReadable = true
   chain.coldMs = 0
   escrow = undefined
+  openTestSession({ wallet: CTX.wallet, teeSigner: CTX.teeSigner })
   vi.useFakeTimers()
   container = document.createElement("div")
   document.body.appendChild(container)

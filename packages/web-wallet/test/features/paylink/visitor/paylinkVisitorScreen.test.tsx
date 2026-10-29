@@ -50,8 +50,9 @@ const offer: {
   retry: vi.fn(),
 }
 vi.mock("../../../../src/features/paylink/claimStash", async (importOriginal) => ({
-  receivesToAccount: (await importOriginal<typeof import("../../../../src/features/paylink/claimStash")>())
-    .receivesToAccount,
+  receivesToAccount: (
+    await importOriginal<typeof import("../../../../src/features/paylink/claimStash")>()
+  ).receivesToAccount,
   stashClaimLink,
   stashTicketSignup: (...args: unknown[]) => {
     ticketStashed = true
@@ -69,20 +70,19 @@ const committed = { value: false }
 const resumable = { value: false }
 /** This browser already saw the link's ticket refused as spent. */
 const spent = { value: false }
-vi.mock("../../../../src/features/paylink/ticketSpent", () => ({ ticketKnownSpent: () => spent.value }))
+vi.mock("../../../../src/features/paylink/ticketSpent", () => ({
+  ticketKnownSpent: () => spent.value,
+}))
 vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
   ticketSignupResumable: () => resumable.value,
 }))
 /** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
 const chain: { now: number | undefined } = { now: 1_000 }
-vi.mock("../../../../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
-const aztec: { obsidionWallet?: { node: unknown } } = {}
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => aztec,
+vi.mock("../../../../src/features/paylink/chainTime", () => ({
+  usePolledChainSeconds: () => chain.now,
 }))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 /** The router state the page opened with: a signup elsewhere may have chosen its account. */
 const route = vi.hoisted(() => ({ state: null as unknown }))
 vi.mock("react-router-dom", () => ({
@@ -94,9 +94,6 @@ vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
     <div data-testid="receipt">{record.localId}</div>
   ),
   hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
-}))
-vi.mock("../../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => <div data-testid="reorg-monitor" />,
 }))
 vi.mock("../../../../src/ui/NotificationsBell", () => ({
   NotificationsBell: (props: typeof bell) => {
@@ -173,7 +170,11 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PaylinkVisitorScreen } = await import("../../../../src/features/paylink/PaylinkVisitorScreen")
+const { PaylinkVisitorScreen } = await import(
+  "../../../../src/features/paylink/PaylinkVisitorScreen"
+)
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
 
 const link = (over: Record<string, unknown> = {}) =>
   ({
@@ -210,7 +211,9 @@ beforeEach(() => {
   bell.openEntry = undefined
   bell.scope = undefined
   chain.now = 1_000
-  delete aztec.obsidionWallet
+  // A visitor's session; the wallet is not up unless a test says so.
+  closeSession()
+  openTestSession()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)

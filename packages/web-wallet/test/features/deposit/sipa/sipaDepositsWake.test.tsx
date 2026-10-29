@@ -10,38 +10,45 @@ const h = vi.hoisted(() => ({
   watching: Promise.resolve() as Promise<void>,
 }))
 
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await import("@obsidion/front-core/dist/engine/legacyStore.js")),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   SIPADepositStore: { get: () => ({}) },
-  bootPriority: {
-    whenReady: (reader: string) => (reader === "deposits" ? h.booted : h.watching),
-    depositProgress: () => undefined,
-    depositsReplayed: () => undefined,
-  },
+  BOOT_WAIT_MS: 300_000,
   reconcileSipaRequestFulfillments: async () => undefined,
-  useAztecContext: () => ({ obsidionWallet: {} }),
-  useAssetContext: () => ({ tokenService: {} }),
   useCachedRecords: () => ({ records: [] }),
 }))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../../src/platform/visibilityScheduler", () => ({ whenVisibilityChanges: () => () => {} }))
+vi.mock("../../../../src/platform/visibilityScheduler", () => ({
+  whenVisibilityChanges: () => () => {},
+}))
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: () => undefined }))
 const gateway = {
   warm: async () => undefined,
   sync: vi.fn(() => new Promise((resolve) => h.passes.push(resolve))),
-  resolverPayments: vi.fn((onFunded: () => void) => {
+  resolverPayments: vi.fn((_networkId: string, onFunded: () => void) => {
     h.onFunded = onFunded
     return { tick: async () => 12_000 }
   }),
 }
-vi.mock("../../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 
 const { useSipaDeposits } = await import("../../../../src/features/deposit/useSipaDeposits")
+const { openTestSession } = await import("../../../support/session")
 
 const IDLE = { active: 0, failed: 0 }
 
+/** The pass's wait comes first; every later pass waits again. The resolver's is the second. */
+let waits = 0
+const milestones = {
+  after: () => (waits++ === 1 ? h.watching : h.booted).then(() => true),
+  progress: () => undefined,
+  mark: () => undefined,
+}
+
 function Probe() {
-  useSipaDeposits()
+  useSipaDeposits(milestones)
   return null
 }
 
@@ -51,11 +58,13 @@ describe("useSipaDeposits wake", () => {
 
   beforeEach(() => {
     h.passes.length = 0
+    waits = 0
     h.booted = Promise.resolve()
     h.watching = Promise.resolve()
     h.onFunded = undefined
     gateway.sync.mockClear()
     gateway.resolverPayments.mockClear()
+    openTestSession({ wallet: {}, token: {} })
     vi.useFakeTimers()
     container = document.createElement("div")
     root = createRoot(container)

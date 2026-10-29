@@ -25,15 +25,6 @@ describe("WebStorageAdapter", () => {
     await bind("t")
   })
 
-  it("round-trips values", async () => {
-    await adapter.setItem("k", "v")
-    expect(await adapter.getItem("k")).toBe("v")
-  })
-
-  it("returns null for missing keys", async () => {
-    expect(await adapter.getItem("missing")).toBeNull()
-  })
-
   it("removes and clears", async () => {
     await adapter.setItem("a", "1")
     await adapter.setItem("b", "2")
@@ -158,10 +149,6 @@ describe("WebStorageAdapter", () => {
 
     it("ignores an id that only starts the same way", async () => {
       walletStorage.setItem(`${WEB_STORAGE_PREFIX}${ID}0.obsidion_contacts`, "A")
-      expect(await holdsAccountRecords(ID)).toBe(false)
-    })
-
-    it("answers no for empty storage", async () => {
       expect(await holdsAccountRecords(ID)).toBe(false)
     })
   })

@@ -8,7 +8,11 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../../support/submitBoundary"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -120,10 +124,10 @@ const { cashOutLink } = await import("../../../../src/features/paylink/paylinkEx
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -135,7 +139,11 @@ const clearWithdrawals = () =>
 
 const deps = (compliant = true) =>
   ({
-    wallet: { node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) }, pxe: {} },
+    wallet: {
+      networkId: "0xnet",
+      node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
+      pxe: {},
+    },
     contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
     teeSigner: { _id: "enclave" },
     rollupAddress: `0x${"ab".repeat(20)}`,

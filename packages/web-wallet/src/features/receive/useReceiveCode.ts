@@ -6,13 +6,12 @@ import {
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useAssetContext,
-  useAztecContext,
   useContactsDirectory,
   useContractServiceContext,
   type Activity,
   type ContactRow,
   type Requests,
+  useResource,
 } from "@obsidion/front-core"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -124,9 +123,10 @@ export function watchRequestPayment(
 export function useReceiveCode(enabled: boolean) {
   const identity = loadWalletIdentity()
   const tag = identity?.handle
-  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
-  const { tokenService } = useAssetContext()
+  const tokenService = useResource(useSession().token)
   const { activity, requests } = useSession()
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()

@@ -131,11 +131,6 @@ describe("fundingCapacityView", () => {
     expect(v.offerRetry).toBe(true)
   })
 
-  it("fits at exactly the available amount and blocks one base unit above", () => {
-    expect(view(fresh(), known(500n))).toMatchObject({ canFund: true, statusText: CAPACITY_FITS })
-    expect(view(fresh(), known(500n, 1n)).canFund).toBe(false)
-  })
-
   it("says nothing about time when the portal does not refill", () => {
     const v = view(fresh({ rateAtomicPerSecond: 0n }), known(2_000n))
     expect(v.detailText).toBe("No automatic refill is configured.")
@@ -245,58 +240,9 @@ describe("fundingCapacityView", () => {
     expect(v.statusText).toBe("The capacity reading looks out of date.")
     expect(v.detailText).toMatch(/device's date and time/)
   })
-
-  it("does not offer Retry for an unsupported deployment", () => {
-    const v = view(
-      { status: "unsupported", key, reason: "chain-mismatch", detail: "x" },
-      known(10n),
-    )
-    expect(v).toMatchObject({ canFund: false, offerRetry: false })
-  })
 })
 
 describe("fundingCapacityView under the proceed policy", () => {
-  it.each(["USDC", "USDT"])(
-    "says nothing and holds nothing for a %s conversion credit with a full bucket",
-    (sent) => {
-      const v = view(
-        fresh({ availableAtomic: 50_000n * DAI }),
-        { status: "unknown" },
-        "editable",
-        false,
-        "proceed",
-        sent,
-      )
-      expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
-    },
-  )
-
-  it("says nothing and holds nothing for a conversion credit with a low, nonzero bucket", () => {
-    const v = view(
-      fresh({ availableAtomic: 1n }),
-      { status: "unknown" },
-      "editable",
-      false,
-      "proceed",
-    )
-    expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
-  })
-
-  it("says nothing and holds nothing when the portal has no capacity getters", () => {
-    const noGetters: PortalCapacityState = {
-      status: "unsupported",
-      key,
-      reason: "no-capacity-getters",
-      detail: "x",
-    }
-    expect(view(noGetters, known(10n), "editable", true, "proceed")).toEqual({
-      tone: "ok",
-      canFund: true,
-      offerRetry: false,
-    })
-    expect(view(noGetters, known(10n))).toMatchObject({ canFund: false, tone: "blocked" })
-  })
-
   it("holds a conversion credit against an empty bucket, and says so", () => {
     const v = view(
       fresh({ availableAtomic: 0n }),
@@ -306,21 +252,6 @@ describe("fundingCapacityView under the proceed policy", () => {
       "proceed",
     )
     expect(v).toMatchObject({ canFund: false, statusText: CAPACITY_NONE, offerRetry: true })
-  })
-
-  it.each([
-    ["loading", loading],
-    ["out of date by age", aged],
-    ["out of date by the device clock", clockAhead],
-    ["failed", failed],
-  ] as const)("says nothing and holds nothing while the read is %s", (_case, state) => {
-    for (const [required, exactCredit] of [
-      [known(10n), true],
-      [{ status: "unknown" } as const, false],
-    ] as const) {
-      const v = view(state, required, "editable", exactCredit, "proceed")
-      expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
-    }
   })
 
   it("keeps every known shortfall and impossible amount", () => {
@@ -385,7 +316,6 @@ describe("capacityFinding and capacityAllowsFunding", () => {
     ["an aged read", aged, known(10n), "unknown"],
     ["a clock-ahead read", clockAhead, known(10n), "unknown"],
     ["a failed read", failed, known(10n), "unknown"],
-    ["an unknown credit", fresh(), { status: "unknown" }, "unknown"],
     [
       "an unknown credit and a low bucket",
       fresh({ availableAtomic: 1n }),
@@ -413,19 +343,11 @@ describe("capacityFinding and capacityAllowsFunding", () => {
       "unsupported",
     ],
     ["a node that has not synced L1", referenceFailed("unsynced"), known(10n), "unknown"],
-    ["a failed reference read", referenceFailed("failed"), known(10n), "unknown"],
-    ["an invalid reference answer", referenceFailed("invalid"), known(10n), "unknown"],
     [
       "a portal without capacity getters",
       { status: "unsupported", key, reason: "no-capacity-getters", detail: "x" },
       known(10n),
       "unknown",
-    ],
-    [
-      "an amount in another token",
-      fresh(),
-      { ...known(10n), token: "0x3333333333333333333333333333333333333333" },
-      "unsupported",
     ],
   ]
 

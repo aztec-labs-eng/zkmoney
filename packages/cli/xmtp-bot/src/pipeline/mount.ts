@@ -20,7 +20,6 @@ import type {
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
-import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
 import {
   createRequests,
   watchPayerApprovals,
@@ -158,7 +157,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = createActivity({ db: storage.db, networkId: getActiveNetworkId })
+  const transactions = createActivity({ db: storage.db })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
   watchPayerApprovals({

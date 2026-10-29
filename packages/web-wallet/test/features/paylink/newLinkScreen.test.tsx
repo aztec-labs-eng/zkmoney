@@ -15,10 +15,6 @@ function LocationProbe() {
 }
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAssetContext: () => ({
-    teeSignerError: null,
-    balances: balancesOf({ main: 100n * 10n ** 18n, live: true, known: true }),
-  }),
   parseEscrowAmount: (s: string, d: number) => ({
     atomic: BigInt(Math.round(Number(s))) * 10n ** BigInt(d),
     human: Number(s),
@@ -85,6 +81,7 @@ vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
 }))
 
 const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -98,6 +95,10 @@ describe("NewLinkScreen", () => {
   beforeEach(async () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    openTestSession({
+      token: { metadata: { decimals: 18 } },
+      balances: balancesOf({ main: 100n * 10n ** 18n, live: true, known: true }),
+    })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

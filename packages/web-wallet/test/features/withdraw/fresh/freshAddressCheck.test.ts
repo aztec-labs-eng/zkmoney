@@ -25,10 +25,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { checkFreshAddress, FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
@@ -190,7 +190,10 @@ describe("useFreshAddressVerdict", () => {
   })
 
   it("checks after the debounce through the store and the contacts", async () => {
-    await session().withdrawals.create(rec({ localId: "w1", startTime: 1 }))
+    await session().withdrawals.create({
+      ...rec({ localId: "w1", startTime: 1 }),
+      networkId: "0xnet",
+    })
     await render(TARGET)
     expect(seen).toEqual({ kind: "checking" })
     await elapse(299)

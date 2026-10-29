@@ -34,7 +34,9 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ recoverSponso
 vi.mock("../../../src/features/notifications/PaylinkClaimMount", () => ({
   recheckPaylinkClaim: h.recheckPaylinkClaim,
 }))
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: h.usePaylinkDeps }))
+vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: h.usePaylinkDeps,
+}))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useLocation: () => ({ pathname: "/" }),
@@ -133,8 +135,10 @@ describe("detail sheet hero badge", () => {
   const labels = () =>
     Array.from(container.querySelectorAll("[data-testid='label']")).map((el) => el.textContent)
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const { openTestSession } = await import("../../support/session")
+    openTestSession()
     h.usePaylinkDeps.mockReturnValue(undefined)
     // A recheck that finds nothing leaves the hero on the row's stored status.
     h.recheckPaylinkClaim.mockResolvedValue(undefined)
