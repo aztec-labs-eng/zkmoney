@@ -112,12 +112,15 @@ vi.mock("../../../../src/features/paylink/sponsoredPaylink", async (importOrigin
 vi.mock("../../../../src/features/onboarding/registrationFunding", () => ({
   useFundingTransfer: () => undefined,
 }))
-vi.mock("../../../../src/features/onboarding/RegistrationDepositDetailModal", () => ({
-  RegistrationDepositDetailModal: ({ pay }: { pay?: { total: bigint } }) => {
-    h.detailPay = pay
-    return <div data-testid="deposit-detail" />
-  },
-}))
+vi.mock(
+  "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal",
+  () => ({
+    RegistrationDepositDetailModal: ({ pay }: { pay?: { total: bigint } }) => {
+      h.detailPay = pay
+      return <div data-testid="deposit-detail" />
+    },
+  }),
+)
 const { useRegistrationDepositEntry } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )

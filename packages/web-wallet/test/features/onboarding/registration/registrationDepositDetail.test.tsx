@@ -189,7 +189,9 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { RegistrationDepositDetailModal, ManualSweepAction, registrationDepositStatus } =
-  await import("../../../../src/features/onboarding/RegistrationDepositDetailModal")
+  await import(
+    "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+  )
 const { DepositAddressRow } = await import(
   "../../../../src/features/onboarding/steps/DepositAddress"
 )
@@ -969,7 +971,7 @@ describe("RegistrationDepositDetailModal", () => {
         "@obsidion/front-core"
       )
       const { RegistrationDepositDetailModal: Detail } = await import(
-        "../../../../src/features/onboarding/RegistrationDepositDetailModal"
+        "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
       )
       harness = await passkeyTelemetryHarness()
       show = (over = {}) =>

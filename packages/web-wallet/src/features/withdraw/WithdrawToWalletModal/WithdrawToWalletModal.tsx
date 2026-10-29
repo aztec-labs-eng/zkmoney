@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -13,20 +13,23 @@ import {
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { chargedAmount } from "../deposit/DepositFromWalletModal"
-import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, fixedCents, parseAmount, usdFigure } from "../../ui/format"
-import { useProvingOutcome } from "../../ui/hooks"
-import { useUserFlowActive } from "../provingGate"
-import { useBusyLabel } from "../operations/operations"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
-import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { Warning } from "../../ui/Warning"
-import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
-import { getConfig } from "../../config/env"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { showReportableError } from "../../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import { amountError, decimalInput, fixedCents, parseAmount, usdFigure } from "../../../ui/format"
+import { useProvingOutcome } from "../../../ui/hooks"
+import { useUserFlowActive } from "../../provingGate"
+import { useBusyLabel } from "../../operations/operations"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
+import {
+  SponsoredActionNotice,
+  useSponsoredActionBlock,
+} from "../../allowance/SponsoredActionNotice"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { Warning } from "../../../ui/Warning"
+import { submitSponsoredWithdrawal, type WithdrawStage } from "../withdrawGateway"
+import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
@@ -35,28 +38,30 @@ import {
   SwapGasWarning,
   useSwapSimulation,
   WithdrawalEstimate,
-} from "./withdrawQuote"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
-import { estimateText, WithdrawReview } from "./WithdrawReview"
-import { recordBurnDuration } from "./burnTiming"
+} from "../withdrawQuote"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdrawAssets"
+import { WithdrawalAssetPicker } from "../WithdrawalAssetPicker"
+import { estimateText, WithdrawReview } from "../WithdrawReview"
+import { recordBurnDuration } from "../burnTiming"
 import {
   BALANCE_TIP_BLOCKED_COPY,
   LIMIT_TIP_BLOCKED_COPY,
   SpeedRow,
   useSpeedChoice,
   useSpeedOutcome,
-} from "./speedChoice"
+} from "../speedChoice"
 import {
   LimitNotice,
   OperationLimits,
   usdFigureGrouped,
   type LimitProblem,
-} from "../limits/publicLimit"
-import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
-import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
-import { useTxAmountCap } from "../token/useTxAmountCap"
-import { useSession } from "../../platform/session"
+} from "../../limits/publicLimit"
+import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
+import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
+import { useTxAmountCap } from "../../token/useTxAmountCap"
+import { useSession } from "../../../platform/session"
+import copy from "./WithdrawToWalletModal.copy"
+import { fmt } from "../../../lib/fmt"
 
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. The typed amount is
@@ -196,7 +201,7 @@ export function WithdrawToWalletModal({
     wallet.main &&
     feeAtomic !== undefined &&
     balance - (feeAtomic - tipInFee) < minimum
-      ? `Your balance can't cover the withdrawal fee (${feeFigure}) plus the $1 minimum.`
+      ? fmt(copy.short, { fee: feeFigure })
       : undefined
   // The tip rides on top too, so what can fall short is the balance or the limit. Judged on the
   // untipped fee, so the answer holds while a tipped quote loads.
@@ -294,14 +299,14 @@ export function WithdrawToWalletModal({
   return (
     <Modal
       variant="bare"
-      label="Withdraw"
+      label={copy.title}
       className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
       onClose={dismiss}
     >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
           </div>
           {phase === "confirm" && (
             <span className="ww-deposit__connect-icon">
@@ -309,7 +314,7 @@ export function WithdrawToWalletModal({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            Withdraw
+            {copy.title}
           </GradientText>
         </>
       )}
@@ -318,20 +323,20 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              <span>Amount to send</span>
+              <span>{copy.amountToSend}</span>
               <span>
-                Available:{" "}
+                {copy.available}{" "}
                 <b>{usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount to send"
+                  aria-label={copy.amountToSend}
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder="Minimum $1"
+                  placeholder={copy.minimum}
                   value={amount}
                   onChange={(e) => {
                     setMaxed(false)
@@ -347,7 +352,7 @@ export function WithdrawToWalletModal({
                   disabled={!maxAmount}
                   onClick={() => setMaxed(true)}
                 >
-                  MAX
+                  {copy.max}
                 </button>
                 <WithdrawalAssetPicker
                   inline
@@ -364,7 +369,7 @@ export function WithdrawToWalletModal({
               info={
                 <LimitsInfoButton
                   topic="limit"
-                  label="About the withdrawal limit"
+                  label={copy.limitInfo}
                   capacity={{ kind: "active" }}
                 />
               }
@@ -383,11 +388,11 @@ export function WithdrawToWalletModal({
                 onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
               />
             ) : (
-              overspent && <span className="ww-pay__error">Balance not enough</span>
+              overspent && <span className="ww-pay__error">{copy.overspent}</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             <div className="ww-deposit__input ww-sheet__fact">
-              <span>Withdrawal fee</span>
+              <span>{copy.fee}</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
             </div>
             <ExecutorFeeNote state={quote} />
@@ -403,24 +408,20 @@ export function WithdrawToWalletModal({
               </>
             )}
             {recipientIsContract && receiveAsset === "ETH" && (
-              <Warning title="This address is a contract">
-                The ETH route pays it with a plain transfer, and a contract that rejects ETH would
-                leave the funds stuck at the swap escrow. Pick a different address, or receive USDC
-                or USDT instead.
-              </Warning>
+              <Warning title={copy.contract.title}>{copy.contract.body}</Warning>
             )}
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
+                checkingCopy={copy.screening.checking}
+                blockedFallback={copy.screening.blocked}
+                errorCopy={copy.screening.error}
                 onRetry={rescreen}
               />
             )}
           </div>
           <PrimaryGradientButton
-            title="Review"
+            title={copy.review}
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -443,12 +444,12 @@ export function WithdrawToWalletModal({
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <LocalPasskeyHint />
           <PrimaryGradientButton
-            title={busy ? busyLabel : ready ? "Confirm withdrawal" : "Connecting…"}
+            title={busy ? busyLabel : ready ? copy.confirm : copy.connecting}
             isDisabled={!ready || !valid || overspent || !confirmable || busy || !!unsponsored}
             onClick={run}
             style={{ width: "100%" }}

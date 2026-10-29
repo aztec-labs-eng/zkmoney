@@ -5,21 +5,23 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
-import { errorCopy } from "../../errors/catalog"
+import { errorCopy } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { DepositExitModal } from "../deposit/DepositExitModal"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
-import { GateStep } from "../identity/PhoneSteps"
-import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { getConfig } from "../../../config/env"
+import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
+import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { GateStep } from "../../identity/PhoneSteps"
+import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { reusePasskeyAccount, type OnboardingKeys } from "./oxideOnboarding"
-import { reloadIfSessionSwitched } from "./sessionReload"
-import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { askedTotal } from "./registrationAsk"
-import { formatDepositDue } from "./steps/DepositTermsRows"
-import { useSession } from "../../platform/session"
+import { reusePasskeyAccount, type OnboardingKeys } from "../oxideOnboarding"
+import { reloadIfSessionSwitched } from "../sessionReload"
+import { prepareRegistrationRefund, useRegistrationRefunded } from "../registrationQuoteRecovery"
+import { askedTotal } from "../registrationAsk"
+import { formatDepositDue } from "../steps/DepositTermsRows"
+import { useSession } from "../../../platform/session"
+import copy from "./RegistrationRefundAction.copy"
+import { fmt } from "../../../lib/fmt"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
@@ -68,8 +70,7 @@ export function RegistrationRefundAction({
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
       else
         setError(
-          errorCopy(err) ??
-            (err instanceof Error ? err.message : "Recovery could not continue. Try again."), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+          errorCopy(err) ?? (err instanceof Error ? err.message : copy.failed), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
         )
     } finally {
       setBusy(false)
@@ -86,19 +87,19 @@ export function RegistrationRefundAction({
     )
   if (state.kind === "awaiting-action") return <GateStep state={state} onCancel={cancel} />
   return (
-    <section aria-label="Registration refund">
+    <section aria-label={copy.label}>
       <p>
         {unfunded
-          ? `Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned ${earnedAsk} price, then fund that new address.`
+          ? fmt(copy.unfunded, { price: earnedAsk })
           : restart
-          ? `Your deposit was recovered. Request a new address at the earned ${earnedAsk} price, then fund that new address. Your wallet access is unchanged.`
-          : `This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned ${earnedAsk} price. Do not send more to this address. Recovery requires ETH for gas.`}
+          ? fmt(copy.restart, { price: earnedAsk })
+          : fmt(copy.recover, { price: earnedAsk })}
       </p>
       {refusal ? (
         <PasskeyRefusal error={refusal} onRetry={() => void run()} />
       ) : (
         <PrimaryGradientButton
-          title={busy ? "Preparing…" : restart ? "Register at earned price" : "Recover deposit"}
+          title={busy ? copy.preparing : restart ? copy.register : copy.recoverAction}
           isDisabled={busy}
           onClick={() => void run()}
         />

@@ -27,7 +27,9 @@ vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
   getSavingsMoveStore: () => moves,
 }))
 
-const { WebSavingsProvider } = await import("../../../src/features/savings/SavingsProvider")
+const { WebSavingsProvider } = await import(
+  "../../../src/features/savings/SavingsProvider/SavingsProvider"
+)
 const { closeSession } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
 
