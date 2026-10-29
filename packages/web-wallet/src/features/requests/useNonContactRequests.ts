@@ -19,10 +19,13 @@ export function useNonContactRequests(): {
 } {
   const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
   const { contacts, hydrated, failed } = useContactsDirectory()
-  const all = useStore(useSession().requests.view)
+  const { requests: store } = useSession()
+  const all = useStore(store.view)
+  const loaded = useStore(store.loaded)
   const now = useStore(wallClock)
-  // Without a current read of the contacts a requester can be classified wrongly.
-  const current = hydrated && !failed
+  // Without a current read of the contacts a requester can be classified wrongly, and without the
+  // payments a paid request reads as pending.
+  const current = hydrated && !failed && loaded
   const requests = useMemo(
     () => (allowed && current ? nonContactInbox(all, contacts, now) : []),
     [allowed, current, all, contacts, now],

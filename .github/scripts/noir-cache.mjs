@@ -24,7 +24,7 @@ import path from 'node:path';
 
 const KEY_SCHEMA = 'v2';
 
-// Mirrors scripts/build_contracts.sh SEARCH_ROOTS.
+// Mirrors packages/contracts/scripts/build_contracts.sh SEARCH_ROOTS.
 const SEARCH_ROOTS = [
   'packages/contracts/contracts',
   'packages/contracts/circuits',
@@ -161,7 +161,7 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
   // flags, its search roots, its skip list — so it belongs in every key.
   h.update(`build=${buildScriptDigest}|`);
   h.update(`flags=${OXIDE_FLAG_PKGS.has(name) ? '--inliner-aggressiveness 0' : ''}|type=${type}|`);
-  // codegen + transform-artifact.js shape the .ts that codegen.sh regenerates
+  // codegen + transform-artifact.cjs shape the .ts that codegen.sh regenerates
   // from this target/, so a change to either must rotate contract keys.
   if (type === 'contract') h.update(`transform=${transformDigest}|`);
   for (const d of pkgs) h.update(`${path.relative(repoRoot, d)}=${sourceDigest(d)}|`);
@@ -172,8 +172,8 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
 function inventory() {
   const aztecVersion = process.env.AZTEC_VERSION;
   if (!aztecVersion) throw new Error('AZTEC_VERSION must be set');
-  const transformDigest = fileDigest(path.join(repoRoot, 'scripts/transform-artifact.js'));
-  const buildScriptDigest = fileDigest(path.join(repoRoot, 'scripts/build_contracts.sh'));
+  const transformDigest = fileDigest(path.join(repoRoot, 'packages/contracts/scripts/transform-artifact.cjs'));
+  const buildScriptDigest = fileDigest(path.join(repoRoot, 'packages/contracts/scripts/build_contracts.sh'));
   return compilablePackages().map((p) => ({
     dir: path.relative(repoRoot, p),
     name: path.basename(p),

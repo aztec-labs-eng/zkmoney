@@ -1,13 +1,16 @@
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { memoryStore } from "../../../src/engine/store"
-import { createMemoryKv } from "../../../src/engine/kv"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
-import { fakeIncomingTokenTx } from "../../utils/xmtpReceiveFixtures"
+import { seededActivity } from "../../utils/activityFixture"
+import type { RecordSet } from "../../../src/engine/persistentStore"
+import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime"
 import { transferScanTask } from "../../../src/engine/transferScan"
 
@@ -32,11 +35,19 @@ function deferred<T>() {
 const stops: (() => void)[] = []
 
 function harness(
-  opts: { head?: () => number; balance?: () => bigint; others?: () => Record<string, bigint> } = {},
+  opts: {
+    head?: () => number
+    balance?: () => bigint
+    others?: () => Record<string, bigint>
+    withdrawalsLoaded?: boolean
+  } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
   const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
-  const withdrawalListeners = new Set<(r: readonly WithdrawalRecord[]) => void>()
+  const withdrawals = memoryStore<{ records: readonly WithdrawalRecord[]; hydrated: boolean }>({
+    records: [],
+    hydrated: opts.withdrawalsLoaded ?? true,
+  })
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const readBalances = async () => ({ "0xtok": await readBalance(), ...opts.others?.() })
@@ -52,8 +63,13 @@ function harness(
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
   }
-  const transactions = memoryStore<readonly never[]>([])
-  const publish = () => transactions.set([...txs] as never[])
+  const transactions = memoryStore<RecordSet<Transaction>>({
+    records: [],
+    loaded: true,
+    failed: false,
+  })
+  const publish = () =>
+    transactions.set({ records: [...txs] as Transaction[], loaded: true, failed: false })
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
   const balanceStore = {
     updateBalance: vi.fn<
@@ -70,18 +86,12 @@ function harness(
       ),
     ),
   }
-  const boot = { notesSynced: vi.fn(), historyReplayed: vi.fn() }
-  const kv = createMemoryKv()
+  const milestones = { mark: vi.fn() }
+  const activity = seededActivity()
   const coordinator = new WalletSyncCoordinator({
     source,
-    kv,
-    transactionStore: {
-      hasTxHash: () => false,
-      upsertScanned: (input) => ({
-        tx: fakeIncomingTokenTx(input),
-        inserted: true,
-      }),
-    },
+    db: activity.db,
+    transactionStore: activity,
     tags,
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },
@@ -91,21 +101,17 @@ function harness(
       tokenAddress: "0xtok",
     },
     transactions: transactions.readonly,
-    withdrawals: {
-      list: () => [],
-      onListChanged: (l) => {
-        withdrawalListeners.add(l)
-        return () => withdrawalListeners.delete(l)
-      },
-    },
-    boot,
+    withdrawals: withdrawals.readonly,
+    milestones,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  const runtime = startRuntime([transferScanTask((pass) => coordinator.pass(ctx, pass))], {
-    kv: createMemoryKv(),
-    whenReady: async () => {},
+  const scan = transferScanTask({}, (pass) => coordinator.pass(ctx, pass))
+  const runtime = startRuntime([scan], {
+    db: openDatabase(memoryBackend()),
+    milestones: { after: async () => true, reached: () => false },
+    visible: memoryStore(true).readonly,
   })
-  const wake = () => runtime.wake("transferScan")
+  const wake = () => runtime.wake(scan)
   const detach = coordinator.attach({ wake, live: () => true })
   const stop = () => {
     runtime.stop()
@@ -117,14 +123,14 @@ function harness(
     start: wake,
     wake,
     stop,
-    boot,
+    milestones,
     coordinator,
     ctx,
     writes,
     txs,
     listIncoming,
     readBalance,
-    withdrawalListeners,
+    withdrawals,
     source,
     publish,
     tags,
@@ -211,13 +217,37 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
+  it("a pending send that settles outside the rows read triggers a refresh", async () => {
+    const h = harness()
+    h.txs.push({ status: "pending", txHash: "0x1", timestamp: 1 })
+    h.publish()
+    await h.start()
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
+    // Settled past the newest rows: it leaves the pending rows and is in no other read.
+    h.txs.splice(0, 1)
+    h.publish()
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(2)
+    h.stop()
+  })
+
   it("a withdrawal leaving `submitting` triggers a refresh", async () => {
     const h = harness()
     await h.start()
     const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
-    h.withdrawalListeners.forEach((l) => l([record]))
+    h.withdrawals.set({ records: [record], hydrated: true })
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
+    h.stop()
+  })
+
+  it("a withdrawal list that lands from storage triggers nothing", async () => {
+    const h = harness({ withdrawalsLoaded: false })
+    await h.start()
+    const record = { localId: "wdraw_1", phase: "l2_mined" } as WithdrawalRecord
+    h.withdrawals.set({ records: [record], hydrated: true })
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
     h.stop()
   })
 
@@ -321,25 +351,34 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("settles the boot notes stage on its first published balance only", async () => {
+  it("marks the first balance on its first published balance only", async () => {
     const h = harness({ balance: () => 5n })
     h.source.headBlock.mockRejectedValueOnce(new Error("node down"))
     await h.start()
     expect(h.writes).toEqual([])
-    expect(h.boot.notesSynced).not.toHaveBeenCalled()
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("firstBalance")
     await h.wake()
     expect(h.writes).toHaveLength(1)
-    expect(h.boot.notesSynced).toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("firstBalance")
     h.stop()
   })
 
-  it("settles the boot history stage only on a pass that read up to head", async () => {
+  it("fails the pass when marking the first balance throws", async () => {
+    const h = harness({ balance: () => 5n })
+    h.milestones.mark.mockImplementation(() => {
+      throw new Error("mark failed")
+    })
+    expect(await h.coordinator.pass(h.ctx, { full: true })).toBe(false)
+    h.stop()
+  })
+
+  it("marks the history at head only on a pass that read up to head", async () => {
     const h = harness()
     h.source.readSnapshot.mockRejectedValueOnce(
       new Error("PXE anchor changed during wallet snapshot; retry the read"),
     )
     await h.start()
-    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("historyAtHead")
 
     // PXE behind head: the balance publishes, the history does not count as read.
     h.source.readSnapshot.mockResolvedValueOnce({
@@ -348,11 +387,11 @@ describe("WalletSyncCoordinator", () => {
       anchorBlock: 60,
     })
     await h.wake()
-    expect(h.boot.notesSynced).toHaveBeenCalled()
-    expect(h.boot.historyReplayed).not.toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("firstBalance")
+    expect(h.milestones.mark).not.toHaveBeenCalledWith("historyAtHead")
 
     await h.wake()
-    expect(h.boot.historyReplayed).toHaveBeenCalled()
+    expect(h.milestones.mark).toHaveBeenCalledWith("historyAtHead")
     h.stop()
   })
 

@@ -15,13 +15,14 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  bestEffort,
   ContactStorage,
-  getActiveNetworkId,
   RequestBroadcaster,
   toFailure,
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
+  WalletError,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
@@ -30,7 +31,7 @@ import { session } from "../../platform/session"
 import {
   getXmtpSender,
   getXmtpUiState,
-  xmtpUnavailableMessage,
+  xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
@@ -45,14 +46,6 @@ export interface ContactPayDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
-}
-
-/**
- * The rollup address front-core published at boot — the wire value a receiver compares
- * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
- */
-function networkId(): string {
-  return getActiveNetworkId()!
 }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
@@ -78,7 +71,8 @@ export async function recipientUpgraded(tag: string): Promise<boolean> {
 async function resolveContact(tag: string) {
   const resolved = await resolveTagForCommit(tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
-  if (resolved.status !== "resolved") throw new Error(`@${tag} is no longer registered`)
+  if (resolved.status !== "resolved")
+    throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved
 }
 
@@ -143,7 +137,7 @@ async function sendToContactFlow(
     args.expectedL2Address &&
     resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
   ) {
-    throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
+    throw new WalletError("contact.requestMismatch", `@${args.tag}`, { data: { tag: args.tag } })
   }
   const contact = { name: args.tag, address: resolved.l2Address, verified: true, tag: args.tag }
   let added = false
@@ -181,6 +175,7 @@ async function sendResolved(
   await activity.insertPending({
     id: operationId,
     operationId,
+    networkId: deps.wallet.networkId,
     action: "send",
     token: {
       address: token.address,
@@ -221,7 +216,8 @@ async function sendResolved(
         memo: args.note,
         // A missing row saved nothing, so the send must not go out.
         onTxHash: async (txHash) => {
-          if (!(await activity.setHash(operationId, txHash))) throw new Error("send row missing")
+          if (!(await activity.setHash(operationId, txHash)))
+            throw new WalletError("invariant", "send row missing")
         },
       },
     )
@@ -231,8 +227,12 @@ async function sendResolved(
     const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    if (isFlowCancelled(err)) activity.remove(operationId)
-    else activity.fail(operationId, toFailure(err, "tx.failed"))
+    await bestEffort<unknown>(
+      "unknown",
+      isFlowCancelled(err)
+        ? activity.remove(operationId)
+        : activity.fail(operationId, toFailure(err, "tx.failed")),
+    )
     throw err
   } finally {
     submission.stop()
@@ -242,7 +242,7 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
 
-  activity.settle(operationId, txHash)
+  await bestEffort("unknown", activity.settle(operationId, txHash))
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
   else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)
@@ -251,12 +251,12 @@ async function sendResolved(
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
-  deps: Pick<ContactPayDeps, "tokenService">,
+  deps: Pick<ContactPayDeps, "tokenService" | "wallet">,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
-    throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
+    throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -270,15 +270,13 @@ export async function requestFromContact(
     requesterTag: args.requesterTag,
     amountAtomic,
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    networkId: networkId(),
+    // The wire value a receiver compares: another network's packet is dropped.
+    networkId: deps.wallet.networkId,
     note: args.note,
   })
-  if (status.status !== "sent") {
-    throw new Error(
-      status.status === "skipped"
-        ? "This contact can't receive requests yet"
-        : `Request delivery failed: ${status.reason}`,
-    )
+  if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
+  if (status.status === "failed") {
+    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
   }
 
   await session().requests.add({
@@ -294,7 +292,7 @@ export async function requestFromContact(
     tokenAddress: token.address,
     amountAtomic,
     tokenDecimals: token.decimals,
-    networkId: networkId(),
+    networkId: deps.wallet.networkId,
   })
 }
 
@@ -317,7 +315,7 @@ type RunContactPayArgs =
     }
   | {
       mode: "request"
-      deps: Pick<ContactPayDeps, "tokenService">
+      deps: Pick<ContactPayDeps, "tokenService" | "wallet">
       tag: string
       senderTag: string
       amountDisplay: string

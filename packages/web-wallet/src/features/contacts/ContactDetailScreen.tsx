@@ -4,17 +4,16 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import {
   ContactStorage,
-  getActiveNetworkId,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  useAssetContext,
   useStore,
   type Contact,
   type SIPADepositRecord,
+  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -38,6 +37,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useSession } from "../../platform/session"
 import { wallClock } from "../../lib/clock"
 import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
+import { peerRows } from "../../ui/activity/feedSources"
+import { useFeed } from "../../ui/activity/useFeed"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -70,8 +71,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
- *  that is not saved opens here too, with Add contact in place of delete, and so does an unknown
- *  sender's address, with its history only. */
+ *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
   return (
     <ActivityDetailHost>
@@ -87,7 +87,8 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const { tokenService } = useAssetContext()
+  const tokenService = useResource(session.token)
+  const networkId = useResource(session.wallet)?.networkId
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [saved, setSaved] = useState(true)
   const [lookingUp, setLookingUp] = useState(false)
@@ -104,8 +105,18 @@ function ContactDetail() {
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const host = useActivityHost()
-  const { feed } = host
-  const requests = feed.csv.requests
+  const requests = host.feed.csv.requests
+  // The chat lists the rows exchanged with the contact's L2 addresses.
+  const party = entry ? chatContactOf(entry) : undefined
+  const peers =
+    party?.addressKind === "aztec-l2" && party.address
+      ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
+      : ""
+  const chatRows = useMemo(
+    () => peerRows(session.activity, peers ? peers.split(",") : []),
+    [session.activity, peers],
+  )
+  const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
   const thread = useStore(
     wallClock,
@@ -325,13 +336,13 @@ function ContactDetail() {
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
-      if (!broadcaster || !requesterTag || !tokenAddress) return
+      if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
         resolveXmtpAddress,
         requesterTag,
-        // The rollup address published at boot — the wire value peers compare on receive.
-        networkId: getActiveNetworkId()!,
+        // The wire value peers compare on receive.
+        networkId,
         token: {
           address: tokenAddress,
           symbol: walletAsset.symbol,
@@ -346,8 +357,9 @@ function ContactDetail() {
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    const row = session.requests.view.get().find((r) => r.id === m.id)
-    if (!row) return
+    // Read once loaded: a request paid since may still show as pending.
+    const row = (await session.requests.all()).find((r) => r.id === m.id)
+    if (row?.status !== "pending") return
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
         state: {
@@ -373,14 +385,10 @@ function ContactDetail() {
       return host.open({ kind: "withdrawal", id: source.record.localId })
     if (source.kind === "withdrawalGroup")
       return host.open({ kind: "withdrawal", id: source.group.groupId })
-    if (source.kind !== "tx" || !entry) return
+    if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
     const row = txRowView(source)
     setTxDetail({
-      row: {
-        ...row,
-        contact:
-          row.contact ?? (isPaymentContactEntry(entry) ? contactRowFromEntry(entry) : undefined),
-      },
+      row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, [...requests]),
     })
   }
@@ -503,7 +511,7 @@ function ContactDetail() {
       {!saved && (
         <div className="ww-chat__unsaved">
           <span>Not in your contacts</span>
-          {!notUpgraded && entry.tag && (
+          {!notUpgraded && (
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"

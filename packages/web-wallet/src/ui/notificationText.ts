@@ -24,6 +24,7 @@ import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
+import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string
@@ -130,7 +131,9 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
       : done
       ? copy.bridge.depositComplete
       : copy.bridge.depositFailed
-  if (!done) return { title, description: item.record.error ?? copy.bridge.tapForDetails }
+  const failure =
+    item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : item.record.error
+  if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
   const amount = bridgeAmount(item)
   // A move's release is in; the move itself finishes when the destination claims the deposit.
   const description = recovered

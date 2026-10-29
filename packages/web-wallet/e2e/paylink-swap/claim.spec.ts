@@ -8,11 +8,12 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   FLOW_TIMEOUT,
+  storedRecords,
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { liveSwapSandbox } from "../../../sdk/test/utils/liveSwapSandbox"
+import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
 // the advertised swap. There is deliberately no manual escrow deployment/release fallback.
@@ -68,17 +69,14 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     await recipient.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
     const readSwap = async () => {
-      const [raw] = Object.entries(await walletEntries(recipient))
-        .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
-        .map(([, v]) => v)
-      const records = Object.values(JSON.parse(raw ?? "{}")) as {
+      const records = storedRecords<{
         recipient: string
         phase: string
         swapOutput?: string
         swapEscrow?: string
         swapEstimatedOut?: string
         txHash?: string
-      }[]
+      }>(await walletEntries(recipient), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
     }
     await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "USDC" })

@@ -1,24 +1,20 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
-import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
-import {
-  createRequests,
-  type Requests,
-  type StoredRequest,
-} from "../../src/engine/requests"
+import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
 import { createActivity, type Activity } from "../../src/engine/activity"
-import { createMemoryKv } from "../../src/engine/kv"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { derived } from "../../src/engine/store"
 import type { TokenTransaction } from "../../src/types/transactions"
-import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 
 /**
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
@@ -44,7 +40,6 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
   }
   return true
 }
-
 
 describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () => {
   // A = payer (funded), B = recipient running the scanner.
@@ -75,16 +70,15 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     rawAmount = await tokenService.parseAmount(AMOUNT_HUMAN)
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
-    setActiveNetworkId(NETWORK_ID)
-    const kv = createMemoryKv()
-    transactions = createActivity({
-      kv,
-      networkId: () => undefined,
-    })
+    const db = openDatabase(memoryBackend())
+    transactions = createActivity({ db })
+    const paying = transactions.query("request", {})
     requests = createRequests({
-      kv: createMemoryKv(),
-      payments: derived([transactions.rows], (rows) => ({ rows, deposits: [] })),
+      db: openDatabase(memoryBackend()),
+      payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
+    // Watched, so the view follows the payments.
+    requests.view.subscribe(() => {})
 
     // The registry knows alice's real tag; "mallory" is registered to bob — so alice claiming
     // "mallory" is a forgery (tag resolves, but not to the on-chain sender).
@@ -97,7 +91,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         tokenAddress: tokenService.tokenAddress.toString(),
         accountAddress: bob.getAddress().toString(),
       }),
-      kv,
+      db,
       transactionStore: transactions,
       tags: {
         resolveL2: async (tag) => {
@@ -128,10 +122,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     accountAddress: bob.getAddress().toString(),
     accountTag: "bob",
     networkId: NETWORK_ID,
-  })
-
-  afterAll(() => {
-    setActiveNetworkId(undefined)
   })
 
   /** A pays B on-chain; anything B learns must come from the mined event's meta. */
@@ -172,7 +162,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
       await scanner.pass(scanContext(), { full: true })
 
-      const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
+      const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
       expect(row!.from).toBe("alice")
       expect(row!.memo).toBe(memo)
@@ -192,15 +182,11 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       const sent = await pay({ requestId: row.id })
       await scanner.pass(scanContext(), { full: true })
 
-      expect((transactions.byHash(sent.txHash) as TokenTransaction | undefined)?.requestId).toBe(
-        row.id.toLowerCase(),
-      )
       expect(
-        await waitUntil(async () => findRequest(row.id)?.status === "fulfilled"),
-      ).toBe(true)
-      expect(findRequest(row.id)?.fulfillmentTxHash?.toLowerCase()).toBe(
-        sent.txHash.toLowerCase(),
-      )
+        ((await transactions.byHash(sent.txHash)) as TokenTransaction | undefined)?.requestId,
+      ).toBe(row.id.toLowerCase())
+      expect(await waitUntil(async () => findRequest(row.id)?.status === "fulfilled")).toBe(true)
+      expect(findRequest(row.id)?.fulfillmentTxHash?.toLowerCase()).toBe(sent.txHash.toLowerCase())
     },
     TIMEOUT,
   )
@@ -214,7 +200,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
       await scanner.pass(scanContext(), { full: true })
 
-      const row = transactions.byHash(sent.txHash) as TokenTransaction | undefined
+      const row = (await transactions.byHash(sent.txHash)) as TokenTransaction | undefined
       expect(row).toBeDefined()
       expect(row!.from?.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
       expect(row!.memo).toBe("it's me, mallory")

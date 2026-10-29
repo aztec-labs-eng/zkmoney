@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (5–10 min cold, under 1 min warm; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
@@ -65,7 +65,7 @@ Each step names the terminal it runs in:
    ```
 2. [A] Only if the oxide pin moved or an oxide build was interrupted:
    ```shell
-   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node scripts/build-oxide-tee.mjs
+   rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node packages/oxide-build/scripts/build-oxide-tee.mjs
    ```
 3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
    ```shell
@@ -141,7 +141,7 @@ Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, a
    ```
    ETH pays with a plain call (`<RECIPIENT>::fallback{value: …}` in the trace); stables show a `Transfer`. The DAI transfer to the tip recipient equals `swapRelayerTip`.
 
-**If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.@obsidion/withdrawals/records")`, then:
+**If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.acct/withdrawals/<localId>")` (the keys are listed by `__zkmWalletStorage.keys()`), then:
 
 ```shell
 pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
@@ -199,8 +199,6 @@ curl -s localhost:8080 -H 'Content-Type: application/json' \
 `cast logs` prints raw hex; decode an amount with `cast abi-decode "x()(uint256,bytes32,uint256)" <data>`. Two relations must hold:
 - Per refund batch, A's refund goes to `$EXECUTOR`, and B's deposit in the same transaction = A's refund: the migration executor deposits the whole amount under the account's commitment.
 - A's DAI balance = everything A ever deposited minus everything A ever refunded (deposits waiting on L1 finality, and whatever no batch affords).
-
-Automated: [A] `METADATA_FROZEN_SOURCE=1 pnpm --filter @obsidion/front-core test:e2e:metadata-settlement`.
 
 ## 6c. Cut over to a second rollup with the source frozen
 

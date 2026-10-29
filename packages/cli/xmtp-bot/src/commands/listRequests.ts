@@ -20,8 +20,10 @@ export interface ListRequestsOptions {
  */
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
-  const activity = createActivity({ kv: storage.kv, networkId: () => undefined })
-  let rows = [...botRequests(storage.kv, activity).view.get()]
+  const activity = createActivity({ db: storage.db })
+  const { requests } = botRequests(storage.db, activity)
+  // The requests with their payments read; a failed read throws, and the CLI prints it.
+  let rows = [...(await requests.all())]
 
   if (opts.status) rows = rows.filter((r) => r.status === opts.status)
   if (opts.direction) rows = rows.filter((r) => r.direction === opts.direction)

@@ -1,6 +1,6 @@
 /**
- * PendingPaylinkMigrationService — the intra-rollup migration's deferred lane for paylinks it
- * cannot move. A creator paylink inside its claim window has no refund path (the contract asserts
+ * PendingPaylinkMigrationService — the upgrade's deferred lane for paylinks it cannot move. A
+ * creator paylink inside its claim window has no refund path (the contract asserts
  * chain time is past `until_claimable`), so the residual probe hands every still-escrowed historic
  * paylink to `recordPending` and `reconcile` re-derives each record from its row and chain time on
  * every boot. A `claimable` record gets one "reclaim" notice (fire-once by id, so a missed one is
@@ -16,12 +16,12 @@ import {
 } from "src/types/transactions"
 import { logger } from "src/utils/logger"
 import { bestEffort } from "../../../engine/errors"
+import { notElsewhere } from "../../../types/networkStamp"
 import type { Notifications } from "../../../engine/notifications"
 import {
   PendingPaylinkMigrationStore,
   type PendingPaylinkMigrationRecord,
 } from "./PendingPaylinkMigrationStore"
-import { getActiveNetworkId } from "../../activeNetworkId"
 import type { CheckSpent } from "./PaylinkClaimReconciler"
 import { paylinkRefundEligibility } from "./refundParamsFromRow"
 
@@ -72,11 +72,11 @@ export class PendingPaylinkMigrationService {
   }
 
   /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */
-  recordPending(rows: PaylinkTransaction[]): Promise<void> {
-    return this.exclusive(() => this.record(rows), undefined)
+  recordPending(rows: PaylinkTransaction[], networkId: string): Promise<void> {
+    return this.exclusive(() => this.record(rows, networkId), undefined)
   }
 
-  private async record(rows: PaylinkTransaction[]): Promise<void> {
+  private async record(rows: PaylinkTransaction[], networkId: string): Promise<void> {
     const { store } = this.deps
     await store.load()
     const nowMs = this.now()
@@ -91,7 +91,7 @@ export class PendingPaylinkMigrationService {
         txHash: row.txHash,
         untilClaimable: row.untilClaimable,
         tokenAddress: row.tokenAddress,
-        networkId: getActiveNetworkId(),
+        networkId: networkId.toLowerCase(),
         flavor: row.flavor,
         status: "waiting",
         detectedAtMs: nowMs,
@@ -120,10 +120,10 @@ export class PendingPaylinkMigrationService {
 
   /**
    * Re-derive every unresolved record from its row and `nowSec` (chain-tip seconds, never the wall
-   * clock — the contract gates on block time). Returns the full list for the caller's UI.
+   * clock — the contract gates on block time) on `networkId`. Returns the full list for the caller's UI.
    */
-  reconcile(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
-    return this.exclusive(() => this.rederive(nowSec), [])
+  reconcile(nowSec: number, networkId: string): Promise<PendingPaylinkMigrationRecord[]> {
+    return this.exclusive(() => this.rederive(nowSec, networkId), [])
   }
 
   /** Runs `work` in the store's turn; work whose account changed ends with `dropped`. */
@@ -143,7 +143,10 @@ export class PendingPaylinkMigrationService {
     if (this.deps.ownsStorage?.() === false) throw new AccountChanged()
   }
 
-  private async rederive(nowSec: number): Promise<PendingPaylinkMigrationRecord[]> {
+  private async rederive(
+    nowSec: number,
+    networkId: string,
+  ): Promise<PendingPaylinkMigrationRecord[]> {
     const { store } = this.deps
     await store.load()
     let transactions: readonly Transaction[] | null
@@ -158,17 +161,10 @@ export class PendingPaylinkMigrationService {
       transactions.filter(isPaylinkTransaction).map((row) => [row.txHash?.toLowerCase(), row]),
     )
 
-    const activeNetworkId = getActiveNetworkId()
     for (const record of store.list()) {
       if (record.status === "resolved") continue
       // Another network's escrow: this chain's clock and nullifier tree say nothing about it.
-      if (
-        activeNetworkId !== undefined &&
-        record.networkId !== undefined &&
-        record.networkId !== activeNetworkId
-      ) {
-        continue
-      }
+      if (!notElsewhere(record, networkId)) continue
       const row = rowsByHash.get(record.txHash.toLowerCase())
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
       if (next.status !== record.status) {
@@ -187,7 +183,7 @@ export class PendingPaylinkMigrationService {
   ): Promise<void> {
     const { store, notifications, checkSpent } = this.deps
     const id = paylinkReclaimableNotificationId(row.txHash)
-    if (notifications.has(id)) return
+    if (await notifications.has(id)) return
     // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
     if (!checkSpent) return
     let spent: boolean | undefined

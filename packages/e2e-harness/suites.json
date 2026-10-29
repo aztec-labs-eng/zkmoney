@@ -146,12 +146,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "sdk-email-relayer",
-    "runner": "vitest",
-    "path": "test/sandbox/paylinkEmailSwap.relayer.test.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "sdk-sky-savings",
     "runner": "vitest",
     "path": "test/sandbox/skySavings.relayer.test.ts",

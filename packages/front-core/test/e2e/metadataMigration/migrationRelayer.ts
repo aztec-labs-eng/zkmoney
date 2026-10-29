@@ -1,9 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import type { Hex } from "viem"
 
 /** One entry of the relayer's v4 deployment manifest. Unnamed addresses are zero, as in Oxide's own harness. */
 export interface RelayerDeployment {
@@ -26,24 +25,9 @@ export interface RelayerDeployment {
 
 export interface RelayerOptions {
   deployment: RelayerDeployment
-  /** Earlier deployments on the same rollup; the relayer settles their withdrawals. */
-  historical?: RelayerDeployment[]
-  /** Signs withdrawals released from a historical deployment's portal: its key and TeeRegistry leaf. */
-  teeSigner?: {
-    secret: string
-    portal: string
-    l2Token: string
-    teeRegistry: string
-    leafIndex: bigint
-  }
-  /** Rows to report, by operation id. More can be added while the relayer runs. */
-  watch?: Hex[]
-  disableSubmission?: boolean
   /** Runs operations that pay no profit, as mainnet's relayer does: the record update pays none. */
   allowUnprofitable?: boolean
 }
-
-export type OperationRow = { status: string; reason?: string; attempts: number }
 
 const ZERO = `0x${"00".repeat(20)}`
 const RUNTIME = fileURLToPath(
@@ -94,13 +78,7 @@ export class MigrationRelayer {
       manifest,
       JSON.stringify({
         schemaVersion: "5",
-        deployments: [
-          deploymentOf(entry(options.deployment)),
-          ...(options.historical ?? []).map((d) => ({
-            ...deploymentOf(entry(d)),
-            withdrawalProtocol: "l1-operation",
-          })),
-        ],
+        deployments: [deploymentOf(entry(options.deployment))],
       }),
     )
     const configPath = join(dir, "config.json")
@@ -110,19 +88,12 @@ export class MigrationRelayer {
       JSON.stringify({
         runtime: RUNTIME,
         manifest,
-        chainId: 31337,
         l1Url: process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545",
         nodeUrl: process.env.AZTEC_NODE_URL ?? "http://localhost:8080",
         privateKey: RELAYER_KEY,
         state: join(dir, "state-{portal}.sqlite"),
         sdnUrl: SDN,
         deployment: entry(options.deployment),
-        teeSigner: options.teeSigner && {
-          ...options.teeSigner,
-          leafIndex: String(options.teeSigner.leafIndex),
-        },
-        watch: options.watch ?? [],
-        disableSubmission: options.disableSubmission ?? false,
         allowUnprofitable: options.allowUnprofitable ?? false,
         status: statusPath,
       }),
@@ -132,43 +103,17 @@ export class MigrationRelayer {
     return relayer
   }
 
-  /** Restarts the worker over the same state, with `config` changed from this run on. */
-  async restart(config: { allowUnprofitable?: boolean } = {}): Promise<void> {
+  /** Restarts the worker over the same state. */
+  async restart(): Promise<void> {
     await this.stop()
-    if (Object.keys(config).length) {
-      const current = JSON.parse(await readFile(this.configPath, "utf8"))
-      await writeFile(this.configPath, JSON.stringify({ ...current, ...config }))
-    }
     await writeFile(this.statusPath, "{}")
-    await rm(`${this.statusPath}.stored`, { force: true })
     this.worker = spawn(process.execPath, [WORKER, this.configPath], { stdio: "inherit" })
-    await this.until((s) => (s.ready ? true : undefined))
-  }
-
-  async watch(ids: Hex[]): Promise<void> {
-    const known = JSON.parse(await readFile(`${this.statusPath}.watch`, "utf8").catch(() => "[]"))
-    await writeFile(`${this.statusPath}.watch`, JSON.stringify([...known, ...ids]))
-  }
-
-  /** The watched rows the store held when the worker last started, before discovery ran. */
-  async stored(): Promise<Record<string, OperationRow>> {
-    return JSON.parse(await readFile(`${this.statusPath}.stored`, "utf8"))
-  }
-
-  async status(): Promise<{ ready?: boolean; operations?: Record<string, OperationRow> }> {
-    if (this.worker?.exitCode != null)
-      throw new Error(`Relayer exited with ${this.worker.exitCode}`)
-    return JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
-  }
-
-  async until<T>(
-    read: (status: Awaited<ReturnType<MigrationRelayer["status"]>>) => T | undefined,
-    timeout = 120_000,
-  ): Promise<T> {
-    const end = Date.now() + timeout
+    const end = Date.now() + 120_000
     while (Date.now() < end) {
-      const value = read(await this.status())
-      if (value !== undefined) return value
+      if (this.worker.exitCode != null)
+        throw new Error(`Relayer exited with ${this.worker.exitCode}`)
+      const status = JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
+      if (status.ready) return
       await new Promise((done) => setTimeout(done, 200))
     }
     throw new Error("Timed out waiting for the relayer")

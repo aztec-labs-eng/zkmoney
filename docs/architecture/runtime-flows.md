@@ -14,7 +14,6 @@ Step-by-step diagrams of what crosses a network boundary when a user does someth
 | [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
 | [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
 | [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
-| [JWK refresh](#jwk-refresh) | Every hour, on the hour | oidc-jwk-cron, Aztec node |
 | [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, wallet pay page |
 
 `zone` below means the tier's DNS zone (`zk.money` on prod).
@@ -175,28 +174,7 @@ Detail: [Withdrawals](../bridge/withdrawals.md).
 
 ## JWK refresh
 
-Email paylinks prove a Google or Apple sign-in on-chain, which needs the providers' current signing keys in the `OidcKeyRegistry` contract. A scheduled task keeps them fresh.
-
-```mermaid
-sequenceDiagram
-  participant S as EventBridge Scheduler
-  participant T as oidc-jwk-cron task
-  participant C as cdn.zone config store
-  participant J as Google and Apple JWKS
-  participant P as SSM state parameter
-  participant N as Aztec node
-
-  S->>T: RunTask hourly at minute 0
-  T->>C: Fetch profile for registry address and node URL
-  T->>J: Fetch current key sets
-  T->>P: Read last written fingerprints
-  Note over T: Stop here if nothing changed
-  T->>N: Update OidcKeyRegistry as the admin account
-  T->>P: Write new fingerprints
-```
-
-- Admin key and fee password come from `/obsidion/<env>/oidc-jwk-cron/*` in SSM.
-- The alarm `obsidion-<env>-oidc-jwk-sync-stale` fires after three hours without a successful run.
+The `oidc-jwk-cron` backend task is retired. Backend deployments do not build its image or provision its hourly schedule. Its source and the manual OIDC administration workflow remain available for operator use.
 
 ## Tag link
 

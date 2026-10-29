@@ -6,12 +6,10 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
   useContractServiceContext,
   useStore,
   withdrawalMaxNet,
+  useResource,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -76,6 +74,7 @@ import { LimitLine, LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
+import { useSession } from "../../platform/session"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
 export const GAS_CHIPS = [0, 1, 5, 10, 15]
@@ -114,11 +113,13 @@ export function WithdrawFreshModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, balances } = useAssetContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const balances = useSession().balances
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
+  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -352,7 +353,7 @@ export function WithdrawFreshModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
-                Available: <b>${fixedCents(wallet.main)}</b>
+                Available: <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">

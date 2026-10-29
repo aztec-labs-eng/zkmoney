@@ -5,7 +5,7 @@
  */
 
 import type { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { TokenTransaction } from "../types/transactions"
+import type { Activity } from "../engine/activity"
 import type { TokenInTxService } from "../types/tokens"
 
 /**
@@ -27,18 +27,10 @@ export type ContactsByL2 = {
   registerL2?(args: { tag: string; l2Address: string }): Promise<void>
 }
 
-/** The activity writes the ingest needs (see `Activity`); they run inside the scan's `kv.batch`. */
-export type TransactionStoreWrites = {
-  /** Whether ANY stored row already carries this hash, whatever its action. */
-  hasTxHash(txHash: string): boolean
-  /** Fills a stored row's missing memo from its event. */
-  backfillMemo?(txHash: string, memo: string): unknown
-  upsertScanned(input: NewIncomingTokenTx): { tx: TokenTransaction; inserted: boolean }
-  /** A verified paylink payout: a claim or refund row instead of a plain receive. */
-  addRecoveredPayout?(input: NewPaylinkPayoutTx): boolean
-}
+/** The activity reads and writes the ingest needs; its writes join the scan's transaction. */
+export type TransactionStoreWrites = Pick<Activity, "hasTxHash" | "backfillMemo" | "record">
 
-/** Payload for `addRecoveredPayout`. */
+/** Payload for `payoutRow`. */
 export type NewPaylinkPayoutTx = {
   action: PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK
   txHash: string
@@ -51,7 +43,7 @@ export type NewPaylinkPayoutTx = {
   networkId: string
 }
 
-/** Payload for `upsertScanned`. */
+/** Payload for `scannedRow`. */
 export type NewIncomingTokenTx = {
   /** Defaults to `receive`. */
   action?: "send" | "receive"
@@ -65,8 +57,8 @@ export type NewIncomingTokenTx = {
   /** Mined block of the emitting tx; the reorg watch anchor. */
   blockNumber?: number
   requestId?: string
-  /** Network the event was scanned on; defaults to the active network at write time. */
-  networkId?: string
+  /** Network the event was scanned on. */
+  networkId: string
   /** Raw amount in base units, from the decoded on-chain `Transfer` event. */
   amountAtomic: bigint
 }

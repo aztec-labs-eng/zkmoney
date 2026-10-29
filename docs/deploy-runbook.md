@@ -29,7 +29,7 @@ contracts shells out to `yarn install` + `forge build`.
 ```sh
 git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main, promoted from next by release-prod.yml
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
-node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
+node packages/oxide-build/scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```
 
 `build-oxide-tee.mjs` builds `@oxide/l1-contracts`, which the deployer's factory validation

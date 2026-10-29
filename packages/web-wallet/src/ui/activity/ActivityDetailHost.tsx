@@ -23,8 +23,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useAssetContext,
-  useAztecContext,
   useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
@@ -47,8 +45,14 @@ import {
   type UpgradePricing,
   type WithdrawalExit,
   type WithdrawalRecord,
+  type ReadonlyStore,
+  type RecordSet,
+  type Transaction,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import { useActionGuard } from "../../features/actionGate"
+import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { declineRequestById } from "../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../features/contacts/useRemind"
@@ -82,6 +86,7 @@ import { linkFragmentOf, txNoteFor, txRowView, type ActivityRowView } from "../s
 import copy from "./ActivityRow.copy"
 import { exitTitle } from "./ActivityRow"
 import { useFeed } from "./useFeed"
+import { useSession } from "../../platform/session"
 
 type TxItem = Extract<FeedItem, { kind: "tx" }>
 
@@ -172,7 +177,7 @@ const HostContext = createContext<ActivityHost | null>(null)
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
-  if (!host) throw new Error("useActivityHost needs an ActivityDetailHost")
+  if (!host) throw new WalletError("invariant", "useActivityHost needs an ActivityDetailHost")
   return host
 }
 
@@ -201,11 +206,19 @@ function shareLink(url: string, text: string): void {
  * Owns every detail and exit sheet a feed row opens, and the router deep links into them, so Home,
  * Activity and Requests share one path. Exit sheets outlive the row they came from.
  */
-export function ActivityDetailHost({ children }: { children: ReactNode }) {
+export function ActivityDetailHost({
+  children,
+  rows,
+}: {
+  children: ReactNode
+  /** The activity rows the feed lists; Home's newest rows by default. */
+  rows?: ReadonlyStore<RecordSet<Transaction>>
+}) {
   const navigate = useNavigate()
   const guard = useActionGuard()
-  const { tokenService } = useAssetContext()
-  const { obsidionWallet } = useAztecContext()
+  const pauseForMove = useBalanceMovingPause()
+  const tokenService = useResource(useSession().token)
+  const obsidionWallet = useResource(useSession().wallet)
   const { contacts } = useContactsDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
@@ -225,14 +238,31 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
   const timing = useSavingsMoveTiming()
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
+  const {
+    openTxHash,
+    openPaylink,
+    openWithdrawalId,
+    openDepositAddress,
+    openUpgradeRun,
+    openRequestId,
+    notice: routedText,
+    noticeStaleOn: routedStale,
+  } = (useLocation().state as RouterState | null) ?? {}
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
+  // A row outside the listed rows stays watched by its hash while its sheet is open.
+  const shownHash = detail?.kind === "tx" ? detail.item.tx.txHash : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
     chainNode: paylinkDeps?.wallet.node,
+    account: paylinkDeps?.account.getAddress().toString(),
+    rows,
+    txHash: openTxHash ?? shownHash,
   })
-  const [sheet, setSheet] = useState<Sheet>(null)
-  const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   const notice = sheet && "detail" in sheet ? sheet.notice : undefined
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
@@ -290,18 +320,6 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // A just-created paylink or a tapped notification lands here with its row key in router state;
-  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  const {
-    openTxHash,
-    openPaylink,
-    openWithdrawalId,
-    openDepositAddress,
-    openUpgradeRun,
-    openRequestId,
-    notice: routedText,
-    noticeStaleOn: routedStale,
-  } = (useLocation().state as RouterState | null) ?? {}
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
@@ -380,18 +398,21 @@ export function ActivityDetailHost({ children }: { children: ReactNode }) {
     linkRecovery(item) {
       const row = txRowView(item)
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
-      if (!row.creatorAction || !fragment || !row.paylinkRow) return
-      setSheet({
-        exit: {
-          kind: "linkRecovery",
-          action: row.creatorAction,
-          fragment,
-          amount: usdFigure(formatUnits(item.amount.atomic, item.amount.decimals)),
-          createdMs: row.timestampMs,
-          untilClaimableSec: row.paylinkRow.untilClaimable,
-          refundableUntilSec: row.paylinkRow.refundableUntil,
-        },
-      })
+      const { creatorAction: action, paylinkRow } = row
+      if (!action || !fragment || !paylinkRow) return
+      pauseForMove(() =>
+        setSheet({
+          exit: {
+            kind: "linkRecovery",
+            action,
+            fragment,
+            amount: usdFigure(formatUnits(item.amount.atomic, item.amount.decimals)),
+            createdMs: row.timestampMs,
+            untilClaimableSec: paylinkRow.untilClaimable,
+            refundableUntilSec: paylinkRow.refundableUntil,
+          },
+        }),
+      )
     },
     checkAgain: (hash) => void checkAgain(hash),
     decline,

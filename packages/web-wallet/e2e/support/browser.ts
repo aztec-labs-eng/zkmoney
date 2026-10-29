@@ -315,8 +315,8 @@ export async function raceErrorModal(page: Page, successText: string, timeout = 
  */
 type WalletStorageHook = {
   ready: Promise<void>
-  keys(): string[]
-  read(key: string): string | null
+  keys(): Promise<string[]>
+  read(key: string): Promise<string | null>
   write(key: string, value: string): Promise<void>
   remove(key: string): Promise<void>
   flush(): Promise<void>
@@ -355,14 +355,21 @@ export async function walletEntries(page: Page, prefix = ""): Promise<Record<str
       if (!store) throw new Error(noHook)
       await store.ready
       const entries: Record<string, string> = {}
-      for (const key of store.keys()) {
-        const value = key.startsWith(prefix) ? store.read(key) : null
+      for (const key of await store.keys()) {
+        const value = key.startsWith(prefix) ? await store.read(key) : null
         if (value !== null) entries[key] = value
       }
       return entries
     },
     { prefix, noHook: NO_HOOK },
   )
+}
+
+/** The records of the persistent store `name` among `entries`, in whichever namespace holds them. */
+export function storedRecords<T>(entries: Record<string, string>, name: string): T[] {
+  return Object.entries(entries)
+    .filter(([key]) => key.includes(`acct/${name}/`))
+    .map(([, value]) => JSON.parse(value) as T)
 }
 
 /** The rollup the e2e build's config profile names, whose wallet database a page opens. */
@@ -383,7 +390,7 @@ export async function readWalletKey(page: Page, key: string): Promise<string | n
       const store = window.__zkmWalletStorage
       if (!store) throw new Error(noHook)
       await store.ready
-      return store.read(key)
+      return await store.read(key)
     },
     { key, noHook: NO_HOOK },
   )
@@ -416,8 +423,8 @@ export async function readAccountStorage<T>(page: Page, key: string): Promise<T 
         const store = window.__zkmWalletStorage
         if (!store) throw new Error(noHook)
         await store.ready
-        const id = store.read("webwallet.storageId")
-        const raw = id && store.read(`obsidion.${id}.${key}`)
+        const id = await store.read("webwallet.storageId")
+        const raw = id && (await store.read(`obsidion.${id}.${key}`))
         return raw ? (JSON.parse(raw) as unknown) : null
       },
       { key, noHook: NO_HOOK },
@@ -457,24 +464,22 @@ export async function bellEntries(page: Page): Promise<{ title: string; descript
   }
 }
 
-/** The account's activity rows: one record per key under `acct/activity/`. */
-export async function readActivityRows<T>(page: Page): Promise<T[]> {
+/** The account's records of the persistent store `name`: one per key under `acct/<name>/`. */
+export async function readAccountRecords<T>(page: Page, name: string): Promise<T[]> {
   await waitForWalletHook(page)
   return page
     .evaluate(
-      async ({ noHook }) => {
+      async ({ name, noHook }) => {
         const store = window.__zkmWalletStorage
         if (!store) throw new Error(noHook)
         await store.ready
-        const id = store.read("webwallet.storageId")
+        const id = await store.read("webwallet.storageId")
         if (!id) return []
-        const prefix = `obsidion.${id}.acct/activity/`
-        return store
-          .keys()
-          .filter((key) => key.startsWith(prefix))
-          .map((key) => JSON.parse(store.read(key) ?? "null") as unknown)
+        const prefix = `obsidion.${id}.acct/${name}/`
+        const keys = (await store.keys()).filter((key) => key.startsWith(prefix))
+        return Promise.all(keys.map(async (key) => JSON.parse((await store.read(key)) ?? "null")))
       },
-      { noHook: NO_HOOK },
+      { name, noHook: NO_HOOK },
     )
     .catch((e: unknown) => {
       if (String(e).includes(NO_HOOK)) throw e

@@ -33,7 +33,7 @@ pnpm script:remove-jwk      # Remove specific JWK key
 
 ## Images
 
-`Dockerfile.service` builds any service in `images.json` (entry point, kind, migrations and size ceiling per service); the deploy workflows read that file for their build and roll matrices.
+`Dockerfile.service` builds any service in `images.json` (entry point, kind, migrations and size ceiling per service); the deploy workflows read that file for their build and roll matrices. `Dockerfile.service.dockerignore` filters the repository-root build context.
 
 ## Contract deployment and the local sandbox
 

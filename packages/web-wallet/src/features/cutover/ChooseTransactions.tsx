@@ -1,6 +1,16 @@
 /** The transactions sheet over the wallet's activity feed. */
-import { formatDateLabel, type FeedItem } from "@obsidion/front-core"
+import { useMemo } from "react"
+import {
+  activityPages,
+  formatDateLabel,
+  useStore,
+  type ActivityPages,
+  type FeedItem,
+} from "@obsidion/front-core"
+import { useSession } from "../../platform/session"
 import { ActivityDetailHost, useActivityHost } from "../../ui/activity/ActivityDetailHost"
+import { PageEnd, pagedItems } from "../../ui/activity/pagedRows"
+import { mergedRows } from "../../ui/activity/feedSources"
 import { ActivityRow } from "../../ui/activity/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "./TransactionsSheet"
 
@@ -18,16 +28,26 @@ export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {
 }
 
 export function ChooseTransactions({ onClose }: { onClose: () => void }) {
+  const { activity, reads } = useSession()
+  const pages = useMemo(() => activityPages(activity), [activity])
+  // A paid link's row dates it, wherever the row sits.
+  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
   return (
-    <ActivityDetailHost>
-      <Transactions onClose={onClose} />
+    <ActivityDetailHost rows={rows}>
+      <Transactions pages={pages} onClose={onClose} />
     </ActivityDetailHost>
   )
 }
 
-function Transactions({ onClose }: { onClose: () => void }) {
+function Transactions({ pages, onClose }: { pages: ActivityPages; onClose: () => void }) {
   const { feed } = useActivityHost()
+  const page = useStore(pages.rows)
   return (
-    <TransactionsSheet groups={groupByDay(feed.items)} hydrated={feed.hydrated} onClose={onClose} />
+    <TransactionsSheet
+      groups={groupByDay(pagedItems(feed.items, page))}
+      hydrated={feed.hydrated}
+      end={page.complete ? undefined : <PageEnd key={page.records.length} onReach={pages.more} />}
+      onClose={onClose}
+    />
   )
 }

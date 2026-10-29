@@ -1,5 +1,6 @@
 /**
- * Which recovery a creator's own paylink row offers in the activity detail modal.
+ * Which recovery a creator's own paylink row offers, in the activity list and its detail sheet, and
+ * which links a backup passkey add waits for.
  *
  * Both recoveries spend the escrow's single nullifier, so at most one is ever on offer and neither
  * survives a claim: `cancel` is the in-window refund (`now <= refundableUntil`, a window that opens
@@ -11,7 +12,7 @@
  * The window arithmetic and every material/lifecycle guard come from the shared
  * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_CANCEL_MARGIN_SECONDS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "../../../types/transactions"
 import type { PaylinkStatusKind } from "./paylinkStatus"
 import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "./refundParamsFromRow"
@@ -42,6 +43,33 @@ export function isOtherRollupLink(
   return !!network && !!row.networkId && row.networkId.toLowerCase() !== network.toLowerCase()
 }
 
+/**
+ * Whether `account` made the link. A row without `obsidionAccountAddress` predates that field and
+ * counts as the account's: this wallet's store holds only its own rows.
+ */
+export function linkMadeBy(row: PaylinkTransaction, account: string): boolean {
+  const creator = row.obsidionAccountAddress
+  return !creator || creator.toLowerCase() === account.toLowerCase()
+}
+
+/**
+ * A link `account` made on `network` whose escrow it can still take back, now or after expiry. Only
+ * the creator can, so once a backup passkey add moves the wallet off `account` such a link is
+ * stranded. A create still in flight counts, since its escrow may land.
+ */
+export function isOpenCreatorLink(
+  row: PaylinkTransaction,
+  account: string,
+  network: string | undefined,
+): boolean {
+  if (row.emailPaymentAction !== PaylinkActionEnum.PAY || !linkMadeBy(row, account)) return false
+  if (row.flavor !== "email" && row.flavor !== "direct") return false
+  if (isOtherRollupLink(row, network)) return false
+  if (row.status === "pending") return true
+  // A time past every expiry lifts the window checks, leaving only spent and missing material.
+  return paylinkRefundEligibility(row, Number.POSITIVE_INFINITY).eligible
+}
+
 export function creatorLinkAction(
   row: PaylinkTransaction,
   opts: {
@@ -56,9 +84,7 @@ export function creatorLinkAction(
   if (!paylinkStatusIsUnspent(opts.liveStatus)) return null
   // A known account that isn't the row's creator can't authorize the escrow's spend. An unknown one
   // can't contradict the row's own stamp, and these rows are this device's.
-  if (opts.account && row.obsidionAccountAddress && row.obsidionAccountAddress !== opts.account) {
-    return null
-  }
+  if (opts.account && !linkMadeBy(row, opts.account)) return null
   if (row.flavor !== "email" && row.flavor !== "direct") return null
   if (!paylinkRefundEligibility(row, opts.nowSec).eligible) return null
   if (isPaylinkInRefundWindow(row, opts.nowSec)) {

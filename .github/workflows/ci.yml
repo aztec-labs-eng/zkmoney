@@ -31,8 +31,7 @@ jobs:
     # Guarding here rather than in each sub-workflow means one skip cascades to all of
     # them, and `gate` still reports.
     if: >-
-      github.event_name != 'pull_request' ||
-      !github.event.pull_request.draft ||
+      github.event_name != 'pull_request' || !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     permissions:
       contents: read
@@ -40,7 +39,6 @@ jobs:
     outputs:
       json: ${{ steps.plan.outputs.plan }}
       package_tasks: ${{ steps.plan.outputs.package_tasks }}
-      repo_checks: ${{ steps.plan.outputs.repo_checks }}
       requires_oxide: ${{ steps.plan.outputs.requires_oxide }}
       requires_contract_artifacts: ${{ steps.plan.outputs.requires_contract_artifacts }}
       postgres: ${{ steps.plan.outputs.postgres }}
@@ -68,7 +66,7 @@ jobs:
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const mod = `${process.env.GITHUB_WORKSPACE}/scripts/ci-plan.mjs`;
+            const mod = `${process.env.GITHUB_WORKSPACE}/packages/tooling/ci-planner/ci-plan.mjs`;
             const { planGithub } = await import(pathToFileURL(mod).href);
             await planGithub({ github, context, core });
 
@@ -76,12 +74,10 @@ jobs:
   package-tasks:
     name: Package Tasks
     needs: plan
-    if: needs.plan.outputs.package_tasks == 'true' || needs.plan.outputs.repo_checks == 'true'
     uses: ./.github/workflows/ci-packages.yml
     with:
       plan: ${{ needs.plan.outputs.json }}
       run_package_tasks: ${{ needs.plan.outputs.package_tasks == 'true' }}
-      run_repo_checks: ${{ needs.plan.outputs.repo_checks == 'true' }}
       requires_oxide: ${{ needs.plan.outputs.requires_oxide == 'true' }}
       requires_contract_artifacts: ${{ needs.plan.outputs.requires_contract_artifacts == 'true' }}
     secrets:
@@ -132,7 +128,7 @@ jobs:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
 
   # ── Stage 2: Desktop launcher fast checks ─────────────────────────────────
-  # Syntax + the electron-free smoke test only: the package is not a pnpm workspace 
+  # Syntax + the electron-free smoke test only: the package is not a pnpm workspace
   # member, so no other suite reaches it. Installer builds are deliberately NOT run
   # per PR — they live on release-web-wallet-desktop.yml's tag/dispatch cadence.
   desktop-checks:
@@ -160,8 +156,8 @@ jobs:
       - name: Smoke test
         run: npm test
 
-  # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
-  # that to a package capability would leave the check unreported and block every unrelated PR.
+  # Report every suite failure, but let a cancelled workflow stop without starting the gate.
+  # Narrowing this to a package capability would leave unrelated PRs without the required check.
   # Unlabelled draft PRs are the one exception: nothing can merge, so nothing needs
   # reporting, and leaving the whole run skipped also keeps deploy-web-wallet's workflow_run
   # gate (`conclusion == 'success'`) from building a preview. Keep this draft test identical
@@ -177,8 +173,7 @@ jobs:
       - desktop-checks
     runs-on: ubuntu-latest
     if: >-
-      always() && (github.event_name != 'pull_request' ||
-      !github.event.pull_request.draft ||
+      !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft'))
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

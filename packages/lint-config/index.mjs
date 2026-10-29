@@ -13,10 +13,28 @@ const NO_SWALLOW = [
   swallow("[body.type='Literal']"),
   swallow("[body.type='Identifier'][body.name='undefined']"),
 ]
+const NO_THROW = {
+  selector: "ThrowStatement > NewExpression[callee.name='Error']",
+  message: 'Throw WalletError(code) instead of new Error("…")',
+}
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name='mock']",
   message: "Inject an in-memory fake of the public interface instead of mocking modules.",
 }
+// A negated matcher asserts absence, as a privacy check does, so it pins no wording.
+const MATCHER =
+  "CallExpression[callee.property.name=/^(toBe|toEqual|toStrictEqual|toContain|toContainEqual|toMatch|toMatchObject|toThrow|toThrowError|toHaveProperty|toHaveTextContent)$/]" +
+  ":not([callee.object.property.name='not'])"
+const copy = (target) => ({
+  selector: `${MATCHER} > ${target}, ${MATCHER} > :matches(ObjectExpression, ArrayExpression) ${target}`,
+  message: "Assert copy through the constant or error that owns it, not a literal.",
+})
+// ponytail: prose is a literal with a space; a one-word message slips through.
+const NO_COPY = [
+  copy("Literal[value=/\\s/]"),
+  copy("Literal[regex.pattern=/ /]"),
+  copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
+]
 
 /**
  * @param {object} migrated
@@ -24,8 +42,9 @@ const NO_MODULE_MOCKS = {
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
  * @param {string[]} [migrated.tests] tests: no module mocks
+ * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  */
-export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [] }) {
+export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [], copyFreeTests = false }) {
   const all = [...engine, ...react, ...tests]
   return tseslint.config(
     { ignores: ["dist/**"] },
@@ -44,6 +63,7 @@ export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [] 
       languageOptions: { parserOptions: { projectService: true, tsconfigRootDir } },
       rules: {
         "@typescript-eslint/no-floating-promises": "error",
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW],
         "no-restricted-imports": [
           "error",
           {
@@ -58,11 +78,16 @@ export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [] 
     react.length > 0 && {
       files: react,
       plugins: { "react-hooks": reactHooks },
-      rules: reactHooks.configs.recommended.rules,
+      rules: {
+        ...reactHooks.configs.recommended.rules,
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW],
+      },
     },
     tests.length > 0 && {
       files: tests,
-      rules: { "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_MODULE_MOCKS] },
+      rules: {
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_MODULE_MOCKS, ...(copyFreeTests ? NO_COPY : [])],
+      },
     },
   ).filter(Boolean)
 }

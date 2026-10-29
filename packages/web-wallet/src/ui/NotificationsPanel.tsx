@@ -177,7 +177,7 @@ export interface NotificationScope {
  */
 export function useNotificationList(scope?: NotificationScope) {
   const select = useCallback(
-    ({ sources, state, events, now }: Bell) => {
+    ({ sources, state, events, stamped, now }: Bell) => {
       const running = sources.operations.running.filter(
         (op) => !scope || scope.operation(op.operationId),
       )
@@ -187,7 +187,12 @@ export function useNotificationList(scope?: NotificationScope) {
         events,
         now,
       ).filter((e) => !scope || scope.entry(e))
-      return { running, entries, state, stamped: notificationsStamped(sources, state, events, now) }
+      return {
+        running,
+        entries,
+        state,
+        stamped: notificationsStamped(sources, state, events, now, stamped),
+      }
     },
     [scope],
   )

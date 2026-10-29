@@ -10,11 +10,8 @@ import { createPublicClient, http, type PublicClient } from "viem"
 import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDriver.js"
 import { ConnectBackReceiver } from "@obsidion/front-core/dist/xmtp/ConnectBackReceiver.js"
 import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
-import type {
-  ITagForwardResolver,
-  NewIncomingTokenTx,
-  TransactionStoreWrites,
-} from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
+import type { ITagForwardResolver } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
+import type { Transaction } from "@obsidion/front-core/dist/types/transactions.js"
 import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
 import { createTransferEventSource } from "@obsidion/sdk"
 import type {
@@ -23,15 +20,15 @@ import type {
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
-import { getActiveNetworkId } from "@obsidion/front-core/dist/core/activeNetworkId.js"
 import {
   createRequests,
   watchPayerApprovals,
   type RequestStatus,
   type Requests,
 } from "@obsidion/front-core/dist/engine/requests.js"
-import { derived } from "@obsidion/front-core/dist/engine/store.js"
-import type { KvStore } from "@obsidion/front-core/dist/engine/kv.js"
+import { derived, type ReadonlyStore } from "@obsidion/front-core/dist/engine/store.js"
+import type { RecordSet } from "@obsidion/front-core/dist/engine/persistentStore.js"
+import type { Database } from "@obsidion/front-core/dist/engine/database.js"
 import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
 import {
@@ -47,8 +44,8 @@ import type { NodeXmtpClient } from "./nodeXmtpClient.ts"
 import { log } from "../log.ts"
 
 export interface PipelineHooks {
-  /** A verified transfer landed in the tx store (spendable once PXE synced). */
-  onTransferStored?(input: NewIncomingTokenTx): void
+  /** A verified transfer's row was saved (spendable once PXE synced). */
+  onTransferStored?(row: Transaction): void
   /** An incoming payment request was stored (freshly inserted only). */
   onIncomingRequest?(input: IncomingRequestInput): void
   /** A request reads paid or declined, where it did not before. */
@@ -103,53 +100,46 @@ function tagForwardResolver(
   }
 }
 
-/** The scan's activity writes; `onStored` hears each transfer once its row is saved. */
-function scanWrites(
-  activity: Activity,
-  onStored: (input: NewIncomingTokenTx) => void,
-): TransactionStoreWrites {
-  const waiting = new Map<string, NewIncomingTokenTx>()
-  activity.rows.subscribe(() => {
-    for (const [hash, input] of waiting) {
-      if (!activity.hasTxHash(hash)) continue
-      waiting.delete(hash)
-      onStored(input)
-    }
-  })
-  return {
-    hasTxHash: (txHash) => activity.hasTxHash(txHash),
-    upsertScanned(input) {
-      // Before the write: one that lands at once is heard as it lands.
-      waiting.set(input.txHash.toLowerCase(), input)
-      return activity.upsertScanned(input)
-    },
-  }
-}
-
 /** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
-export function botRequests(kv: KvStore, activity: Activity): Requests {
-  return createRequests({
-    kv,
-    payments: derived([activity.rows], (rows) => ({ rows, deposits: [] })),
+export function botRequests(
+  db: Database,
+  activity: Activity,
+): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
+  const paying = activity.query("request", {})
+  const requests = createRequests({
+    db,
+    payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
   })
+  return { requests, paying }
 }
 
 /** Calls `onStatus` for each request that comes to read paid or declined, once saved. */
 export function watchRequestStatus(
-  requests: Requests,
+  { requests, paying }: ReturnType<typeof botRequests>,
   onStatus: NonNullable<PipelineHooks["onRequestStatus"]>,
 ): () => void {
   const statusOf = () => new Map(requests.view.get().map((r) => [r.id, r.status]))
-  let seen = statusOf()
-  return requests.view.subscribe(() => {
-    for (const request of requests.view.get()) {
-      const { id, status } = request
-      if (status !== seen.get(id) && (status === "fulfilled" || status === "declined")) {
-        onStatus(id, status, request.fulfillmentTxHash)
+  /** Unset until the requests and their payments are read: what they show then is no change. */
+  let seen: Map<string, string> | undefined
+  const check = () => {
+    if (!paying.get().loaded || !requests.loaded.get()) return
+    if (seen) {
+      for (const request of requests.view.get()) {
+        const { id, status } = request
+        if (status !== seen.get(id) && (status === "fulfilled" || status === "declined")) {
+          onStatus(id, status, request.fulfillmentTxHash)
+        }
       }
     }
     seen = statusOf()
-  })
+  }
+  const offs = [
+    requests.view.subscribe(check),
+    requests.loaded.subscribe(check),
+    paying.subscribe(check),
+  ]
+  check()
+  return () => offs.forEach((off) => off())
 }
 
 export interface BuildPipelineOptions {
@@ -167,17 +157,15 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = createActivity({
-    kv: storage.kv,
-    networkId: getActiveNetworkId,
-  })
-  const requests = botRequests(storage.kv, transactions)
+  const transactions = createActivity({ db: storage.db })
+  const bot = botRequests(storage.db, transactions)
+  const { requests } = bot
   watchPayerApprovals({
     requests,
-    rows: transactions.rows,
+    rows: derived([bot.paying], (rows) => rows.records),
     approve: (address) => contacts.approveAutoAdded(address),
   })
-  if (hooks?.onRequestStatus) watchRequestStatus(requests, hooks.onRequestStatus)
+  if (hooks?.onRequestStatus) watchRequestStatus(bot, hooks.onRequestStatus)
   const issuedConnects = IssuedConnectStorage.get(storage)
 
   const connectBackReceiver = new ConnectBackReceiver(
@@ -195,8 +183,13 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       tokenAddress: wallet.defaultTokenAddress,
       accountAddress: wallet.l2Address,
     }),
-    kv: storage.kv,
-    transactionStore: scanWrites(transactions, (input) => hooks?.onTransferStored?.(input)),
+    db: storage.db,
+    transactionStore: transactions,
+    onFiled: (rows) => {
+      for (const row of rows) {
+        if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
+      }
+    },
     tags: tagForwardResolver(resolveTag),
     contacts: {
       async findByL2Address(addr: string) {

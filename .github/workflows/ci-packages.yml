@@ -15,9 +15,6 @@ on:
       requires_contract_artifacts:
         type: boolean
         required: true
-      run_repo_checks:
-        type: boolean
-        required: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -101,13 +98,14 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       - name: Execute package plan
+        # Not the whole plan: its file lists can pass Linux's 128 KB limit on one env string.
         env:
-          CI_PLAN_JSON: ${{ inputs.plan }}
+          CI_PLAN_VERSION: ${{ fromJSON(inputs.plan).version }}
+          CI_PLAN_TASKS: ${{ toJSON(fromJSON(inputs.plan).tasks) }}
         run: pnpm ci:run-plan
 
   repo-checks:
     name: Repository invariants
-    if: inputs.run_repo_checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -128,27 +126,13 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       - name: Package graph
-        run: |
-          pnpm graph:check
-          node --test scripts/check-package-graph.test.mjs
+        run: pnpm graph:check
 
-      - name: Planner and runner invariants
-        run: node --test scripts/ci-plan.test.mjs
-
-      # Asserts on core's compiled output, so the leaf is built first.
-      - name: Core isolation
-        run: |
-          pnpm build:core
-          node scripts/verify-core-isolation.mjs
+      - name: Build core for repository checks
+        run: pnpm build:core
 
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-      - name: Desired wallet publication tests
-        run: >-
-          node --test .github/scripts/canonical-*.test.mjs
-          .github/scripts/desired-web-wallet.test.mjs
-          .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs

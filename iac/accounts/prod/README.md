@@ -111,7 +111,7 @@ First-time setup: a Slack workspace admin authorizes Amazon Q against the prod a
 | Resource | Name |
 | --- | --- |
 | Firehose stream, `eu-west-2` | `obsidion-prod-sentinel-logs`, pinned as the source's ARN in Sentinel |
-| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/ecs/obsidion-prod-oidc-jwk-cron`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
+| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
 | Failed-batch bucket | `obsidion-prod-sentinel-logs-backup-478111025638` |
 | Access key | Secrets Manager `sentinel/log-stream/zkmoney/access-key`, `{"api_key": "<key>"}` |
 | Ingest URL | SSM `/sentinel/log-stream/zkmoney/ingest-url` |

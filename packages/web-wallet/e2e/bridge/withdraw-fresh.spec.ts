@@ -11,7 +11,7 @@ import {
   addVirtualAuthenticator,
   assertionCount,
   forwardBrowserProblems,
-  readAccountStorage,
+  readAccountRecords,
 } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -32,7 +32,6 @@ const SANDBOX_ENV_DIR = resolve(
   "../../../tooling/sandbox-env",
 )
 const WALLET_NAME = "Ghost in mempool"
-const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
@@ -126,9 +125,9 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   // relayer's real L1 release. The proven tip only advances with mined L2 blocks, so drive between
   // checks.
   const record = async () =>
-    Object.values(
-      (await readAccountStorage<Record<string, StoredWithdrawal>>(page, WITHDRAWALS_KEY)) ?? {},
-    ).find((r) => r.recipient.toLowerCase() === recipient.toLowerCase())
+    (await readAccountRecords<StoredWithdrawal>(page, "withdrawals")).find(
+      (r) => r.recipient.toLowerCase() === recipient.toLowerCase(),
+    )
   const released = (phase?: string) => phase === "swapping" || phase === "done"
 
   // The sheet leaves before the burn has mined; no record yet passes too.

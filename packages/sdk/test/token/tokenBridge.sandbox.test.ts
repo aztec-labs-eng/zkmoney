@@ -5,7 +5,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { TokenService } from "../../src/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 // A non-zero L1 recipient. The OxideToken `withdraw` circuit rejects a zero
 // recipient; these tests only assert the recipient round-trips through the SDK

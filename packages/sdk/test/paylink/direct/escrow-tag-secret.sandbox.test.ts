@@ -29,7 +29,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/c
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import {
   computeEscrowTagSecret,
@@ -38,7 +38,7 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
-} from "../../../src/services/paylink/paylinkKeys.js"
+} from "../../../src/services/paylink/escrow/paylinkKeys.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 
 const SENT_HUMAN = "3"

@@ -1,14 +1,17 @@
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
-import { createMemoryKv } from "../../src/engine/kv"
 import {
   oldVersionWithdrawalTask,
   REFUND_CHECK_TIMEOUT_MS,
 } from "../../src/engine/oldVersionWithdrawals"
 import type { Loaded } from "../../src/engine/recordSource"
+import { fixed } from "../../src/engine/resource"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
+import { later, periodicSteps, sessions, table } from "./taskTable"
 
 const record = (id: string, phase: OldVersionWithdrawal["phase"]): OldVersionWithdrawal => ({
   id,
@@ -44,17 +47,33 @@ describe("oldVersionWithdrawals task", () => {
     })
     const checked: string[] = []
     const settle = opts.settle ?? (async (id: string) => void checked.push(id))
-    const task = oldVersionWithdrawalTask({ records: records.readonly, settle })
+    const wallet = fixed("wallet", "w")
+    const task = oldVersionWithdrawalTask({ wallet, records: records.readonly, settle })
     const runtime = startRuntime([task], {
-      kv: createMemoryKv(),
-      whenReady: () => opts.stage ?? Promise.resolve(),
+      db: openDatabase(memoryBackend()),
+      milestones: { after: async () => (await opts.stage, true), reached: () => false },
       visible: visible.readonly,
     })
     runtimes.push(runtime)
     return { visible, records, checked, runtime }
   }
 
-  it("waits for its boot stage, then checks each sending record every 15 s while visible", async () => {
+  it("checks once the wallet is ready: every 15 s while visible, paused while hidden", async () => {
+    const wallet = later<string>("wallet")
+    const checked: string[] = []
+    const records = memoryStore({ records: [record("a", "sending")], hydrated: true })
+    const h = sessions(startRuntime)
+    const settle = async (id: string, w: string) => void checked.push(`${id}@${w}`)
+    h.tasks.push(oldVersionWithdrawalTask({ wallet: wallet.resource, records, settle }))
+    runtimes.push({ stop: h.end } as Runtime)
+    await table(
+      periodicSteps(h, () => wallet.ready("w"), POLL),
+      () => checked.length,
+    )
+    expect(checked[0]).toBe("a@w")
+  })
+
+  it("waits for its milestones, then checks each sending record every 15 s while visible", async () => {
     let open = () => {}
     const stage = new Promise<void>((resolve) => (open = resolve))
     const { checked, records } = start({ stage })

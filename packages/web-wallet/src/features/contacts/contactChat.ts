@@ -40,9 +40,6 @@ export function chatContactOf(entry: Contact): ChatContact {
       addressKind: row.addressKind,
     }
   }
-  // A sender with no tag matches its transfers by address.
-  if (!entry.tag && entry.address && (entry.addressKind ?? "aztec-l2") === "aztec-l2")
-    return { tag: entry.address, address: entry.address, addressKind: "aztec-l2" }
   return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
 }
 

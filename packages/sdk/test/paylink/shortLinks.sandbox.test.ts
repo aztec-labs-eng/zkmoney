@@ -22,28 +22,28 @@ import {
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import { type ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import {
   PaylinkService,
   type PaylinkInitParams,
   type PaylinkParams,
-} from "../../src/services/PaylinkService.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/paylink/PaylinkService.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   findLinkPayloads,
   type LinkKey,
   linkAnnounceInteraction,
   LinkKind,
   randomLinkKey,
-} from "../../src/services/linkLocator/linkLocator.js"
-import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/paylinkNoteData.js"
-import { encodePaylinkInline } from "../../src/services/paylink/paylinkInlineCodec.js"
-import { scanPaylinkEscrows } from "../../src/services/paylink/paylinkRecovery.js"
-import { resolveShortPaylink } from "../../src/services/paylink/shortPaylink.js"
+} from "../../src/services/paylink/link/linkLocator.js"
+import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/escrow/paylinkNoteData.js"
+import { encodePaylinkInline } from "../../src/services/paylink/link/paylinkInlineCodec.js"
+import { scanPaylinkEscrows } from "../../src/services/paylink/escrow/paylinkRecovery.js"
+import { resolveShortPaylink } from "../../src/services/paylink/link/shortPaylink.js"
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "../../src/services/paylink/paylinkVoucher.js"
+} from "../../src/services/paylink/claim/paylinkVoucher.js"
 import { epochDay } from "../../src/index.js"
 import { TIMEOUT, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import {
@@ -58,9 +58,9 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpcGasRecorder.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x3333333333333333333333333333333333333333")
 const PAYLINK_AMOUNT = 10n ** 18n

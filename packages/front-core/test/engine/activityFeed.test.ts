@@ -102,7 +102,7 @@ function feedOf(
   ctx: Partial<FeedContext> = {},
 ) {
   const sources: FeedSources = {
-    rows: over.rows ?? [],
+    rows: { records: over.rows ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], hydrated: true },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
@@ -160,22 +160,6 @@ describe("selectFeed", () => {
       "0xp": ["out", true],
       "0xq": ["out", false],
     })
-  })
-
-  it("carries an unknown sender's address so its conversation opens by it", () => {
-    const sender = `0x${"2c".repeat(32)}`
-    const zero = `0x${"0".repeat(64)}`
-    const items = feedOf({
-      rows: [
-        tx({ action: "receive", txHash: "0xu", from: sender, senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xt", from: "bob", senderL2Address: sender } as never),
-        tx({ action: "receive", txHash: "0xf", from: zero, senderL2Address: zero } as never),
-      ],
-    }).items
-    const by = Object.fromEntries(
-      items.map((i) => [i.id, i.kind === "tx" ? i.counterpartyAddress : null]),
-    )
-    expect(by).toEqual({ "0xu": sender, "0xt": undefined, "0xf": undefined })
   })
 
   it("lists one row for a link's round trip, and the paid link for the receive that paid it", () => {
@@ -407,7 +391,10 @@ describe("selectFeed", () => {
     const feed = feedOf({ deposits: [twice] })
     const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
     const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
-    expect(opened.map((r) => `${r?.tokenSymbol} ${r?.amount}`).sort()).toEqual(["DAI 5", "sUSDS 2"])
+    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
+      ["DAI", "5"],
+      ["sUSDS", "2"],
+    ])
 
     const daiId = depositDetailId(rows.find((r) => r.credit)!)
     const later = deposit({
@@ -420,7 +407,7 @@ describe("selectFeed", () => {
       sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
     } as never)
     const reopened = depositDetailItem(feedOf({ deposits: [later] }).bridge, daiId)?.record
-    expect(`${reopened?.tokenSymbol} ${reopened?.amount}`).toBe("DAI 3")
+    expect([reopened?.tokenSymbol, reopened?.amount]).toEqual(["DAI", "3"])
   })
 
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {
@@ -448,6 +435,32 @@ describe("selectFeed", () => {
     expect(view("0xnew")?.canShare).toBe(false)
   })
 
+  it("offers a link's recovery only to the account that made it", () => {
+    const nowSec = NOW / 1000
+    const link = tx({
+      action: "Pay To Email",
+      emailPaymentAction: "Pay To Email",
+      flavor: "direct",
+      txHash: "0xp",
+      paylink: "https://l/#x",
+      fallbackSecret: "0xf",
+      obsidionAccountAddress: "0xone",
+      fromClaimable: 0,
+      untilClaimable: nowSec + 86_400,
+      refundableUntil: nowSec + 3_600,
+    } as never)
+    const offer = (account: string) =>
+      (
+        feedOf({ rows: [link] }, { chainNowSec: nowSec, account }).items[0] as Extract<
+          FeedItem,
+          { kind: "tx" }
+        >
+      ).creatorAction
+    expect(offer("0xONE")).toBe("cancel")
+    // A backup passkey add moves the wallet onto a new account; the escrow refunds only its maker.
+    expect(offer("0xtwo")).toBeUndefined()
+  })
+
   it("lists an old-version withdrawal, pending while it sends", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({
@@ -465,6 +478,15 @@ describe("selectFeed", () => {
       pending: true,
     })
     expect(feedOf({ oldVersionWithdrawals: [run("done")] }).items[0].pending).toBe(false)
+  })
+
+  it("leaves a deposit to a rotated wallet's previous account out of what Home counts as arriving", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const swept = deposit({ phase: "pendingClaim", recipientL2Address: previous })
+    expect(feedOf({ deposits: [swept] }).arriving.main).toBe(20n * E18)
+    expect(
+      feedOf({ deposits: [swept] }, { previousAccount: `0x${"0D".repeat(32)}` }).arriving.main,
+    ).toBe(0n)
   })
 
   it("holds the skeleton while a chain scan rebuilds history", () => {

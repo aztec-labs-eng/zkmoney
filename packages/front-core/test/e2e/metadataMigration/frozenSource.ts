@@ -1,10 +1,14 @@
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
+import { Buffer32 } from "@aztec-labs/foundation/buffer"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
+import { PortalLink } from "@oxide/oxide-lib/types.js"
 import type { Hex } from "viem"
 import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import type { ContractName } from "@obsidion/core/types"
+import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
 import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
@@ -13,15 +17,27 @@ import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alph
 import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
-} from "../../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
-import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipaClaim.js"
+} from "../../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
+import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipa/sipaClaim.js"
+import { TokenService } from "../../../../sdk/src/services/token/TokenService.js"
+import { waitForSandboxL1ToL2Message } from "../../../../sdk/src/utils/helper.js"
 import {
   l1DepositAndClaimPrivateBalance,
   l1PortalDeposit,
+  linkSandboxTeeSigner,
+  publishThrough,
+  tryDeploySandboxTeePortalStack,
   type OxideTokenSandbox,
-} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
-import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
-import { destinationChain, prepareLiveMetadataSource, type SourceChain } from "./liveSource"
+} from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
+import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
+
+/** The rollup a source portal lives on, reached through its own test wallet. */
+export type SourceChain = Pick<
+  OxideTokenSandbox,
+  "wallet" | "node" | "accounts" | "sponsoredFeePaymentMethod" | "rollupVersion"
+> & {
+  nodeUrl: string
+}
 
 /** The production account class over the sandbox wallet's PXE; the test class verifies only K256 keys. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -51,10 +67,11 @@ export async function createPasskeyUsers(
   const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
-      const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
-        secret,
-        signer.provider(set),
-      )
+      const user = await new PasskeyAccountWallet(
+        wallet.pxe,
+        node,
+        wallet.networkId,
+      ).createObsidionAccount(secret, signer.provider(set))
       await wallet.setAccounts([user], "alpha")
       return user
     }),
@@ -67,7 +84,7 @@ export const FROZEN_NOTES = [30n * 10n ** 18n, 20n * 10n ** 18n] as const
 /** A deposit left unspent at the freeze and spent on L2 after it: the portal still refunds it. */
 export const SPENT_AFTER_FREEZE = 10n * 10n ** 18n
 
-/** The second deposit of a source holding only deposits; the live fixture's 50-token deposit is the first. */
+/** The second deposit of a source holding only deposits; the funding deposit is the first. */
 export const SECOND_DEPOSIT = 20n * 10n ** 18n
 
 /** A deposit whose message the freeze archive never absorbed: the portal refunds it from the L1 Inbox. */
@@ -80,18 +97,83 @@ export type FrozenFunds = "notes" | "deposits"
 
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
+/** A second portal on `chain`, on the destination's L1 token, holding one claimed deposit for `user`. */
+async function deploySourcePortal(
+  sandbox: OxideTokenSandbox,
+  user: ObsidionAccount,
+  chain: SourceChain,
+) {
+  const { wallet, node, accounts, rollupVersion } = chain
+  const unlinked = new LocalTeeSigner(
+    Buffer32.random(),
+    PortalLink.from({
+      l1Portal: EthAddress.ZERO,
+      l2Token: AztecAddress.ZERO,
+      teeRegistry: EthAddress.ZERO,
+    }),
+    SignatureBudget.create(),
+  )
+  const tokenService = await TokenService.create(wallet, user)
+  const publisher = publishThrough(tokenService, accounts[0]!)
+  const stack = await tryDeploySandboxTeePortalStack(node, unlinked, {
+    publishL2Token: publisher.publishL2Token,
+    existingTestToken: sandbox.oxideStack.l1Deployment.testToken,
+    relayerPrivateKey: sandbox.oxideStack.relayerPrivateKey,
+  })
+  if (!stack) throw new Error("The source portal stack needs the sandbox's L1")
+  const token = publisher.published()
+  await waitForSandboxL1ToL2Message(node, stack.teeRegistration.messageKey, {
+    nodeUrl: chain.nodeUrl,
+  })
+  const { teeSigner } = linkSandboxTeeSigner(unlinked, stack)
+  tokenService.setTeeSigner(teeSigner)
+  const total = 50n * 10n ** 18n
+  const deposit = await l1DepositAndClaimPrivateBalance({
+    oxideStack: stack,
+    wallet,
+    recipient: user.getAddress(),
+    amount: total,
+    sharedSecretFr: Fr.random(),
+    tokenContract: token,
+    nodeUrl: chain.nodeUrl,
+  })
+  // Each service retains its own token; restore the composition root's default to the destination.
+  await sandbox.contractService.setContractAddress(
+    DEFAULT_CONTRACTS.oxideToken,
+    sandbox.tokenContract.address,
+  )
+  const d = stack.l1Deployment
+  const tuple = {
+    portal: d.tokenPortal,
+    token: d.testToken,
+    l2Token: token.address.toString(),
+    plainWithdrawalExecutor: d.plainWithdrawalExecutor,
+    rollupVersion: String(rollupVersion),
+  } as OxideEnvTuple
+  return {
+    total,
+    deposit,
+    stack,
+    tokenContract: token,
+    tokenService,
+    portal: d.portal,
+    tuple,
+    signer: teeSigner,
+  }
+}
+
 /**
- * The live-source portal, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds two
- * notes and a deposit spent only after the freeze; `deposits` holds two unspent deposits. Both add a deposit the freeze
- * leaves unprocessed.
+ * A source portal on `chain`, frozen by its owner, and the refund inputs of every deposit it ever took. `notes` holds
+ * two notes and a deposit spent only after the freeze; `deposits` holds two unspent deposits. Both add a deposit the
+ * freeze leaves unprocessed.
  */
 export async function prepareFrozenMetadataSource(
   sandbox: OxideTokenSandbox,
   user: ObsidionAccount,
-  chain: SourceChain = destinationChain(sandbox),
+  chain: SourceChain,
   funds: FrozenFunds = "notes",
 ) {
-  const source = await prepareLiveMetadataSource(sandbox, user, chain)
+  const source = await deploySourcePortal(sandbox, user, chain)
   const send = async (amount: bigint) => {
     const sent = await source.tokenService.sendToken(user.getAddress(), amount.toString(), {
       userAccount: user,

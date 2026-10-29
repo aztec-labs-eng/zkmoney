@@ -1,10 +1,10 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "@obsidion/front-core"
+import type { OnNetwork, PaylinkTransaction, Transaction } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { session } from "../../../src/platform/session"
-import { TOKEN_INFO, field } from "./data"
+import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
 import { fixtureState, inOperation, operation, pause } from "./control"
@@ -15,7 +15,7 @@ let fixtureSequence = 0
 /** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
   const store = session().activity
-  const rows = store.rows.get()
+  const rows = await store.all()
   const base = kind === "paylink-create" ? 0x78410000n : 0x78420000n
   for (;;) {
     const sequence = ++fixtureSequence
@@ -27,8 +27,8 @@ async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", funding
 }
 
 /** A capture row before submit, as `startPaylinkRow` writes one. */
-function pendingLinkRow(id: string, fields: Omit<PaylinkTransaction, "id" | "operationId" | "timestamp" | "status" | "txHash" | "emailPaymentAction">): PaylinkTransaction {
-  return { ...fields, id, operationId: id, emailPaymentAction: fields.action, timestamp: Date.now(), status: "pending", txHash: "" }
+function pendingLinkRow(id: string, fields: Omit<PaylinkTransaction, "id" | "operationId" | "timestamp" | "status" | "txHash" | "emailPaymentAction">): OnNetwork<PaylinkTransaction> {
+  return { ...fields, id, operationId: id, networkId: ROLLUP, emailPaymentAction: fields.action, timestamp: Date.now(), status: "pending", txHash: "" }
 }
 
 const withFields = (fields: Partial<PaylinkTransaction>) => (row: Transaction) => ({ ...row, ...fields }) as Transaction
@@ -40,7 +40,7 @@ function requireRow(matched: boolean, operation: string): void {
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const rows = session().activity.rows.get()
+  const rows = await session().activity.all()
   return rows.filter((row) => row.operationId?.startsWith("capture-paylink-")).map((tx) => {
     const row = tx as PaylinkTransaction
     return { operationId: row.operationId, kind: row.kind, status: row.status, txHash: row.txHash, amount: row.token?.amount, paylink: row.paylink, secret: row.payToEmailSecret }
@@ -90,7 +90,7 @@ const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
       operationId: id,
       txHash,
       onPrepared: async () => {
-        requireRow(store.patch(id, withFields({
+        requireRow(await store.patch(id, withFields({
           payToEmailSecret: prepared.secret.toString(),
           paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
           untilClaimable, refundableUntil: untilClaimable,
@@ -100,11 +100,11 @@ const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
     })
     const settledLink = { ...link, txHash }
     requireRow(await store.setHash(id, txHash), "funding hash")
-    requireRow(store.patch(id, withFields({ paylink: settledLink.url })), "settled link")
-    store.settle(id)
+    requireRow(await store.patch(id, withFields({ paylink: settledLink.url })), "settled link")
+    await store.settle(id)
     return settledLink
   } catch (error) {
-    store.fail(id, { code: "tx.failed" })
+    await store.fail(id, { code: "tx.failed" })
     throw error
   }
 }
@@ -135,11 +135,11 @@ const fakeClaim: typeof actual.claimSponsoredLink = async (...args) => {
   try {
     await operation("paylink-claim", onStage, true, { operationId: id, txHash })
     requireRow(await store.setHash(id, txHash), "claim hash")
-    store.settle(id)
-    actual.markCreateRowClaimed(params.secret.toString(), link.flavor, deps.account.getAddress().toString())
+    await store.settle(id)
+    await actual.markCreateRowClaimed(params.secret.toString(), link.flavor, deps.account.getAddress().toString())
     return txHash
   } catch (error) {
-    store.fail(id, { code: "tx.failed" })
+    await store.fail(id, { code: "tx.failed" })
     throw error
   }
 }
@@ -158,7 +158,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  actual.markCreateRowRefunded(params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
+  await actual.markCreateRowRefunded(params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {

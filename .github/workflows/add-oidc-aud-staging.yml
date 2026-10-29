@@ -92,7 +92,7 @@ jobs:
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
         if: steps.noir.outputs.all-hit != 'true'
-        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
+        run: bash packages/contracts/scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
 
       # Unconditional: a store restored through the prefix key can carry objects
       # this commit no longer wants, and save prunes them.
@@ -123,11 +123,11 @@ jobs:
       - name: Fetch parameters
         env:
           PARAMS: |
-            /obsidion/staging/oidc-jwk-cron/ ADMIN_SECRET_KEY
+            /obsidion/staging/deploy/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
-            /obsidion/staging/oidc-jwk-cron/ FPC_PASSWORD
+            /obsidion/staging/deploy/ FPC_PASSWORD
           OPTIONAL_PARAMS: |
-            /obsidion/staging/oidc-jwk-cron/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
+            /obsidion/staging/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

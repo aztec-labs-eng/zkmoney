@@ -146,7 +146,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_answer",
   // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
   // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "landing_viewed",
   "onboarding_started",
+  "login_opened",
+  "login_succeeded",
+  "login_failed",
   "onboarding_create_attempted",
   "onboarding_tag_drawn",
   "onboarding_failed",
@@ -851,6 +855,27 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
 const ENTRY = enumOf("direct", "link", "invite", "ticket")
 
 /**
+ * The landing's link and source (web-wallet lib/trafficSource.ts), on every acquisition step.
+ * `invite` as a source is an older build's.
+ */
+const ATTRIBUTION = {
+  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "none"),
+  source: enumOf(
+    "email",
+    "x-post",
+    "x-ads",
+    "invite",
+    "search",
+    "telegram",
+    "discord",
+    "reddit",
+    "other",
+    "direct",
+  ),
+}
+const LOGIN_METHOD = enumOf("chooser", "pinned")
+
+/**
  * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
  * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
  * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
@@ -860,17 +885,22 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   Readonly<Record<string, ForwardedPropSpec>>
 > = new Map(
   Object.entries<Record<string, ForwardedPropSpec>>({
-    onboarding_started: {
-      entry: ENTRY,
-      source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
+    landing_viewed: {
+      page: enumOf("signup", "login", "paylink", "request_link", "pay_page"),
+      ...ATTRIBUTION,
     },
+    onboarding_started: { entry: ENTRY, ...ATTRIBUTION },
+    login_opened: { ...ATTRIBUTION },
+    login_succeeded: { method: LOGIN_METHOD, ...ATTRIBUTION },
+    login_failed: { method: LOGIN_METHOD, code: FORWARDED_PROPS.code, ...ATTRIBUTION },
     // `entry` only on a ticket signup's passkey requests; a drawn Create wallet click sends none.
-    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY },
+    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY, ...ATTRIBUTION },
     onboarding_tag_drawn: { shuffle: BOOL },
     onboarding_account_created: {
       mode: enumOf("create", "enter"),
       duration_ms: INT,
       route: enumOf("random", "paid", "past_user", "ticket"),
+      ...ATTRIBUTION,
     },
     onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
     // The ticket proof's phases.
@@ -882,8 +912,12 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       prove_ms: INT,
       total_ms: INT,
     },
-    onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
-    wallet_entered: { entry: ENTRY },
+    onboarding_failed: {
+      step: enumOf("draw", "account", "claim"),
+      code: FORWARDED_PROPS.code,
+      ...ATTRIBUTION,
+    },
+    wallet_entered: { entry: ENTRY, ...ATTRIBUTION },
     registration_deposit_opened: {},
     name_sheet_opened: { screen: enumOf("deposit", "settings", "activation") },
     onboarding_handle_checked: { status: enumOf("available", "taken", "blocked") },
@@ -895,7 +929,7 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     registration_deposit_swept: { duration_ms: INT },
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
-    onboarding_completed: { total_duration_ms: INT, named: BOOL },
+    onboarding_completed: { total_duration_ms: INT, named: BOOL, ...ATTRIBUTION },
     registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     tag_change_opened: {},
     tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },

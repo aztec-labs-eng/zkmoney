@@ -12,8 +12,9 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 describe("request status", () => {
   it("reports a decline only once it is saved, and the retry that lands reports it once", async () => {
     const path = join(dir, "store.json")
-    const { kv } = new FileStorageAdapter(path)
-    const requests = botRequests(kv, createActivity({ kv, networkId: () => undefined }))
+    const { db } = new FileStorageAdapter(path)
+    const bot = botRequests(db, createActivity({ db }))
+    const { requests } = bot
     await requests.add({
       id: "r1",
       contactTag: "alice",
@@ -25,7 +26,8 @@ describe("request status", () => {
       kind: "contact",
     })
     const onStatus = vi.fn()
-    watchRequestStatus(requests, onStatus)
+    watchRequestStatus(bot, onStatus)
+    await vi.waitFor(() => expect(bot.paying.get().loaded).toBe(true))
     // A directory where the temp file goes makes the write fail.
     mkdirSync(`${path}.tmp`)
     await expect(requests.decline("r1")).rejects.toThrow()

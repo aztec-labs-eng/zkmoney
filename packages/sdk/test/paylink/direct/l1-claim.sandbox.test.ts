@@ -29,7 +29,10 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils/index.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import {
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../../utils/oxide/oxideTokenSandbox.js"
 import {
   escrowBalance,
   escrowInstance,
@@ -37,9 +40,9 @@ import {
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
-} from "../../utils/paylinkL1Claim.js"
+} from "../../utils/paylink/paylinkL1Claim.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService.js"
+import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
@@ -216,7 +219,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
         const r = await receiverPaylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           params,
-          {} as any,
+          {},
         )
         await r.txPromise
       })(),

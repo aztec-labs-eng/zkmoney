@@ -2,17 +2,16 @@
 # Prepare and publish the artifact-history release paired with one config profile version.
 #
 #   publish-artifacts.sh preflight <target>
-#       Proves current.json pins a present, byte-matching manifest whose blobs are all present,
+#       Proves the artifact base pins a present, byte-matching manifest whose blobs are all present,
 #       before any tier mutation.
 #   publish-artifacts.sh prepare <target> <full-sha>
-#       Carries the promoted manifest forward, adds this checkout's compiled classes, and pins the
+#       Carries artifact history forward, adds this checkout's compiled classes, and pins the
 #       generated manifest into the already-composed local profile.
 #   publish-artifacts.sh publish <target> <full-sha>
 #       Publishes the prepared blobs and manifest create-only. It never writes a profile pointer.
 #
-# BOOTSTRAP_GENERATION=true lets preflight and prepare accept a generation with no current.json
-# and nothing else under its prefix: the first manifest holds only this deployment's classes. A
-# tier whose pointer exists without a manifest pin has legacy classes to carry and is always refused.
+# Bootstrap accepts a missing current.json and carries any published artifact history forward.
+# A profile without an artifact manifest pin has legacy classes to carry and is always refused.
 
 set -euo pipefail
 
@@ -22,7 +21,11 @@ cd "${HERE}/../.."
 ACTION="${1:?action required (preflight|prepare|publish)}"
 TARGET="${2:?target required}"
 case "${ACTION}" in preflight|prepare|publish) ;; *) echo "unknown action '${ACTION}' (preflight|prepare|publish)" >&2; exit 1 ;; esac
-[ "${ACTION}" = preflight ] || SHA="${3:?full commit sha required}"
+if [ "${ACTION}" = preflight ]; then
+  SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+else
+  SHA="${3:?full commit sha required}"
+fi
 
 source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
@@ -61,51 +64,76 @@ fetch_key() {
   return 1
 }
 
-# The opt-in must not paper over a mistyped generation: only a prefix holding nothing at all is new.
-assert_empty_generation() {
-  local out
-  out="$(aws s3api list-objects-v2 --bucket "${CS_BUCKET}" --prefix "${STORE_PREFIX}/" --max-keys 1 --output json)" ||
+# Same-commit retries retain their release; other commits carry the highest published history.
+unpromoted_base_key() {
+  local out versions candidate key meta
+  out="$(aws s3api list-objects-v2 --bucket "${CS_BUCKET}" --prefix "${STORE_PREFIX}/" --output json)" ||
     { echo "cannot list s3://${CS_BUCKET}/${STORE_PREFIX}/" >&2; exit 1; }
-  [ "$(jq -r '.KeyCount // 0' <<< "${out}")" = 0 ] || {
-    echo "artifact base: ${CURRENT_KEY} is absent but ${STORE_PREFIX}/ holds objects; promote a version or bootstrap its manifest instead of starting an empty history" >&2
-    exit 1
-  }
+  versions="$(jq -ce --arg prefix "${STORE_PREFIX}/" '
+    (.Contents // []) | map(.Key | ltrimstr($prefix))
+    | if all(.[]; test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.json$"))
+      then map(rtrimstr(".json")) else error("unrecognized generation profile object") end
+  ' <<< "${out}")" || return 1
+  while read -r candidate; do
+    key="${STORE_PREFIX}/${candidate}.json"
+    meta="$(aws s3api head-object --bucket "${CS_BUCKET}" --key "${key}" --output json)" || return 1
+    if [ "$(jq -r '.Metadata.gitsha // empty' <<< "${meta}")" = "${SHA}" ]; then
+      echo "${key}"
+      return 0
+    fi
+  done < <(jq -r '.[]' <<< "${versions}")
+  jq -r --arg prefix "${STORE_PREFIX}/" '
+    if length == 0 then empty
+    else $prefix + max_by(split(".") | map(tonumber)) + ".json" end
+  ' <<< "${versions}"
 }
 
-# Sets HAS_BASE: true with the promoted profile and manifest fetched into $1 and $2, false for a
-# generation with no history under BOOTSTRAP_GENERATION.
+# Sets HAS_BASE and fetches the selected history into $1 and $2.
 fetch_base() {
-  local profile_path="$1" manifest_path="$2" profile_id version pin key actual
+  local profile_path="$1" manifest_path="$2" profile_key="${CURRENT_KEY}" profile_id version pin key actual
   HAS_BASE=true
   fetch_key "${CURRENT_KEY}" "${profile_path}" || {
-    [ "${BOOTSTRAP_GENERATION:-false}" = true ] || {
+    [ "${BOOTSTRAP_GENERATION:-false}" = true ] || [ -n "${TARGET_DEPLOYMENT}" ] || {
       echo "artifact base: ${CURRENT_KEY} is absent; a generation with no history deploys with BOOTSTRAP_GENERATION=true, a tier with legacy classes bootstraps its first manifest by hand" >&2
       return 1
     }
-    assert_empty_generation
-    HAS_BASE=false
-    echo "artifact base: none — ${STORE_PREFIX}/ is empty, ${PROFILE_ID}'s history starts with this deployment"
-    return 0
+    profile_key="$(unpromoted_base_key)" || return 1
+    if [ -z "${profile_key}" ]; then
+      HAS_BASE=false
+      echo "artifact base: none — ${STORE_PREFIX}/ is empty, ${PROFILE_ID}'s history starts with this deployment"
+      return 0
+    fi
+    fetch_key "${profile_key}" "${profile_path}" || {
+      echo "artifact base: ${profile_key} vanished after listing" >&2
+      return 1
+    }
   }
   profile_id="$(jq -er .profileId "${profile_path}")"
   [ "${profile_id}" = "${PROFILE_ID}" ] || {
-    echo "artifact base: ${CURRENT_KEY} identifies as ${profile_id}, expected ${PROFILE_ID}" >&2
+    echo "artifact base: ${profile_key} identifies as ${profile_id}, expected ${PROFILE_ID}" >&2
     return 1
   }
   version="$(jq -er .current "${profile_path}")"
+  if [ "${profile_key}" != "${CURRENT_KEY}" ]; then
+    [ "${profile_key}" = "${STORE_PREFIX}/${version}.json" ] &&
+      [ "$(jq -r '.versions | length' "${profile_path}")" = 1 ] || {
+      echo "artifact base: ${profile_key} must contain only its named version" >&2
+      return 1
+    }
+  fi
   pin="$(jq -r --arg ver "${version}" '.versions[$ver].artifactManifestSha256 // empty' "${profile_path}")"
   [ -n "${pin}" ] || {
-    echo "artifact base: ${CURRENT_KEY} version ${version} has no artifact manifest pin; bootstrap it before deploying another version" >&2
+    echo "artifact base: ${profile_key} version ${version} has no artifact manifest pin; bootstrap it before deploying another version" >&2
     return 1
   }
   key="artifacts/${GENERATION}/${version}.json"
   fetch_key "${key}" "${manifest_path}" || {
-    echo "artifact base: ${key} is absent even though ${CURRENT_KEY} pins it" >&2
+    echo "artifact base: ${key} is absent even though ${profile_key} pins it" >&2
     return 1
   }
   actual="$(sha256_file "${manifest_path}")"
   [ "${actual}" = "${pin}" ] || {
-    echo "artifact base: ${CURRENT_KEY} pins ${pin}, but ${key} hashes to ${actual}" >&2
+    echo "artifact base: ${profile_key} pins ${pin}, but ${key} hashes to ${actual}" >&2
     return 1
   }
   jq -e --arg profile "${PROFILE_ID}" --arg ver "${version}" '

@@ -7,15 +7,15 @@ title: Withdrawals
 Withdrawals use the live L2→L1 flow. The user authorizes a private L2 burn that settles into the deployment's `PlainWithdrawalExecutor`, and the same L2 transaction broadcasts the withdrawal's finalization request to relayers. Once the burn's checkpoint is proven, a relayer calls `OxidePortal.withdraw`; the Portal keeps the prover tip and hands the rest to the executor, which pays the relayer tip and forwards the rest to the recipient. The wallet does not run a production relayer. Oxide's hosted relayer normally releases withdrawals, the owner can submit the same call from chain data alone, and the wallet watches chain state.
 
 The behavior below was verified against
-[`TokenService.exitToL1Private`](../../packages/sdk/src/services/TokenService.ts),
-[`planWithdrawal`](../../packages/sdk/src/services/plainWithdrawal.ts),
-[`buildTeeOperation`](../../packages/sdk/src/services/teeOperation.ts),
-[`WithdrawalTrackingService`](../../packages/front-core/src/core/services/bridge/WithdrawalTrackingService.ts),
+[`TokenService.exitToL1Private`](../../packages/sdk/src/services/token/TokenService.ts),
+[`planWithdrawal`](../../packages/sdk/src/services/withdrawal/plainWithdrawal.ts),
+[`buildTeeOperation`](../../packages/sdk/src/services/tee/teeOperation.ts),
+[`withdrawalTracker`](../../packages/front-core/src/engine/withdrawalTracker.ts),
 the persisted [withdrawal types](../../packages/front-core/src/core/services/bridge/types.ts),
 the sdk's
-[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawalFinalization.ts),
-[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/burnWithdrawals.ts), and
-[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
+[`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawal/withdrawalFinalization.ts),
+[`recoverBurnWithdrawals`](../../packages/sdk/src/oxide/withdrawal/burnWithdrawals.ts), and
+[`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawal/withdrawFinalizationCall.ts).
 
 
 ## End-to-end flow
@@ -78,7 +78,7 @@ A bridge can replace its executor (a new fee, a new beneficiary), and a burn alr
 - A self-finalize sends the burn to the portal and through the executor its record names; `buildWithdrawFinalizationCall` refuses a burn whose recovered executor differs from it.
 - A rescan skips a burn whose executor's terms cannot be read, and finds it again on a later scan.
 
-Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. The rescan reads every burn's recovery data anyway, so `rebuildWithdrawals` also migrates: `WithdrawalStorage.migrateExecutors` stamps each version 1 record whose burn it found with the executor that burn paid, and that executor's fee where the record names none, then marks it version 2 and never restamps it. A record whose burn no scan has found stays at version 1. Its self-finalize uses the executor the bridge lists, and it is refused when the record's portal is not the bridge's.
+Records are versioned (`WITHDRAWAL_RECORD_VERSION`). Version 1 records predate the executor stamp. The rescan reads every burn's recovery data anyway, so `rebuildWithdrawals` also migrates: the store's `migrateExecutors` stamps each version 1 record whose burn it found with the executor that burn paid, and that executor's fee where the record names none, then marks it version 2 and never restamps it. A record whose burn no scan has found stays at version 1. Its self-finalize uses the executor the bridge lists, and it is refused when the record's portal is not the bridge's.
 
 ## Withdrawal phase machine
 

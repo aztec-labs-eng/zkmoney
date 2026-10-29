@@ -68,8 +68,7 @@ beforeEach(() => {
       network: null,
       account: memoryStore({ value: undefined, loaded: true }),
       tokens: memoryStore({ value: [], loaded: true }),
-      active: memoryStore(null),
-      decimalsPending: memoryStore(false),
+      activeToken: memoryStore(null),
     },
     memoryStore({ syncing: false, progress: null }).readonly,
   )

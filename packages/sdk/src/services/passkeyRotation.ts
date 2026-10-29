@@ -70,7 +70,7 @@ import {
   assertSubsidySweepsSipa,
   readSweepRouteLiveness,
   readUserOpSIPAImplementation,
-} from "./sipaIntents.js"
+} from "./sipa/sipaIntents.js"
 
 /** The deployment a rotation runs on. A `MetadataDestination` satisfies it. */
 export interface BackupRotationTuple {
