@@ -42,6 +42,7 @@ test("a PR run with no pull_requests resolves its PR from the commit", () => {
   assert.equal(resolvePr({ ...run, pull_requests: [{ number: 7 }] }, null), 7)
   assert.equal(resolvePr({ ...run, event: "push" }, commitPulls), null)
   assert.equal(needsPrLookup({ event: "push", head_branch: "next", pull_requests: [] }), false)
+  assert.equal(needsPrLookup({ event: "pull_request", head_branch: "v6", pull_requests: [] }), true)
 })
 
 test("jobs carried over from the previous attempt count no time", () => {

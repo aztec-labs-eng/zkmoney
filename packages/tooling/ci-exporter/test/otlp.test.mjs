@@ -13,10 +13,11 @@ const record = {
   completed_at: "2026-10-25T00:19:09Z",
 }
 
-test("a record encodes to a deterministic OTLP log record", () => {
-  const [rec] = encodeLogs([record], { repo: "o/r", project: "p" }).resourceLogs[0].scopeLogs[0]
-    .logRecords
-  assert.equal(rec.timeUnixNano, `${Date.parse(record.completed_at)}000000`)
+test("a record encodes to a deterministic OTLP log record at the run's completion time", () => {
+  const time = "2026-10-25T01:00:00Z"
+  const [rec] = encodeLogs([record], { repo: "o/r", project: "p", time }).resourceLogs[0]
+    .scopeLogs[0].logRecords
+  assert.equal(rec.timeUnixNano, `${Date.parse(time)}000000`)
   assert.equal(rec.observedTimeUnixNano, undefined)
   assert.deepEqual(JSON.parse(rec.body.stringValue), record)
 })

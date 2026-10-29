@@ -34,7 +34,9 @@ export function resolvePr(run, commitPulls) {
 
 /** Whether `resolvePr` needs the commit's PR list. */
 export const needsPrLookup = (run) =>
-  run.event !== "push" && !run.pull_requests?.length && !LONG_LIVED.has(run.head_branch ?? "")
+  run.event !== "push" &&
+  !run.pull_requests?.length &&
+  (run.event === "pull_request" || !LONG_LIVED.has(run.head_branch ?? ""))
 
 /**
  * One record per job of the attempt that got a runner. Skipped jobs and jobs cancelled while queued

@@ -36,7 +36,7 @@ function github(repo, token) {
   }
 }
 
-export async function collect({ repo, token, runId, attempt, now }) {
+export async function collect({ repo, token, runId, attempt }) {
   const gh = github(repo, token)
   const run = await gh.get(`actions/runs/${runId}/attempts/${attempt}`)
   if (run.status !== "completed")
@@ -57,7 +57,6 @@ export async function collect({ repo, token, runId, attempt, now }) {
   const cacheRec = {
     event: "ci.cache_usage",
     repo,
-    observed_at: now.toISOString(),
     actions_cache_bytes: cache.active_caches_size_in_bytes,
     actions_cache_count: cache.active_caches_count,
   }
@@ -85,14 +84,12 @@ async function main() {
     console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
     return
   }
-  const records = await collect({
+  const records = await collect({ repo, token: env.GITHUB_TOKEN, runId, attempt })
+  const payload = encodeLogs(records, {
     repo,
-    token: env.GITHUB_TOKEN,
-    runId,
-    attempt,
-    now: new Date(),
+    project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT,
+    time: records[0].completed_at,
   })
-  const payload = encodeLogs(records, { repo, project: env.CI_OTEL_PROJECT || DEFAULT_PROJECT })
   console.log(`run ${runId} attempt ${attempt}: ${records.length} records`)
 
   if (dryRun) {
