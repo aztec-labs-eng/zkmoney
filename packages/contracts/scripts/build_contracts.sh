@@ -285,7 +285,7 @@ if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
 fi
 
 # CI compiles no Noir package (.github/scripts/noir-compile-guard.sh); name the unpinned ones.
-if [[ ( -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ) && "${NOIR_COMPILE_GUARD:-on}" != off && -z "${PIN_REBUILD:-}" && ${#PACKAGE_DIRS[@]} -gt 0 ]]; then
+if [[ ( -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ) && -z "${PIN_REBUILD:-}" && ${#PACKAGE_DIRS[@]} -gt 0 ]]; then
   echo "::error title=Noir compile in CI::these Noir packages are not pinned, and CI compiles none: ${PACKAGE_DIRS[*]}. Pin them (docs/conventions/pinned-contracts.md)."
   exit 1
 fi

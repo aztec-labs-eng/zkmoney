@@ -38,10 +38,10 @@ before(() => {
 })
 after(() => rmSync(root, { recursive: true, force: true }))
 
-const run = (tool, args, env = {}) =>
+const run = (tool, args) =>
   spawnSync(tool, args, {
     encoding: "utf8",
-    env: { PATH: `${guardDir}:${realDir}:${process.env.PATH}`, ...env },
+    env: { PATH: `${guardDir}:${realDir}:${process.env.PATH}` },
   })
 
 for (const [tool, args] of [
@@ -73,9 +73,3 @@ for (const [tool, args] of [
     assert.equal(result.stdout, `real ${tool} ${args.join(" ")}\n`)
   })
 }
-
-test("lets a step compile with NOIR_COMPILE_GUARD=off", () => {
-  const result = run("aztec", ["compile"], { NOIR_COMPILE_GUARD: "off" })
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(result.stdout, "real aztec compile\n")
-})
