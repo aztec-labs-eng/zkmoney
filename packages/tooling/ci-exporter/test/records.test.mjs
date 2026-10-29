@@ -10,6 +10,7 @@ import {
   resolvePr,
   runRecord,
   runnerClass,
+  runnerLost,
 } from "../src/records.mjs"
 
 const fixture = (name) =>
@@ -81,4 +82,20 @@ test("the run record sums only this attempt's work", () => {
   )
   assert.equal(r.self_hosted_s, 1466)
   assert.equal(r.wall_s, 1477)
+})
+
+test("a lost runner is told apart from a test failure", () => {
+  const lost = fixture("annotations-lost-runner.json")
+  assert.equal(runnerLost(lost), true)
+  assert.equal(
+    runnerLost([{ annotation_level: "failure", message: "Process completed with exit code 1." }]),
+    false,
+  )
+  assert.equal(runnerLost([{ ...lost[0], annotation_level: "warning" }]), false)
+
+  const e2e = jobs.find((j) => j.name === "Sandbox Tests / Web Wallet E2E (ordinary)")
+  const failed = { ...e2e, conclusion: "failure" }
+  const annotations = new Map([[e2e.id, lost]])
+  assert.equal(jobRecords(run, [failed], { ...opts, annotations })[0].runner_lost, true)
+  assert.equal(jobRecords(run, [failed], opts)[0].runner_lost, false)
 })

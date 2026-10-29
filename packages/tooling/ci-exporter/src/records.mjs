@@ -37,11 +37,24 @@ export const needsPrLookup = (run) =>
   run.event !== "push" && !run.pull_requests?.length && !LONG_LIVED.has(run.head_branch ?? "")
 
 /**
+ * Whether GitHub reported that the job's runner stopped mid-job, as a Spot reclaim or a Gantry
+ * termination does.
+ */
+export const runnerLost = (annotations) =>
+  (annotations ?? []).some(
+    (a) => a.annotation_level === "failure" && /lost communication with the server/.test(a.message),
+  )
+
+/** Whether a job's annotations can show a runner loss. */
+export const mayHaveLostRunner = (j) =>
+  j.runner_id != null && (j.conclusion === "failure" || j.conclusion === "cancelled")
+
+/**
  * One record per job of the attempt that got a runner. Skipped jobs and jobs cancelled while queued
  * have none. A job that "re-run failed jobs" carried over from an earlier attempt keeps that
  * attempt's timestamps, so it is marked `reused` and counts no time.
  */
-export function jobRecords(run, jobs, { repo, pr }) {
+export function jobRecords(run, jobs, { repo, pr, annotations = new Map() }) {
   const attemptStart = Date.parse(run.run_started_at)
   return jobs
     .filter((j) => j.runner_id != null && j.started_at)
@@ -58,6 +71,7 @@ export function jobRecords(run, jobs, { repo, pr }) {
         runner_class: runnerClass(j.labels),
         runner_labels: j.labels,
         conclusion: j.conclusion,
+        runner_lost: !reused && runnerLost(annotations.get(j.id)),
         reused,
         created_at: j.created_at,
         started_at: j.started_at,

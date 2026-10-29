@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 
 import { request } from "./http.mjs"
 import { checkResponse, encodeLogs } from "./otlp.mjs"
-import { jobRecords, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
+import { jobRecords, mayHaveLostRunner, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
 const DEFAULT_PROJECT = "zkmoney"
@@ -47,8 +47,15 @@ export async function collect({ repo, token, runId, attempt, now }) {
     needsPrLookup(run) ? gh.get(`commits/${run.head_sha}/pulls`) : null,
     gh.get("actions/cache/usage"),
   ])
+  const annotations = new Map(
+    await Promise.all(
+      jobs
+        .filter(mayHaveLostRunner)
+        .map(async (j) => [j.id, await gh.get(`check-runs/${j.id}/annotations?per_page=100`)]),
+    ),
+  )
   const pr = resolvePr(run, commitPulls)
-  const jobRecs = jobRecords(run, jobs, { repo, pr })
+  const jobRecs = jobRecords(run, jobs, { repo, pr, annotations })
   const runRec = runRecord(run, jobRecs, {
     repo,
     pr,
