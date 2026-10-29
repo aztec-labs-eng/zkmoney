@@ -5,8 +5,8 @@
  *   1. Build a Google-shaped JWT whose nonce = poseidon2(preimage, caller) using
  *      the repo's mocked JWKS (test/fixtures/jwks.json).
  *   2. Run it through `prepareJwtFromProvider` to produce a JwtInput.
- *   3. Write Prover.toml for circuits/zkJWT and call the prove script
- *      (which uses @aztec-foundation/bb.js UltraHonkBackend).
+ *   3. Solve the witness with noir_js over the pinned zkJWT artifact, and prove with
+ *      bb.js UltraHonkBackend. Nothing is compiled.
  *   4. Pack {proof, public_inputs, vk_base64} into test/fixtures/zkjwt/fixture.json.
  *
  * The helper installs a global fetch interceptor (setupJwtMocking) so that
@@ -27,24 +27,26 @@ import {
 import { tmpdir } from "os"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
-import { execSync } from "child_process"
+import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
+import { Noir } from "@aztec-foundation/noir-noir_js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { computeNonce, prepareJwtFromProvider, type JwtInput } from "../../../src/email/utils.js"
+import {
+  computeNonce,
+  prepareJwtFromProvider,
+  zkJwtInputMap,
+  type JwtInput,
+} from "../../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../../src/email/PublicKeyRegistry.js"
 import { createJwtPayload, setupJwtMocking } from "./email.js"
-import { writeZkJwtProverToml } from "./zkjwtProverToml.js"
 import type { ZkJwtFixture } from "./zkJwtFixtureHelpers.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SDK_ROOT = resolve(__dirname, "../../..")
-const CIRCUIT_DIR = resolve(SDK_ROOT, "../contracts/circuits/zkJWT")
-const PROVER_TOML = resolve(CIRCUIT_DIR, "Prover.toml")
-const TARGET_PROOF_DIR = resolve(CIRCUIT_DIR, "target/proof")
-const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
+/** Extracted from `packages/contracts/pinned/` by `pnpm build-contracts`. */
+const CIRCUIT_PATH = resolve(SDK_ROOT, "../contracts/src/artifacts/target/zkJWT/zkJWT.json")
 const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
-const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
-/** Proving writes fixed paths under CIRCUIT_DIR, so files running side by side take turns. */
+/** Proving is slow and rewrites the shared fixture, so files running side by side take turns. */
 const PROVE_LOCK = resolve(tmpdir(), "obsidion-zkjwt-prove.lock")
 /** Longer than any prove; a lock this old was left by a killed run. */
 const PROVE_LOCK_STALE_MS = 15 * 60_000
@@ -118,31 +120,32 @@ async function proveForCaller(
   { iatSeconds, persist = true }: { iatSeconds?: number; persist?: boolean },
 ): Promise<ZkJwtFixture> {
   const input = await buildJwtInputForCaller(callerHex, iatSeconds)
-  writeZkJwtProverToml(PROVER_TOML, input, callerHex)
+  const circuit = JSON.parse(readFileSync(CIRCUIT_PATH, "utf-8")) as ConstructorParameters<
+    typeof Noir
+  >[0]
+  const { witness } = await new Noir(circuit).execute(zkJwtInputMap(input, callerHex))
 
-  // Use `aztec-nargo` (matches the project's contract-compile toolchain at
-  // `noir_version: 1.0.0-beta.21`). Plain `nargo` from ~/.nargo/bin/ may be a
-  // mismatched version (e.g. beta.12) and crashes with a Rust stack overflow
-  // on the zkJWT circuit.
-  execSync(`node ${JSON.stringify(PROVE_SCRIPT)} --prove`, {
-    cwd: SDK_ROOT,
-    stdio: "inherit",
-    timeout: 600_000,
-    env: { ...process.env, NARGO: process.env.NARGO ?? "aztec-nargo" },
-  })
-
-  const proofJson = JSON.parse(readFileSync(resolve(TARGET_PROOF_DIR, "proof.json"), "utf-8")) as {
-    proof: string[]
+  // The settings PaylinkEmail's `verify_proof_with_type` expects.
+  const target = { verifierTarget: "noir-recursive" } as const
+  const api = await Barretenberg.new({})
+  let proof: Uint8Array, publicInputs: string[], vkBytes: Uint8Array
+  try {
+    const backend = new UltraHonkBackend(circuit.bytecode, api)
+    vkBytes = await backend.getVerificationKey(target)
+    ;({ proof, publicInputs } = await backend.generateProof(witness, target))
+    if (!(await backend.verifyProof({ proof, publicInputs }, target)))
+      throw new Error("zkJWT fixture proof did not verify")
+  } finally {
+    await api.destroy()
   }
-  const publicInputsJson = JSON.parse(
-    readFileSync(resolve(TARGET_PROOF_DIR, "public_inputs.json"), "utf-8"),
-  ) as { public_inputs: string[] }
-  const vkBytes = readFileSync(resolve(TARGET_VK_DIR, "vk"))
 
   const fixture: ZkJwtFixture = {
-    proof: proofJson.proof,
-    public_inputs: publicInputsJson.public_inputs,
-    vk_base64: vkBytes.toString("base64"),
+    proof: Array.from(
+      { length: proof.length / 32 },
+      (_, i) => "0x" + Buffer.from(proof.subarray(i * 32, (i + 1) * 32)).toString("hex"),
+    ),
+    public_inputs: publicInputs,
+    vk_base64: Buffer.from(vkBytes).toString("base64"),
   }
   if (persist) {
     // Renamed into place: a reader never sees a half-written fixture.
