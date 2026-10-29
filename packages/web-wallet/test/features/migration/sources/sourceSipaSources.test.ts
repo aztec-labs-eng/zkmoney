@@ -11,14 +11,15 @@ import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle?: string } | null },
-  resolvers: vi.fn(async () => [] as { l2Address: string; resolverPublicKey: unknown }[]),
+  keys: vi.fn(async () => [] as unknown[]),
 }))
 vi.mock("../../../../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => h.identity.current,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchHistoricalSipaResolverOperators: h.resolvers,
+  fetchHistoricalSipaResolverOperators: async () => [],
+  fetchHistoricalResolverPublicKeys: h.keys,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -30,7 +31,7 @@ const { sourceSipaSources } = await import("../../../../src/features/migration/s
 beforeAll(seedBootConfig)
 beforeEach(() => {
   h.identity.current = null
-  h.resolvers.mockReset().mockResolvedValue([])
+  h.keys.mockReset().mockResolvedValue([])
 })
 
 const SECRET = new Fr(7n)
@@ -68,9 +69,7 @@ describe("sourceSipaSources", () => {
 
   it("finds a registration address no SIPA event announced by its commitment, under every salt", async () => {
     h.identity.current = { address: "0x01", handle: "phil" }
-    h.resolvers.mockResolvedValue([
-      { l2Address: "0x" + "0c".repeat(32), resolverPublicKey: RESOLVER_KEY },
-    ])
+    h.keys.mockResolvedValue([RESOLVER_KEY])
     const { params } = scan([])
 
     const sources = await sourceSipaSources(params)
@@ -91,7 +90,6 @@ describe("sourceSipaSources", () => {
         direct: true,
       })),
     )
-    expect(h.resolvers).toHaveBeenCalledOnce()
   })
 
   it("keeps an announced registration as its SIPA event's source only", async () => {

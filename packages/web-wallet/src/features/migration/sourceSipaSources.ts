@@ -18,6 +18,7 @@ import {
   type RefundableSipaSource,
 } from "@obsidion/front-core"
 import {
+  fetchHistoricalResolverPublicKeys,
   fetchHistoricalSipaResolverOperators,
   resolverSelectionPolicy,
   fetchSipaEvents,
@@ -51,34 +52,29 @@ async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
     : undefined
 }
 
-/** The deployment's resolver operators over its whole life. */
-async function resolverRecords(o: Omit<SourceSipaScan, "chain">) {
-  const { tuple, publicClient } = o
-  if (!tuple.accountMetadataRegistry)
-    throw new Error("The source deployment has no resolver registry")
-  return fetchHistoricalSipaResolverOperators(
-    publicClient,
-    tuple.accountMetadataRegistry as Address,
-    await deploymentScanRange(publicClient, tuple, o.scanHead),
-    {
-      forwardingTable: tuple.forwardingTable ?? tuple.portal,
-      resolverGatewayUrl: tuple.resolverGatewayUrl,
-      ...resolverSelectionPolicy(getConfig().network),
-    },
-  )
-}
-
-type ResolverRecords = Awaited<ReturnType<typeof resolverRecords>>
-
 /** What another generation's session needs to find the deployment's SIPAs, in plain data. */
 export async function sourceSipaScanParams(
   o: Omit<SourceSipaScan, "chain">,
-  records?: ResolverRecords,
 ): Promise<SourceSipaScanParams> {
+  const { tuple, publicClient } = o
+  if (!tuple.accountMetadataRegistry)
+    throw new Error("The source deployment has no resolver registry")
   const stealthPublicKey = deriveStealthKey(o.masterSecret).publicKey
+  const senders = (
+    await fetchHistoricalSipaResolverOperators(
+      publicClient,
+      tuple.accountMetadataRegistry as Address,
+      await deploymentScanRange(publicClient, tuple, o.scanHead),
+      {
+        forwardingTable: tuple.forwardingTable ?? tuple.portal,
+        resolverGatewayUrl: tuple.resolverGatewayUrl,
+        ...resolverSelectionPolicy(getConfig().network),
+      },
+    )
+  ).map((record) => record.l2Address)
   return {
-    tuple: o.tuple,
-    resolverL2Addresses: (records ?? (await resolverRecords(o))).map((record) => record.l2Address),
+    tuple,
+    resolverL2Addresses: senders,
     stealthPublicKey: { x: stealthPublicKey.x.toString(), y: stealthPublicKey.y.toString() },
     recoveryAccount: await sipaRecoveryAccount(o),
   }
@@ -91,16 +87,21 @@ export async function sourceSipaScanParams(
 async function registrationSources(
   o: Omit<SourceSipaScan, "chain">,
   recipient: string,
-  records: () => Promise<ResolverRecords>,
 ): Promise<RefundableSipaSource[]> {
   const handle = loadWalletIdentity()?.handle
-  const { tuple } = o
+  const { tuple, publicClient } = o
   if (!handle || !tuple.ensDomain || !tuple.registrationSIPAImplementation) return []
+  if (!tuple.accountMetadataRegistry)
+    throw new Error("The source deployment has no resolver registry")
   const found = await registrationCommitments(
     o.masterSecret,
     composeWireNameHash(handle, tuple.ensDomain),
     recipient as Hex,
-    (await records()).map((record) => record.resolverPublicKey),
+    await fetchHistoricalResolverPublicKeys(
+      publicClient,
+      tuple.accountMetadataRegistry as Address,
+      await deploymentScanRange(publicClient, tuple, o.scanHead),
+    ),
   )
   return found.map(({ salt, commitment }) => ({
     sipaAddress: directDepositKey(commitment),
@@ -115,15 +116,14 @@ export async function sourceSipaSources(o: SourceSipaScan) {
   const { chain, tuple } = o
   // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
   if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
-  let read: Promise<ResolverRecords> | undefined
-  const records = () => (read ??= resolverRecords(o))
   let recipient: string
   let announced: RefundableSipaSource[]
   if (chain.kind === "generation") {
     recipient = chain.session.address
-    announced = (
-      await chain.session.sipaSources(await sourceSipaScanParams(o, await records()))
-    ).map((source) => ({ ...source, origin: "sipa-event" as const }))
+    announced = (await chain.session.sipaSources(await sourceSipaScanParams(o))).map((source) => ({
+      ...source,
+      origin: "sipa-event" as const,
+    }))
   } else {
     const synced = await pxeSipaEvents({ ...o, chain })
     recipient = synced.recipient
@@ -135,7 +135,7 @@ export async function sourceSipaSources(o: SourceSipaScan) {
       recoveryAccount: await sipaRecoveryAccount(o),
     })
   }
-  const registrations = await registrationSources(o, recipient, records)
+  const registrations = await registrationSources(o, recipient)
   if (!registrations.length) return announced
   const known = new Set(announced.map((source) => source.recipientCommitment.toLowerCase()))
   return [
