@@ -3108,21 +3108,6 @@
   color: inherit;
   text-decoration: none;
 }
-/* Share @tag sheet: centered title block over the QR card, no hero badge. */
-.ww-share-tag {
-  text-align: center;
-}
-.ww-share-tag__head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ww-share-tag__subtitle,
-.ww-share-tag__pending {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
 .ww-share-modal__buttons {
   display: flex;
   gap: 8px;
@@ -5223,143 +5208,6 @@
 .ww-withdraw__warning[data-tone="info"] .ww-withdraw__warning-chevron {
   margin-left: 0;
 }
-/* Frozen-portal withdraw: one centered step card. */
-.ww-frozen-exit {
-  align-items: center;
-  text-align: center;
-}
-.ww-frozen-exit > * {
-  width: 100%;
-  box-sizing: border-box;
-}
-.ww-frozen-exit .ww-withdraw__warning {
-  text-align: left;
-}
-.ww-frozen-exit > svg,
-.ww-frozen-exit > .ww-frozen-exit__eyebrow,
-.ww-frozen-exit > [class*="spinner"] {
-  width: auto;
-}
-.ww-frozen-exit__eyebrow {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--purple-light, #b49cff);
-}
-.ww-frozen-exit__lead {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__label {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__routes,
-.ww-frozen-exit__to {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: left;
-}
-.ww-frozen-exit__route {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__route b {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-frozen-exit__route[aria-disabled] {
-  opacity: 0.45;
-}
-.ww-frozen-exit__route[data-selected] {
-  border-color: rgba(167, 92, 255, 0.7);
-  background: rgba(167, 92, 255, 0.12);
-}
-.ww-frozen-exit__fee {
-  margin-left: auto;
-  font-weight: 500;
-}
-.ww-frozen-exit__tag {
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.1);
-}
-.ww-frozen-exit__hint {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__box {
-  margin: 0;
-  padding: 4px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  text-align: left;
-}
-.ww-frozen-exit__address {
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__address code {
-  font-size: 14px;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-.ww-frozen-exit__steps {
-  padding: 12px 16px;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-frozen-exit__step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.ww-frozen-exit__step[data-state="done"] svg {
-  color: rgb(86, 231, 157);
-}
-.ww-frozen-exit__step[data-state="todo"] {
-  color: var(--text-secondary);
-}
-.ww-frozen-exit__dot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  box-sizing: border-box;
-}
-.ww-frozen-exit__back {
-  padding: 8px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
 .ww-withdraw__warning p {
   margin: 0;
 }
@@ -7091,19 +6939,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 14px;
   line-height: 1.5;
 }
-.ww-share-tag__scan {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-.ww-share-tag__scan strong {
-  color: var(--text-primary);
-  font-weight: 500;
-}
 
 @media (max-width: 640px) {
   .ww-contacts__search .ww-search {
@@ -7153,88 +6988,6 @@ details[open] .ww-withdraw__warning-chevron {
     white-space: normal;
     max-width: 72px;
     flex-shrink: 0;
-  }
-  .ww-modal-overlay:has(> .ww-share-tag-modal) {
-    align-items: center;
-    padding: calc(24px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-    box-sizing: border-box;
-  }
-  .ww-modal.ww-modal.ww-share-tag-modal {
-    position: relative;
-    width: 100%;
-    max-width: 354px;
-    max-height: calc(100dvh - 48px - var(--ww-safe-area-top) - var(--ww-safe-area-bottom));
-    padding: 24px;
-    border: 0;
-    border-radius: 24px;
-    animation: ww-modal-in 0.22s ease;
-    overscroll-behavior: contain;
-  }
-  .ww-share-tag-modal .ww-share-tag__close {
-    position: absolute;
-    top: 5px;
-    right: 5px;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    color: rgba(255, 255, 255, 0.6);
-  }
-  .ww-share-tag__close::before {
-    content: "";
-    position: absolute;
-    inset: 7px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.12);
-  }
-  .ww-share-tag-modal .ww-share-tag__head {
-    padding-inline: 20px;
-    line-height: 1.3;
-  }
-  .ww-share-tag-modal .ww-share-tag__subtitle {
-    font-size: 16px;
-  }
-  .ww-share-tag-modal .ww-share-tag__action {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: 48px;
-    padding: 10px 8px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 24px;
-  }
-  .ww-share-tag__action > svg {
-    flex: none;
-  }
-  .ww-share-tag-modal .ww-share-tag__scan {
-    line-height: 24px;
-  }
-  .ww-share-tag-modal .ww-qr-card {
-    width: 100%;
-    flex-shrink: 0;
-  }
-  .ww-share-tag-modal .ww-qr-card__code {
-    /* Keep the narrow long-packet module grid readable after browser rasterization. */
-    padding: 17px;
-  }
-  .ww-share-tag-modal .ww-share-modal__buttons {
-    width: 100%;
-    flex-shrink: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  /* White QR modules need the unlightened gradient for reliable decoding. */
-  .ww-share-tag-modal .ww-qr-card__code {
-    background: transparent;
   }
 }
 

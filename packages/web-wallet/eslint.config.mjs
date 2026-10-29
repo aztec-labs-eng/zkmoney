@@ -23,7 +23,6 @@ export default migrated({
     "src/features/requests/useNonContactRequests.ts",
     "src/features/savings/savingsTasks.ts",
     "src/features/withdraw/etherfiCheck.ts",
-    "src/features/withdraw/frozenExit.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
     "src/features/withdraw/withdrawalFailure.ts",
     "src/lib/clock.ts",

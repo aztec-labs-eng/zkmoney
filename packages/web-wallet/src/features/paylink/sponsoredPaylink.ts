@@ -1340,10 +1340,6 @@ async function seedRegistrationBurn(
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
 const inFlightL1Claims = new Map<string, Promise<WithdrawalRecord>>()
 
-export function isL1ClaimInFlight(fragment: string): boolean {
-  return inFlightL1Claims.has(fragment)
-}
-
 /**
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
