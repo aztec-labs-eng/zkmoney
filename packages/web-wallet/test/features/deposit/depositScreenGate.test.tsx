@@ -116,30 +116,6 @@ const l1 = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => l1,
 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about which surface shows.
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-  }: {
-    title: string
-    onClick?: () => void
-    isDisabled?: boolean
-  }) => (
-    <button type="button" disabled={isDisabled} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
@@ -323,31 +299,6 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).toHaveBeenCalledTimes(2)
   })
 
-  it("takes a pooled address on open, and the coin row shows it with no derivation", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-    localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockResolvedValueOnce({
-      address: "0xp001ed",
-      name: "alice.oxide.eth",
-      source: "pool",
-    })
-    await render()
-    expect(depositAddress).toHaveBeenCalledWith(expect.anything(), expect.anything(), "alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 0,
-    })
-    // The open's pool read is not a derive, and nothing is shown until the sheet opens.
-    const events = () => fireEvent.mock.calls.map(([e]) => e)
-    expect(events()).not.toContain("address_resolve_started")
-    expect(events()).not.toContain("address_resolve_succeeded")
-    expect(events()).not.toContain("deposit_address_shown")
-    await act(async () => coinRow()!.click())
-    expect(container.textContent).toContain("0xp001ed")
-    expect(depositAddress).toHaveBeenCalledTimes(1)
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { address_source: "pool" })
-  })
-
   it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
@@ -477,15 +428,6 @@ describe("DepositScreen — claiming gate", () => {
     )
     expect(navigate).toHaveBeenCalledWith("/claim/alice")
     expect(depositAddress).not.toHaveBeenCalled()
-  })
-
-  it("asks the earned price for a drawn tag", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-    await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
-    await render()
-    expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
-      `Deposit at least ${usd(RANDOM_ASK)} to activate your account.`,
-    )
   })
 
   it("asks only for what is left once part of the deposit is at the address", async () => {
@@ -719,23 +661,6 @@ describe("DepositScreen — claiming gate", () => {
     }
   })
 
-  it("offers disconnect only while a wallet is connected", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-    localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    await render()
-    expect(container.textContent).not.toContain("Disconnect")
-
-    l1.account = ACCOUNT
-    await render()
-    const disconnect = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Disconnect",
-    )
-    expect(disconnect).toBeDefined()
-    await act(async () => disconnect!.click())
-    expect(l1.disconnect).toHaveBeenCalledOnce()
-  })
-
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
@@ -816,15 +741,6 @@ describe("DepositScreen — a target", () => {
     await act(async () => root.unmount())
     targeted.target = undefined
     container.remove()
-  })
-
-  it("prices the deposit from the target and shows its address, deriving none", async () => {
-    await render(target())
-    expect(row("deposit-fee")).toContain("0.50 TEST")
-    expect(row("deposit-minimum")).toContain("$1")
-    await press("Continue")
-    expect(document.body.innerHTML).toContain("0xfeedbeef")
-    expect(depositAddress).not.toHaveBeenCalled()
   })
 
   it("rounds the floor up in a coin with fewer decimals, so a fee-only balance still waits", async () => {

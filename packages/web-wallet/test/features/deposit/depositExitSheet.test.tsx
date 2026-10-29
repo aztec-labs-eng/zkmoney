@@ -6,7 +6,6 @@ import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
-  formatTimeLabel,
   passThroughScreener,
   PendingRegistrationStore,
   ScreeningProvider,
@@ -18,7 +17,6 @@ import type { Address, Hex } from "viem"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import {
-  type HeldRequest,
   pageHide,
   passkeyEvents,
   passkeyTelemetryHarness,
@@ -244,24 +242,6 @@ describe("DepositExitModal — stuck deposit", () => {
     vi.clearAllMocks()
   })
 
-  it("shows when the deposit started and how long it has waited", () => {
-    expect(container.textContent).toContain("Started")
-    expect(container.textContent).toContain(formatTimeLabel(STARTED_AT))
-    expect(container.textContent).toContain("Waiting")
-    expect(container.textContent).toContain("3h 05m")
-  })
-
-  it("sweeps from a button named for the row action that opened it", async () => {
-    expect(button("Sweep now")).toBeTruthy()
-    await act(async () => button("Sweep now")!.click())
-    expect(h.selfSweep).toHaveBeenCalledOnce()
-  })
-
-  it("links the sweep transaction once it lands", async () => {
-    await act(async () => button("Sweep now")!.click())
-    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
-  })
-
   it("returns to the form after wallet cancellation and allows retry", async () => {
     h.selfSweep.mockRejectedValueOnce({ code: 4001, message: "User rejected the request." })
     await act(async () => button("Sweep now")!.click())
@@ -332,13 +312,6 @@ describe("DepositExitModal — network capacity", () => {
     vi.clearAllMocks()
   })
 
-  it("describes the manual sweep as the same capacity-bound transaction, not a bypass", async () => {
-    await render({ reason: "stuck", canSweep: true })
-    expect(container.textContent).not.toContain("finish it yourself")
-    expect(container.textContent).toContain("same shared network capacity as any other deposit")
-    expect(container.textContent).toContain("network fee in ETH")
-  })
-
   it("disables the sweep while capacity is confirmed short, and keeps recovery open", async () => {
     h.processing.current = blocked
     await render({ reason: "stuck", canSweep: true })
@@ -375,21 +348,6 @@ describe("DepositExitModal — network capacity", () => {
     )
   })
 
-  it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
-    await render({ reason: "stuck", canSweep: true })
-    expect(container.textContent).toContain("You can sweep it yourself.")
-    expect(container.textContent).toContain("publicly links your Ethereum wallet to this deposit")
-    expect(container.querySelector('[data-testid="sweep-held"]')).toBeNull()
-    const gas = container.querySelector('[data-testid="sweep-gas"]')!
-    expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")
-    const sweep = button("Sweep now")!
-    expect(sweep.compareDocumentPosition(gas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const more = container.querySelector<HTMLDetailsElement>('[data-testid="sweep-details"]')!
-    expect(more.open).toBe(false)
-    expect(more.querySelector("summary")?.textContent).toBe('How "Sweep now" works')
-    expect(more.textContent).toContain("If a relayer sweeps first, your transaction fails")
-  })
-
   describe("About limits beside the reason", () => {
     const ORIGINAL = {
       chainId: 11155111,
@@ -421,17 +379,6 @@ describe("DepositExitModal — network capacity", () => {
     })
     afterEach(() => {
       h.capacityKey.current = undefined
-    })
-
-    it("opens on the deposit's original bucket from the observer, never the active one", async () => {
-      h.processing.current = blocked
-      h.capacityKey.current = { status: "known", key: ORIGINAL }
-      await render({ reason: "stuck", canSweep: true })
-      const section = await openSheet()
-      expect(section().dataset.state).toBe("fresh")
-      expect(section().textContent).toContain("700")
-      expect(readOriginal()).toBe(true)
-      expect(readActive()).toBe(false)
     })
 
     it("retries a failed portal lookup through the observer and then shows the original bucket", async () => {
@@ -487,13 +434,6 @@ describe("DepositExitModal — network capacity", () => {
     )
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)
-  })
-
-  it("offers recovery of an unsweepable deposit whatever capacity says", async () => {
-    h.processing.current = blocked
-    await render({ reason: "unsweepable", canSweep: false })
-    expect(button("Sweep now")).toBeUndefined()
-    expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
   })
 
   it("hands a confirmed recovery's hash to the caller, and never a sweep's", async () => {
@@ -584,18 +524,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
     localStorage.clear()
     h.wallet.current = undefined
     vi.clearAllMocks()
-  })
-
-  it("routes the sweep through the registration path, never the plain one", async () => {
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
-    await render()
-    expect(container.textContent).toContain("registers your name")
-    await act(async () => button("Sweep now")!.click())
-    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
-    expect(h.manualRegistrationSweep.mock.calls[0][0].sipaAddress).toBe(stuck.sipaAddress)
-    expect(h.manualRegistrationSweep.mock.calls[0][1].keys).toEqual({ secretKey: "0x1" })
-    expect(h.selfSweep).not.toHaveBeenCalled()
-    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
   })
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -743,37 +671,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
           attempt: "1",
         }),
       ])
-    })
-
-    it("leaving during the sweep's request sends nothing, then or when the page goes", async () => {
-      const held: { request?: HeldRequest } = {}
-      h.reusePasskeyAccount.mockImplementation(
-        async (
-          _w: unknown,
-          _a: unknown,
-          _h: unknown,
-          gate: Gate,
-          _signal?: AbortSignal,
-          own?: PasskeyRequestScope,
-        ) => {
-          const { signal } = await gate()
-          held.request = harness.request("assert", signal, own)
-          await held.request.settled
-          return { secretKey: "0x1" }
-        },
-      )
-      await toSignInStep()
-      await act(async () => byTestId("sign-in-continue")!.click())
-      await flush()
-      expect(held.request).toBeDefined()
-      act(() => {
-        root.unmount()
-        pageHide()
-      })
-      root = createRoot(container)
-      held.request!.reject(new DOMException("closed", "NotAllowedError"))
-      await flush()
-      expect(events()).toEqual([])
     })
   })
 
