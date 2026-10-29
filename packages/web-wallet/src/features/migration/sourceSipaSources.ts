@@ -135,13 +135,7 @@ export async function sourceSipaSources(o: SourceSipaScan) {
       recoveryAccount: await sipaRecoveryAccount(o),
     })
   }
-  const registrations = await registrationSources(o, recipient)
-  if (!registrations.length) return announced
-  const known = new Set(announced.map((source) => source.recipientCommitment.toLowerCase()))
-  return [
-    ...announced,
-    ...registrations.filter((source) => !known.has(source.recipientCommitment.toLowerCase())),
-  ]
+  return [...announced, ...(await registrationSources(o, recipient))]
 }
 
 /** The `SIPA` events on a rollup this release's PXE reads. */

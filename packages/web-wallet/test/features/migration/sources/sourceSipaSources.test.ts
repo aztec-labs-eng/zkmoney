@@ -92,25 +92,6 @@ describe("sourceSipaSources", () => {
     )
   })
 
-  it("keeps an announced registration as its SIPA event's source only", async () => {
-    h.identity.current = { address: "0x01", handle: "phil" }
-    const [self] = await registrationCommitments(
-      SECRET,
-      composeWireNameHash("phil", TUPLE.ensDomain),
-      ACCOUNT,
-      [],
-    )
-    const announced = {
-      sipaAddress: "0x" + "aa".repeat(20),
-      recipientL2Address: ACCOUNT,
-      messageSecret: self!.salt,
-      recipientCommitment: self!.commitment,
-    }
-    const { params } = scan([announced])
-
-    expect(await sourceSipaSources(params)).toEqual([{ ...announced, origin: "sipa-event" }])
-  })
-
   it("adds no registration source for an account with no handle", async () => {
     const { params } = scan([])
     expect(await sourceSipaSources(params)).toEqual([])
