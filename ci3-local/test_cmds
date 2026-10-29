@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Prints one ci3 test command for each canonical script (test, typecheck) of one workspace
+# package, less the ones ci3 skips. The hash covers the package and its dependency closure, so ci3's test cache reruns a
+# command only when its inputs change.
+# Usage: test_cmds <slug>
+NO_CD=1 source $(git rev-parse --show-toplevel)/ci3/source
+cd "$root"
+
+slug=$1
+pkg=$(jq -ce --arg s "$slug" '.[] | select(.slug == $s)' .ci3/graph.json)
+path=$(jq -r .path <<<"$pkg")
+timeout=$(jq -r .timeout <<<"$pkg")
+mapfile -t inputs < <(jq -r '.inputs[]' <<<"$pkg")
+
+hash=$(cache_content_hash "${inputs[@]}")
+cmds=$(for script in test typecheck; do
+  if [ "$(jq -r ".$script" <<<"$pkg")" == true ]; then
+    echo "$hash:TIMEOUT=$timeout:NAME=$slug-$script pnpm --dir $path run $script"
+  fi
+done)
+# filter_test_cmds drops .test_patterns.yml skips and cached passes. It exits 1 when it drops all.
+filtered=$(filter_test_cmds <<<"$cmds") || [ -z "${filtered:-}" ]
+[ -z "$filtered" ] || echo "$filtered"

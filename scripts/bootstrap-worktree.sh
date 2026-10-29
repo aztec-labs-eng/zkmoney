@@ -4,7 +4,7 @@
 # through caches keyed by their sources and toolchain versions, so only the first worktree pays the Noir and Solidity
 # compiles.
 #
-# usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
+# usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk; `none` builds no target
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
 set -euo pipefail
 
@@ -22,6 +22,7 @@ done
 export PATH
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
+[ "${TARGETS[*]}" = none ] && TARGETS=()
 
 step() { echo "==> $*"; }
 
@@ -82,6 +83,7 @@ fi
 # since an exclusion applies to the whole run.
 union_args() {
   local filters filter
+  [ ${#TARGETS[@]} -gt 0 ] || return 1
   filters=$(node -e '
     const { scripts } = require("./package.json")
     const filters = new Set()
@@ -123,7 +125,7 @@ compile_contracts() {
   start_oxide_build
   # The targets' run builds the contracts' dist; build_contracts.sh's own would race oxide-build.
   SKIP_CONTRACTS_DIST_REBUILD=1 CODEGEN_JOBS=${CODEGEN_JOBS:-4} pnpm build-contracts ${1+"$@"}
-  TARGETS=(build:contracts "${TARGETS[@]}")
+  [ ${#TARGETS[@]} -eq 0 ] || TARGETS=(build:contracts "${TARGETS[@]}")
 }
 
 # Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
@@ -175,7 +177,7 @@ if union_args; then
   step "pnpm ${TARGETS[*]}, as one run"
   pnpm "${UNION_ARGS[@]}" -r --if-present run build
 else
-  for t in "${TARGETS[@]}"; do
+  for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
     step "pnpm $t"
     pnpm "$t"
   done

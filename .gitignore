@@ -127,3 +127,6 @@ joblog.txt
 
 # ci-flake writes its attempts here.
 .ci-flake/
+
+# bootstrap.sh writes its generated Makefile and package data here.
+.ci3/

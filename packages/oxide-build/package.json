@@ -4,6 +4,15 @@
   "private": true,
   "description": "Build-only adapter for the supported Obsidion subset of the vendored Oxide workspace",
   "type": "module",
+  "ci3": {
+    "inputs": ["^vendor/oxide$"],
+    "outputs": [
+      "vendor/oxide/dist",
+      "vendor/oxide/yarn-project/*/dest",
+      "vendor/oxide/yarn-project/l1-contracts/src/abis",
+      "vendor/oxide/noir-projects/*/target"
+    ]
+  },
   "scripts": {
     "build": "node scripts/build-oxide-tee.mjs",
     "build:refund-circuits": "OXIDE_REFUND_CIRCUITS=required node scripts/build-oxide-tee.mjs"

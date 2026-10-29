@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Builds one workspace package, or restores its outputs from the ci3 build cache when
+# CI3_BUILD_CACHE=1. The package data comes from the generated .ci3/graph.json.
+# Usage: build_package <slug>
+NO_CD=1 source $(git rev-parse --show-toplevel)/ci3/source
+cd "$root"
+
+slug=$1
+pkg=$(jq -ce --arg s "$slug" '.[] | select(.slug == $s)' .ci3/graph.json)
+path=$(jq -r .path <<<"$pkg")
+mapfile -t inputs < <(jq -r '.inputs[]' <<<"$pkg")
+mapfile -t outputs < <(jq -r '.outputs[]' <<<"$pkg")
+
+hash=$(cache_content_hash "${inputs[@]}")
+artifact="obsidion-build-$slug-$hash.tar.zst"
+
+if [ "${CI3_BUILD_CACHE:-0}" -eq 1 ] && cache_download "$artifact"; then
+  exit 0
+fi
+
+timeout -v "${BUILD_TIMEOUT:-900s}" pnpm --dir "$path" run build
+
+# Outputs are the declared paths (globs) that the build left on disk.
+function output_files {
+  local pattern file
+  for pattern in "${outputs[@]}"; do
+    for file in $pattern; do
+      [ -e "$file" ] && echo "$file"
+    done
+  done
+  return 0
+}
+
+# The manifest makes the artifact non-empty, so a build that writes nothing (tsc --noEmit) is cached too.
+if [ "${CI3_BUILD_CACHE:-0}" -eq 1 ]; then
+  mapfile -t files < <(output_files)
+  cache_upload "$artifact" "$path/package.json" ${files[@]+"${files[@]}"}
+fi
