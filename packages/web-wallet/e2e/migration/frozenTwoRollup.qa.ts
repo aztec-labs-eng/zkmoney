@@ -21,6 +21,7 @@ import {
   formatUnits,
   http,
   parseAbiItem,
+  parseEventLogs,
   type Address,
   type PublicClient,
 } from "viem"
@@ -36,8 +37,13 @@ import {
   walletEntries,
 } from "../support/browser"
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
-import { fundSipaAddress, fundWalletBalance, signedRegistrationFloor } from "../support/l1"
-import { onboard, storedRegistrationTerms } from "../support/onboarding"
+import {
+  fundSipaAddress,
+  fundWalletBalance,
+  injectWallet,
+  signedRegistrationFloor,
+} from "../support/l1"
+import { onboard, pendingRegistrationRecord, storedRegistrationTerms } from "../support/onboarding"
 import { navigateTo, pollBalance, walletBalance } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
@@ -49,6 +55,8 @@ const DESTINATION_NODE = "http://localhost:8081"
 const DESTINATION_ADMIN = "http://localhost:8881"
 const FUND_AMOUNT = 100n * 10n ** 18n
 const LINK_AMOUNT = 20n * 10n ** 18n
+/** What the unbroadcast registration leaves on A, over its floor. */
+const STUCK_REMAINDER = 10n * 10n ** 18n
 const L1_RPC = "http://127.0.0.1:8545"
 const HISTORIC_MANIFEST = resolve(
   REPO_ROOT,
@@ -61,6 +69,9 @@ const FROZEN_DEPOSIT_REFUND = 2
 /** `IExecutor.Flow.UnprocessedDepositRefund`. */
 const UNPROCESSED_DEPOSIT_REFUND = 3
 const SWEEP_EVENT = parseAbiItem("event Sweep(uint256 index, uint256 amount)")
+const DEPOSIT_EVENT = parseAbiItem(
+  "event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)",
+)
 const REFUND_EVENT = parseAbiItem(
   "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
 )
@@ -124,6 +135,43 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // can move.
     await pollBalance(emptyPage, 240_000).toBeGreaterThan(0.01)
     stamp(`onboarded the empty account @${emptyHandle}, $${await walletBalance(emptyPage)} left`)
+    // A registration swept with no `SIPA` event: its broadcast never reaches A, and the account
+    // sweeps it from L1 itself. What the fee leaves is a deposit on A that no event announces.
+    const stuckHandle = `st${Date.now().toString(36)}`
+    const stuckContext = await browser.newContext({ ...devices["Desktop Chrome"], baseURL })
+    contexts.push(stuckContext)
+    const stuckPage = await stuckContext.newPage()
+    forwardBrowserProblems(stuckPage, "stuck")
+    const stuckAuthenticator = await addVirtualAuthenticator(stuckContext, stuckPage)
+    await injectWallet(stuckPage)
+    await stuckContext.route(
+      (url) => url.origin === SOURCE_NODE,
+      (route) =>
+        /"method":"\w*sendTx"/.test(route.request().postData() ?? "")
+          ? route.abort()
+          : route.continue(),
+    )
+    await onboard(stuckPage, stuckHandle, 2_400_000, {
+      broadcast: false,
+      fund: async (address) =>
+        fundSipaAddress(
+          address,
+          (await signedRegistrationFloor(await storedRegistrationTerms(stuckPage))) +
+            STUCK_REMAINDER,
+        ),
+      sweep: (address) => sweepRegistrationByHand(stuckPage, l1, address as Address),
+    })
+    const stuckSipa = (await pendingRegistrationRecord(stuckPage))!
+    expect(stuckSipa.broadcast).toBe(false)
+    const [stuckSweep] = await sweeps(l1, stuckSipa.sipaAddress as Address)
+    const [stuckDeposit] = parseEventLogs({
+      abi: [DEPOSIT_EVENT],
+      logs: (await l1.getTransactionReceipt({ hash: stuckSweep!.transactionHash })).logs,
+    })
+    stamp(
+      `@${stuckHandle} swept its unbroadcast registration ${stuckSipa.sipaAddress}: ` +
+        `${formatUnits(stuckDeposit!.args.amount, 18)} at inbox index ${stuckDeposit!.args.index}`,
+    )
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
       AZTEC_NODE_URL: SOURCE_NODE,
@@ -581,6 +629,64 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(() => recordedBalance(emptyPage, entryB.l2Token as string), { timeout: 300_000 })
       .toBe(0n)
     stamp("the empty account's tag upgraded with one approval and no deposit")
+    // The unbroadcast registration's deposit: Home counts it on A, and the upgrade refunds it to B.
+    stops.push(watchAnalyticsPrompt(stuckPage, analyticsPrompts))
+    await stuckPage.goto("/")
+    const stuckModal = stuckPage.getByTestId("migration-detected-modal")
+    await expect(stuckPage.getByTestId("upgrade-banner")).toContainText(
+      "Upgrade to keep using zk.money",
+      { timeout: 600_000 },
+    )
+    const stuckAmount = stuckDeposit!.args.amount
+    await expect
+      .poll(async () => Math.abs((await walletBalance(stuckPage)) - dai(stuckAmount)), {
+        timeout: 300_000,
+      })
+      .toBeLessThan(0.02)
+    await openUpgrade(stuckPage)
+    // The record update and the deposit.
+    await expect(stuckModal).toContainText("Approvals 2", { timeout: 300_000 })
+    await stuckPage.screenshot({ path: logPath("stuck-registration.png") })
+    stamp(`@${stuckHandle}'s Home counts the deposit on A`)
+    const stuckFrom = await l1.getBlockNumber()
+    const stuckPromptsBefore = await assertionCount(stuckAuthenticator)
+    await stuckModal.getByRole("button", { name: "Upgrade now" }).click()
+    const mineStuck = pacedMiner()
+    await expect
+      .poll(
+        async () => {
+          await mineStuck()
+          const all = await runRecords(stuckPage)
+          return [all[portalB.toLowerCase()]?.phase, all[portalA.toLowerCase()]?.phase]
+        },
+        { timeout: 3_000_000, intervals: [5_000] },
+      )
+      .toEqual(["done", "done"])
+    expect((await assertionCount(stuckAuthenticator)) - stuckPromptsBefore).toBe(2)
+    // The run refunded the deposit at its inbox index.
+    expect(Object.values(await walletEntries(stuckPage)).join("\n")).toContain(
+      `"messageLeafIndex":"${stuckDeposit!.args.index}"`,
+    )
+    const stuckRefunds = await l1.getLogs({
+      address: portalA,
+      event: REFUND_EVENT,
+      fromBlock: stuckFrom,
+    })
+    expect(stuckRefunds.map((log) => [log.args.flow, log.args.executionAmount])).toEqual([
+      [FROZEN_DEPOSIT_REFUND, stuckAmount],
+    ])
+    const stuckMigrated = await l1.getLogs({
+      address: stuckRefunds[0]!.args.executor,
+      event: MIGRATED_EVENT,
+      fromBlock: stuckFrom,
+    })
+    expect(
+      stuckMigrated.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
+    ).toEqual([[stuckRefunds[0]!.transactionHash, stuckAmount, 0n]])
+    await expect
+      .poll(() => recordedBalance(stuckPage, entryB.l2Token as string), { timeout: 300_000 })
+      .toBe(stuckAmount)
+    stamp(`@${stuckHandle}'s deposit refunded whole to B`)
     expect(analyticsPrompts, "rollup 2 asked about analytics again").toHaveLength(0)
 
     if (process.env.QA_PAUSE) await page.pause()
@@ -644,7 +750,9 @@ function watchAnalyticsPrompt(page: Page, seen: Page[]): () => void {
 }
 
 /** The "Funds on an old version" entry, as the bell lists it; a dismissed entry is not listed. */
-async function residualsRow(page: Page): Promise<{ title: string; description: string } | undefined> {
+async function residualsRow(
+  page: Page,
+): Promise<{ title: string; description: string } | undefined> {
   return (await bellEntries(page)).find((entry) => entry.title === "Funds on an old version")
 }
 
@@ -761,6 +869,35 @@ async function waitForSweep(
     await new Promise((done) => setTimeout(done, 5_000))
   }
   throw new Error(`${sipa} was not swept after L1 block ${after}`)
+}
+
+/**
+ * Sweeps the registration from its Activity row with the injected L1 wallet, as a user does when no
+ * relayer picks it up, and waits for the `Sweep`.
+ */
+async function sweepRegistrationByHand(page: Page, l1: PublicClient, sipa: Address) {
+  await navigateTo(page, "Activity")
+  await page
+    .getByRole("button", { name: "Open registration deposit details" })
+    .click({ timeout: 180_000 })
+  const sweep = page.getByTestId("manual-sweep")
+  await sweep.click({ timeout: 180_000 })
+  // The first press asks for the L1 wallet.
+  const rabby = page.getByRole("button", { name: "Rabby Wallet" }).first()
+  if (
+    await rabby.waitFor({ timeout: 15_000 }).then(
+      () => true,
+      () => false,
+    )
+  ) {
+    await rabby.click()
+    await sweep.click({ timeout: 60_000 })
+  }
+  await expect
+    .poll(async () => (await sweeps(l1, sipa)).length, { timeout: 300_000, intervals: [2_000] })
+    .toBe(1)
+  await page.keyboard.press("Escape")
+  await navigateTo(page, "Home")
 }
 
 /** Home's banner opens the upgrade dialog: it never opens by itself (OX-2160). */
