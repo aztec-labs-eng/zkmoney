@@ -41,6 +41,8 @@ for (const [tool, args] of [
   ["aztec", ["test"]],
   ["aztec-nargo", ["compile"]],
   ["nargo", ["--program-dir", "circuits/zkJWT", "execute"]],
+  ["nargo", ["--program-dir", "check", "compile"]],
+  ["nargo", ["--version", "compile"]],
   ["nargo", ["test"]],
   ["nargo", ["e"]],
   ["nargo", ["t"]],
