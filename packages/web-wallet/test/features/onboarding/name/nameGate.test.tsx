@@ -7,12 +7,16 @@ import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 const loadWalletIdentity = vi.fn()
 vi.mock("../../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({ useSponsoredRailPending }))
+vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({
+  useSponsoredRailPending,
+}))
 const claimSponsorContext = vi.fn()
 vi.mock("../../../../src/features/contacts/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-vi.mock("../../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => <div>send list</div> }))
+vi.mock("../../../../src/features/contacts/SendScreen", () => ({
+  SendScreen: () => <div>send list</div>,
+}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
@@ -23,8 +27,6 @@ let account: object | null
 let contractService: object | null
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: wallet }),
-  useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService }),
 }))
 
@@ -39,7 +41,9 @@ const { ActionGate, ContactRoute } = await import("../../../../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../../../../src/features/migration/migrationDialog"
 )
-const { checkUpgradeLock, markCreatedHere } = await import("../../../../src/features/migration/upgradeLock")
+const { checkUpgradeLock, markCreatedHere } = await import(
+  "../../../../src/features/migration/upgradeLock"
+)
 // The one owner of the readiness poll, which WalletGate mounts beside the routes.
 const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
 
@@ -51,8 +55,17 @@ const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
  * than at the fee. Deposit needs only the name: its address derives from the account, and the
  * broadcast behind it waits for the rail in the background. Every action waits for the upgrade.
  */
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/platform/session"
+)
+const { openTestSession } = await import("../../../support/session")
+/** A session with no wallet or account up. */
+const servicesDown = () => {
+  wallet = account = contractService = null
+  closeSession()
+  openTestSession()
+}
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {
@@ -66,6 +79,7 @@ describe("gates on the wallet's flows", () => {
     wallet = { node: {} }
     account = {}
     contractService = {}
+    openTestSession({ wallet, account })
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
@@ -279,7 +293,7 @@ describe("gates on the wallet's flows", () => {
 
     it.each(["send", "withdraw"])("opens the demo %s route without wallet services", (path) => {
       window.history.replaceState({}, "", "/?demo=activity")
-      wallet = account = contractService = null
+      servicesDown()
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount(path, path as "send" | "withdraw")
@@ -289,7 +303,7 @@ describe("gates on the wallet's flows", () => {
     })
 
     it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", () => {
-      wallet = account = contractService = null
+      servicesDown()
       loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount("withdraw", "withdraw")

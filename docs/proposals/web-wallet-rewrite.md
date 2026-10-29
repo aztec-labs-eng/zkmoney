@@ -405,9 +405,26 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 
 Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
 
-### 4.5 Task runtime (generalized `bootPriority`)
+### 4.5 Task runtime
 
-- **The runtime runs every background job.** A task declares its boot stage, cadence and backoff. The runtime owns timers, visibility, single flight, persisted backoff and the abort signal.
+**Glossary**
+
+| Name | Is | Never |
+|---|---|---|
+| `wallet` | the sdk `ObsidionWallet`: the PXE plus the node. It knows `wallet.networkId` (a string, the rollup's L1 address), read once at creation. | called `pxe` |
+| `pxe` | only the PXE object itself, reached as `wallet.pxe` at the call that syncs it | a store, stage or variable holding anything else |
+| `account` | the unlocked `ObsidionAccount` | `unlockedAccount`, `facts.account` |
+| `token` | the `TokenService` for the wallet's token | a task |
+| resource | async value with a lifetime (pending/ready/failed), built from input resources, rebuilt on input change, retried with a backoff. `wallet`, `account`, `token`, `teeSigner` are resources | a task, a store a task writes |
+| task | periodic or one-shot work that reads resources and writes stores; declares `needs`, `after`, cadence, hidden pace, backoff | something that builds a resource |
+| milestone | `firstBalance`, `depositsReplayed`, `movesReplayed`, `oldVersionsRead`, `historyAtHead`. Whoever reaches it marks it | a stage named after a resource |
+| session | owns one account's resources, tasks, milestones, stores; built by the composition root with explicit deps | a wiring registry |
+
+**Resources and tasks**
+
+- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `demand()`. Screens read one with `useResource`.
+- **A task runs while its needs are ready.** `task(name, spec)` declares its `needs` (resources), the milestones it waits for (`after`), its cadence (`every` ms or `"once"`), its pace while hidden (`whenHidden`, default `"pause"`) and its `backoff`. A run receives the need values. A task never builds a resource and never reads a global.
+- **The runtime runs every background job.** `startRuntime(tasks, { db, milestones, visible })` owns timers, visibility, single flight, persisted backoff and the abort signal. A need leaving ready aborts the run in flight. `wake(task)` runs a task now, or after the run in flight. A run started by a wake, the start, a show or its needs arriving sees `woken`.
 - **Runs are idempotent.** Running one twice gives the same state.
 - **Progress saves with its records, in one `db.write`.**
 - **A watcher that writes, sends or rings acts on saved records only,** which is what every store holds.
@@ -416,19 +433,26 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 - **Every wait inside a run uses `within(work, label, { ms, signal })`,** so it ends on its work, its timeout or the abort.
 
 ```ts
-runtime.define({
-  id: "transferScan",
-  cadence: 5_000,                               // while visible; paused while hidden
-  backoff: { baseMs: 10_000, maxMs: 60_000 },   // persisted
-  run: async ({ signal, woken }) => {
-    if (!(await scanner.pass({ full: woken, signal }))) throw new WalletError("scan.incomplete")
+// front-core/src/engine/withdrawalTracker.ts
+task("withdrawalTracker", {
+  needs: { wallet },                            // runs while the wallet is ready, and gets its value
+  every: 20_000,                                // while visible
+  whenHidden: 60_000,                           // a burn on L2 keeps advancing unwatched
+  backoff: { baseMs: 20_000, maxMs: 300_000 },  // kept in the session's database
+  async run({ wallet, signal }) {
+    await within(store.ready, "withdrawals", { signal })
+    // ...one pass over every record past submit, through wallet.node
   },
 })
-runtime.wake("transferScan")                    // joins a run in flight
+
+// web-wallet/src/features/savings/savingsTasks.ts: waits for milestones first
+after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
+
+session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight
 ```
 
 - **About 18 tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, registration, migration probe, savings, XMTP inbox, XMTP device sync, and others.
-- **No `*Mount` components.** The session starts the runtime after sign-in.
+- **No `*Mount` components.** `openSession` starts the session's runtime. A visitor's session runs the tasks that need no account, such as the withdrawal tracker and the reorg pass.
 - **Task state feeds a store,** so "Syncing deposits" and progress rows are selectors.
 - **One sponsored-transaction primitive** (`runSponsored(op, build)`) with one stage type replaces the six copies.
 - **Size:** about 1k LOC for the runtime plus ~40 LOC per task definition, against today's ~5.5–6k of plumbing.
@@ -443,19 +467,21 @@ runtime.wake("transferScan")                    // joins a run in flight
 | sent | the chain says reverted | failed |
 | settled | a reorg demotes the block | sent |
 
-**PXE and boot**
+**Milestones and boot**
 
-- **The PXE runs one job at a time.** All PXE work goes through one lane, the user's transaction first and background work second: `ctx.pxe("user", …)`, `ctx.pxe("background", …)`.
+- **The PXE runs one job at a time,** the user's transaction first and background work second.
 - **One user transaction at a time.** There is no transaction queue.
-- **Boot order is one table, `BOOT_ORDER`.** Each task names its stage, and every stage wait has a timeout.
+- **Boot order is the set of `after` declarations.** Each reader names the milestones it waits for, in order, and every wait has a bound that starts when the wait before it ends. A `Wait` is `true` (the milestone's own bound), a number of ms, or `{ ms, whenCatchingUp }`.
+- **Whoever reaches a milestone marks it** (`milestones.mark`). A task waits with `after`, a screen with `useAfter`, and a run reads one with `reached`. The sync indicator is a view over milestones.
 - **Boot is done when the app is operational:** the balance is settled and history is loaded.
 
-| Stage | Reached when | Waiting for it | Timeout |
+| Milestone | Reached when | Waiting for it | Bound |
 |---|---|---|---|
-| notes | first balance read | SIPA pass, Savings, broadcasts, reorg sync, XMTP | scan catch-up |
-| restore | notes while catching up, else settled | Savings moves, withdrawal rescan | none of its own |
-| settled | first SIPA pass done | paylink rescan, migration probe, registration discovery | 60 s after notes |
-| history | activity scan reached head | deposit pool fill | 60 s after settled |
+| `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, XMTP, migration probe | scan catch-up |
+| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration discovery; Savings moves and withdrawal rescan unless catching up | 60 s |
+| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration discovery | 60 s |
+| `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
+| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell | 60 s |
 
 ### 4.6 Session
 
@@ -653,7 +679,7 @@ The options as first written:
 
 ## 10. In-place refactor path (recommended 2026-10-22)
 
-With no feature cuts, the domain code gets ported line for line either way. A clean room would only add structural freedom, and the kernel in §4 already exists in the tree as generalizations of `walletStorage`, `RecordStorage`, `OperationStore`, `BroadcastScheduler` and `bootPriority`. So the plan runs in place, one vertical slice at a time, on `next`.
+With no feature cuts, the domain code gets ported line for line either way. A clean room would only add structural freedom, and the kernel in §4 already existed in the tree as generalizations of `walletStorage`, `RecordStorage`, `OperationStore`, `BroadcastScheduler` and `bootPriority`. So the plan runs in place, one vertical slice at a time, on `next`.
 
 **Conditions**
 
@@ -733,12 +759,11 @@ What the code still holds that the design above does not. A change that resolves
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | The SIPA slice (ZKM-1624) decides how to bound request payments once deposit records are on the `Database`, without storing a computed "paid" (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
-| `useAsset`: the token service and its decimals repair retry on timers in React, and React writes the two facts the balances read: the active token address and whether its row's decimals are checked. The service needs the PXE wallet and the unlocked account, which are `AztecProvider` and `AccountProvider` state written from effects, with no store; it also serves `/link` and the ticket-funded `/claim` | A token-service task in a session-owned runtime (ZKM-1623), once the PXE wallet and the account enter the session as stores; the task then writes the facts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Four migration suites mock `platform/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
-| The withdrawal tracker (`WithdrawalTrackingService`) runs outside the runtime: it keeps polling a hidden tab at a third of its pace, it runs for visitors before sign-in, and `checkAgain`, the reorg monitor and the Savings rescan wake it. The runtime pauses hidden periodic tasks, runs only after unlock, and its handle lives in one React effect (ZKM-1623) | A session-owned runtime. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
+| React components report milestones: `useSipaDeposits` marks `depositsReplayed`, `MigrationDetectionMount` marks `oldVersionsRead` | The SIPA slice (ZKM-1624) and the generations slice (ZKM-1625), when those become tasks. |

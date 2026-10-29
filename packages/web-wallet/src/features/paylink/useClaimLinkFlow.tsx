@@ -2,10 +2,10 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import {
-  useAztecContext,
   useContractServiceContext,
   TxInFlightError,
   useStore,
+  useResource,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
@@ -89,7 +89,7 @@ import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
 import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
-import { session } from "../../platform/session"
+import { session, useSession } from "../../platform/session"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -200,7 +200,8 @@ export function useClaimLinkFlow(
   requested = false,
   onReviewClosed?: () => void,
 ): ClaimLinkFlow {
-  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)

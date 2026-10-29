@@ -7,7 +7,7 @@ function walletAt(minFees: GasFees): ObsidionWallet {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = { getPredictedMinFees: async () => [minFees], getNodeInfo: async () => info }
   const pxe = { sync: async () => {}, getSyncedBlockHeader: async () => ({}) }
-  return new ObsidionWallet(pxe as never, node as never)
+  return new ObsidionWallet(pxe as never, node as never, "0xrollup")
 }
 
 it.each([

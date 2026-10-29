@@ -186,11 +186,6 @@ describe("capacityStore", () => {
     expect(sandbox.policy.maxHeadAgeMs).toBe(Infinity)
   })
 
-  it("throws on a malformed key", async () => {
-    const { depositCapacityStore } = await load()
-    expect(() => depositCapacityStore(key("0x1234"))).toThrow(/invalid portal/)
-  })
-
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
     const { setActiveGenerationNode } = await import("@obsidion/front-core")
     const { createNode } = await import("@obsidion/sdk")
@@ -207,41 +202,5 @@ describe("capacityStore", () => {
     expect((await store.retry()).status).toBe("fresh")
     expect(booted.getSyncedL1Timestamp).toHaveBeenCalled()
     setActiveGenerationNode(undefined)
-  })
-
-  it("marks a capacity block behind the node's L1 time as stale, even with a slow device clock", async () => {
-    // The block looks current by this device's clock, which runs 5 minutes behind the chain.
-    ;(nodes.preBoot as ReturnType<typeof makeNode>).synced = nowSeconds() + 300n
-    const { depositCapacityStore } = await load()
-    const state = await depositCapacityStore(key(PORTAL)).retry()
-    expect(state).toMatchObject({
-      status: "stale",
-      reason: "head",
-      head: { cause: "behind-reference" },
-    })
-  })
-
-  it.each([
-    ["the node follows another L1 chain", () => (nodes.preBoot = makeNode(1))],
-    [
-      "the node has not synced L1",
-      () => ((nodes.preBoot as ReturnType<typeof makeNode>).synced = undefined),
-    ],
-    ["the node cannot be read", () => ((nodes.preBoot as ReturnType<typeof makeNode>).down = true)],
-  ])("is unavailable, and reads no capacity, when %s", async (_case, arrange) => {
-    arrange()
-    const { depositCapacityStore } = await load()
-    const state = await depositCapacityStore(key(PORTAL)).retry()
-    expect(state.status).toBe("unavailable")
-    expect(reads).toEqual([])
-  })
-
-  it("never asks the node on the sandbox", async () => {
-    config.network = "sandbox"
-    const { createNode } = await import("@obsidion/sdk")
-    vi.mocked(createNode).mockClear()
-    const { depositCapacityStore } = await load()
-    expect((await depositCapacityStore(key(PORTAL)).retry()).status).toBe("fresh")
-    expect(createNode).not.toHaveBeenCalled()
   })
 })

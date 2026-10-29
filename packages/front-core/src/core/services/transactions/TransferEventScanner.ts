@@ -46,6 +46,7 @@
 
 import type { TokenInTxService } from "../../../types/tokens"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../../types/transactions"
+import type { OnNetwork } from "../../../types/networkStamp"
 import type {
   ScannedTransferEvent,
   TransferEventSource,
@@ -60,7 +61,7 @@ import type {
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
 import { syncCatchUp, type CatchUp } from "src/engine/catchUp"
-import { bestEffort } from "src/engine/errors"
+import { bestEffort, WalletError } from "src/engine/errors"
 import type { Database, Write } from "src/engine/database"
 import { within } from "src/engine/runtime"
 import { logger } from "src/utils/logger"
@@ -479,7 +480,8 @@ export class TransferEventScanner {
       "blockTimestampMs",
       signal,
     )
-    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
+    if (timestamp === undefined)
+      throw new WalletError("scan.incomplete", `block ${event.blockNumber} time unavailable`)
     return timestamp
   }
 
@@ -548,7 +550,7 @@ export class TransferEventScanner {
 type Filing = (w: Write) => Promise<Transaction | undefined>
 
 /** The row a scanned transfer files. */
-export function scannedRow(input: NewIncomingTokenTx): TokenTransaction {
+export function scannedRow(input: NewIncomingTokenTx): OnNetwork<TokenTransaction> {
   return {
     id: input.txHash.toLowerCase(),
     action: input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE,
@@ -568,7 +570,7 @@ export function scannedRow(input: NewIncomingTokenTx): TokenTransaction {
 }
 
 /** The claim or refund row a paylink escrow's payout to this account files. */
-export function payoutRow(input: NewPaylinkPayoutTx): PaylinkTransaction {
+export function payoutRow(input: NewPaylinkPayoutTx): OnNetwork<PaylinkTransaction> {
   return {
     ...input,
     id: input.txHash.toLowerCase(),

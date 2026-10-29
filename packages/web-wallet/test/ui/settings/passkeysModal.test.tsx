@@ -47,8 +47,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: h.contractService }),
-  useAztecContext: () => ({ obsidionWallet: h.obsidionWallet }),
-  useAccountContext: () => ({ setObsidionAccount: () => {} }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
@@ -70,6 +68,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 
 import { credentialIdHash, credentialIdToMetadata } from "@obsidion/front-core"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
+const { openTestSession } = await import("../../support/session")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
 const ACCOUNT = `0x${"ac".repeat(20)}`
@@ -120,6 +119,7 @@ const signsHere = () =>
   rows().map((el) => el.querySelector("[data-pill]")?.textContent === "Signed in with")
 
 beforeEach(() => {
+  openTestSession({ wallet: h.obsidionWallet })
   h.identity = { address: L2_ADDRESS }
   h.sessionKeys.mockResolvedValue(sessionWith())
   h.generationAddresses.mockReturnValue(h.addressesFor)
@@ -211,6 +211,7 @@ describe("PasskeysModal", () => {
     await mount()
     // The wallet changes under the open modal: a second read starts and the first is stale.
     h.obsidionWallet = {}
+    openTestSession({ wallet: h.obsidionWallet })
     await act(async () => {
       root.render(<PasskeysModal onClose={onClose} />)
     })

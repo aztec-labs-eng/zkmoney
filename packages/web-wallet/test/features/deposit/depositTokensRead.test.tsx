@@ -5,44 +5,23 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { OxideDeploymentTable, PinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  DEPOSIT_TOKENS_RETRY_MS,
+  useDepositTokensRead,
+} from "../../../src/features/deposit/loadDepositFacts"
+import { singleToken } from "../../support/depositTokens"
 
-const TOKEN = "0x00000000000000000000000000000000000000c6"
-const PORTAL = "0x00000000000000000000000000000000000000a1"
-const bridge = { underlying: TOKEN, token: TOKEN, portal: PORTAL, l2Token: "0x01", tuple: {} }
-const deployment = { label: "sandbox", rollupVersion: "1", feeToken: TOKEN, bridges: [bridge] }
-const terms = { sweepTip: 1n, beneficiaryFee: 0n }
-const table = {
-  deployment,
-  rows: [{ bridge, intents: { deposit: terms, registration: terms }, txAmountCap: 100n }],
-} as unknown as OxideDeploymentTable
-
-const h = vi.hoisted(() => ({ reads: 0, fail: true }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 31337, assets: [] }),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideDeployment: async () =>
-    ({ pinned: bridge, deployment } as unknown as PinnedOxideDeployment),
-  getDeploymentTable: async () => {
-    h.reads++
-    if (h.fail) throw new Error("rpc down")
-    return table
-  },
-  l1PublicClient: () => ({
-    readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "symbol" ? "USDC" : 6,
-  }),
-}))
-
-const { DEPOSIT_TOKENS_RETRY_MS, useDepositTokensRead } = await import(
-  "../../../src/features/deposit/loadDepositFacts"
-)
+const TOKENS = singleToken("0x00000000000000000000000000000000000000c6", "USDC", 6)
+const h = { reads: 0, fail: true }
+const load = async () => {
+  h.reads++
+  if (h.fail) throw new Error("rpc down")
+  return TOKENS
+}
 
 let read: ReturnType<typeof useDepositTokensRead>
 function Probe() {
-  read = useDepositTokensRead()
+  read = useDepositTokensRead("deposit", load)
   return null
 }
 
@@ -78,8 +57,7 @@ it("loads, fails, and lists the table's tokens once Retry reads them", async () 
   await act(async () => read.retry())
   expect(read.failed).toBe(false)
   await settle()
-  expect(read.tokens?.options.map((t) => t.symbol)).toEqual(["USDC"])
-  expect(read.tokens?.settlement.address).toBe(TOKEN)
+  expect(read.tokens).toBe(TOKENS)
   expect(read.failed).toBe(false)
 })
 
@@ -94,6 +72,6 @@ it("reads again by itself after a failure", async () => {
   await act(async () => vi.advanceTimersByTime(DEPOSIT_TOKENS_RETRY_MS))
   await settle()
   expect(h.reads).toBeGreaterThan(before)
-  expect(read.tokens?.options).toHaveLength(1)
+  expect(read.tokens).toBe(TOKENS)
   expect(read.failed).toBe(false)
 })

@@ -33,7 +33,7 @@ export function provideFakeDepositRail(opts: {
           heldBalance: balance.toString(),
           ...(balance > 0n && token ? { tokenAddress: token } : {}),
         },
-        { amount: "0", startTime: Date.now() } as never,
+        { networkId: "0xnet", amount: "0", startTime: Date.now() } as never,
       )
     }
     return {} as SipaDepositSyncResult

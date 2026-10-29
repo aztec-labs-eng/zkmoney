@@ -204,7 +204,6 @@ describe("the wallet's own errors", () => {
   it("reads the recovery's answer from a passkey it did not ask for as a mismatch", async () => {
     const { passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
-    const { UNASKED_PASSKEY_MESSAGE } = await import("../../src/platform/auth/unaskedPasskey")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
       onRequest: passkeyTelemetry.requestHook,
@@ -232,7 +231,7 @@ describe("the wallet's own errors", () => {
       )
       .catch((error: unknown) => error)
 
-    expect((failure as Error).message).toBe(UNASKED_PASSKEY_MESSAGE)
+    expect(failure).toMatchObject({ code: "passkey.unasked" })
     expect(props()).toEqual([
       expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
     ])

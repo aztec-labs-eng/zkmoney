@@ -136,7 +136,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await confirm.click()
 
   // Once the burn is signed the modal hands off to the notifications panel, so the persisted
-  // record is the signal: WithdrawalTrackingService moves it past `finalizing_l1` only after the
+  // record is the signal: the withdrawal tracker moves it past `finalizing_l1` only after the
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.

@@ -12,8 +12,7 @@
  * `Transfer` event (a claimed deposit) uses `refreshBalance()` instead, which never waits behind a
  * scan pass.
  *
- * Its first published balance settles `bootPriority`'s notes stage; its first pass to reach head,
- * the history stage.
+ * Its first published balance reaches `firstBalance`; its first pass to reach head, `historyAtHead`.
  */
 
 import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
@@ -21,7 +20,8 @@ import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { ReadonlyStore } from "../../../engine/store"
 import type { RecordSet } from "../../../engine/persistentStore"
-import { bootPriority, type BootPriority } from "./bootPriority"
+import type { Milestones } from "../../../engine/milestones"
+import { WalletError } from "../../../engine/errors"
 import {
   TransferEventScanner,
   type TransferEventScannerOptions,
@@ -61,7 +61,7 @@ export interface WalletSyncCoordinatorOptions
   transactions?: ReadonlyStore<RecordSet<Transaction>>
   /** Withdrawals live in their own store; a record leaving `submitting` triggers a refresh. */
   withdrawals?: ReadonlyStore<{ records: readonly WithdrawalRecord[]; hydrated: boolean }>
-  boot?: Pick<BootPriority, "notesSynced" | "historyReplayed">
+  milestones?: Pick<Milestones, "mark">
 }
 
 /** How the coordinator reaches the task that runs its passes. */
@@ -149,18 +149,16 @@ export class WalletSyncCoordinator {
   private inFlight: Promise<boolean> | null = null
   private balanceRead: Promise<boolean> | null = null
   private balanceReadQueued: Promise<boolean> | null = null
-  private readonly boot: Pick<BootPriority, "notesSynced" | "historyReplayed">
 
   constructor(options: WalletSyncCoordinatorOptions) {
     this.opts = options
-    this.boot = options.boot ?? bootPriority
     this.scanner = new TransferEventScanner({
       ...options,
       onSynced: async (anchor, read) => {
         await this.writeBalances(read, anchor)
-        this.boot.notesSynced()
+        options.milestones?.mark("firstBalance")
       },
-      onCaughtUp: () => this.boot.historyReplayed(),
+      onCaughtUp: () => options.milestones?.mark("historyAtHead"),
     })
   }
 
@@ -235,7 +233,7 @@ export class WalletSyncCoordinator {
    * One read in flight plus one trailing, so a burst of claims costs at most two reads. A caller
    * joins only a read that has not started, so its read always begins after the call.
    */
-  private readBalanceCoalesced(): Promise<boolean> {
+  readBalanceCoalesced(): Promise<boolean> {
     if (this.balanceReadQueued) return this.balanceReadQueued
     if (!this.balanceRead) return (this.balanceRead = this.runBalanceRead())
     this.balanceReadQueued = this.balanceRead.then(noop, noop).then(() => {
@@ -258,7 +256,7 @@ export class WalletSyncCoordinator {
   ): Promise<boolean> {
     const { store, scope, tokenAddress } = this.opts.balance
     if (balances?.[tokenAddress] === undefined)
-      throw new Error("Wallet snapshot omitted its balance")
+      throw new WalletError("balance.unread", "wallet snapshot omitted its balance")
     let stored = false
     for (const [token, value] of Object.entries(balances)) {
       const wrote = await store.updateBalance(scope, token, value, anchor, {

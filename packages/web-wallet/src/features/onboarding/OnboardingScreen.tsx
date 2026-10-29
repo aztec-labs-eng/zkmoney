@@ -16,11 +16,12 @@ import {
   isRegistrationEscalated,
   normalizeTag,
   TxInFlightError,
-  useAccountContext,
-  useAztecContext,
+  createAccount,
   useContractServiceContext,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  useResource,
+  WalletError,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -258,7 +259,7 @@ import {
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
 } from "./registrationFunnel"
-import { session } from "../../platform/session"
+import { handOffAccount, session, useSession } from "../../platform/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
@@ -430,9 +431,9 @@ export interface OnboardingScreenProps {
   inviteHeader?: ReactNode
   /** Where closing the first step of a ticket-funded signup goes: back to the host's page. */
   onExit?: () => void
-  /** The paylink services a ticket-funded signup claims its link with, from a host inside the
-   *  asset layer (`PaylinkOnboardingScreen`). Ordinary onboarding runs outside that layer and
-   *  passes none. */
+  /** The paylink services a ticket-funded signup claims its link with, from a host that starts the
+   *  session's token (`PaylinkOnboardingScreen`). Ordinary onboarding starts none and passes
+   *  none. */
   paylinkKit?: PaylinkKit
 }
 
@@ -470,9 +471,9 @@ export function OnboardingScreen({
   const config = getConfig()
   // The registration address's record stays current while its funds move, on every host of signup.
   useSignupDeposits(useRegistrationInCustody())
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
-  const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
+  const obsidionAccount = useResource(useSession().account)
   const paylinkDeps = useMemo(
     () => (paylinkKit && obsidionAccount ? { ...paylinkKit, account: obsidionAccount } : undefined),
     [paylinkKit, obsidionAccount],
@@ -1260,7 +1261,7 @@ export function OnboardingScreen({
               own,
             ),
           )
-          if (gen === opGen.current) setObsidionAccount(keys.account)
+          if (gen === opGen.current) handOffAccount(keys.account)
           return keys
         }
       }
@@ -1284,7 +1285,7 @@ export function OnboardingScreen({
             own,
           ),
         )
-        if (gen === opGen.current) setObsidionAccount(keys.account)
+        if (gen === opGen.current) handOffAccount(keys.account)
         return keys
       }
       // Resuming continues the signup this session committed, so its own key goes first: an
@@ -1309,7 +1310,7 @@ export function OnboardingScreen({
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
           reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate, signal, own),
         )
-        if (gen === opGen.current) setObsidionAccount(keys.account)
+        if (gen === opGen.current) handOffAccount(keys.account)
         return keys
       }
       // A stored identity normally means this browser has an account already, so a fresh signup
@@ -1370,16 +1371,27 @@ export function OnboardingScreen({
             entry: "ticket",
           })
         }
-        return createAccount(false, AUTH_TYPE.WEB_AUTHN, statusForAttempt(own), handle, undefined, {
-          route,
-          signal,
-          ...(ticket && ticketId
-            ? {
-                onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
-                  completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created),
-              }
-            : {}),
-        })
+        if (!obsidionWallet) throw new WalletError("wallet.missing")
+        const built = await createAccount(
+          { wallet: obsidionWallet, authService: getAuthService() },
+          false,
+          AUTH_TYPE.WEB_AUTHN,
+          statusForAttempt(own),
+          handle,
+          undefined,
+          {
+            route,
+            signal,
+            ...(ticket && ticketId
+              ? {
+                  onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
+                    completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created),
+                }
+              : {}),
+          },
+        )
+        handOffAccount(built)
+        return built
       })
       createdRef.current = account.getAddress().toString()
       return collectOnboardingKeys(account)
@@ -1387,6 +1399,7 @@ export function OnboardingScreen({
   }
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
+    if (!obsidionWallet) throw new WalletError("wallet.notReady")
     const ticketMarker = fromPaylink ? peekTicketSignup() : null
     const elapsed = lapTimer()
     const lap = lapTimer()
@@ -1798,8 +1811,13 @@ export function OnboardingScreen({
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
       getSignDeps: async () => {
-        if (!keysRef.current) return null
-        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config)
+        if (!keysRef.current || !obsidionWallet) return null
+        const signDeps = await buildRetrySignDeps(
+          rec.tag,
+          keysRef.current,
+          config,
+          obsidionWallet.networkId,
+        )
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
         // A paylink-funded signup keeps its link either way: fundable, the continuation goes on;
         // not, the link is blocked on this registration until a later quote waives the tag again
@@ -1887,7 +1905,7 @@ export function OnboardingScreen({
               throw err
             }
             if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
-            setObsidionAccount(keys.account)
+            handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
             recoveredRef.current = true
@@ -1947,7 +1965,7 @@ export function OnboardingScreen({
               ),
             )
             if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
-            setObsidionAccount(keys.account)
+            handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
           }
@@ -2152,10 +2170,11 @@ export function OnboardingScreen({
   const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
+    if (!obsidionWallet) throw new WalletError("wallet.notReady")
     keysRef.current = keys
     addressRef.current = record.l2Address
     recoveredRef.current = true
-    setObsidionAccount(keys.account)
+    handOffAccount(keys.account)
     depositIntentRef.current = true
     await applyClaimOutcome(
       await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
@@ -2187,13 +2206,14 @@ export function OnboardingScreen({
   }
   const replaceOnce = async (keys: OnboardingKeys) => {
     if (!record) return
+    if (!obsidionWallet) throw new WalletError("wallet.notReady")
     const current = getPendingStore().get(record.account)
     if (!current) return
     await assertRegistrationUnfunded(current, config)
     keysRef.current = keys
     addressRef.current = current.l2Address
     recoveredRef.current = true
-    setObsidionAccount(keys.account)
+    handOffAccount(keys.account)
     depositIntentRef.current = true
     try {
       await applyClaimOutcome(

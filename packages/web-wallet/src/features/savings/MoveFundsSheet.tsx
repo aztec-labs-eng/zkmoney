@@ -5,7 +5,6 @@ import {
   SavingsFeeError,
   savingsMoveEta,
   savingsPaybackYears,
-  useAssetContext,
   useSavings,
   useStore,
   type SavingsDirection,
@@ -13,6 +12,7 @@ import {
   type SavingsMoveTiming,
   type SavingsPosition,
   type SavingsQuote,
+  WalletError,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -56,6 +56,7 @@ import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { getConfig } from "../../config/env"
 import { getSavingsTuple } from "./savingsGateway"
+import { useSession } from "../../platform/session"
 
 const QUOTE_DEBOUNCE_MS = 400
 
@@ -110,7 +111,7 @@ export function MoveFundsSheet({
   const txAmountCap = useTxAmountCap()
   const savingsCap = useTxAmountCap(savingsDeployment)
   const { position, quote, move } = useSavings()
-  const wallet = useStore(useAssetContext().balances.view)
+  const wallet = useStore(useSession().balances.view)
   const [direction, setDirection] = useState(initialDirection)
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
@@ -204,7 +205,7 @@ export function MoveFundsSheet({
           gross = burnAtomic + err.fee
         }
       }
-      throw new Error("Fee on top did not settle")
+      throw new WalletError("savings.feeUnsettled")
     }
     const timer = setTimeout(() => {
       priceMove()

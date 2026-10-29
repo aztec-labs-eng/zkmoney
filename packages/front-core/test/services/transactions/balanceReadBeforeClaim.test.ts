@@ -76,11 +76,11 @@ describe("a balance read in flight across a claim", () => {
     const storedAt = Date.now()
     vi.setSystemTime(2_050)
     release.resolve()
-    await pass
+    expect(await pass).toBe(true)
 
     const record = storage.list().find((r) => r.tokenAddress === SHARES)!
     expect(BigInt(record.balance)).toBe(6n * E18)
-    // What useAsset and useSavingsContext report as the read time.
+    // What the balances and useSavingsContext report as the read time.
     expect(record.readAt ?? record.updatedAt).toBeLessThan(storedAt)
   })
 })

@@ -135,6 +135,7 @@ const publish = () =>
     record: signedRecord(),
     rotation: persistedRotation(storedRotation()),
     l1ChainId: 31337,
+    networkId: "0xnet",
     token: TUPLE.token as `0x${string}`,
     ...factories,
   })
@@ -356,6 +357,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           recipientHash: storedRotation().intent.recipientCommitment,
           recoveryAddress: "",
           l1ChainId: 31337,
+          networkId: "0xnet",
           amount: "0",
           tokenSymbol: "DAI",
           startTime: 7,
@@ -366,6 +368,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
       const seeded = await seedRotationDeposit({
         record: signedRecord({ phase: "attention", attention: "stranded", suspended: "funded" }),
         l1ChainId: 31337,
+        networkId: "0xnet",
         token: TUPLE.token as `0x${string}`,
         ...factories,
       })
@@ -379,6 +382,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           ...factories,
           record: signedRecord(),
           l1ChainId: 1,
+          networkId: "0xnet",
           token: SIPA,
         }),
       ).toEqual(seeded)
@@ -391,6 +395,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
         seedRotationDeposit({
           record: finished,
           l1ChainId: 31337,
+          networkId: "0xnet",
           token: TUPLE.token as `0x${string}`,
           ...factories,
         })
@@ -407,6 +412,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           recipientHash: rotation.intent.recipientCommitment,
           recoveryAddress: "",
           l1ChainId: 31337,
+          networkId: "0xnet",
           amount: "0",
           tokenSymbol: "DAI",
           startTime: 7,
@@ -464,6 +470,7 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           record: signedRecord({ plan: undefined }),
           rotation: persistedRotation(storedRotation()),
           l1ChainId: 31337,
+          networkId: "0xnet",
           token: TUPLE.token as `0x${string}`,
           ...factories,
         }),

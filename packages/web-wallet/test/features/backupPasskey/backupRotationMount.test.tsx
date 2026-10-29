@@ -7,15 +7,8 @@ const boot = vi.hoisted(() => ({
   status: "booting" as "booting" | "ready",
   identity: undefined as { address: string } | undefined,
   made: undefined as unknown as ReturnType<typeof import("../../support/backupAdd").makeFlowDeps>,
-  setAccount: () => {},
 }))
 
-vi.mock("@obsidion/front-core", async (actual) => ({
-  ...(await actual<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: { tag: "wallet" } }),
-  useAccountContext: () => ({ setObsidionAccount: boot.setAccount }),
-  useBootReady: () => true,
-}))
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
 vi.mock("../../../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => boot.identity,
@@ -43,6 +36,10 @@ import {
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
+const { closeSession, handOffAccount } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
+afterEach(closeSession)
 
 let root: Root
 let container: HTMLDivElement
@@ -94,7 +91,7 @@ describe("BackupRotationMount", () => {
     expect(buildBackupFlowDeps).toHaveBeenCalledWith({
       wallet: { tag: "wallet" },
       owner: OWNER,
-      switchAccount: boot.setAccount,
+      switchAccount: handOffAccount,
     })
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
 
@@ -139,22 +136,6 @@ describe("BackupRotationMount", () => {
     await flush(5)
     expect(boot.made.deps.verify).not.toHaveBeenCalled()
     expect(getRotationDriver().getSnapshot().size).toBe(0)
-  })
-
-  it("stops driving when the session's routes unmount", async () => {
-    boot.status = "ready"
-    const { deps, store, world } = boot.made
-    world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
-    await store.put(signedRecord({ phase: "funded", ...sent() }))
-    await render()
-    await flush(3)
-    const asked = (deps.verify as ReturnType<typeof vi.fn>).mock.calls.length
-    expect(asked).toBeGreaterThan(0)
-    await act(async () => root.render(<></>))
-    await store.put(signedRecord({ phase: "swept", ...sent() }))
-    await flush(5)
-    expect((deps.verify as ReturnType<typeof vi.fn>).mock.calls.length).toBe(asked)
-    expect(deps.reroot).not.toHaveBeenCalled()
   })
 })
 

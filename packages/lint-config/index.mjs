@@ -13,6 +13,10 @@ const NO_SWALLOW = [
   swallow("[body.type='Literal']"),
   swallow("[body.type='Identifier'][body.name='undefined']"),
 ]
+const NO_THROW = {
+  selector: "ThrowStatement > NewExpression[callee.name='Error']",
+  message: 'Throw WalletError(code) instead of new Error("…")',
+}
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name='mock']",
   message: "Inject an in-memory fake of the public interface instead of mocking modules.",
@@ -59,6 +63,7 @@ export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [],
       languageOptions: { parserOptions: { projectService: true, tsconfigRootDir } },
       rules: {
         "@typescript-eslint/no-floating-promises": "error",
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW],
         "no-restricted-imports": [
           "error",
           {
@@ -73,7 +78,10 @@ export function migrated({ tsconfigRootDir, engine = [], react = [], tests = [],
     react.length > 0 && {
       files: react,
       plugins: { "react-hooks": reactHooks },
-      rules: reactHooks.configs.recommended.rules,
+      rules: {
+        ...reactHooks.configs.recommended.rules,
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW],
+      },
     },
     tests.length > 0 && {
       files: tests,

@@ -44,6 +44,9 @@ export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 /** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 
+/** The network every seeded record is stamped with: demo mode boots no wallet. */
+export const DEMO_NETWORK_ID = `0x${"de".repeat(20)}`
+
 /** The L1 account that paid the funded demo deposits — the deposit sheet's Funder. */
 export const DEMO_L1_FUNDER = "0xf0de1000000000000000000000000000000fd0e1" as Address
 

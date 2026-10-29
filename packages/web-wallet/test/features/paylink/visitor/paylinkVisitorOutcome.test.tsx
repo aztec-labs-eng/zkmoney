@@ -11,25 +11,23 @@ const m = vi.hoisted(() => ({
   uses: 1,
   deps: {},
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({}),
-}))
 // Keep the real useLinkWithdrawal and useWithdrawals subscriptions.
 vi.mock("../../../../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/paylink/usePaylinkDeps")>()),
   useLinkVoucher: () => ({ uses: m.uses, deps: m.deps }),
 }))
-vi.mock("../../../../src/features/withdraw/withdrawGateway", () => ({ ensureWithdrawalTracker: vi.fn() }))
-vi.mock("../../../../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: vi.fn() }))
+vi.mock("../../../../src/features/withdraw/withdrawFunnel", () => ({
+  reportWithdrawFunnel: vi.fn(),
+}))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../../../../src/features/paylink/claimStash", async (importOriginal) => ({
-  receivesToAccount: (await importOriginal<typeof import("../../../../src/features/paylink/claimStash")>())
-    .receivesToAccount,
+  receivesToAccount: (
+    await importOriginal<typeof import("../../../../src/features/paylink/claimStash")>()
+  ).receivesToAccount,
   stashClaimLink: vi.fn(),
 }))
 // An open claim window: the Ethereum claim is withheld until the chain clock says so.
@@ -51,9 +49,8 @@ vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
 vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({ OnboardingScreen: () => null }))
-vi.mock("../../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
+vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
+  OnboardingScreen: () => null,
 }))
 vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -111,7 +108,12 @@ vi.mock("../../../../src/ui/format", () => ({
 }))
 
 import { PaylinkVisitorScreen } from "../../../../src/features/paylink/PaylinkVisitorScreen"
-import { activeAccount, closeSession, openSession, session } from "../../../../src/platform/session"
+import {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  session,
+} from "../../../../src/platform/session"
 
 const recipient = "0x2222222222222222222222222222222222222222"
 const record: WithdrawalRecord = {
@@ -132,7 +134,8 @@ let link: PaymentLink
 let resolveCashOut: (record: WithdrawalRecord) => void
 let rejectCashOut: (error: Error) => void
 const publish = async (records: WithdrawalRecord[]) => {
-  for (const record of records) await session().withdrawals.create(record)
+  for (const record of records)
+    await session().withdrawals.create({ ...record, networkId: "0xnet" })
 }
 // Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
 const button = (label: string) => {
@@ -169,7 +172,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  openSession(activeAccount())
+  switchSession(activeNamespace())
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>

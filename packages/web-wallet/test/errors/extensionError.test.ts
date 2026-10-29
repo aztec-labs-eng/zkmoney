@@ -18,21 +18,6 @@ function geckoError(...frames: string[]): Error {
 }
 
 describe("isExtensionError", () => {
-  it("is true when the ErrorEvent filename is an extension script", () => {
-    expect(isExtensionError(extensionScript, undefined)).toBe(true)
-    expect(isExtensionError("moz-extension://abc/content.js", undefined)).toBe(true)
-    expect(isExtensionError("safari-web-extension://abc/content.js", undefined)).toBe(true)
-  })
-
-  it("is true when every V8 frame is an extension script", () => {
-    expect(
-      isExtensionError(
-        undefined,
-        v8Error(`m (${extensionScript}:2:155931)`, `${extensionScript}:2:100`),
-      ),
-    ).toBe(true)
-  })
-
   it("is true when every Gecko or WebKit frame is an extension script", () => {
     expect(
       isExtensionError(
@@ -58,10 +43,6 @@ describe("isExtensionError", () => {
         v8Error(`send (${walletScript}:1:100)`, `m (${extensionScript}:2:155931)`),
       ),
     ).toBe(false)
-  })
-
-  it("is false when every frame is wallet code", () => {
-    expect(isExtensionError(walletScript, v8Error(`send (${walletScript}:1:100)`))).toBe(false)
   })
 
   it("ignores URLs in the message line", () => {

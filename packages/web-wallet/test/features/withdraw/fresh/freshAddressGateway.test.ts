@@ -77,10 +77,10 @@ vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 
@@ -104,7 +104,7 @@ const exitMock = () =>
 type Given = { screen?: () => Promise<unknown> }
 const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: vi.fn(screen) },

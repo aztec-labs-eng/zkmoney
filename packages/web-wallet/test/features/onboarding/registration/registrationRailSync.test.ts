@@ -51,6 +51,7 @@ async function seedRail(over: Record<string, unknown> = {}) {
     SIPA as never,
     { phase: "broadcast" } as never,
     {
+      networkId: "0xnet",
       amount: "0",
       startTime: Date.now(),
       tokenSymbol: "DAI",

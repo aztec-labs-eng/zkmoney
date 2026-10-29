@@ -19,11 +19,25 @@ import {
 import { clearActiveStorage, setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
 import { getOperationStore } from "../../../src/features/operations/operations"
-import { activeAccount, closeSession, openSession, session } from "../../../src/platform/session"
+import {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  session,
+} from "../../../src/platform/session"
 import { operationEntry } from "../../support/operations"
 import { NotificationsPanel, useNotificationList } from "../../../src/ui/NotificationsPanel"
+import { OPERATION_COPY } from "../../../src/features/operations/operationCopy"
+import { tabLineText } from "../../../src/features/operations/TabLine"
+import copy from "../../../src/ui/notifications.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const hash = `0x${"ab".repeat(32)}`
+const SUMMARY = "$25 to @alice"
+const LINK = "$4 paylink"
+/** An ended operation's description: its summary, then the words for how it ended. */
+const described = (summary: string, words: string | null | undefined) => [summary, words].join(". ")
+const stageLine = (stage: string) => fmt(copy.panel.operation, { summary: SUMMARY, stage })
 
 let container: HTMLDivElement
 let root: Root
@@ -51,7 +65,7 @@ afterEach(async () => {
 
 async function begin(operationId: string, flow = "send", scope: string | null = null) {
   await act(async () => {
-    await getOperationStore().begin({ operationId, flow, summary: "$25 to @alice", scope })
+    await getOperationStore().begin({ operationId, flow, summary: SUMMARY, scope })
   })
 }
 
@@ -62,7 +76,7 @@ function Unread() {
 
 // Opened as late as a boot would: the records an earlier page left are saved by then.
 const renderPanel = () => {
-  openSession(activeAccount())
+  switchSession(activeNamespace())
   return act(async () =>
     root.render(
       <MemoryRouter>
@@ -104,13 +118,13 @@ describe("the panel", () => {
     await renderPanel()
     const running = container.querySelector('.ww-notifications__item[role="status"]')
     expect(running?.textContent).toContain("Receiving")
-    expect(running?.textContent).toContain("Keep this tab open until it's sent")
+    expect(running?.textContent).toContain(tabLineText("keep"))
     expect(running?.querySelector('[role="note"]')).toBeNull()
     await act(async () => {
       provingProgress.emitTxHashSaved("op-panel", hash)
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(running?.textContent).toContain("Sent · You can close this tab")
+    expect(running?.textContent).toContain(tabLineText("safe"))
     await act(async () => getOperationStore().settle("op-panel", hash))
     expect(container.querySelector('.ww-notifications__item[role="status"]')).toBeNull()
     expect(itemText("$25 to @alice")?.textContent).toContain("Received")
@@ -120,12 +134,12 @@ describe("the panel", () => {
     await begin("op-stage", "paylink-claim")
     await renderPanel()
     const running = () => container.querySelector('.ww-notifications__item[role="status"]')
-    expect(running()?.textContent).toContain("$25 to @alice · Preparing")
+    expect(running()?.textContent).toContain(stageLine(copy.panel.preparing))
     await act(async () => getOperationStore().markProving("op-stage"))
-    expect(running()?.textContent).toContain("$25 to @alice · Proving")
+    expect(running()?.textContent).toContain(stageLine(copy.panel.proving))
     await act(async () => getOperationStore().markSent("op-stage", hash))
-    expect(running()?.textContent).not.toContain("Proving")
-    expect(running()?.textContent).toContain("Sent · You can close this tab")
+    expect(running()?.textContent).not.toContain(copy.panel.proving)
+    expect(running()?.textContent).toContain(tabLineText("safe"))
     await act(async () => getOperationStore().settle("op-stage", hash))
   })
 
@@ -138,7 +152,7 @@ describe("the panel", () => {
     await renderPanel()
     await act(async () => store.failInterrupted(2))
     const row = itemText("$3 to @bob")?.textContent
-    expect(row).toContain("Send failed")
+    expect(row).toContain(OPERATION_COPY.send.failed)
     expect(row).toContain(INTERRUPTED_ERRORS.send)
   })
 
@@ -174,7 +188,7 @@ describe("the panel", () => {
     await act(async () => getOperationStore().markSent("op-dropped", hash))
     await act(async () => getOperationStore().fail("op-dropped", "boom"))
     const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
-    await act(async () => openSession(activeAccount()).notifications.record(notice))
+    await act(async () => switchSession(activeNamespace()).notifications.record(notice))
     await renderPanel()
     expect(items()).toHaveLength(1)
     await click(items()[0].querySelector('[aria-label="Dismiss"]'))
@@ -209,10 +223,14 @@ describe("the panel", () => {
 })
 
 describe("an ended operation's entry", () => {
+  const reclaimDropped = {
+    title: OPERATION_COPY["paylink-reclaim"].failed,
+    description: described(SUMMARY, OPERATION_COPY["paylink-reclaim"].causes.dropped),
+  }
   const record = (patch: Partial<OperationRecord>): OperationRecord => ({
     operationId: "op",
     flow: "send",
-    summary: "$25 to @alice",
+    summary: SUMMARY,
     scope: null,
     state: "settled",
     startedAt: 1,
@@ -222,8 +240,8 @@ describe("an ended operation's entry", () => {
 
   it("opens a settled send's transaction, and is read once the panel showed it", () => {
     expect(operationEntry(record({ txHash: hash }))).toMatchObject({
-      title: "Sent",
-      description: "$25 to @alice",
+      title: OPERATION_COPY.send.settled,
+      description: SUMMARY,
       severity: "success",
       target: { type: "transfer.txDetail", txHash: hash },
       read: false,
@@ -234,38 +252,34 @@ describe("an ended operation's entry", () => {
 
   it("words a thrown failure by flow, never with its raw message", () => {
     const failed = { state: "failed" as const, error: "Assertion failed: Balance too low" }
+    const send = OPERATION_COPY.send
     expect(operationEntry(record(failed))).toMatchObject({
-      title: "Send failed",
-      description: "$25 to @alice. It didn't go through. The amount is still in your balance.",
+      title: send.failed,
+      description: described(SUMMARY, send.thrown),
       severity: "error",
     })
-    const claim = record({ ...failed, flow: "paylink-claim", summary: "$4 paylink" })
+    const claim = record({ ...failed, flow: "paylink-claim", summary: LINK })
     expect(operationEntry(claim)).toMatchObject({
-      title: "Claim failed",
-      description: "$4 paylink. It didn't go through.",
+      title: OPERATION_COPY["paylink-claim"].failed,
+      description: described(LINK, OPERATION_COPY["paylink-claim"].thrown),
     })
     // A thrown failure the store also ended keeps its cause's words.
     const dropped = record({ ...failed, cause: "dropped" })
-    expect(operationEntry(dropped)?.description).toBe(
-      "$25 to @alice. The network turned it down. The amount is still in your balance.",
-    )
+    expect(operationEntry(dropped)?.description).toBe(described(SUMMARY, send.causes.dropped))
   })
 
   it("words the cause by flow, a tab close as the activity row does", () => {
     const lost = (flow: string) =>
-      operationEntry(record({ flow, state: "failed", summary: "$4 paylink", cause: "interrupted" }))
-    expect(lost("send")?.description).toBe(`$4 paylink. ${INTERRUPTED_ERRORS.send}`)
+      operationEntry(record({ flow, state: "failed", summary: LINK, cause: "interrupted" }))
+    expect(lost("send")?.description).toBe(described(LINK, INTERRUPTED_ERRORS.send))
     expect(lost("paylink-create")?.description).toBe(
-      `$4 paylink. ${INTERRUPTED_ERRORS.paylinkCreate}`,
+      described(LINK, INTERRUPTED_ERRORS.paylinkCreate),
     )
     expect(lost("paylink-claim")?.description).toBe(
-      `$4 paylink. ${INTERRUPTED_ERRORS.paylinkClaim}`,
+      described(LINK, INTERRUPTED_ERRORS.paylinkClaim),
     )
     const dropped = record({ flow: "paylink-reclaim", state: "failed", cause: "dropped" })
-    expect(operationEntry(dropped)).toMatchObject({
-      title: "Recovery failed",
-      description: "$25 to @alice. The network turned it down.",
-    })
+    expect(operationEntry(dropped)).toMatchObject(reclaimDropped)
   })
 
   it("tells a claimer a link is not claimable yet, not the revert", () => {
@@ -285,10 +299,7 @@ describe("an ended operation's entry", () => {
     await store.markSent("op-dropped", `0x${"0a".repeat(32)}`)
     store.release("op-dropped")
     await store.resolveSent({ getTxReceipt: async () => ({ status: TxStatus.DROPPED } as never) })
-    expect(operationEntry(store.get("op-dropped")!)).toMatchObject({
-      title: "Recovery failed",
-      description: "$25 to @alice. The network turned it down.",
-    })
+    expect(operationEntry(store.get("op-dropped")!)).toMatchObject(reclaimDropped)
   })
 
   // The publish runs before the burn: one the store ended moved nothing, and the move comes back.
@@ -296,9 +307,11 @@ describe("an ended operation's entry", () => {
     const arrival = { flow: "migration-arrival", state: "failed" as const, summary: "$85.00" }
     expect(operationEntry(record({ ...arrival, cause: "interrupted" }))).toBeNull()
     expect(operationEntry(record({ ...arrival, cause: "dropped" }))).toBeNull()
-    expect(operationEntry(record({ ...arrival, error: "node down" }))).toMatchObject({
-      title: "Couldn't publish your new address",
-      description: "Nothing moved. You can try again.",
+    const publish = OPERATION_COPY["migration-arrival"]
+    const error = "node down"
+    expect(operationEntry(record({ ...arrival, error }))).toMatchObject({
+      title: publish.failed,
+      description: publish.describeError?.(error),
     })
   })
 })

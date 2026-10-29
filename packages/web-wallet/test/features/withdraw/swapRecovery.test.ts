@@ -106,7 +106,7 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
 }))
 
 const { swapExitReasonFor } = await import("@obsidion/front-core")
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/platform/session"
 )
 afterEach(closeSession)
@@ -176,7 +176,7 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
-  await openSession(activeAccount()).withdrawals.create(record())
+  await switchSession(activeNamespace()).withdrawals.create({ ...record(), networkId: "0xnet" })
   h.bridgeActive.current = false
 })
 
