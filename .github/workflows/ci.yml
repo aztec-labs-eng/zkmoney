@@ -27,7 +27,7 @@ jobs:
   plan:
     name: Plan package tasks
     runs-on: ubuntu-latest
-    # Draft PRs skip CI unless they carry `ci-draft` (repo convention — see CLAUDE.md).
+    # Draft PRs skip CI unless they carry `ci-draft` (repo convention — see AGENTS.md).
     # Guarding here rather than in each sub-workflow means one skip cascades to all of
     # them, and `gate` still reports.
     if: >-

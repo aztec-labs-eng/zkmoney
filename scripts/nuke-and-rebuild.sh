@@ -88,8 +88,8 @@ warn_if_deps_stale() {
 }
 
 # ── Pre-flight ───────────────────────────────────────────────────────────────
-[[ -f "$REPO_ROOT/CLAUDE.md" && -d "$REPO_ROOT/packages" ]] \
-  || fail "Expected to find CLAUDE.md and packages/ — is REPO_ROOT correct? ($REPO_ROOT)"
+[[ -f "$REPO_ROOT/AGENTS.md" && -d "$REPO_ROOT/packages" ]] \
+  || fail "Expected to find AGENTS.md and packages/ — is REPO_ROOT correct? ($REPO_ROOT)"
 command -v pnpm >/dev/null || fail "pnpm not found in PATH"
 
 # Ensure the vendored oxide submodule is checked out. The @oxide/* workspace
