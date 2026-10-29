@@ -31,7 +31,7 @@ import {
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repo = path.resolve(pkg, "../..")
-const { walletCommit, aztecVersion } = JSON.parse(
+const { walletCommit, aztecVersion, oxidePin } = JSON.parse(
   readFileSync(path.join(pkg, "source.json"), "utf8"),
 )
 const source = path.resolve(process.env.GENERATION_V5_SOURCE ?? path.join(pkg, ".source"))
@@ -73,7 +73,7 @@ run("git", ["submodule", "update", "--init", "--recursive", "vendor/oxide"])
 
 // The heavy steps run once per pinned commit and pin.
 const stamp = path.join(source, ".generation-v5-built")
-const built = `${walletCommit} ${createHash("sha256")
+const built = `${walletCommit} ${oxidePin.commit} ${createHash("sha256")
   .update(readFileSync(WALLET_MANIFEST))
   .digest("hex")}`
 if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== built) {

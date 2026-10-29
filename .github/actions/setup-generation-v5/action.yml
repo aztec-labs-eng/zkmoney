@@ -43,6 +43,7 @@ runs:
         KEY: >-
           generation-v5-${{ hashFiles('packages/generation-v5/source.json',
           'packages/generation-v5/adapter/**', 'packages/generation-v5/scripts/**',
+          'packages/generation-v5/pinned/**',
           'packages/core/src/types/sourceGeneration.ts') }}
       run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
 
