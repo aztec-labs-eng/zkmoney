@@ -107,7 +107,6 @@ import {
   sipaCursorKey,
   sipaDepositId,
   sipaDepositTransition,
-  withSweep,
   type SipaDepositEvent,
   type SipaDepositFields,
   type SipaDeposit,
