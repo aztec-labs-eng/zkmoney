@@ -50,6 +50,8 @@ const ZKJWT_PUBLIC_INPUT_COUNT = 7
 const PROVE_LOCK = resolve(tmpdir(), "obsidion-zkjwt-prove.lock")
 /** Longer than any prove; a lock this old was left by a killed run. */
 const PROVE_LOCK_STALE_MS = 15 * 60_000
+/** bb.js has hung in `Barretenberg.new` and `getVerificationKey`; a hung prove fails the test. */
+const PROVE_TIMEOUT_MS = 10 * 60_000
 
 async function withProveLock<T>(work: () => Promise<T>): Promise<T> {
   for (;;) {
@@ -112,7 +114,20 @@ export async function generateZkJwtFixtureForCaller(
   callerHex: string,
   opts: { iatSeconds?: number; persist?: boolean } = {},
 ): Promise<ZkJwtFixture> {
-  return withProveLock(() => proveForCaller(callerHex, opts))
+  return withProveLock(async () => {
+    let timer: NodeJS.Timeout | undefined
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`zkJWT fixture proving took over ${PROVE_TIMEOUT_MS / 60_000} min`)),
+        PROVE_TIMEOUT_MS,
+      )
+    })
+    try {
+      return await Promise.race([proveForCaller(callerHex, opts), deadline])
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 }
 
 async function proveForCaller(
