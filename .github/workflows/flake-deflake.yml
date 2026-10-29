@@ -1,0 +1,32 @@
+name: Flake deflake request
+
+# Flake triage dispatches this for newly opened flaky-test issues. LabsBox (claudebox) watches its
+# successful runs through a workflow_run trigger and starts a session that opens a deflake PR for
+# each open issue labeled deflake-wanted. The run itself only records the request.
+run-name: "Deflake request: issues ${{ inputs.issues }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      issues:
+        description: Comma-separated flaky-test issue numbers
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    name: Record the deflake request
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: List the issues
+        env:
+          ISSUES: ${{ inputs.issues }}
+        run: |
+          [[ "$ISSUES" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "issues must be comma-separated numbers" >&2; exit 1; }
+          for issue in ${ISSUES//,/ }; do
+            echo "- ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/$issue" >> "$GITHUB_STEP_SUMMARY"
+          done

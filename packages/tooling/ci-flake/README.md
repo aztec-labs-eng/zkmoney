@@ -51,3 +51,15 @@ An attempt names each failed test `<unit> > <repository path> > <describe titles
 - `tolerated`: the E2E harness accepted the failure as a known SQLite flake (`packages/e2e-harness/src/run/knownFlakes.ts`).
 
 A unit's `status` is `passed`, `flaked`, `failed`, `tolerated`, or `missing` when no attempt finished. A unit that a job timeout kills writes no attempt. A change that removes or renames a field increments `version`.
+
+## Flake triage
+
+`.github/workflows/flake-triage.yml` runs when a CI run finishes. It downloads the run's `flake-report-*` artifacts and runs `cli.mjs triage`, which reads nothing else. A test is flaky in a run attempt when its report marks it `flaked` or `tolerated`, or when it failed in an earlier attempt of the run and its unit passed in this one.
+
+Each flaky test has one open issue labeled `flaky-test`. The issue carries a marker built from the test id. Triage opens the issue, assigns the owners, and adds a comment that mentions them for each flake. Each comment carries a marker for its run, attempt and test, so a repeated triage posts nothing twice. The owners are the GitHub logins in the matching quarantine entry's `github` field, else from the last matching CODEOWNERS rule. When two triage runs open an issue for the same test, each later run closes all but the lowest-numbered one.
+
+A new issue also gets the `deflake-wanted` label. Each triage dispatches `.github/workflows/flake-deflake.yml` for the open `deflake-wanted` issues without the `deflake-requested` label, then adds that label. A failed dispatch leaves the label off, so the next triage retries it. LabsBox (claudebox) starts a deflake session when that workflow succeeds, and opens a PR for each open `deflake-wanted` issue.
+
+## Quarantine expiry
+
+`cli.mjs check-quarantine` runs in the repository invariants job. It fails when a quarantine entry has no `github` owner, no `expires` date, or an invalid regex, and on every day after its `expires` date.

@@ -128,6 +128,10 @@ jobs:
       - name: Package graph
         run: pnpm graph:check
 
+      # A quarantined test must be fixed or removed by its entry's expiry date.
+      - name: Quarantine expiry
+        run: node packages/tooling/ci-flake/src/cli.mjs check-quarantine
+
       - name: Build core for repository checks
         run: pnpm build:core
 

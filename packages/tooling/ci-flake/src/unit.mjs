@@ -10,10 +10,10 @@ import {
 } from "node:fs"
 import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { ROOT } from "./constants.mjs"
 import { loadPatterns, matchPattern, PATTERNS_FILE } from "./patterns.mjs"
 import { excerpt, playwrightResults, vitestResults } from "./results.mjs"
 
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), "cli.mjs")
 export const RUNNERS = ["vitest", "playwright", "plain"]
 /** ci3's `retry: true` gate entry matches this line in a failed attempt's log. */

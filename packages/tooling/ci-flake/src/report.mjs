@@ -1,10 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { SCHEMA, VERSION } from "./constants.mjs"
 import { loadPatterns } from "./patterns.mjs"
 import { attemptsOf, patternsFile, unitDir } from "./unit.mjs"
-
-export const SCHEMA = "obsidion.flake-report"
-export const VERSION = 1
 
 /** A test's disposition from its unit's attempts. See the package README for the contract. */
 function unitTests(unit, attempts, tolerated) {
