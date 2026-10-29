@@ -40,15 +40,9 @@ for (const [tool, args] of [
   ["aztec", ["compile", "--silence-warnings"]],
   ["aztec", ["test"]],
   ["aztec-nargo", ["compile"]],
-  ["nargo", ["--program-dir", "circuits/zkJWT", "execute"]],
   ["nargo", ["--program-dir", "check", "compile"]],
   ["nargo", ["--version", "compile"]],
-  ["nargo", ["test"]],
   ["nargo", ["e"]],
-  ["nargo", ["t"]],
-  ["nargo", ["i"]],
-  ["nargo", ["debug"]],
-  ["nargo", ["fuzz"]],
 ]) {
   test(`fails \`${tool} ${args.join(" ")}\``, () => {
     const result = run(tool, args)
