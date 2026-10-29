@@ -286,6 +286,8 @@ export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 /** A passkey that cannot be a backup passkey. Screens may branch on `kind` for their own copy. */
 export class BackupPasskeyRefusedError extends PasskeyPolicyError {
   readonly providerName?: string
+  /** The message already says where to remove the passkey this attempt left. */
+  readonly removalAdvice: boolean
 
   constructor(
     readonly kind: BackupRefusalKind,
@@ -298,8 +300,19 @@ export class BackupPasskeyRefusedError extends PasskeyPolicyError {
   ) {
     super(backupRefusalMessage(kind, options.providerName, options.userAgent, options.overQr))
     this.providerName = options.providerName
+    this.removalAdvice = refusalNamesRemoval(kind, options.providerName, options.userAgent)
     this.name = "BackupPasskeyRefusedError"
   }
+}
+
+/** Whether a refusal's copy names where to remove the passkey, in that manager's own terms. */
+function refusalNamesRemoval(
+  kind: BackupRefusalKind,
+  providerName: string | undefined,
+  userAgent: UserAgentInfo | undefined,
+): boolean {
+  if (kind === "provider") return providerName === PROTON_PASS && userAgent?.osFamily === "ios"
+  return kind === "no-prf" && providerName === WINDOWS_HELLO
 }
 
 /** Windows Hello returns key material only on Windows 11 with the February 2026 update or later. */
@@ -325,7 +338,7 @@ function backupRefusalMessage(
 ): string {
   switch (kind) {
     case "provider":
-      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios") {
+      if (refusalNamesRemoval(kind, providerName, userAgent)) {
         return (
           "Proton Pass's iPhone app can't make a backup passkey: it doesn't return the key a " +
           "backup needs. Try again with iCloud Keychain or 1Password. If Proton Pass kept a " +
@@ -344,7 +357,8 @@ function backupRefusalMessage(
         "with iCloud Keychain, Google Password Manager, 1Password, or a security key."
       )
     case "no-prf":
-      if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfMessage(userAgent)
+      if (refusalNamesRemoval(kind, providerName, userAgent))
+        return windowsHelloNoPrfMessage(userAgent)
       return (
         `${providerName ?? "This passkey manager"} can't make a backup key on this device. Try ` +
         "again with a different passkey manager, or a security key."

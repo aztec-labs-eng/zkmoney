@@ -15,7 +15,7 @@ import {
   type BackupRotationRecord,
   type FlowRefusal,
 } from "@obsidion/front-core"
-import { passkeyWritten } from "@obsidion/passkey-web"
+import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
@@ -67,9 +67,15 @@ export function warnFailure(what: string, error: unknown): void {
  */
 export function errorLine(error: unknown): string {
   if (error instanceof LeftoverPasskeyError)
-    return `${failureLine(error.cause)} ${panelCopy.leftoverPasskey}`
+    return withLeftover(failureLine(error.cause), error.cause)
   const line = failureLine(error)
-  return written(error) ? `${line} ${panelCopy.leftoverPasskey}` : line
+  return written(error) ? withLeftover(line, error) : line
+}
+
+/** The leftover line after `line`, unless the refusal already says where to remove the passkey. */
+function withLeftover(line: string, error: unknown): string {
+  if (error instanceof BackupPasskeyRefusedError && error.removalAdvice) return line
+  return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`
 }
 
 function written(error: unknown): boolean {
@@ -87,6 +93,7 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 }
 
 function failureLine(error: unknown): string {
+  if (error instanceof BackupPasskeyRefusedError) return error.message
   if (error instanceof DepositReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong

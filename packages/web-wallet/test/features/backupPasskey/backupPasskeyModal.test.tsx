@@ -146,7 +146,11 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
 }))
 
 import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
-import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import {
+  BackupPasskeyRefusedError,
+  markPasskeyWritten,
+  SIGN_UP_SHEET_COPY,
+} from "@obsidion/passkey-web"
 import {
   getBackupRotationStore,
   resetBackupRotationStoreForTests,
@@ -557,6 +561,23 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).toBeNull()
     expect(entry()?.disabled).toBe(false)
     expect(text()).toContain("The passkey request was closed or timed out.")
+  })
+
+  it("a passkey refused as a backup says why", async () => {
+    const refusal = markPasskeyWritten(new BackupPasskeyRefusedError("key-no-prf"))
+    h.deps = makeBackupAddDeps({
+      store: getBackupRotationStore(),
+      driver: async () => {
+        throw refusal
+      },
+    }).deps
+    await mount()
+    await act(async () => entry()!.click())
+    await flush(3)
+    expect(panel()).toBeNull()
+    expect(text()).toContain(refusal.message)
+    expect(text()).not.toContain("Could not check")
+    expect(text()).toContain("stays on your device but does not open this account")
   })
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
