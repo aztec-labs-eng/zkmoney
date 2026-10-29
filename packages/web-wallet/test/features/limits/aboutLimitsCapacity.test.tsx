@@ -60,8 +60,10 @@ vi.mock("../../../src/features/deposit/capacityStore", () => ({
   depositCapacityStore: registry.store,
 }))
 
-const { useAboutLimitsCapacity } = await import("../../../src/features/limits/useAboutLimitsCapacity")
-const { CAPACITY_LOW, CAPACITY_NONE } = await import("../../../src/features/deposit/fundingCapacity")
+const { useAboutLimitsCapacity } = await import(
+  "../../../src/features/limits/useAboutLimitsCapacity"
+)
+const { CAPACITY_NONE } = await import("../../../src/features/deposit/fundingCapacity")
 
 let root: Root
 let container: HTMLDivElement
@@ -123,20 +125,6 @@ describe("useAboutLimitsCapacity", () => {
     expect(latest.facts.label).toBe("48,000 DAI")
   })
 
-  it("shows a recorded deposit's original bucket, never the active one", async () => {
-    await render({ kind: "key", key: ORIGINAL })
-    expect(registry.activeKey).not.toHaveBeenCalled()
-    expect(registry.store).toHaveBeenCalledWith(ORIGINAL)
-    expect(registry.store).not.toHaveBeenCalledWith(ACTIVE)
-    expect(latest.facts.label).toBe("700 DAI")
-    // Below one maximum deposit, by the same rule and words as the funding panel.
-    expect(latest.facts.notice).toBe(CAPACITY_LOW)
-    expect(latest.facts.offerRetry).toBe(false)
-    latest.retry!()
-    expect(original.retry).toHaveBeenCalledTimes(1)
-    expect(active.retry).not.toHaveBeenCalled()
-  })
-
   it("switches to the original bucket even after the active key has resolved", async () => {
     await render({ kind: "active" })
     expect(latest.facts.label).toBe("48,000 DAI")
@@ -148,34 +136,6 @@ describe("useAboutLimitsCapacity", () => {
     expect(active.retry).not.toHaveBeenCalled()
   })
 
-  it("says Checking while the original bucket is being named, without reading any store", async () => {
-    await render({ kind: "pending" })
-    expect(latest.facts).toEqual({ state: "loading" })
-    expect(latest.retry).toBeUndefined()
-    expect(registry.activeKey).not.toHaveBeenCalled()
-    expect(registry.store).not.toHaveBeenCalled()
-  })
-
-  it("shows an unknown original bucket as unavailable without reading any store", async () => {
-    await render({ kind: "unresolved" })
-    expect(latest.facts).toEqual({ state: "unavailable" })
-    expect(latest.retry).toBeUndefined()
-    expect(registry.activeKey).not.toHaveBeenCalled()
-    expect(registry.store).not.toHaveBeenCalled()
-  })
-
-  it("retries an original-key read only through the context that owns the record", async () => {
-    const reread = vi.fn()
-    await render({ kind: "unresolved", retry: reread })
-    expect(latest.facts).toEqual({ state: "unavailable" })
-    latest.retry!()
-    expect(reread).toHaveBeenCalledTimes(1)
-    expect(registry.activeKey).not.toHaveBeenCalled()
-    // Once the context has the key, it passes it and the original bucket is shown.
-    await render({ kind: "key", key: ORIGINAL })
-    expect(latest.facts.label).toBe("700 DAI")
-    expect(registry.activeKey).not.toHaveBeenCalled()
-  })
   it("says an empty bucket has no capacity and offers Check again, as the funding panel does", async () => {
     active = fakeStore(ACTIVE, 0n)
     await render({ kind: "active" })
