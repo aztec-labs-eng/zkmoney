@@ -30,7 +30,11 @@ import {
   sha,
   sourceDigest,
 } from "./noir-source.mjs"
-import { oxidePinFiles, readOxidePin } from "../../oxide-build/scripts/oxide-pins.mjs"
+import {
+  oxidePinFiles,
+  readOxidePin,
+  requireOxidePin,
+} from "../../oxide-build/scripts/oxide-pins.mjs"
 
 const PIN_DIR = path.join(repoRoot, "packages/contracts/pinned")
 const PINS = path.join(PIN_DIR, "pins.json")
@@ -110,6 +114,7 @@ const repin = (name, pin) => {
 
 const pinnedBytes = (name, pin, file) => {
   if (!pin.upstream) return gunzipSync(readFileSync(path.join(PIN_DIR, name, `${file}.gz`)))
+  requireOxidePin()
   if (!oxidePinFiles(pin.upstream)[file]) {
     throw new Error(`${name}: Oxide pins no ${file}; ${repin(name, pin)}`)
   }
@@ -210,6 +215,7 @@ async function pin(names) {
   for (const name of selected.filter((n) => pins[n]?.upstream)) {
     const { upstream } = pins[name]
     const artifacts = {}
+    requireOxidePin()
     const files = Object.keys(oxidePinFiles(upstream)).filter((f) => f.endsWith(".json"))
     if (!files.length) throw new Error(`${name}: Oxide pins no artifact for ${upstream}`)
     for (const file of files) {

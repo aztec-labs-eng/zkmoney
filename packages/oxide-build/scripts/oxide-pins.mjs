@@ -33,6 +33,16 @@ export function oxidePinFiles(pkg) {
 
 export const hasOxidePin = (pkg) => Object.keys(oxidePinFiles(pkg)).length > 0
 
+/** Fails when the vendor tree has no Oxide pin at all, which a re-pin cannot fix. */
+export function requireOxidePin() {
+  if (!existsSync(MANIFEST) || !existsSync(ARCHIVE)) {
+    throw new Error(
+      "vendor/oxide/noir-projects has no pinned-noir-artifacts.tar.gz and .json: check out " +
+        "vendor/oxide at the commit this tree names (`git submodule update vendor/oxide`)",
+    )
+  }
+}
+
 /** One pinned file's bytes, checked against Oxide's manifest. */
 export function readOxidePin(pkg, file) {
   const entry = oxidePinFiles(pkg)[file]
