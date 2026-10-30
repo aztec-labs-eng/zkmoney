@@ -761,7 +761,7 @@ What the code still holds that the design above does not. A change that resolves
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
-| Four migration suites mock `platform/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
+| Four migration suites mock `session/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
 | The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |

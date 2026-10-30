@@ -267,13 +267,27 @@ never a `*Mount` component; web's `openSession` starts each session's tasks. The
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
-**5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
-browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
-React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
-`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
-them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
-and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
+**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
+moves the code it converts into it:
+
+- `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
+  builds its feature tasks, services and views.
+- `session/` holds `openSession` and the shared state over it (the account identity, the L1
+  wallet). It imports no feature.
+- `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
+  imports only `platform/`.
+- `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
+  `registration` is the headless registration rail, and `onboarding` holds its screens. `sipa` is
+  the SIPA L1 code that registration and deposit share.
+
+`node scripts/slice-check.mjs` fails on an import that breaks these rules unless
+`scripts/slice-check-layout-baseline.txt` lists it.
+
+Feed rows render from `selectFeed` items (`ui/activity/`), and `ActivityDetailHost` owns every
+detail and exit sheet a row opens, plus the router deep links into them. Migrated views take their
+words from a colocated `Foo.copy.ts` (a plain object, `as const`) and fill `{placeholders}` with
+`fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 

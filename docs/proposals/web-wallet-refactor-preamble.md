@@ -97,7 +97,7 @@ copy/  errors/  telemetry/  dev/
 | Hooks rules | lint |
 | Prettier format | lint |
 | Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
-| Layout: ranked feature imports, no new cycles | none yet; ZKM-1668 adds it to `slice-check` with a baseline of today's imports |
+| Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles | `slice-check`, which reads the order above and fails on an import that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed import prunes it with `--write-layout-baseline` and adds none |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
