@@ -32,4 +32,4 @@ Claims on the page are restricted to what the product docs in `packages/desktop-
 
 Static output, deployable the same way as `packages/desktop-download-web` (prebuilt Vercel deploy from a workflow, with the apex and a staging host attached). `vercel.json` pins the build and the immutable cache headers. No deploy workflow exists yet; adding one is a `.github/**` change under CODEOWNERS review.
 
-There is no analytics code on this page. Vercel's request analytics answer "how many visits" without a beacon or a cookie; anything beyond that is a deliberate decision, not a default.
+There is no analytics code on this page. Its wallet links pass on the visit's `utm_*` tags, or the referrer's host as `ref`, so the wallet can attribute a visit that came through here (`src/walletLinks.ts`). Vercel's request analytics answer "how many visits" without a beacon or a cookie; anything beyond that is a deliberate decision, not a default.

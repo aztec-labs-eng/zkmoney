@@ -1,6 +1,13 @@
+import { walletHref } from "./walletLinks"
+
 // Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
 // style that hides something until a script can show it, so it is set here, not in the page head.
 document.documentElement.classList.add("js")
+
+// Wallet links carry where this visit came from, so the wallet attributes it past the click.
+for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href^="https://wallet.zk.money"]')) {
+  a.href = walletHref(a.href, location.search, document.referrer)
+}
 
 const nav = document.querySelector<HTMLElement>("[data-nav]")
 const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
