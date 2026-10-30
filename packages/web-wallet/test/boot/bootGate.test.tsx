@@ -224,7 +224,7 @@ describe("BootGate", () => {
     await render()
     expect(container.textContent).toContain("zk.money is open in another tab")
     expect(location.pathname + location.search).toBe("/claim/alice?entry=passkey")
-    const { nameGrantToken } = await import("../../src/features/onboarding/nameGrant")
+    const { nameGrantToken } = await import("../../src/features/registration/nameGrant")
     expect(nameGrantToken("alice")).toBe("secret")
   })
 

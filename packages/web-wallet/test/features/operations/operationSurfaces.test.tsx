@@ -19,12 +19,7 @@ import {
 import { clearActiveStorage, setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
 import { getOperationStore } from "../../../src/features/operations/operations"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  session,
-} from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
 import { operationEntry } from "../../support/operations"
 import {
   NotificationsPanel,

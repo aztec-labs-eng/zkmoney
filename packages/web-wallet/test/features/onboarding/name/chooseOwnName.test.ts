@@ -14,9 +14,9 @@ vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
 
 const { chooseOwnName } = await import("../../../../src/features/onboarding/chooseOwnName")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../../../../src/features/identity/walletIdentity"
+  "../../../../src/session/account"
 )
-const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
+const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
 const { getConfig } = await import("../../../../src/config/env")
 const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
 const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
@@ -56,7 +56,7 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
 }
 
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

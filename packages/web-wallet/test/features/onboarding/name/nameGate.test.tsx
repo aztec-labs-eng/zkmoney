@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 
 const loadWalletIdentity = vi.fn()
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
+vi.mock("../../../../src/session/account", () => ({ loadWalletIdentity }))
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/onboarding/sponsoredRailReadiness", () => ({
+vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending,
 }))
 const claimSponsorContext = vi.fn()
@@ -21,7 +21,7 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({ claimSponsorContext }))
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorContext }))
 let wallet: { node: object } | null
 let account: object | null
 let contractService: object | null
@@ -31,11 +31,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const registrationRail = await vi.importActual<
-  typeof import("../../../../src/features/onboarding/registrationRail")
->("../../../../src/features/onboarding/registrationRail")
+  typeof import("../../../../src/features/registration/registrationRail")
+>("../../../../src/features/registration/registrationRail")
 const sponsoredRailReadiness = await vi.importActual<
-  typeof import("../../../../src/features/onboarding/sponsoredRailReadiness")
->("../../../../src/features/onboarding/sponsoredRailReadiness")
+  typeof import("../../../../src/features/registration/sponsoredRailReadiness")
+>("../../../../src/features/registration/sponsoredRailReadiness")
 
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
@@ -56,7 +56,7 @@ const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
  * broadcast behind it waits for the rail in the background. Every action waits for the upgrade.
  */
 const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 const { openTestSession } = await import("../../../support/session")
 /** A session with no wallet or account up. */

@@ -69,7 +69,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
     "../../support/depositTokens"
   )
@@ -100,14 +100,14 @@ const l1 = vi.hoisted(() => ({
   }),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 // Which surface shows is the question; the funding sheet has its own suite.
 vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: () => <div data-testid="fund-sheet" />,
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { saveWalletIdentity } = await import("../../../src/session/account")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 
@@ -116,7 +116,7 @@ const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
 const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }))
 afterEach(closeSession)

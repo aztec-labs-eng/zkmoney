@@ -4,7 +4,7 @@ import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../lib/analytics"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 
 const onboardingEnded = () => {
   const identity = loadWalletIdentity()

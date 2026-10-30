@@ -13,7 +13,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
@@ -26,7 +26,7 @@ vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({
 
 const { TagValidationError } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "../../../src/features/contacts/unsavedContact"

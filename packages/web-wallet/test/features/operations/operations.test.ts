@@ -11,7 +11,7 @@ import {
   trackSubmission,
   WalletError,
 } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {

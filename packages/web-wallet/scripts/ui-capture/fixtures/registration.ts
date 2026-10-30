@@ -1,6 +1,6 @@
-import * as actual from "../../../src/features/onboarding/webRegistration"
+import * as actual from "../../../src/features/registration/webRegistration"
 import { fixtureState, operation } from "./control"
-export * from "../../../src/features/onboarding/webRegistration"
+export * from "../../../src/features/registration/webRegistration"
 
 export const buildWebDetectionDeps: typeof actual.buildWebDetectionDeps = async (...args) => {
   if (!fixtureState()) return actual.buildWebDetectionDeps(...args)

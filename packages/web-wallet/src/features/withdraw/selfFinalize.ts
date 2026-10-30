@@ -46,7 +46,7 @@ import {
 } from "../deposit/recovery/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { portalDomain } from "../token/oxideToken"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =

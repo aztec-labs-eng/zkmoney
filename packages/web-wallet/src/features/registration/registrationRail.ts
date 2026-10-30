@@ -30,7 +30,7 @@ import {
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, rollupScanFloor } from "../../config/oxideTuple"
-import type { OnboardingKeys } from "./oxideOnboarding"
+import type { OnboardingKeys } from "../onboarding/oxideOnboarding"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet

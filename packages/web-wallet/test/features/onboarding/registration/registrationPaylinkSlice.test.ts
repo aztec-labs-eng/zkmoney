@@ -7,7 +7,7 @@ import {
   rememberReissuedClaim,
   saveRegistrationTerms,
   type RegistrationTerms,
-} from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/registrationTerms"
 import {
   dai,
   earnedTerms,

@@ -1,12 +1,7 @@
 /** A deep-linked row joins Home's rows: opening its sheet hides nothing else Home lists. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { scannedRow } from "@obsidion/front-core"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  session,
-} from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
 import { feedRows } from "../../../src/ui/activity/useFeed"
 
 afterEach(closeSession)

@@ -13,13 +13,13 @@ import { withSessionLock } from "../../platform/storage/activeStorage"
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
-import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
-import { assertEarnedQuote } from "./earnedQuote"
+import { forgetDepositAdmission, refundedEntry } from "../registration/admission"
+import { assertEarnedQuote } from "../registration/earnedQuote"
 import {
   assertRegistrationRefunded,
   assertRegistrationUnfunded,
   reopenRefundedDeposit,
-} from "./registrationQuoteRecovery"
+} from "../registration/registrationQuoteRecovery"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { toBytes, toHex, type Hex, type PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -57,7 +57,7 @@ import {
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
+import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "../registration/registrationDepositSeed"
 import {
   claimTerms,
   readRegistrationSchedule,
@@ -66,13 +66,13 @@ import {
   wireTermsFundLink,
   wireTermsFundTicket,
   type RegistrationTerms,
-} from "./registrationTerms"
+} from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import {
   archiveReplacedRegistration,
   forgetReplacedRegistration,
   getPendingStore,
-} from "./webRegistration"
+} from "../registration/webRegistration"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { rememberRegistrationPayload } from "../broadcasts/registrationExecutor"
@@ -115,13 +115,13 @@ import {
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { noteBackupSignIn } from "./backupSignIn"
 import { bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
-import { generationAddresses } from "./generationAddresses"
-import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
+import { generationAddresses } from "../registration/generationAddresses"
+import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-import { nameGrantToken } from "./nameGrant"
+import { nameGrantToken } from "../registration/nameGrant"
 import { attributeInboundInvite } from "../invite/inboundInvite"
-export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
+export { nameGrantToken, stashInboundNameGrant } from "../registration/nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
 

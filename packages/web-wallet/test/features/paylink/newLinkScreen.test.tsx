@@ -38,8 +38,8 @@ const errorModal = vi.fn()
 subscribeErrorModal(errorModal)
 
 const identity = vi.hoisted(() => ({ handle: undefined as string | undefined }))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   loadWalletIdentity: () => ({ address: "0xabc", claimedAt: 1, handle: identity.handle }),
 }))
 

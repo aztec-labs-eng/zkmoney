@@ -35,7 +35,7 @@ const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
 /** Coins offered past the network's own. */
 const extraCoins = vi.hoisted(
-  () => [] as import("../../../src/features/deposit/loadDepositFacts").DepositTokenOption[],
+  () => [] as import("../../../src/features/sipa/loadDepositFacts").DepositTokenOption[],
 )
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
@@ -57,7 +57,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 // One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const own = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
@@ -80,7 +80,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 // tested apart from how a registration makes one.
 const targeted = vi.hoisted(() => ({
   target: undefined as
-    | import("../../../src/features/deposit/depositTarget").DepositTarget
+    | import("../../../src/features/sipa/depositTarget").DepositTarget
     | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
@@ -110,24 +110,24 @@ const l1 = vi.hoisted(() => ({
   }),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => l1,
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { saveWalletIdentity } = await import("../../../src/session/account")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
-  "../../../src/features/onboarding/webRegistration"
+  "../../../src/features/registration/webRegistration"
 )
 const { RegistrationPendingError } = await import(
-  "../../../src/features/onboarding/registrationRail"
+  "../../../src/features/registration/registrationRail"
 )
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
 const { getConfig } = await import("../../../src/config/env")
-const { saveRegistrationTerms } = await import("../../../src/features/onboarding/registrationTerms")
+const { saveRegistrationTerms } = await import("../../../src/features/registration/registrationTerms")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { usdFigure } from "../../../src/ui/format"
@@ -138,7 +138,7 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { closeSession, session } = await import("../../../src/platform/session")
+const { closeSession, session } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
@@ -694,8 +694,8 @@ describe("DepositScreen — a target", () => {
   const onFunded = vi.fn()
   const fee = 5n * 10n ** 17n
   const target = (
-    over: Partial<import("../../../src/features/deposit/depositTarget").DepositTarget> = {},
-  ): import("../../../src/features/deposit/depositTarget").DepositTarget => ({
+    over: Partial<import("../../../src/features/sipa/depositTarget").DepositTarget> = {},
+  ): import("../../../src/features/sipa/depositTarget").DepositTarget => ({
     kind: "registration",
     address: { address: "0xfeedbeef", name: "alice" },
     fee,

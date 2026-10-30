@@ -20,9 +20,9 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { registrationAddressDeps } from "./oxideOnboarding"
+import { sipaFundingTokens } from "../sipa/loadDepositFacts"
+import { loadWalletIdentity } from "../../session/account"
+import { registrationAddressDeps } from "../onboarding/oxideOnboarding"
 
 export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
 

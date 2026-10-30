@@ -22,7 +22,7 @@ import {
   wireTermsFundTicket,
   termsUnpriced,
   type RegistrationTerms,
-} from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/registrationTerms"
 import { stashTicketSignup } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import { boundTicketSignup } from "../../../../src/features/paylink/ticketContinuation"

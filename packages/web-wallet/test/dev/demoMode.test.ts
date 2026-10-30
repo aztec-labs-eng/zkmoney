@@ -91,18 +91,18 @@ beforeEach(async () => {
 /** The session's deposit records, once loaded. */
 async function depositRecords() {
   const { loadRecords } = await import("@obsidion/front-core")
-  const { session } = await import("../../src/platform/session")
+  const { session } = await import("../../src/session/session")
   return [...(await loadRecords(session().sipaDeposits.view))]
 }
 
 async function withdrawalStore() {
-  const store = (await import("../../src/platform/session")).session().withdrawals
+  const store = (await import("../../src/session/session")).session().withdrawals
   await store.ready
   return store
 }
 
 afterEach(async () => {
-  ;(await import("../../src/platform/session")).closeSession()
+  ;(await import("../../src/session/session")).closeSession()
   globalThis.fetch = originalFetch
   vi.restoreAllMocks()
 })
@@ -190,9 +190,9 @@ describe("seeded session", () => {
       globalThis.fetch = fetchBefore
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
-      const { loadWalletIdentity } = await import("../../src/features/identity/walletIdentity")
+      const { loadWalletIdentity } = await import("../../src/session/account")
       const { getOxideTuple } = await import("../../src/config/oxideTuple")
-      const { loadDepositTokens } = await import("../../src/features/deposit/loadDepositFacts")
+      const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
       const { getConfig } = await import("../../src/config/env")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
       expect(loadWalletIdentity()).toBeNull()
@@ -218,7 +218,7 @@ describe("seeded session", () => {
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {
       await seed(scenario)
-      const { loadOnboardedIdentity } = await import("../../src/features/identity/walletIdentity")
+      const { loadOnboardedIdentity } = await import("../../src/session/account")
       const { getAuthService } = await import("../../src/platform/auth/useAuthenticator")
       expect(loadOnboardedIdentity()?.handle).toBe("demo")
       expect(getAuthService().isUnlocked()).toBe(true)
@@ -263,14 +263,14 @@ describe("seeded session", () => {
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect(await (await import("../../src/platform/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
     expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect(await (await import("../../src/platform/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
   })
 })
 
@@ -284,7 +284,7 @@ describe("existing wallet guard", () => {
     setActiveRollup(DEMO_ROLLUP)
     await openWalletStore(DEMO_ROLLUP, { persistent: false })
     const { saveWalletIdentity, loadWalletIdentity } = await import(
-      "../../src/features/identity/walletIdentity"
+      "../../src/session/account"
     )
     saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
     localStorage.setItem("obsidion.marker", "untouched")
@@ -303,7 +303,7 @@ describe("existing wallet guard", () => {
     const rollup = sandboxProfile().shared.rollupVersion
     await closeWalletStore()
     await openWalletStore(rollup, { persistent: true })
-    const { saveWalletIdentity } = await import("../../src/features/identity/walletIdentity")
+    const { saveWalletIdentity } = await import("../../src/session/account")
     saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
     await walletStorage.flush()
     const real = testWalletDbs().db(rollup).state.get("webwallet.identity")
@@ -312,7 +312,7 @@ describe("existing wallet guard", () => {
     expect(await seed("recovery")).toBe(true)
 
     expect(testWalletDbs().db(rollup).state.get("webwallet.identity")).toBe(real)
-    const { loadWalletIdentity } = await import("../../src/features/identity/walletIdentity")
+    const { loadWalletIdentity } = await import("../../src/session/account")
     expect(loadWalletIdentity()?.handle).not.toBe("alice")
   })
 
@@ -346,7 +346,7 @@ describe("existing wallet guard", () => {
     expect(await seed("fresh")).toBe(true)
     vi.resetModules()
     await seed("recovery")
-    const { loadOnboardedIdentity } = await import("../../src/features/identity/walletIdentity")
+    const { loadOnboardedIdentity } = await import("../../src/session/account")
     expect(loadOnboardedIdentity()?.handle).toBe("demo")
     expect(error).not.toHaveBeenCalled()
   })
@@ -409,7 +409,7 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { getConfig } = await import("../../src/config/env")
     const { getOxideTuple } = await import("../../src/config/oxideTuple")
-    const { sweepManifestFrom } = await import("../../src/features/deposit/sipaSweep")
+    const { sweepManifestFrom } = await import("../../src/features/sipa/sipaSweep")
     const tuple = await getOxideTuple(getConfig())
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
@@ -445,7 +445,7 @@ describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
     const { ContactStorage, SEND_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
-    const { session } = await import("../../src/platform/session")
+    const { session } = await import("../../src/session/session")
     const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
 
@@ -485,7 +485,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
     const rows = (
-      await (await import("../../src/platform/session")).session().activity.all()
+      await (await import("../../src/session/session")).session().activity.all()
     ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
@@ -510,7 +510,7 @@ describe("activity scenario", () => {
     const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
 
     const rows = (
-      await (await import("../../src/platform/session")).session().activity.all()
+      await (await import("../../src/session/session")).session().activity.all()
     ).filter((tx) => tx.action === "Pay To Email") as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)
     const offered = rows.map((row) =>
@@ -755,7 +755,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
-    const { loadDepositTokens } = await import("../../src/features/deposit/loadDepositFacts")
+    const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
     const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/dev/fakeL1Rpc")
     const { getConfig } = await import("../../src/config/env")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
@@ -785,7 +785,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
-    const { loadDepositTokens } = await import("../../src/features/deposit/loadDepositFacts")
+    const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
     const { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_TOKEN_DECIMALS } = await import(
       "../../src/dev/fakeL1Rpc"
     )

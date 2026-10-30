@@ -14,9 +14,9 @@ import {
 } from "@obsidion/front-core"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { session, useSession } from "../../platform/session"
-import { useDepositWatch } from "../onboarding/useDepositWatch"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { session, useSession } from "../../session/session"
+import { useDepositWatch } from "../sipa/useDepositWatch"
+import { loadWalletIdentity } from "../../session/account"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,

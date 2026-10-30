@@ -3,8 +3,8 @@ import { normalizeTag, useContactsDirectory, useStore } from "@obsidion/front-co
 import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
 import { filterContacts } from "../../contacts/contactsView"
 import { recentPeople } from "../../contacts/recentPeople"
-import { useSession } from "../../../platform/session"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { useSession } from "../../../session/session"
+import { loadWalletIdentity } from "../../../session/account"
 import styles from "./RequestContactPicker.module.css"
 import copy from "./RequestContactPicker.copy"
 

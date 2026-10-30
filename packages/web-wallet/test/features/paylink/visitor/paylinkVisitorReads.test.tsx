@@ -66,7 +66,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../../src/session/account", () => ({
   loadOnboardedIdentity: () => null,
 }))
 vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({

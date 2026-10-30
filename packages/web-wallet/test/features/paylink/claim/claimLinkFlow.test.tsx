@@ -206,7 +206,7 @@ vi.mock("../../../../src/features/broadcasts/useOweRegistrationBroadcast", () =>
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
-vi.mock("../../../../src/features/onboarding/registrationTerms", () => ({
+vi.mock("../../../../src/features/registration/registrationTerms", () => ({
   useDepositSkim: () => skim.value,
   commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
     commitTip(account, tag, tip),
@@ -322,7 +322,7 @@ const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 const { testWalletDbs } = await import("../../../support/fakeWalletDb")
 const { openTestSession } = await import("../../../support/session")

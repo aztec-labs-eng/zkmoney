@@ -79,8 +79,8 @@ import {
   type FundDepositParams,
 } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import { getL1Clients } from "../features/deposit/l1Wallet"
-import { loadDepositDisplayFacts, tokenMetadata } from "../features/deposit/loadDepositFacts"
+import { getL1Clients } from "./l1Wallet"
+import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
   resolverDeploymentsResource,
@@ -89,7 +89,7 @@ import {
 } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { walletIdentity } from "../features/identity/walletIdentity"
+import { walletIdentity } from "./account"
 import { historicImports } from "../features/migration/historicActivityImport"
 import {
   bell,
@@ -103,7 +103,7 @@ import { savingsMovesReplay, savingsResource } from "../features/savings/savings
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "./desktopBridge"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import {
   activityReads,
   contactActivity,
@@ -113,11 +113,11 @@ import {
   oldVersionWithdrawalRecords,
   registrationRecords,
 } from "../ui/activity/feedSources"
-import { pageSessionDeps } from "./sessionDeps"
-import { getActiveStorageId } from "./storage/activeStorage"
-import { legacyUnlisted } from "./storage/requests"
-import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { createContactsByL2 } from "./xmtp/adapters"
+import { pageSessionDeps } from "../app/sessionDeps"
+import { getActiveStorageId } from "../platform/storage/activeStorage"
+import { legacyUnlisted } from "../platform/storage/requests"
+import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
+import { createContactsByL2 } from "../platform/xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Namespace = { readonly id: string | null; readonly prefix: string }

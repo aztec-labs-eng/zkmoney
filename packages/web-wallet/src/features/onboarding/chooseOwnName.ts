@@ -4,11 +4,11 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
-import { openRegistration, registrationTagConfirmed } from "./openRegistration"
-import { session } from "../../platform/session"
+import { loadWalletIdentity, saveWalletIdentity } from "../../session/account"
+import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
+import { session } from "../../session/session"
 import { claimTag, collectOnboardingKeys } from "./oxideOnboarding"
-import { hasCustody } from "./webRegistration"
+import { hasCustody } from "../registration/webRegistration"
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(

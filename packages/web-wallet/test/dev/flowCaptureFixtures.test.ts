@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"

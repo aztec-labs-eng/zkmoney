@@ -32,7 +32,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: (args: { functionName: string }) => h.read(args) }),
 }))
 // One row, of the record's token.
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(`0x${"d4".repeat(20)}`)
   return mockLoadDepositFacts(importOriginal, () => tokens)
@@ -53,8 +53,8 @@ const {
   useChainReadRetry,
   useDepositSkim,
   useRegistrationSchedule,
-} = await import("../../../src/features/onboarding/registrationTerms")
-const { useFundingTransfer } = await import("../../../src/features/onboarding/registrationFunding")
+} = await import("../../../src/features/registration/registrationTerms")
+const { useFundingTransfer } = await import("../../../src/features/registration/registrationFunding")
 
 const CONFIG = { network: "testnet", l1RpcUrl: "http://127.0.0.1:8545" } as WebWalletConfig
 const TOKEN = `0x${"d4".repeat(20)}`

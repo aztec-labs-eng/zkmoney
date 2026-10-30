@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
-import { loadOnboardedIdentity } from "../identity/walletIdentity"
-import { drawnOfferTag, subscribeDrawnOffer } from "./nameGrant"
+import { loadOnboardedIdentity } from "../../session/account"
+import { drawnOfferTag, subscribeDrawnOffer } from "../registration/nameGrant"
 
 /** Whether the drawn tag is still a draft: it stays hidden until the passkey is made. */
 export function useTagUnpicked(): boolean {

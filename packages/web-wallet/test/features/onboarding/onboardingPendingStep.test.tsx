@@ -20,7 +20,7 @@ import {
 } from "../../../src/features/paylink/ticketSignupAccount"
 import type { GateOptions } from "../../../src/features/identity/ceremonyGate"
 import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
-import { askedTotal } from "../../../src/features/onboarding/registrationAsk"
+import { askedTotal } from "../../../src/features/registration/registrationAsk"
 import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { PAY_PRICE } from "../../../src/features/onboarding/ChooseNameSheet"
 import {
@@ -32,7 +32,7 @@ import {
 import {
   CHAIN_READ_RETRIES,
   CHAIN_READ_RETRY_MS,
-} from "../../../src/features/onboarding/registrationTerms"
+} from "../../../src/features/registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../../../src/features/onboarding/onboardingErrorCopy"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -208,8 +208,8 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   hasOpeningBreadcrumb: () => h.hasRootBreadcrumb,
 }))
-vi.mock("../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationTerms")>()),
+vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationTerms")>()),
   // A disabled read never lands, as in the real hooks.
   useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
 }))
@@ -221,7 +221,7 @@ vi.mock("../../../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/features/onboarding/registrationQuoteRecovery", async (original) => ({
+vi.mock("../../../src/features/registration/registrationQuoteRecovery", async (original) => ({
   ...(await original<object>()),
   prepareRegistrationRefund: h.prepareRefund,
 }))
@@ -234,7 +234,7 @@ vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (original) 
   ...(await original<object>()),
   recoverDeposit: h.recoverDeposit,
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => h.l1,
   getL1Clients: vi.fn(),
 }))
@@ -402,11 +402,11 @@ vi.mock("../../../src/features/onboarding/steps/ClaimTagModal", () => ({
   ),
   AllSetModal: () => <div>all-set</div>,
 }))
-vi.mock("../../../src/features/onboarding/sessionReload", () => ({
+vi.mock("../../../src/session/sessionReload", () => ({
   reloadIfSessionSwitched: h.reloadIfSessionSwitched,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+vi.mock("../../../src/features/registration/webRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/webRegistration")>()),
   buildWebDetectionDeps: h.buildWebDetectionDeps,
   runDetectionTick: h.runDetectionTick,
 }))
@@ -479,7 +479,7 @@ vi.mock("../../../src/features/paylink/registrationProverTip", async () => {
   }
 })
 // The registration's table lists only the fixtures' deposit token.
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () =>
     singleToken("0x00000000000000000000000000000000000000d4"),
@@ -529,7 +529,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 
 const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
-const { activeNamespace, closeSession, session } = await import("../../../src/platform/session")
+const { activeNamespace, closeSession, session } = await import("../../../src/session/session")
 const { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } = await import(
   "../../support/sipaDeposits"
 )
@@ -572,7 +572,7 @@ const { LostRegistrationNoticeCard } = await import(
   "../../../src/features/onboarding/LostRegistrationNoticeCard"
 )
 const { applyIdentityOutcome, getPendingStore } = await import(
-  "../../../src/features/onboarding/webRegistration"
+  "../../../src/features/registration/webRegistration"
 )
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { NameTakenError, PasskeyMismatchError } = await import(
@@ -592,14 +592,14 @@ const realOxideOnboarding = await vi.importActual<
 >("../../../src/features/onboarding/oxideOnboarding")
 const { upgradeLock } = await import("../../../src/features/migration/upgradeLock")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../../../src/features/identity/walletIdentity"
+  "../../../src/session/account"
 )
-const { clearNameGrant } = await import("../../../src/features/onboarding/nameGrant")
+const { clearNameGrant } = await import("../../../src/features/registration/nameGrant")
 const { ticketSignupContinuation } = await import(
   "../../../src/features/paylink/ticketContinuation"
 )
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
-  "../../../src/features/onboarding/registrationTerms"
+  "../../../src/features/registration/registrationTerms"
 )
 const { GateCancelledError } = await import("../../../src/features/identity/ceremonyGate")
 const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
@@ -1104,7 +1104,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
   it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
     await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
-    const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     expect(recordDepositAdmission(getPendingStore().current()!, 10n ** 20n)).toBe(true)
     await render("/claim/taga")
 
@@ -2198,7 +2198,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     const savedTerms = loadRegistrationTerms(ACCOUNT)
-    const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     const { SecureNameNoticeCard } = await import(
       "../../../src/features/onboarding/SecureNameNoticeCard"
     )
@@ -2259,7 +2259,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("refunds the old deposit before opening a new earned-price address, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     await seedSipaDeposit({
       sipaAddress: original.sipaAddress as Hex,
       phase: "broadcast",
@@ -2377,7 +2377,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
     const { recordDepositAdmission, hasDepositAdmission } = await import(
-      "../../../src/features/identity/admission"
+      "../../../src/features/registration/admission"
     )
     const { signOut } = await import("../../../src/features/identity/signOut")
     await seedSipaDeposit({
@@ -2530,7 +2530,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("offers recovery again for a funded legacy-fee address that holds funds after its refund", async () => {
     await seedRecord({ fee: "0", phase: "funded", fundedAt: 1, broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     await seedSipaDeposit({
       sipaAddress: original.sipaAddress as Hex,
       phase: "recovered",
@@ -3475,7 +3475,7 @@ describe("pending step — passkey telemetry", () => {
       "../../../src/features/onboarding/OnboardingScreen"
     )
     ;({ getPendingStore: pendingStore } = await import(
-      "../../../src/features/onboarding/webRegistration"
+      "../../../src/features/registration/webRegistration"
     ))
     await pendingStore().load()
     harness = await passkeyTelemetryHarness()
@@ -5347,8 +5347,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         )
       } else {
         const real = await vi.importActual<
-          typeof import("../../../src/features/onboarding/webRegistration")
-        >("../../../src/features/onboarding/webRegistration")
+          typeof import("../../../src/features/registration/webRegistration")
+        >("../../../src/features/registration/webRegistration")
         h.runDetectionTick.mockImplementation(real.runDetectionTick)
         h.buildRetrySignDeps.mockReturnValue({
           masterSecret: `0x${"11".repeat(32)}`,
@@ -5658,7 +5658,7 @@ describe("onboarding_started", () => {
     const { OnboardingScreen: Screen } = await import(
       "../../../src/features/onboarding/OnboardingScreen"
     )
-    await (await import("../../../src/features/onboarding/webRegistration"))
+    await (await import("../../../src/features/registration/webRegistration"))
       .getPendingStore()
       .load()
     await render("/claim/taga", Screen)
@@ -5677,7 +5677,7 @@ describe("onboarding_started", () => {
     const { OnboardingScreen: Screen } = await import(
       "../../../src/features/onboarding/OnboardingScreen"
     )
-    await (await import("../../../src/features/onboarding/webRegistration"))
+    await (await import("../../../src/features/registration/webRegistration"))
       .getPendingStore()
       .load()
     const starts = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")

@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { openTestSession } from "../../support/session"
-import { closeSession, openedSession, session } from "../../../src/platform/session"
+import { closeSession, openedSession, session } from "../../../src/session/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
 import {
   saveWalletIdentity,
   loadWalletIdentity,
-} from "../../../src/features/identity/walletIdentity"
+} from "../../../src/session/account"
 import {
   getActiveCredentialId,
   getActiveStorageId,

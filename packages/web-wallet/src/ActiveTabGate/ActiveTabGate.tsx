@@ -21,7 +21,7 @@ import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompa
 import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import { activeNamespace, switchSession } from "../platform/session"
+import { activeNamespace, switchSession } from "../session/session"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"

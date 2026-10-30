@@ -48,8 +48,8 @@ import {
   l1PublicClient,
   requireTupleField,
 } from "../../config/oxideTuple"
-import { readSipaDeployed } from "../deposit/sipaSweep"
-import { getSipaSweepRoutes } from "../deposit/sipaSweepRoutes"
+import { readSipaDeployed } from "../sipa/sipaSweep"
+import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"

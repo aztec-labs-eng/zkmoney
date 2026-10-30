@@ -58,7 +58,7 @@ import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import {
   loadDepositTokens,
   settlementOf,
@@ -70,7 +70,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "./recovery/sipaRecovery"
+} from "../deposit/recovery/sipaRecovery"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet

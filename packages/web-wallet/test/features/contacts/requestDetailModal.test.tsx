@@ -61,7 +61,7 @@ const { RequestDetailModal } = await import(
   "../../../src/features/contacts/RequestDetailModal/RequestDetailModal"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 
 declare global {

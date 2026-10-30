@@ -20,7 +20,7 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
 }))
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { saveWalletIdentity } = await import("../../../src/session/account")
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal"
 )

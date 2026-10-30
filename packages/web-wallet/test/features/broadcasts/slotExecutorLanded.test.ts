@@ -7,7 +7,7 @@ import { OperationStore, broadcastJob, type SipaDepositFields } from "@obsidion/
 import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
-import { closeSession, session as openSession } from "../../../src/platform/session"
+import { closeSession, session as openSession } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"

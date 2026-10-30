@@ -30,8 +30,8 @@ import {
   isWalletRejection,
   isWrongNetwork,
   useL1Wallet,
-} from "../../deposit/l1Wallet"
-import { useDepositTokensRead, type DepositTokenOption } from "../../deposit/loadDepositFacts"
+} from "../../../session/l1Wallet"
+import { useDepositTokensRead, type DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { DepositTokensStatus } from "../../deposit/DepositCoinModal"
 import {
   capacityHold,
@@ -54,7 +54,7 @@ import {
   type WalletPromptToken,
 } from "../../deposit/walletPrompt"
 import { formatPublicLimit } from "../../limits/publicLimit"
-import { reportRegistrationDepositShown } from "../registrationFunnel"
+import { reportRegistrationDepositShown } from "../../registration/registrationFunnel"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,

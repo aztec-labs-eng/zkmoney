@@ -39,8 +39,8 @@ import {
   claimSponsorContext,
   setSponsorAccountsResolver,
   type SponsorAccounts,
-} from "../../../src/features/onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/onboarding/rails"
+} from "../../../src/features/registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }

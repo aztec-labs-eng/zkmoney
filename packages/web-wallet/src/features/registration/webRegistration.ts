@@ -43,13 +43,13 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
   retractPendingWalletIdentity,
   type WalletIdentity,
-} from "../identity/walletIdentity"
+} from "../../session/account"
 import {
   oweRegistrationBroadcast,
   rememberRegistrationPayload,

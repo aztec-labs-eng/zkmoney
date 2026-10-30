@@ -1,4 +1,4 @@
-import { stopSession } from "../../platform/session"
+import { stopSession } from "../../session/session"
 import { leavePage } from "../../platform/storage/walletStorage"
 import { showReportableError } from "../../errors/errorModal"
 import { signOut } from "./signOut"

@@ -16,7 +16,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { useUpgradeLock } from "./upgradeLock"
 
 const pinned = () => getConfig().oxideProfile.portal.toLowerCase()

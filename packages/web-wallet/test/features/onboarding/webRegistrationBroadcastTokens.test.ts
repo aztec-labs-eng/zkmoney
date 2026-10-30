@@ -79,7 +79,7 @@ const {
   getSipaDeploymentTable: vi.fn(),
 }))
 
-vi.mock("../../../src/features/deposit/sipaSweep", () => ({ readSipaDeployed }))
+vi.mock("../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -106,7 +106,7 @@ vi.mock("../../../src/config/classArtifacts", () => ({
   getWebBroadcasterArtifact,
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({
     fpcAddress: AztecAddress.ZERO,
     fpcArtifact: {},
@@ -117,7 +117,7 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
 }))
 
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { createWebRegistrationBroadcaster } from "../../../src/features/onboarding/webRegistrationBroadcast"
+import { createWebRegistrationBroadcaster } from "../../../src/features/registration/webRegistrationBroadcast"
 
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,

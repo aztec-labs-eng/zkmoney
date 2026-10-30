@@ -28,7 +28,7 @@ vi.mock("../../../src/features/onboarding/OnboardingScreen", () => ({
 const { PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 const wallet = { wallet: true, networkId: "0xrollup" }

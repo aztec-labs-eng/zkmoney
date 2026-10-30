@@ -47,7 +47,7 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorRail }))
 
 vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
@@ -125,7 +125,7 @@ const { getOperationStore } = await import("../../../../src/features/operations/
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

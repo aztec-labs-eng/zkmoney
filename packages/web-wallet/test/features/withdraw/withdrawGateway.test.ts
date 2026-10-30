@@ -78,14 +78,14 @@ vi.mock("../../../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => TX_AMOUNT_CAP,
   portalDomainOfToken: async () => ({}),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
-vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
   tokenMetadata: async (_config: unknown, token: string) => ({
     symbol: token === SUSDS ? "sUSDS" : "DAI",
     decimals: 18,
@@ -119,7 +119,7 @@ const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await impo
 
 const { getOperationStore } = await import("../../../src/features/operations/operations")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

@@ -13,13 +13,13 @@ import badgeArt from "../../assets/onboarding/past-user-badge.webp"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { shortL1Addr } from "../../ui/format"
-import { useL1Wallet } from "../deposit/l1Wallet"
+import { useL1Wallet } from "../../session/l1Wallet"
 import { chooseOwnName } from "./chooseOwnName"
 import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "./PastUserAddressInput"
 import { lookupPastUser } from "./pastUserProver"
-import { rememberRegistrationRoute } from "./registrationFunnel"
+import { rememberRegistrationRoute } from "../registration/registrationFunnel"
 import { setVerifyOpen, usePastUserCheck } from "./usePastUserCheck"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/

@@ -18,9 +18,9 @@ import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/fron
 import { getConfig, l1ChainFor } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { submitViaDesktopBridge } from "../../platform/desktopBridge"
-import type { getL1Clients } from "./l1Wallet"
+import type { getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { loadDepositDisplayFacts } from "./loadDepositFacts"
+import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
 import type { DepositAddress, DepositStage } from "./sipaAddresses"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */

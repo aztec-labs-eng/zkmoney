@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { EARNED_QUOTE_ERROR, assertEarnedQuote } from "../../../src/features/onboarding/earnedQuote"
+import { EARNED_QUOTE_ERROR, assertEarnedQuote } from "../../../src/features/registration/earnedQuote"
 import { PAID, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 
 describe("earned registration quote", () => {

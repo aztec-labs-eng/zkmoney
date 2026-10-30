@@ -1,8 +1,8 @@
-import { reloadPage } from "../../platform/storage/walletStorage"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { servesAnotherAccount } from "../../platform/session"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
-import { clearWalletIdentity, loadWalletIdentity } from "../identity/walletIdentity"
+import { reloadPage } from "../platform/storage/walletStorage"
+import { getAuthService } from "../platform/auth/useAuthenticator"
+import { servesAnotherAccount } from "./session"
+import { getActiveStorageId } from "../platform/storage/activeStorage"
+import { clearWalletIdentity, loadWalletIdentity } from "./account"
 
 /**
  * Account stores load once per page. A sign-in that committed another account than the one this

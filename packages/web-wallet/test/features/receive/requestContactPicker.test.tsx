@@ -4,8 +4,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage } from "@obsidion/front-core"
 import { RequestContactPicker } from "../../../src/features/receive/RequestContactPicker/RequestContactPicker"
-import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
-import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
+import { saveWalletIdentity } from "../../../src/session/account"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 
 describe("RequestContactPicker", () => {

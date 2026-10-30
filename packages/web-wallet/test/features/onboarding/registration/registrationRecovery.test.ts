@@ -36,7 +36,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
     publicClient: { readContract: h.readContract },
   }),
 }))
-vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
+vi.mock("../../../../src/features/registration/webRegistration", () => ({
   registrationRecordForSipa: () => h.pending,
   getPendingStore: () => ({ get: () => null, upsert: vi.fn() }),
 }))
@@ -47,15 +47,15 @@ vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
   }),
 }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({}))
-vi.mock("../../../../src/features/deposit/sipaSweep", () => ({ readSipaDeployed: h.readDeployed }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/session/l1Wallet", () => ({}))
+vi.mock("../../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed: h.readDeployed }))
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
 const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeSession)

@@ -92,11 +92,11 @@ import {
   quoteExpired,
   registrationOffer,
   signedSchedule,
-} from "../onboarding/registrationTerms"
+} from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -117,11 +117,11 @@ import {
   claimSponsorContext,
   claimSponsorRail,
   noteSubscribed,
-} from "../onboarding/claimSponsorship"
+} from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
+import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -144,8 +144,8 @@ import {
   cacheFreshClaim,
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
-} from "../onboarding/webRegistrationBroadcast"
-import { getPendingStore } from "../onboarding/webRegistration"
+} from "../registration/webRegistrationBroadcast"
+import { getPendingStore } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30

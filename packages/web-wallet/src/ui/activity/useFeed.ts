@@ -15,7 +15,7 @@ import {
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession, type Session } from "../../platform/session"
+import { useSession, type Session } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */

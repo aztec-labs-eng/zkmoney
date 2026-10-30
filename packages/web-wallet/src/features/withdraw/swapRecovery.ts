@@ -34,10 +34,10 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
 } from "../deposit/recovery/sipaRecovery"
-import { getL1Clients } from "../deposit/l1Wallet"
+import { getL1Clients } from "../../session/l1Wallet"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 
 export interface SwapExitOptions {

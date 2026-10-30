@@ -32,7 +32,7 @@ const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../../../src/features/savings/SavingsMoveRow")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

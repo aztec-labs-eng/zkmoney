@@ -6,7 +6,7 @@ vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/lib/analytics")>()),
   fireOnboardingEvent: fireEvent,
 }))
-vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
+vi.mock("../../../../src/features/registration/webRegistration", () => ({
   getPendingStore: () => ({ current: () => null }),
 }))
 

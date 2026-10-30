@@ -17,11 +17,11 @@ import {
 import { ContractService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../onboarding/oxideOnboarding"
-import { registrationBroadcastSeen, unlockedSessionKeys } from "../onboarding/registrationResume"
-import { rememberReissuedClaim } from "../onboarding/registrationTerms"
-import { buildWebDetectionDeps, getPendingStore } from "../onboarding/webRegistration"
-import { createWebRegistrationBroadcaster } from "../onboarding/webRegistrationBroadcast"
-import { session } from "../../platform/session"
+import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
+import { rememberReissuedClaim } from "../registration/registrationTerms"
+import { buildWebDetectionDeps, getPendingStore } from "../registration/webRegistration"
+import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
+import { session } from "../../session/session"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {

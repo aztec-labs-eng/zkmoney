@@ -26,7 +26,7 @@ const { checkFreshAddress, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

@@ -21,8 +21,8 @@ import {
   getAccount,
   switchChain as wagmiSwitchChain,
 } from "wagmi/actions"
-import { showReportableError } from "../../errors/errorModal"
-import { l1ChainFor } from "../../config/env"
+import { showReportableError } from "../errors/errorModal"
+import { l1ChainFor } from "../config/env"
 import { wagmiConfig } from "./wagmi"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }

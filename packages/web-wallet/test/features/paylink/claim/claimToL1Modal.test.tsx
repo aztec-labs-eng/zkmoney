@@ -29,7 +29,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
 }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
+vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route with no swap. `route` switches it to the two states where the fee is
 // missing — still being read, and reported as unreadable.

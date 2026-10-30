@@ -83,7 +83,7 @@ vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   xmtpUnavailableCode: () => "messaging.starting",
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ subscribe: false }),
   noteSubscribed: () => {},
 }))
@@ -98,7 +98,7 @@ const { runContactPay, RecipientNotUpgradedError } = await import(
   "../../../src/features/contacts/contactPay"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 

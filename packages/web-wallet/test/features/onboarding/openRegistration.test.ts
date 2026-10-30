@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
+import { saveWalletIdentity } from "../../../src/session/account"
 import {
   openRegistration,
   registrationCustody,
-} from "../../../src/features/onboarding/openRegistration"
-import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
+} from "../../../src/features/registration/openRegistration"
+import { getPendingStore } from "../../../src/features/registration/webRegistration"
 import {
   ACCOUNT,
   L2_ADDRESS,
@@ -19,7 +19,7 @@ vi.mock("../../../src/config/env", () => ({
 const record = pendingRecord({ l1ChainId: 31337 })
 
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}

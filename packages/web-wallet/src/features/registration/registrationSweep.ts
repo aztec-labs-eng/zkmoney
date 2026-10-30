@@ -40,9 +40,9 @@ import {
   revertedSweepMessage,
   submitSweep,
   sweepManifestFrom,
-} from "../deposit/sipaSweep"
-import { session } from "../../platform/session"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+} from "../sipa/sipaSweep"
+import { session } from "../../session/session"
+import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -55,7 +55,7 @@ import { getPendingStore } from "./webRegistration"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
-import type { OnboardingKeys } from "./oxideOnboarding"
+import type { OnboardingKeys } from "../onboarding/oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 export { registrationRecordForSipa } from "./webRegistration"

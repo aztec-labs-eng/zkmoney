@@ -59,10 +59,10 @@ vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/rails", () => ({ RAIL_REGISTERED: "registered" }))
+vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
   portalContract: () => ({ getUnderlying: async () => ({ toString: () => "0xdai" }) }),
 }))

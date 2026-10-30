@@ -25,7 +25,7 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/platform/session", () => ({
+vi.mock("../../../src/session/session", () => ({
   session: () => ({ activity: { all: async () => [] } }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
@@ -38,7 +38,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
   collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
 vi.mock("../../../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))

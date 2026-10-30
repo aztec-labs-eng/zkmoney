@@ -17,7 +17,7 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: mocks.resolve,
   resolveTagForCommit: mocks.fresh,
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("@obsidion/front-core", async (original) => ({

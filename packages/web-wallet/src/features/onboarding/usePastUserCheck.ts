@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react"
 import type { Hex } from "viem"
 import { useResource } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { isWalletRejection } from "../deposit/l1Wallet"
+import { isWalletRejection } from "../../session/l1Wallet"
 import { claimPastUser, PastUserAlreadyUsedError, provePastUserForGrant } from "./pastUserClaim"
 import {
   clearPastUserVerified,
@@ -16,7 +16,7 @@ import {
   type PastUserState,
 } from "./pastUserCheck"
 import { NotPastUserError, signPastUserMessage } from "./pastUserProver"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 // One check per tab, outside any component: closing the modal leaves it running, and its result
 // reopens the modal.

@@ -68,12 +68,12 @@ import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity, saveWalletIdentity } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { generationFactories, loadOxideGenerations } from "../onboarding/oxideGenerations"
-import { RAIL_REGISTERED } from "../onboarding/rails"
-import { unlockedSessionKeys } from "../onboarding/registrationResume"
+import { claimSponsorContext } from "../registration/claimSponsorship"
+import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
+import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
@@ -91,7 +91,7 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
-import { session as openedStores } from "../../platform/session"
+import { session as openedStores } from "../../session/session"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()

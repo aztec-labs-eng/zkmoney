@@ -16,8 +16,8 @@ import {
   switchSession,
   type Namespace,
   type Session,
-} from "../../src/platform/session"
-import { pageSessionDeps } from "../../src/platform/sessionDeps"
+} from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 
 // A page serves one account: every test here opens "a" as it.
 const a = { id: "a", prefix: "a." }

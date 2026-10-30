@@ -5,8 +5,8 @@ import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
-import { setSponsorAccountsResolver } from "./features/onboarding/claimSponsorship"
-import { sessionSponsorAccounts } from "./features/onboarding/sponsorAccounts"
+import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
+import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the

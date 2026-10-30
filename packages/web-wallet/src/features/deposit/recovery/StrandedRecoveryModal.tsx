@@ -8,7 +8,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useResource } from "@obsidion/front-core"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { Modal } from "../../../ui/Modal"
 import { DepositExitModal } from "../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "./FrozenDepositRefundModal"

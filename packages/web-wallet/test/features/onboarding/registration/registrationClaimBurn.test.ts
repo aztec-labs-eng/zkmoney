@@ -14,7 +14,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
-import { saveRegistrationTerms } from "../../../../src/features/onboarding/registrationTerms"
+import { saveRegistrationTerms } from "../../../../src/features/registration/registrationTerms"
 import {
   sendLikeTheWallet,
   watchWalletDb,
@@ -58,7 +58,7 @@ vi.mock("../../../../src/features/broadcasts/registrationExecutor", () => ({
   freshPayloads: h.freshPayloads,
   registrationExecutor: () => h.executor,
 }))
-vi.mock("../../../../src/features/onboarding/webRegistrationBroadcast", () => ({
+vi.mock("../../../../src/features/registration/webRegistrationBroadcast", () => ({
   cacheFreshClaim: h.cacheClaim,
   registrationBroadcastCalls: h.broadcastCalls,
   createWebRegistrationBroadcaster: () => h.sendAlone,
@@ -87,7 +87,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   readPaylinkNote: h.note,
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorRail: async () => ({ sponsor: { railId: 2, fpcAddress: {}, fpcArtifact: {} } }),
   claimSponsorContext: async () => ({ railId: 1, fpcAddress: {}, fpcArtifact: {} }),
   noteSubscribed: () => {},
@@ -118,7 +118,7 @@ const { getOperationStore, getOperationsInProgress } = await import(
 )
 const { trackBackgroundProve } = await import("../../../../src/features/provingGate")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 const { startPageWallet } = await import("../../../../src/platform/wallet")
 beforeEach(() => void switchSession(activeNamespace()))
@@ -263,7 +263,7 @@ describe("a registration-funding claim's burn record", () => {
   it("tells the activation surfaces the funding is on its way, with the link's stash gone", async () => {
     const { ticketActivation } = await import("../../../../src/features/paylink/ticketContinuation")
     const { loadRegistrationTerms } = await import(
-      "../../../../src/features/onboarding/registrationTerms"
+      "../../../../src/features/registration/registrationTerms"
     )
     expect(await fund()).toBe(HASH)
     // Home clears the stash as the claim settles; the record, not the stash, says the burn is out.

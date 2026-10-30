@@ -91,9 +91,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-vi.mock("../../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
+vi.mock("../../../../src/features/registration/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../../src/features/onboarding/registrationTerms")
+    typeof import("../../../../src/features/registration/registrationTerms")
   >()),
   useDepositSkim: () => h.sweepFee,
 }))
@@ -102,7 +102,7 @@ vi.mock("../../../../src/features/paylink/sponsoredPaylink", async (importOrigin
   ...(await importOriginal<typeof import("../../../../src/features/paylink/sponsoredPaylink")>()),
   decodeLink: (fragment: string) => ({ flavor: fragment.startsWith("email") ? "email" : "direct" }),
 }))
-vi.mock("../../../../src/features/onboarding/registrationFunding", () => ({
+vi.mock("../../../../src/features/registration/registrationFunding", () => ({
   useFundingTransfer: () => undefined,
 }))
 vi.mock(
@@ -131,15 +131,15 @@ const { SecureNameNoticeCard } = await import(
   "../../../../src/features/onboarding/SecureNameNoticeCard"
 )
 const { formatRemaining, saveRegistrationTerms } = await import(
-  "../../../../src/features/onboarding/registrationTerms"
+  "../../../../src/features/registration/registrationTerms"
 )
-const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
-const { saveWalletIdentity } = await import("../../../../src/features/identity/walletIdentity")
-const { recordDepositAdmission } = await import("../../../../src/features/identity/admission")
+const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
+const { saveWalletIdentity } = await import("../../../../src/session/account")
+const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
 const { loadRegistrationTerms } = await import(
-  "../../../../src/features/onboarding/registrationTerms"
+  "../../../../src/features/registration/registrationTerms"
 )
-const { askedTotal } = await import("../../../../src/features/onboarding/registrationAsk")
+const { askedTotal } = await import("../../../../src/features/registration/registrationAsk")
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../../../../src/features/onboarding/onboardingErrorCopy"
 )
@@ -154,7 +154,7 @@ const { startClaim, endClaim, autoClaimGaveUp, holdAutoClaim, resetRunningClaims
 )
 const { ActivationHome } = await import("../../../../src/features/onboarding/ActivationHome")
 const { rememberRegistrationRoute } = await import(
-  "../../../../src/features/onboarding/registrationFunnel"
+  "../../../../src/features/registration/registrationFunnel"
 )
 const { savePastUserVerified, clearPastUserVerified } = await import(
   "../../../../src/features/onboarding/pastUserCheck"
@@ -192,7 +192,7 @@ const render = () =>
 const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)

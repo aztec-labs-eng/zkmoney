@@ -1,8 +1,8 @@
 import { useEffect } from "react"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
-import { useRegistrationTagConfirmed } from "../onboarding/openRegistration"
+import { useRegistrationTagConfirmed } from "../registration/openRegistration"
 import { claimPublishesAddress } from "../paylink/ticketContinuation"
-import { registrationAddressPublished } from "../onboarding/webRegistration"
+import { registrationAddressPublished } from "../registration/webRegistration"
 import { oweRegistrationBroadcast } from "./registrationExecutor"
 
 /**

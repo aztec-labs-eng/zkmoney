@@ -74,7 +74,7 @@ import { LimitLine, LimitNotice, usdFigureGrouped } from "../../limits/publicLim
 import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./WithdrawFreshModal.copy"
 import { fmt } from "../../../lib/fmt"
 

@@ -10,8 +10,8 @@ import { type OxideResumeDeps, type PendingRegistrationRecord } from "@obsidion/
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { session } from "../../platform/session"
-import { buildRetrySignDeps, type OnboardingKeys } from "./oxideOnboarding"
+import { session } from "../../session/session"
+import { buildRetrySignDeps, type OnboardingKeys } from "../onboarding/oxideOnboarding"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(

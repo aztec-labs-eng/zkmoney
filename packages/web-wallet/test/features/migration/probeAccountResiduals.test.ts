@@ -130,7 +130,7 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
   "../../../src/features/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
-const { closeSession, switchSession } = await import("../../../src/platform/session")
+const { closeSession, switchSession } = await import("../../../src/session/session")
 
 const NETWORK = "0xrollup"
 const wallet = { node: {}, pxe: {}, networkId: NETWORK } as never

@@ -41,8 +41,8 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     },
   }),
 }))
-vi.mock("../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationTerms")>()),
+vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationTerms")>()),
   useDepositSkim: () => 0n,
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
@@ -50,7 +50,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: vi.fn(async () => ({ registry: "0x00000000000000000000000000000000000000e4" })),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
   getL1Clients: vi.fn(),
 }))
@@ -105,8 +105,8 @@ vi.mock("@obsidion/web-ds", () => ({
 const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
-const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
-const { saveRegistrationTerms } = await import("../../../src/features/onboarding/registrationTerms")
+const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
+const { saveRegistrationTerms } = await import("../../../src/features/registration/registrationTerms")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
@@ -154,7 +154,7 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 let container: HTMLDivElement
 let root: Root
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 /** The session's token and co-signer were started. */
 let started: ReturnType<typeof vi.fn>

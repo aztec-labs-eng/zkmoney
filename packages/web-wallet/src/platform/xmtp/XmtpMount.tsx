@@ -31,9 +31,9 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { getAuthService } from "../auth/useAuthenticator"
-import { session, useSession } from "../session"
+import { session, useSession } from "../../session/session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,

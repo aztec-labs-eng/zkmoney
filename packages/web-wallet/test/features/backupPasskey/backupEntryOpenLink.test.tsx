@@ -26,11 +26,11 @@ vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
 vi.mock("../../../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => ({ state: "released" }),
 }))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   loadWalletIdentity: () => ({ address: ONE_KEY }),
 }))
-vi.mock("../../../src/features/onboarding/registrationResume", () => ({
+vi.mock("../../../src/features/registration/registrationResume", () => ({
   unlockedSessionKeys: async () => ({
     account: { getAddress: () => ({ toString: () => ONE_KEY }) },
   }),
@@ -63,7 +63,7 @@ const { markPaylinksRescanned, providePaylinkRescan } = await import(
   "../../../src/features/paylink/paylinkRescanState"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 
 /** A link the account made on another device, as the rescan rebuilds it. */

@@ -27,7 +27,7 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("../../../../src/platform/session", () => ({
+vi.mock("../../../../src/session/session", () => ({
   session: () => ({
     activity: {
       all: async () => {

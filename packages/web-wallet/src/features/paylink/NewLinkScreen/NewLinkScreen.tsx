@@ -56,9 +56,9 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { loadWalletIdentity } from "../../../session/account"
 import { paylinkRowUrl } from "../../shortLinks"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
 import { fmt } from "../../../lib/fmt"

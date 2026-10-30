@@ -68,7 +68,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   getL1Clients: async () => ({
     walletClient: { signMessage: h.signMessage },
     account: h.connected.current,
@@ -107,7 +107,7 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
 
 const { swapExitReasonFor } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
 afterEach(closeSession)
 const { executeSwapWithdrawal, recoverSwapWithdrawal } = await import(

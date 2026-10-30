@@ -1,5 +1,5 @@
 import { fixed, type Balances } from "@obsidion/front-core"
-import { activeNamespace, switchSession, type Session } from "../../src/platform/session"
+import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {

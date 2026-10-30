@@ -40,7 +40,7 @@ const fakes = vi.hoisted(() => ({
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
+vi.mock("../../../src/session/account", () => ({ loadWalletIdentity: () => null }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
 }))
@@ -60,8 +60,8 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
     env: { factory: fakes.envFactory },
   }),
 }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideGenerations")>()),
+vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: fakes.generations,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -80,9 +80,9 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
   ...(await importOriginal<typeof import("../../../src/platform/storage/activeStorage")>()),
   getActiveCredentialId: () => "root-credential",
 }))
-vi.mock("../../../src/features/onboarding/registrationResume", async (importOriginal) => {
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => {
   const real = await importOriginal<
-    typeof import("../../../src/features/onboarding/registrationResume")
+    typeof import("../../../src/features/registration/registrationResume")
   >()
   return {
     ...real,
@@ -98,8 +98,8 @@ vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
 vi.mock("../../../src/features/token/l2TokenService", () => ({
   l2TokenService: () => fakes.tokenService,
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/claimSponsorship")>()),
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: async () => fakes.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))

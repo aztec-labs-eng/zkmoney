@@ -28,7 +28,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: mocks.report }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))

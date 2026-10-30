@@ -6,8 +6,8 @@ import {
   type Contact,
   type Transaction,
 } from "@obsidion/front-core"
-import { session } from "../../platform/session"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { session } from "../../session/session"
+import { loadWalletIdentity } from "../../session/account"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 

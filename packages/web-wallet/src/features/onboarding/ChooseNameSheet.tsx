@@ -9,14 +9,14 @@ import { useInvite } from "../invite/useInvite"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
-import { confirmRegistrationTag, openRegistration } from "./openRegistration"
+import { confirmRegistrationTag, openRegistration } from "../registration/openRegistration"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
-import { askedTotal } from "./registrationAsk"
-import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
+import { askedTotal } from "../registration/registrationAsk"
+import { rememberRegistrationRoute, type RegistrationRoute } from "../registration/registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {

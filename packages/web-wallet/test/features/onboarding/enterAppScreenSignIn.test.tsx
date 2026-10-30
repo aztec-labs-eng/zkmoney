@@ -96,7 +96,7 @@ vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
   boundNameGrantOwner: h.boundNameGrantOwner,
 }))
-vi.mock("../../../src/features/onboarding/registrationTerms", () => ({
+vi.mock("../../../src/features/registration/registrationTerms", () => ({
   saveRegistrationTerms: h.saveTerms,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
@@ -319,7 +319,7 @@ const policyErrors = () => import("@obsidion/passkey-web")
 async function openPage() {
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
-  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  const { namespaceOf, switchSession } = await import("../../../src/session/session")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -1409,7 +1409,7 @@ describe("the pinned sign-in", () => {
 
   it("a reservation the pinned entry's tag names is picked back up at once, never under the URL's", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+    const { loadWalletIdentity } = await import("../../../src/session/account")
     await arrive("/enter?handle=alice")
     resolvedLookup("bob")
     await type("bob")
@@ -1444,7 +1444,7 @@ describe("the pinned sign-in", () => {
 
   it("a reservation found for a session since replaced is neither replayed nor kept", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+    const { loadWalletIdentity } = await import("../../../src/session/account")
     await arrive()
     h.enterWithPasskey.mockResolvedValueOnce({
       ...nameless(),
@@ -1462,7 +1462,7 @@ describe("the pinned sign-in", () => {
 
   it("a claim replayed for a session replaced meanwhile is kept nowhere and enters nothing", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+    const { loadWalletIdentity } = await import("../../../src/session/account")
     await arrive()
     let held = true
     h.enterWithPasskey.mockResolvedValueOnce({

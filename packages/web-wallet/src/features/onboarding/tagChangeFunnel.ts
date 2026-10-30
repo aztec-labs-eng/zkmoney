@@ -5,7 +5,7 @@
 import { amountBucket, fireOnboardingEvent } from "../../lib/analytics"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
-import { lap, latch } from "./registrationFunnel"
+import { lap, latch } from "../registration/registrationFunnel"
 
 const FUNDED_KEY = "webwallet.tagChange.funded"
 

@@ -40,7 +40,7 @@ import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analyti
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
-import { loadOnboardedIdentity } from "../identity/walletIdentity"
+import { loadOnboardedIdentity } from "../../session/account"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -51,7 +51,7 @@ import {
   type AccountlessResolveResult,
 } from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../deposit/loadDepositFacts"
+import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"

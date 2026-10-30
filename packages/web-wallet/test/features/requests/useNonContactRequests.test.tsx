@@ -9,12 +9,7 @@ import {
   type StoredRequest,
 } from "@obsidion/front-core"
 import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  session,
-} from "../../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebStorageAdapter, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { testWalletDbs } from "../../support/fakeWalletDb"

@@ -10,7 +10,7 @@ import {
   closeSession,
   switchSession,
   session,
-} from "../../../src/platform/session"
+} from "../../../src/session/session"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,

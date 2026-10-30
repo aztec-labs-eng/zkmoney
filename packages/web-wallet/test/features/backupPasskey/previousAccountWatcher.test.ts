@@ -71,8 +71,8 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/platform/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/platform/session")>()
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/session/session")>()
   const { fixed } = await import("@obsidion/front-core")
   return {
     ...actual,
@@ -100,8 +100,8 @@ vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal
   ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
   webStorage: h.storage,
 }))
-vi.mock("../../../src/features/onboarding/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationResume")>()),
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationResume")>()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -129,13 +129,13 @@ vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   currentTxAmountCap: async () => 10n ** 19n,
   teeSignerOfToken: async () => ({ signer: true }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/claimSponsorship")>()),
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: h.refuel }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideGenerations")>()),
+vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: async () => ({
     rollupVersion: "7",
     admissibleRollupVersions: new Set(["6", "7"]),

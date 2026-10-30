@@ -8,12 +8,12 @@ import { signedRecord, storedRotation, TWO_KEY, word } from "../../support/backu
 const ONE_KEY = word(10)
 const OTHER = word(0x99)
 const identity = { address: TWO_KEY as string, handle: "taga" }
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => identity }))
-vi.mock("../../../src/features/onboarding/openRegistration", () => ({
+vi.mock("../../../src/session/account", () => ({ loadWalletIdentity: () => identity }))
+vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
-vi.mock("../../../src/features/onboarding/sponsoredRailReadiness", () => ({
+vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({

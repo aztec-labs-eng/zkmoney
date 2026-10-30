@@ -64,14 +64,14 @@ import {
 } from "../features/backupPasskey/backupRotationStore"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
-import { loadWalletIdentity } from "../features/identity/walletIdentity"
-import { generationAddresses } from "../features/onboarding/generationAddresses"
-import { loadOxideGenerations } from "../features/onboarding/oxideGenerations"
+import { loadWalletIdentity } from "../session/account"
+import { generationAddresses } from "../features/registration/generationAddresses"
+import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
-import { handOffAccount, useSession } from "../platform/session"
+import { handOffAccount, useSession } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 

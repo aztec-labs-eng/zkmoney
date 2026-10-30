@@ -37,9 +37,9 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { RegistrationPendingError } from "../onboarding/registrationRail"
-import { registrationPending } from "../onboarding/sponsoredRailReadiness"
+import { loadWalletIdentity } from "../../session/account"
+import { RegistrationPendingError } from "../registration/registrationRail"
+import { registrationPending } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 

@@ -42,7 +42,7 @@ const loadDepositDisplayFacts = vi.hoisted(() =>
     txAmountCap: 5166n * 10n ** 18n,
   })),
 )
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
@@ -51,7 +51,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
   target: undefined as
-    | import("../../../src/features/deposit/depositTarget").DepositTarget
+    | import("../../../src/features/sipa/depositTarget").DepositTarget
     | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
@@ -147,7 +147,7 @@ vi.mock("../../../src/ui/screens/DepositDetailModal", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,
     accounts: [],
@@ -161,7 +161,7 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { saveWalletIdentity } = await import("../../../src/session/account")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -176,7 +176,7 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))

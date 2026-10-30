@@ -44,7 +44,7 @@ const identityReader = {
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
     reader: identityReader,
     registry: `0x${"22".repeat(20)}`,

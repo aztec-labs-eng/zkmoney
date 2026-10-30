@@ -31,7 +31,7 @@ import {
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { handOffAccount, servesAnotherAccount, useSession } from "../../platform/session"
+import { handOffAccount, servesAnotherAccount, useSession } from "../../session/session"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
@@ -59,7 +59,7 @@ import {
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
-import { saveWalletIdentity } from "../identity/walletIdentity"
+import { saveWalletIdentity } from "../../session/account"
 import {
   mismatchVerdictOf,
   observedOf,
@@ -102,10 +102,10 @@ import {
   type EnterResult,
 } from "./oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
-import { confirmRegistrationTag } from "./openRegistration"
-import { getPendingStore } from "./webRegistration"
+import { confirmRegistrationTag } from "../registration/openRegistration"
+import { getPendingStore } from "../registration/webRegistration"
 import { probeNameAvailability } from "./nameAvailability"
-import { saveRegistrationTerms } from "./registrationTerms"
+import { saveRegistrationTerms } from "../registration/registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "./rowKeys"

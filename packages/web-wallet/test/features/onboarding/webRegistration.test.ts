@@ -43,8 +43,8 @@ import {
   runDetectionTick,
   startDetectionLoop,
   type WebDetectionDeps,
-} from "../../../src/features/onboarding/webRegistration"
-import { saveRegistrationTerms } from "../../../src/features/onboarding/registrationTerms"
+} from "../../../src/features/registration/webRegistration"
+import { saveRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { WebWalletConfig } from "../../../src/config/env"
 import { WebStorageAdapter } from "../../../src/platform/storage/WebStorageAdapter"
 import {
@@ -53,7 +53,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
   type WalletIdentity,
-} from "../../../src/features/identity/walletIdentity"
+} from "../../../src/session/account"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OTHER = "0x00000000000000000000000000000000000000bb" as Address
@@ -258,7 +258,7 @@ describe("boot reconcile — the record close and the identity write are not one
   }
 
   async function boot() {
-    const { runBootDetection } = await import("../../../src/features/onboarding/webRegistration")
+    const { runBootDetection } = await import("../../../src/features/registration/webRegistration")
     return runBootDetection({} as never)
   }
 
@@ -377,7 +377,7 @@ describe("runBootDetection", () => {
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record())
     const settled = settleSpy()
-    const { runBootDetection } = await import("../../../src/features/onboarding/webRegistration")
+    const { runBootDetection } = await import("../../../src/features/registration/webRegistration")
     await expect(
       runBootDetection({ l1RpcUrl: "http://127.0.0.1:1" } as never),
     ).rejects.toBeDefined()
@@ -387,7 +387,7 @@ describe("runBootDetection", () => {
   it("settles without building RPC deps when no record exists", async () => {
     resetStore()
     const settled = settleSpy()
-    const { runBootDetection } = await import("../../../src/features/onboarding/webRegistration")
+    const { runBootDetection } = await import("../../../src/features/registration/webRegistration")
     expect(await runBootDetection({} as never)).toBe("idle")
     expect(settled).toHaveBeenCalled()
   })

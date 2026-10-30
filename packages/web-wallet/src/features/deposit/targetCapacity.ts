@@ -23,9 +23,9 @@ import {
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { loadDepositTokens, settlementToken } from "./loadDepositFacts"
+import { loadDepositTokens, settlementToken } from "../sipa/loadDepositFacts"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =

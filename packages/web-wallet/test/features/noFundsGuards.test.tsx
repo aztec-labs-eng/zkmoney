@@ -59,7 +59,7 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
 }))
-vi.mock("../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../src/session/account", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
   loadWalletIdentity: () => ({ handle: "me", address: "0xme", claimedAt: 1 }),
 }))

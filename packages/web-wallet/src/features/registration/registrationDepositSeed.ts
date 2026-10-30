@@ -17,9 +17,9 @@ import {
   type RegistrationSipaSeed,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { getPendingStore } from "./webRegistration"
 

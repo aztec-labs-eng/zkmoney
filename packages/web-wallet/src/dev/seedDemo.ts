@@ -22,7 +22,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
-import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity, saveWalletIdentity } from "../session/account"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
@@ -30,7 +30,7 @@ import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { activeNamespace, session, switchSession } from "../platform/session"
+import { activeNamespace, session, switchSession } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,

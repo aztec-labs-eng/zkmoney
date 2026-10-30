@@ -1,10 +1,10 @@
 import { legacyStore, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { walletStorage } from "../../platform/storage/walletStorage"
-import { hasOpeningBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { clearAdmission } from "./admission"
-import { clearNameGrant } from "../onboarding/nameGrant"
+import { getConfig } from "../config/env"
+import { getActiveCredentialId } from "../platform/storage/activeStorage"
+import { walletStorage } from "../platform/storage/walletStorage"
+import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
+import { clearAdmission } from "../features/registration/admission"
+import { clearNameGrant } from "../features/registration/nameGrant"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */

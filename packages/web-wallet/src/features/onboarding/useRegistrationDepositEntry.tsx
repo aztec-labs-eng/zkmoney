@@ -11,12 +11,12 @@ import {
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useFundingTransfer } from "./registrationFunding"
-import { session } from "../../platform/session"
+import { useFundingTransfer } from "../registration/registrationFunding"
+import { session } from "../../session/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useDepositAdmission } from "../identity/admission"
+import { loadWalletIdentity } from "../../session/account"
+import { useDepositAdmission } from "../registration/admission"
 import {
   quotedRegistrationKind,
   recordRegistrationDeposit,
@@ -29,16 +29,16 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "./registrationTerms"
-import { registrationRecordForSipa } from "./registrationSweep"
+} from "../registration/registrationTerms"
+import { registrationRecordForSipa } from "../registration/registrationSweep"
 import {
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
-} from "./registrationFunnel"
+} from "../registration/registrationFunnel"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { useDepositWatch } from "./useDepositWatch"
-import { getPendingStore } from "./webRegistration"
-import { useRegistrationStage } from "./openRegistration"
+import { useDepositWatch } from "../sipa/useDepositWatch"
+import { getPendingStore } from "../registration/webRegistration"
+import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }

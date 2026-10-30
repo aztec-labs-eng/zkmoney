@@ -17,7 +17,7 @@ import {
   createSipaAddresses,
   sipaPoolDeployment,
 } from "../../../../src/features/deposit/sipaAddresses"
-import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import { saveWalletIdentity } from "../../../../src/session/account"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`

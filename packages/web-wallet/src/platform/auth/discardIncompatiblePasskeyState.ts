@@ -1,4 +1,4 @@
-import { clearWalletIdentity } from "../../features/identity/walletIdentity"
+import { clearWalletIdentity } from "../../session/account"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   clearActiveStorage,

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearWalletPrompt, useWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}
@@ -54,7 +54,7 @@ h.getL1Clients.mockImplementation(async () => ({
   chain: { id: 11155111 },
 }))
 
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => h.l1,
   getL1Clients: h.getL1Clients,
 }))
@@ -126,7 +126,7 @@ vi.mock("../../../../src/features/allowance/useSponsoredAllowance", () => ({
 }))
 // The testnet table: one row, its token named TEST. `usdcFee`: a table whose fee token is USDC.
 const table = vi.hoisted(() => ({ usdcFee: false }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -134,9 +134,9 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
     table.usdcFee ? usdcFeeTokens() : singleToken(TOKEN, "TEST"),
   )
 })
-vi.mock("../../../../src/features/onboarding/registrationSweep", async (importOriginal) => ({
+vi.mock("../../../../src/features/registration/registrationSweep", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../../src/features/onboarding/registrationSweep")
+    typeof import("../../../../src/features/registration/registrationSweep")
   >()),
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
@@ -189,11 +189,11 @@ const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import(
 const { FAKE_ACTIVE_KEY } = await import("../../../support/fakeCapacity")
 const { depositCapacityStore } = await import("../../../../src/features/deposit/capacityStore")
 const { broadcastJob } = await import("@obsidion/front-core")
-const { session: openSession } = await import("../../../../src/platform/session")
+const { session: openSession } = await import("../../../../src/session/session")
 const jobOf = (address: string) =>
   broadcastJob(openSession().sipaDeposits.view.get().records, address)
 const { confirmRegistrationTag } = await import(
-  "../../../../src/features/onboarding/openRegistration"
+  "../../../../src/features/registration/openRegistration"
 )
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) =>
@@ -594,7 +594,7 @@ describe("RegistrationDepositDetailModal", () => {
 
     it("holds back, never unconfirmed, while the stored records load", async () => {
       const { memoryStore } = await import("@obsidion/front-core")
-      const { session } = await import("../../../../src/platform/session")
+      const { session } = await import("../../../../src/session/session")
       // The session's deposit records, still loading.
       const open = session()
       Object.defineProperty(open, "sipaDeposits", {
@@ -671,7 +671,7 @@ describe("RegistrationDepositDetailModal", () => {
       />,
     )
     expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(true)
-    const { recordDepositAdmission } = await import("../../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
     await act(async () => {
       recordDepositAdmission(original, 5n * 10n ** 18n)
     })
@@ -703,7 +703,7 @@ describe("RegistrationDepositDetailModal", () => {
         deposited="15 DAI"
       />,
     )
-    const { recordDepositAdmission } = await import("../../../../src/features/identity/admission")
+    const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
     await act(async () => {
       recordDepositAdmission(standard, 15n * 10n ** 18n)
     })

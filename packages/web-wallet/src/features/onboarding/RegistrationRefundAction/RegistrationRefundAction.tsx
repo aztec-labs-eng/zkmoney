@@ -15,11 +15,14 @@ import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount, type OnboardingKeys } from "../oxideOnboarding"
-import { reloadIfSessionSwitched } from "../sessionReload"
-import { prepareRegistrationRefund, useRegistrationRefunded } from "../registrationQuoteRecovery"
-import { askedTotal } from "../registrationAsk"
+import { reloadIfSessionSwitched } from "../../../session/sessionReload"
+import {
+  prepareRegistrationRefund,
+  useRegistrationRefunded,
+} from "../../registration/registrationQuoteRecovery"
+import { askedTotal } from "../../registration/registrationAsk"
 import { formatDepositDue } from "../steps/DepositTermsRows"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 

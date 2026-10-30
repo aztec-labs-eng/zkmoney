@@ -15,7 +15,7 @@ import {
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
-import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
+import { accountServiceFor, type OnboardingKeys } from "../onboarding/oxideOnboarding"
 import { rememberReissuedClaim } from "./registrationTerms"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */

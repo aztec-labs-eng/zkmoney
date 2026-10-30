@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import { beforeAll, beforeEach, expect, it } from "vitest"
 import { BalanceStorage } from "@obsidion/front-core"
 import { getConfig } from "../../../../src/config/env"
-import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import { saveWalletIdentity } from "../../../../src/session/account"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,

@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   remember: vi.fn(),
 }))
 vi.mock("../../../../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
-vi.mock("../../../../src/features/onboarding/registrationFunnel", () => ({
+vi.mock("../../../../src/features/registration/registrationFunnel", () => ({
   rememberRegistrationRoute: h.remember,
 }))
 /** The own-tag price as the sheet prints it: the paid ask. */
@@ -35,7 +35,7 @@ vi.mock("../../../../src/features/invite/useInvite", async (importOriginal) => (
   useInvite: () => h.invite,
 }))
 vi.mock("../../../../src/features/onboarding/chooseOwnName", () => ({ chooseOwnName: h.choose }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({ account: OLD, connect: vi.fn() }),
   isWalletRejection: () => false,
 }))

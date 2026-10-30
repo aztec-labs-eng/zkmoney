@@ -29,7 +29,7 @@ import { getOperationStore } from "../features/operations/operations"
 import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
-import { registrationCustody } from "../features/onboarding/openRegistration"
+import { registrationCustody } from "../features/registration/openRegistration"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -39,14 +39,14 @@ import {
 } from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
-import { activeTabSince } from "./activeTabSince"
-import { getAuthService, walletAuth } from "./auth/useAuthenticator"
-import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
-import type { BroadcastDeps, Namespace, SessionDeps } from "./session"
-import { contactsWriteLock } from "./storage/contactsLock"
-import { opfsBackend } from "./storage/walletStorage"
-import { webStorage } from "./storage/WebStorageAdapter"
-import { pageWallet } from "./wallet"
+import { activeTabSince } from "../platform/activeTabSince"
+import { getAuthService, walletAuth } from "../platform/auth/useAuthenticator"
+import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
+import type { BroadcastDeps, Namespace, SessionDeps } from "../session/session"
+import { contactsWriteLock } from "../platform/storage/contactsLock"
+import { opfsBackend } from "../platform/storage/walletStorage"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { pageWallet } from "../platform/wallet"
 
 export const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",

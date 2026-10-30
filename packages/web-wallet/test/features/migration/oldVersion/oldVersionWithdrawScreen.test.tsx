@@ -50,16 +50,16 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
 }))
 vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
 }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
 vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
 vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
-vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
+vi.mock("../../../../src/features/registration/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => false,
 }))
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({

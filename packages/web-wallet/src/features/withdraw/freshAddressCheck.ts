@@ -12,7 +12,7 @@ import type { Address, PublicClient } from "viem"
 import { ContactStorage, type Contact, type WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 export type FreshAddressVerdict =
   | { kind: "idle" } // no parseable address

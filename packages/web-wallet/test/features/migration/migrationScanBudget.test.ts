@@ -177,11 +177,11 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => h.identity.current,
 }))
 
-vi.mock("../../../src/platform/session", () => ({
+vi.mock("../../../src/session/session", () => ({
   session: () => ({
     activity: { all: async () => [] },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },

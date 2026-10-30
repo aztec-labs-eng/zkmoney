@@ -7,7 +7,7 @@ import {
   followSavedSession,
   switchSession,
   openedSession,
-} from "../../../src/platform/session"
+} from "../../../src/session/session"
 import {
   getActiveStorageId,
   readCommittedSession,
