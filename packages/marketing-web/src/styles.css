@@ -216,14 +216,6 @@ dd {
   text-decoration-color: var(--blue-400);
   text-underline-offset: 3px;
 }
-.caption {
-  margin-top: 12px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-secondary);
-  opacity: 0.8;
-}
-
 /* ---- Buttons ---- */
 
 .btn {
@@ -901,19 +893,9 @@ dd {
 .coin__face {
   width: 96px;
   height: 96px;
-  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.6));
-  animation: coin-spin 7s linear infinite;
-  backface-visibility: visible;
+  filter: drop-shadow(0 0 40px rgba(160, 0, 255, 0.6));
+  animation: coin-bob 4s ease-in-out infinite alternate;
 }
-@keyframes coin-spin {
-  from {
-    transform: rotateY(0deg);
-  }
-  to {
-    transform: rotateY(360deg);
-  }
-}
-
 /* ---- Scenes: short looping animations, one idea each. Sized in cqw so they scale with the column. ---- */
 
 .scene {
@@ -1661,44 +1643,82 @@ dd {
 }
 
 /* FAQ */
+.block--fade {
+  background: linear-gradient(180deg, rgba(7, 7, 7, 0) 0%, rgba(7, 7, 7, 0.75) 12%, rgba(7, 7, 7, 0.75) 88%, rgba(7, 7, 7, 0) 100%);
+}
+.section__title--faq {
+  font-size: clamp(40px, 6vw, 73px);
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+}
 .faq {
   display: grid;
-  gap: 10px;
+  gap: 16px;
+  padding-top: 13px;
 }
 .faq__item {
-  border-radius: var(--radius-16);
-  background: var(--surface-raised);
-  padding: 0 24px;
+  border-radius: var(--radius-20);
+  border: 1.5px solid var(--border-hairline);
+  background: var(--surface-card);
+  padding: 0 33px;
+  interpolate-size: allow-keywords;
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease;
+}
+.faq__item:hover {
+  border-color: var(--border-glass);
+  background: rgba(255, 255, 255, 0.07);
 }
 .faq__item summary {
   cursor: pointer;
   list-style: none;
-  padding: 18px 32px 18px 0;
-  font-weight: 600;
-  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 103px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.55;
 }
 .faq__item summary::-webkit-details-marker {
   display: none;
 }
 .faq__item summary::after {
-  content: "+";
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 22px;
-  color: var(--blue-400);
-  transition: transform 0.2s ease;
+  content: "";
+  flex: none;
+  width: 31px;
+  height: 31px;
+  background: url("/icons/add-large.svg") center / contain no-repeat;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .faq__item[open] summary::after {
-  transform: translateY(-50%) rotate(45deg);
+  transform: rotate(45deg);
+}
+/* The answer slides open where the browser can animate a details body; elsewhere it just opens. */
+.faq__item::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition:
+    block-size 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    content-visibility 0.35s allow-discrete;
+}
+.faq__item[open]::details-content {
+  block-size: auto;
 }
 .faq__item p {
-  padding-bottom: 20px;
+  max-width: 900px;
+  padding-bottom: 28px;
+  font-size: 18px;
   color: var(--text-secondary);
 }
 
 /* CTA */
+.cta {
+  padding-top: 0;
+  padding-bottom: 40px;
+}
 .cta__inner {
   text-align: center;
   display: flex;
@@ -1712,7 +1732,9 @@ dd {
 .cta__title {
   margin-top: 24px;
   font-size: clamp(30px, 5vw, 52px);
+  font-weight: 700;
   line-height: 1.1;
+  letter-spacing: -0.01em;
 }
 
 /* Footer */
@@ -1761,6 +1783,112 @@ dd {
   opacity: 0.8;
 }
 
+/* ---- Motion ---- */
+
+:root {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Cards lift a little under the pointer. */
+.glass,
+.card--raised,
+.keys__main,
+.keys__rows li,
+.compare__col {
+  transition:
+    transform 0.35s var(--ease-out),
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+@media (hover: hover) {
+  .glass:hover,
+  .card--raised:hover,
+  .keys__rows li:hover,
+  .compare__col:hover {
+    transform: translateY(-4px);
+    border-color: rgba(173, 51, 255, 0.45);
+    box-shadow:
+      0 16px 40px -12px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(173, 51, 255, 0.15);
+  }
+  .glass__badge {
+    transition: transform 0.35s var(--ease-out);
+  }
+  .card--raised:hover .glass__badge,
+  .keys__rows li:hover .glass__badge,
+  .keys__main:hover .glass__badge {
+    transform: scale(1.08) rotate(-6deg);
+  }
+  .btn--ghost:hover,
+  .pill-link:hover {
+    transform: translateY(-1px);
+  }
+  .trust li {
+    transition:
+      transform 0.25s var(--ease-out),
+      background-color 0.25s ease;
+  }
+  .trust li:hover {
+    transform: translateY(-2px);
+    background: var(--surface-strong);
+  }
+}
+
+/* The nav capsule firms up once the page scrolls under it; the link for the section in view lights up. */
+.nav__links {
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+.nav--scrolled .nav__links {
+  background: rgba(30, 30, 34, 0.82);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+}
+.nav__links a:not(.btn) {
+  position: relative;
+  transition: color 0.2s ease;
+}
+.nav__links a:not(.btn)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--gradient-brand);
+  transform: scaleX(0);
+  transition: transform 0.3s var(--ease-out);
+}
+.nav__links a.is-active::after,
+.nav__links a:not(.btn):hover::after {
+  transform: scaleX(1);
+}
+
+/* The coin ring drifts slowly; the script adds a little scroll parallax on top. */
+.hero__coins img {
+  animation: coins-float 9s ease-in-out infinite alternate;
+}
+@keyframes coins-float {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: -10px 14px;
+  }
+}
+.facts__coin img {
+  animation: coin-bob 4s ease-in-out infinite alternate;
+}
+@keyframes coin-bob {
+  from {
+    transform: translateY(-4px);
+  }
+  to {
+    transform: translateY(4px);
+  }
+}
+
 /* Reveal: hidden only once the script that will show it has run, so the page never depends on it. */
 .js .reveal {
   opacity: 0;
@@ -1772,6 +1900,134 @@ dd {
 .js .reveal.is-visible {
   opacity: 1;
   transform: none;
+}
+.js .reveal {
+  transition-timing-function: var(--ease-out);
+  transition-duration: 0.8s;
+}
+/* Groups reveal one child after another. */
+.js .reveal > .card,
+.js .reveal > .compare__col,
+.js .reveal > .facts__item,
+.js .reveal > .faq__item,
+.js .keys.reveal > *,
+.js .reveal .keys__rows li {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 0.7s var(--ease-out),
+    transform 0.7s var(--ease-out),
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+.js .reveal.is-visible > *,
+.js .reveal.is-visible .keys__rows li {
+  opacity: 1;
+  transform: none;
+}
+.js .reveal.is-visible > :nth-child(2),
+.js .reveal.is-visible .keys__rows li:nth-child(1) {
+  transition-delay: 0.08s;
+}
+.js .reveal.is-visible > :nth-child(3),
+.js .reveal.is-visible .keys__rows li:nth-child(2) {
+  transition-delay: 0.16s;
+}
+.js .reveal.is-visible > :nth-child(4),
+.js .reveal.is-visible .keys__rows li:nth-child(3) {
+  transition-delay: 0.24s;
+}
+.js .reveal.is-visible > :nth-child(5) {
+  transition-delay: 0.32s;
+}
+.js .reveal.is-visible > :nth-child(6) {
+  transition-delay: 0.4s;
+}
+/* Delays are for the entrance only: hovering a card answers at once. */
+.js .reveal.is-visible > :hover,
+.js .reveal.is-visible .keys__rows li:hover {
+  transition-delay: 0s;
+}
+.js .reveal .glass {
+  opacity: 0;
+  transform: translateY(24px) scale(0.98);
+  transition:
+    opacity 0.8s var(--ease-out) 0.1s,
+    transform 0.8s var(--ease-out) 0.1s,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+.js .reveal.is-visible .glass {
+  opacity: 1;
+  transform: none;
+}
+.js .reveal.is-visible .glass:hover {
+  transform: translateY(-4px);
+  transition-delay: 0s;
+}
+/* The savings bars grow in, one after another. */
+.js .bars__bar {
+  transform: scaleY(0);
+  transform-origin: bottom;
+  transition: transform 0.9s var(--ease-out);
+}
+.js .reveal.is-visible .bars__bar {
+  transform: none;
+}
+.js .reveal.is-visible .bars__bar:nth-child(2) {
+  transition-delay: 0.06s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(3) {
+  transition-delay: 0.12s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(4) {
+  transition-delay: 0.18s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(5) {
+  transition-delay: 0.24s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(6) {
+  transition-delay: 0.3s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(7) {
+  transition-delay: 0.36s;
+}
+.js .reveal.is-visible .bars__bar:nth-child(8) {
+  transition-delay: 0.42s;
+}
+/* The tag types itself, then the check and the hint land. */
+.js .ui-field__value[data-type] {
+  border-right: 1.5px solid var(--blue-400);
+  animation: caret-blink 0.9s steps(2) infinite;
+}
+.js .ui-field__value[data-type="done"] {
+  border-right-color: transparent;
+  animation: none;
+}
+@keyframes caret-blink {
+  50% {
+    border-right-color: transparent;
+  }
+}
+.js .glass--tag .ui-field__ok,
+.js .glass--tag .ui-field__hint {
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.3s ease,
+    transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.js .glass--tag .ui-field__hint {
+  transform: translateY(4px);
+}
+.js .glass--tag.is-typed .ui-field__ok,
+.js .glass--tag.is-typed .ui-field__hint {
+  opacity: 1;
+  transform: none;
+}
+.js .glass--tag.is-typed .ui-field__box {
+  border-color: rgba(86, 231, 157, 0.45);
+  transition: border-color 0.3s ease;
 }
 
 /* ---- Breakpoints ---- */
@@ -2044,6 +2300,20 @@ dd {
   .facts__item dt {
     font-size: 26px;
   }
+  .faq__item {
+    padding: 0 20px;
+  }
+  .faq__item summary {
+    min-height: 72px;
+    font-size: 18px;
+  }
+  .faq__item summary::after {
+    width: 22px;
+    height: 22px;
+  }
+  .faq__item p {
+    font-size: 16px;
+  }
   .facts__item dd {
     font-size: 17px;
   }
@@ -2108,9 +2378,6 @@ dd {
   html {
     scroll-behavior: auto;
   }
-  .coin__face {
-    animation: none;
-  }
   /* Scenes jump to their held end state. */
   .scene,
   .scene *,
@@ -2121,9 +2388,16 @@ dd {
     animation-iteration-count: 1 !important;
     animation-fill-mode: forwards !important;
   }
-  .js .reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
+  .js .reveal,
+  .js .reveal *,
+  .js .bars__bar {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .hero__coins img,
+  .facts__coin img,
+  .coin__face {
+    animation: none;
   }
 }

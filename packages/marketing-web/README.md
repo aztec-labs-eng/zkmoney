@@ -2,7 +2,7 @@
 
 The zk.money marketing site, meant for the apex host **zk.money**. One static page: hero, feature beats, the privacy comparison, passkeys, how it works, plain facts, FAQ and a closing call to action. Every call to action leaves for the web wallet at `wallet.zk.money`; everything that needs more words links to the product docs at `docs.zk.money`.
 
-Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the phone menu, reveal-on-scroll, clip playback and the film dialog). The page reads and links with JavaScript off: the clip has a poster, and with reduced motion it waits for a tap instead of looping. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
+Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the phone menu, reveal-on-scroll, the nav state, clip playback, the film dialog and the motion touches). The page reads and links with JavaScript off: the clip has a poster, and with reduced motion it waits for a tap instead of looping. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -19,10 +19,10 @@ pnpm typecheck  # tsc --noEmit
 ## Assets
 
 - `public/media/film-sound.mp4` is cut from `tutorials/all-in-one-place/preview-1080p.mp4` and stops at 36.5s, before an end card that still points at the retired launch host. It is H.264 at 1280 wide with `+faststart` and a `.jpg` poster, and plays only from the hero's "Watch the film" dialog. Re-cut when the film changes.
-- The layout follows the Figma file "Marketing Website" (key `o46pmJDvjFSsAioCcu96ch`), frame `73:3034`; the phone hero follows "[Mobile] Landing Page" (`57:325`). The deposit beat, the FAQ and the closing call to action have no frame of their own and reuse its parts.
+- The layout follows the Figma file "Marketing Website" (key `o46pmJDvjFSsAioCcu96ch`), frame `73:3034`; the phone hero follows "[Mobile] Landing Page" (`57:325`). Sections and copy follow the frame exactly; it is the source of truth for both.
 - `public/media/hero-loop.mp4` and `film-sound.mp4` are cut from `tutorials/all-in-one-place/preview-1080p.mp4`: the muted hero loop keeps the five feature beats (3.6s to 28.6s) and the film with sound stops at 36.5s, before an end card that still points at the retired launch host. Both are H.264 at 1280 wide with `+faststart` and a `.jpg` poster. Re-cut when the film changes.
 - `public/hero/coins.png` (the coin ring), `public/hero/glow.svg`, the `public/icons/*.svg` glyphs, the QR under `public/qr/` and the four notched card shapes in `public/facts/` are exported from the frame. The illustration cards beside the beats (the tag field, the QR card, the savings chart) are CSS.
-- The deposit beat keeps its CSS scene in `index.html` (`.scene`, sized in container-query units so it scales with the column). The loop holds its end state, and reduced motion jumps straight to it.
+- Motion is progressive: cards lift on hover, sections reveal in a stagger, the tag types itself, the savings bars grow, the coin ring drifts with the scroll and the nav marks the section in view. Reduced motion shows every piece at rest.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
 - `public/favicon.png`, `public/og.png` and `public/earn-coin.webp` are the wallet's own.
 
