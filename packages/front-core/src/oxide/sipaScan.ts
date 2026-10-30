@@ -1694,7 +1694,15 @@ async function scanOne(due: DueScan): Promise<void> {
       continue
     }
 
-    const left = toPending(sweep, swept, sweptAt, fee, discovered ? sweptAt : undefined)
+    // A saved sweep of the same message keeps what an earlier pass confirmed: a failed read here
+    // must not clear it.
+    const earlier = record?.pendingSweeps?.find(
+      (s) => s.inboxIndex === indexKey && s.messageKey === sweep.messageKey,
+    )
+    const left = {
+      ...earlier,
+      ...toPending(sweep, swept, sweptAt, fee, discovered ? sweptAt : undefined),
+    }
     pending.push(left)
     run.pending.push({ sweep: left, l2Token: row.l2Token })
     run.record(() =>

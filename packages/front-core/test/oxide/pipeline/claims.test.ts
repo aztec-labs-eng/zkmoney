@@ -262,6 +262,24 @@ describe("spent sweeps", () => {
     expect(arrivingFunds({ deposits: records, burns: [], moves: [], rows: [] }).main).toBe(0n)
   })
 
+  it("keeps a confirmed spent sweep when a later pass's lookup fails", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    const sweep = w.sweep(sipa, 7n)
+    w.l2.spend(L2_TOKEN, sweep.key)
+    await w.scan()
+    w.l2.readConsumed = async () => {
+      throw new Error("node down")
+    }
+    w.l1.head += 10n
+    await w.scan()
+
+    const records = await w.records()
+    expect(records[0]!.pendingSweeps).toEqual([expect.objectContaining({ spent: true })])
+    expect(arrivingFunds({ deposits: records, burns: [], moves: [], rows: [] }).main).toBe(0n)
+  })
+
   it("leaves every sweep to its claim when the lookup fails", async () => {
     const { w, first, second } = await spentFirst()
     w.l2.readConsumed = async () => {

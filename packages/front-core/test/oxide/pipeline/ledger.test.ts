@@ -54,6 +54,24 @@ describe("the claim ledger", () => {
     expect(w.l1.calls.slice(calls).every((c) => !c.range || c.range[0] > start)).toBe(true)
   })
 
+  it("dates a replayed deposit claimed passes later at its sweep", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    const block = w.l1.head - 40n
+    const sweep = w.sweep(sipa, 7n, { block })
+    await w.scan()
+    w.l1.head += 10n
+    await w.scan()
+    w.l2.settle(sweep.key)
+
+    expect(await w.claim()).toMatchObject({ claimed: 1 })
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      endTime: Number(w.l1.timeOf(block)) * 1000,
+    })
+  })
+
   it("prices a claimed record whose fee never landed, and reads nothing once it has", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
