@@ -181,6 +181,23 @@ function unclaimed(record: SipaDeposit, pending: SipaDeposit["pendingSweeps"]) {
   return left?.length ? left : undefined
 }
 
+/**
+ * A pass dropped the record's last pending sweep as reorged away: nothing is left to claim, so it
+ * reads as what the SIPA holds now.
+ */
+function sweepReorged(record: SipaDeposit): SipaDeposit {
+  if (/[1-9]/.test(record.heldBalance ?? "")) return { ...record, phase: "sweeping" }
+  if (record.claimedInboxIndexes?.length) return { ...record, phase: "claimed" }
+  return {
+    ...record,
+    phase: "broadcast",
+    amount: "0",
+    netAmount: undefined,
+    inboxIndex: undefined,
+    sweepTxHash: undefined,
+  }
+}
+
 function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
   const row = {
     portal: pinned.portal,
@@ -372,7 +389,7 @@ export function sipaDepositTransition(
       const { phase, ...fields } = event.fields
       const reopens =
         phase !== undefined && SETTLED_PHASES.has(record.phase) && !SETTLED_PHASES.has(phase)
-      const next: SipaDeposit = {
+      let next: SipaDeposit = {
         ...record,
         ...fields,
         phase:
@@ -381,8 +398,11 @@ export function sipaDepositTransition(
             : phase,
         ...(event.ledger ? { sweeps: withSweep(record.sweeps, event.ledger) } : {}),
       }
-      if ("pendingSweeps" in event.fields)
+      if ("pendingSweeps" in event.fields) {
         next.pendingSweeps = unclaimed(next, fields.pendingSweeps)
+        if (next.phase === "pendingClaim" && !next.pendingSweeps && record.pendingSweeps?.length)
+          next = sweepReorged(next)
+      }
       // A sender paid an address whose broadcast is still owed: it moves to the front.
       if (next.broadcast?.source.type === "slot" && /[1-9]/.test(next.amount))
         next.broadcast = markFunded(next.broadcast, now)

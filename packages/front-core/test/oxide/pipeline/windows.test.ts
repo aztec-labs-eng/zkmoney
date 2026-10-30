@@ -2,8 +2,11 @@
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
 import { erc20Abi, type Abi } from "viem"
+import { arrivingFunds } from "../../../src/engine/activityFeed"
+import { isUnfundedSipaDeposit } from "../../../src/engine/sipaDepositTransition"
 import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/sipaDeposits"
 import {
+  DAI,
   DAI_ROW,
   FEE,
   PORTAL,
@@ -26,6 +29,9 @@ const ranges = (w: PipelineWorld) => [
     w.l1.calls.filter((c) => c.range).map((c) => [c.range!.join(":"), c.range!] as const),
   ).values(),
 ]
+
+const arriving = (deposits: SipaDeposit[]) =>
+  arrivingFunds({ deposits, burns: [], moves: [], rows: [] }).main
 
 /** A record whose history was read, riding the cursor. */
 async function observed(w: PipelineWorld, n: number, over: Partial<SipaDeposit> = {}) {
@@ -365,6 +371,53 @@ describe("observation windows", () => {
     expect(record.pendingSweeps).toBeUndefined()
     expect(record.phase).toBe("sweeping")
   })
+
+  it("reads an address as unfunded when a reorg drops its only sweep and its funding", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1)
+    const funding = w.pay(sipa.address, ONE)
+    const { tx } = w.sweep(sipa, 7n)
+    await w.scan()
+    expect(arriving(await w.records())).toBe(ONE - FEE)
+
+    w.l1.reorg(funding)
+    w.l1.reorg(tx)
+    await w.scan()
+
+    const record = (await w.get(sipa.address))!
+    expect(record.phase).toBe("broadcast")
+    expect(record.pendingSweeps).toBeUndefined()
+    expect(isUnfundedSipaDeposit(record)).toBe(true)
+    expect(arriving(await w.records())).toBe(0n)
+  })
+
+  it.each([
+    { held: false, phase: "claimed" },
+    { held: true, phase: "sweeping" },
+  ])(
+    "leaves pendingClaim when a reorg drops a second sweep (held: $held)",
+    async ({ held, phase }) => {
+      const w = await pipelineWorld()
+      const sipa = await w.announced(1)
+      w.pay(sipa.address, ONE, undefined, w.l1.head - 70n)
+      w.sweep(sipa, 7n, { block: w.l1.head - 60n })
+      await w.pass()
+      w.pay(sipa.address, ONE)
+      const { tx } = w.sweep(sipa, 9n)
+      await w.scan()
+      expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim" })
+      expect(arriving(await w.records())).toBe(ONE - FEE)
+
+      w.l1.reorg(tx)
+      if (held) w.l1.setBalance(sipa.address, DAI, ONE)
+      await w.scan()
+
+      const record = (await w.get(sipa.address))!
+      expect(record.phase).toBe(phase)
+      expect(record.pendingSweeps).toBeUndefined()
+      expect(arriving(await w.records())).toBe(0n)
+    },
+  )
 
   it("keeps a delayed sweep's gross and token with its claim inputs, for a claim past its window", async () => {
     const w = await pipelineWorld()

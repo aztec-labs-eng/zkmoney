@@ -205,6 +205,12 @@ export class FakeL1 {
     return { tx, key }
   }
 
+  /** A reorg leaves `tx` out: its logs go. Balances are the test's to set. */
+  reorg(tx: Hex): void {
+    for (let i = this.logs.length - 1; i >= 0; i--)
+      if (this.logs[i]!.tx === tx) this.logs.splice(i, 1)
+  }
+
   /** A portal `Deposit` no SIPA made: a migration executor's direct deposit. */
   directDeposit(d: {
     portal: Address
