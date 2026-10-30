@@ -149,6 +149,8 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 /** Each amount step ends on its CTA, whose label changes while the balance is checked. */
 const lastButton = (c: HTMLDivElement) => Array.from(c.querySelectorAll("button")).at(-1)!
+const max = (c: HTMLDivElement) =>
+  c.querySelector<HTMLButtonElement>(".ww-pay__max, .ww-withdraw__paste")!
 
 function mountHarness(ui: React.ReactElement) {
   const container = document.createElement("div")
@@ -167,7 +169,6 @@ describe.each([
     ),
     // Paylink has a single amount field.
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: lastButton,
     prep: async (_c: HTMLDivElement) => {},
     upTo: "10",
   },
@@ -183,7 +184,6 @@ describe.each([
       </ScreeningProvider>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: lastButton,
     prep: async (_c: HTMLDivElement) => {
       // The sheet screens the recipient before its CTA can enable.
       await act(async () => {
@@ -203,7 +203,6 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: lastButton,
     // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
@@ -213,7 +212,7 @@ describe.each([
     },
     upTo: "10",
   },
-])("$name — overspend gate", ({ render, amountInput, cta, prep, upTo }) => {
+])("$name — overspend gate", ({ render, amountInput, prep, upTo }) => {
   let container: HTMLDivElement
   let root: Root
 
@@ -240,16 +239,16 @@ describe.each([
 
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
-    expect(cta(container).disabled).toBe(true)
+    expect(lastButton(container).disabled).toBe(true)
     expect(container.textContent).toMatch(/Not enough funds|Balance not enough/)
   })
 
   it("blocks more than the balance, allows up to it", async () => {
     balance.walletAsset = { balanceAtomic: 10n * 10n ** 18n }
     await type("25")
-    expect(cta(container).disabled).toBe(true)
+    expect(lastButton(container).disabled).toBe(true)
     await type(upTo)
-    expect(cta(container).disabled).toBe(false)
+    expect(lastButton(container).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
 
@@ -257,10 +256,12 @@ describe.each([
     balance.walletAsset = { balanceAtomic: 10n * 10n ** 18n }
     assetsLoaded = false
     await type(upTo)
-    expect(cta(container).disabled).toBe(true)
+    expect(lastButton(container).disabled).toBe(true)
+    expect(max(container).disabled).toBe(true)
     assetsLoaded = true
     await act(async () => root.render(render()))
-    expect(cta(container).disabled).toBe(false)
+    expect(lastButton(container).disabled).toBe(false)
+    expect(max(container).disabled).toBe(false)
   })
 })
 
@@ -354,7 +355,6 @@ describe("NewLinkScreen — parked deposits", () => {
   })
 })
 
-/** Paying a request opens on its review, past the amount step, so the review holds too. */
 describe("ContactPayScreen — paying a request", () => {
   let container: HTMLDivElement
   let root: Root
@@ -368,7 +368,6 @@ describe("ContactPayScreen — paying a request", () => {
   )
 
   beforeEach(async () => {
-    pendingDeposits = false
     balance.walletAsset = { balanceAtomic: 10n * 10n ** 18n }
     ;({ container, root } = mountHarness(<div />))
   })
@@ -381,9 +380,6 @@ describe("ContactPayScreen — paying a request", () => {
   it("holds a cached balance until this session's read lands", async () => {
     assetsLoaded = false
     await act(async () => root.render(render()))
-    await act(async () => {
-      await Promise.resolve()
-    })
     expect(lastButton(container).disabled).toBe(true)
     assetsLoaded = true
     await act(async () => root.render(render()))

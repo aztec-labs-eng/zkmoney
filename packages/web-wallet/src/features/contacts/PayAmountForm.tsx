@@ -10,7 +10,7 @@ export function PayAmountForm({
   walletBalance,
   maxAmount,
   overspent,
-  unconfirmed,
+  balanceUnconfirmed,
   limitError,
   validAmount,
   onAmount,
@@ -26,8 +26,7 @@ export function PayAmountForm({
   /** Balance floored to cents, for MAX. */
   maxAmount?: string
   overspent: boolean
-  /** No read from this session confirms the balance yet: it can be stale. */
-  unconfirmed: boolean
+  balanceUnconfirmed: boolean
   limitError?: string
   validAmount: boolean
   onAmount: (value: string) => void
@@ -35,8 +34,7 @@ export function PayAmountForm({
   onContinue: () => void
   submitLabel?: string
 }) {
-  // A send waits for this session's balance read.
-  const checking = isSend && unconfirmed
+  const checking = isSend && balanceUnconfirmed
   const blocked = !validAmount || overspent || !!limitError || checking
   const go = () => !blocked && onContinue()
   return (
@@ -44,7 +42,7 @@ export function PayAmountForm({
       <div className="ww-pay__field">
         <span className="ww-pay__available">
           Available: <b>${walletBalance}</b>
-          {unconfirmed && <> {balanceCopy.updating}</>}
+          {balanceUnconfirmed && <> {balanceCopy.updating}</>}
         </span>
         <TextField
           label="Amount"
@@ -61,7 +59,8 @@ export function PayAmountForm({
               <button
                 type="button"
                 className="zkm-btn-reset ww-pay__max"
-                onClick={() => !checking && maxAmount != null && onAmount(maxAmount)}
+                disabled={checking}
+                onClick={() => maxAmount != null && onAmount(maxAmount)}
               >
                 MAX
               </button>

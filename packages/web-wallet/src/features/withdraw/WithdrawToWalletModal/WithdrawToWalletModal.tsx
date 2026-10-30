@@ -189,7 +189,6 @@ export function WithdrawToWalletModal({
         txAmountCap,
       })
     : undefined
-  // MAX waits for this session's balance read: a cached balance can be stale.
   const maxAmount =
     wallet.live && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)

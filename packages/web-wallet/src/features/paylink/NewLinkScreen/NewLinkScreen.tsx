@@ -130,7 +130,6 @@ export function NewLinkScreen() {
   const overspent =
     !hasPendingDeposits() &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
-  // A cached balance can be stale: the amount waits for this session's read.
   const canNext = balance.live && validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
@@ -288,9 +287,9 @@ export function NewLinkScreen() {
                       <button
                         type="button"
                         className="zkm-btn-reset ww-pay__max"
+                        disabled={!balance.live}
                         onClick={() =>
                           main &&
-                          balance.live &&
                           decimals !== undefined &&
                           setAmount(floorToCents(main.atomic, decimals))
                         }

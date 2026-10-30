@@ -207,8 +207,8 @@ export function BootHold() {
   return <Outlet />
 }
 
-const DemoEmptyBalance = import.meta.env.DEV
-  ? lazy(() => import("./dev/DemoEmptyBalance/DemoEmptyBalance"))
+const DemoBalanceRead = import.meta.env.DEV
+  ? lazy(() => import("./dev/DemoBalanceRead/DemoBalanceRead"))
   : () => null
 
 /**
@@ -228,7 +228,7 @@ function AssetGate() {
     <>
       {import.meta.env.DEV && isDemoMode() && ready && (
         <Suspense fallback={null}>
-          <DemoEmptyBalance />
+          <DemoBalanceRead />
         </Suspense>
       )}
       <Outlet />

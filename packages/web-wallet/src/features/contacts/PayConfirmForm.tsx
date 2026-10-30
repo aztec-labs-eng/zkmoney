@@ -12,7 +12,7 @@ export function PayConfirmForm({
   ready,
   busy,
   overspent,
-  unconfirmed,
+  balanceUnconfirmed,
   limitError,
   isSend,
   payee,
@@ -25,8 +25,7 @@ export function PayConfirmForm({
   /** Another tx flow is running; the wallet is single-flight. */
   busy: boolean
   overspent: boolean
-  /** No read from this session confirms the balance yet: it can be stale. */
-  unconfirmed: boolean
+  balanceUnconfirmed: boolean
   limitError?: string
   isSend: boolean
   /** Paying a request or a pay page: the amount leads, and the rows say who, what fee, how private. */
@@ -36,7 +35,7 @@ export function PayConfirmForm({
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
-  const checking = isSend && unconfirmed
+  const checking = isSend && balanceUnconfirmed
   const cta = payee ? `Pay ${usd(amount)}` : `Confirm & ${isSend ? "send" : "request"}`
   return (
     <div className="ww-pay__form">

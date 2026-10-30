@@ -5135,6 +5135,10 @@
   line-height: 1;
   white-space: nowrap;
 }
+.zkm-btn-reset.ww-withdraw__paste:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 .zkm-btn-reset.ww-withdraw__clear {
   display: inline-flex;
   align-items: center;
@@ -6003,6 +6007,10 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text-primary);
+}
+.ww-pay__max:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .ww-pay__summary {
   display: flex;

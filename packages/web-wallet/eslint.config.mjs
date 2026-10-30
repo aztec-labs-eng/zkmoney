@@ -46,7 +46,7 @@ export default migrated({
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
-    "src/dev/DemoEmptyBalance/DemoEmptyBalance.tsx",
+    "src/dev/DemoBalanceRead/DemoBalanceRead.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
     "src/features/contacts/ContactPayScreen/ContactPayScreen.tsx",
