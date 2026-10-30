@@ -112,16 +112,6 @@ vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) 
   saveWalletIdentity: h.saveWalletIdentity,
   loadWalletIdentity: () => null,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
-  // The session's feed reads the rest.
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
-  getPendingStore: () => ({
-    list: () => [],
-    current: () => null,
-    load: async () => {},
-    onListChanged: () => () => {},
-  }),
-}))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
 vi.mock("../../../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (f: string) => `id:${f}`,

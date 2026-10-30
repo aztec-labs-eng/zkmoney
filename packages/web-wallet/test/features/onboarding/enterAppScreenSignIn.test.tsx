@@ -111,17 +111,6 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   }),
   peekAuthService: () => undefined,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
-  // The session's feed reads the rest.
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
-  getPendingStore: () => ({
-    list: () => [],
-    get: () => null,
-    current: () => null,
-    load: async () => {},
-    onListChanged: () => () => {},
-  }),
-}))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
