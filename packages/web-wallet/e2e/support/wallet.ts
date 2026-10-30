@@ -10,6 +10,9 @@ import { fundSipaAddress } from "./l1"
 export interface StoredDepositRecord {
   sipaAddress: string
   phase: string
+  /** Set on an address this wallet derived for itself. */
+  slot?: { day: number; nonce: number }
+  broadcast?: { kind: string; state: string }
 }
 
 /** The session store's deposit records (`acct/sipaDeposits`). */
@@ -148,10 +151,10 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        const entries = await walletEntries(page, "webwallet.sipa.address.")
-        return Object.entries(entries).some(
-          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
+        const pooled = (await depositRecords(page)).filter(
+          (r) => r.broadcast?.kind === "pool" && r.broadcast.state === "landed",
         )
+        return pooled.length >= depth
       },
       { timeout: 300_000, intervals: [1_000] },
     )

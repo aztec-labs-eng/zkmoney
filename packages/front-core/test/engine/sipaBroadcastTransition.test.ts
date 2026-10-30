@@ -13,7 +13,7 @@ const STATES: (BroadcastState | "none")[] = ["none", "queued", "proving", "sent"
 
 const job = (state: BroadcastState, over: Partial<SipaBroadcast> = {}): SipaBroadcast => ({
   kind: "deposit",
-  source: { type: "slot", cacheKey: "k", day: 1, nonce: 1 },
+  source: { type: "slot" },
   state,
   createdAt: 1,
   failures: 0,
@@ -40,7 +40,7 @@ const record = (broadcast?: SipaBroadcast): SipaDeposit => ({
 const owed: SipaDepositEvent = {
   type: "broadcastOwed",
   address: SIPA,
-  owed: { kind: "deposit", source: { type: "slot", cacheKey: "k", day: 1, nonce: 1 } },
+  owed: { kind: "deposit", source: { type: "slot" } },
   at: NOW,
 }
 

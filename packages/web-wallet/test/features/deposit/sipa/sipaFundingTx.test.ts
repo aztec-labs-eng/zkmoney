@@ -163,30 +163,4 @@ describe("the deposit window gate, over a send in another token", () => {
       }),
     ).rejects.toThrow("Amount must exceed the deposit fee (0.25 USDC)")
   })
-
-  it("sends nothing to an address whose broadcast could not be owed", async () => {
-    const gateway = getSipaDepositGateway() as unknown as {
-      tokenMeta: () => Promise<{ address: Address; symbol: string; decimals: number }>
-      deposit: (params: Record<string, unknown>) => Promise<unknown>
-    }
-    gateway.tokenMeta = async () => ({ address: OTHER, symbol: "DAI", decimals: 18 })
-    const publish = vi.fn(async () => {})
-
-    await expect(
-      gateway.deposit({
-        target: {
-          address: SIPA,
-          name: "alice.oxide.eth",
-          publish,
-          owe: async () => {
-            throw new Error("storage full")
-          },
-        },
-        amountDisplay: "5",
-        tokenSymbol: "DAI",
-        token: { address: OTHER, decimals: 18 },
-      }),
-    ).rejects.toThrow("storage full")
-    expect(publish).not.toHaveBeenCalled()
-  })
 })

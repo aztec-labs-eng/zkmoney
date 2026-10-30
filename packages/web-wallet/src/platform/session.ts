@@ -97,7 +97,7 @@ import {
 import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
 import { legacyUnlisted } from "./storage/requests"
-import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
+import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "./storage/storageKeys"
 import { createContactsByL2 } from "./xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -218,7 +218,11 @@ export function openSession(deps: SessionDeps) {
   const sipaDeposits = createSipaDeposits({
     db,
     account: namespace.id !== null,
-    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    legacy: {
+      db: deps.database.scoped(WEB_STORAGE_PREFIX),
+      scope: namespace.id,
+      slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
+    },
   })
   let observer: SipaProcessingObserver | undefined
   const sipaObserver = () => (observer ??= deps.sipaObserver?.(sipaDeposits.view))

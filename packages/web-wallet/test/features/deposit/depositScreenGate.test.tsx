@@ -319,7 +319,7 @@ describe("DepositScreen — claiming gate", () => {
     const owed = (n: number, kind: "deposit" | "pool") =>
       sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
         kind,
-        source: { type: "slot", cacheKey: "k", day: 1, nonce: n },
+        source: { type: "slot" },
       })
     await owed(1, "deposit")
     await owed(2, "deposit")

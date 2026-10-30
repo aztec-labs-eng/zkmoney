@@ -391,8 +391,8 @@ function DepositScreenBody({
             cached: !sawResolving,
             fresh: false,
           })
-        const { publish, owe, source } = next
-        setDeposit({ address: next.address, name: next.name, owe, source, publishing: !!publish })
+        const { publish, source } = next
+        setDeposit({ address: next.address, name: next.name, source, publishing: !!publish })
         if (publish) {
           const publishLap = lapTimer()
           // The ledger keeps it owed whatever this reports; the status row shows where it stands.

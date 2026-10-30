@@ -125,7 +125,7 @@ async function landedJob(address: Address) {
   const { sipaDeposits } = openSession()
   await sipaDeposits.oweBroadcast(address, {
     kind: "deposit",
-    source: { type: "slot", cacheKey: "webwallet.sipa.address.test", day: 1, nonce: 0 },
+    source: { type: "slot" },
   })
   await sipaDeposits.apply(address, { type: "broadcastLanded", at: Date.now() })
 }
