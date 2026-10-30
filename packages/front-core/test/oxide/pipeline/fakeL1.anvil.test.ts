@@ -77,7 +77,8 @@ const send = async (hash: `0x${string}`) => {
 beforeAll(async () => {
   const anvil = await startAnvil({ port: 0, hardfork: "osaka" })
   stop = anvil.stop
-  chain = createPublicClient({ chain: foundry, transport: http(anvil.rpcUrl) })
+  // Uncached: each test reads the head its transfers were mined under.
+  chain = createPublicClient({ chain: foundry, transport: http(anvil.rpcUrl), cacheTime: 0 })
   wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(anvil.rpcUrl) })
   await deployMulticall3(
     createExtendedL1Client([anvil.rpcUrl], deployer, foundry),
