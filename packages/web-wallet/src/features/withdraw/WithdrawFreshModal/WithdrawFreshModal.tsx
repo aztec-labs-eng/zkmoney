@@ -76,6 +76,7 @@ import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../platform/session"
 import copy from "./WithdrawFreshModal.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
@@ -223,8 +224,9 @@ export function WithdrawFreshModal({
         txAmountCap,
       })
     : undefined
+  // MAX waits for this session's balance read: a cached balance can be stale.
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
+    wallet.live && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -358,6 +360,7 @@ export function WithdrawFreshModal({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
                 {copy.available} <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
+                {!wallet.live && <> {balanceCopy.updating}</>}
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -465,8 +468,8 @@ export function WithdrawFreshModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={copy.review}
-            isDisabled={!valid || overspent || !cleared}
+            title={wallet.live ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.live || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

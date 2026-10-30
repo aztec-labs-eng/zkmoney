@@ -1,8 +1,8 @@
 /**
  * The "no funds" guards: paylink / withdraw / contact-send for more than the balance can't be
- * started (all fail-open while the balance is still unknown — the balance loads after mount, and a
- * false block is worse than a late one). The unpaid-deposit-address guard the feed applies is
- * `isUnfundedSipaDeposit`, covered in front-core alongside the store it reads.
+ * started, and none takes an amount until a read from this session confirms the balance: a cached
+ * one can be stale. The unpaid-deposit-address guard the feed applies is `isUnfundedSipaDeposit`,
+ * covered in front-core alongside the store it reads.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -77,6 +77,7 @@ vi.mock("../../src/lib/analytics", () => ({
   failureCode: () => "x",
   lapTimer: () => () => 0,
   amountBucket: () => "under_50",
+  requestAmountBucket: () => "under_50",
 }))
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
@@ -146,6 +147,9 @@ function typeInto(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
 
+/** Each amount step ends on its CTA, whose label changes while the balance is checked. */
+const lastButton = (c: HTMLDivElement) => Array.from(c.querySelectorAll("button")).at(-1)!
+
 function mountHarness(ui: React.ReactElement) {
   const container = document.createElement("div")
   document.body.appendChild(container)
@@ -163,8 +167,7 @@ describe.each([
     ),
     // Paylink has a single amount field.
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Next")!,
+    cta: lastButton,
     prep: async (_c: HTMLDivElement) => {},
     upTo: "10",
   },
@@ -180,8 +183,7 @@ describe.each([
       </ScreeningProvider>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Review")!,
+    cta: lastButton,
     prep: async (_c: HTMLDivElement) => {
       // The sheet screens the recipient before its CTA can enable.
       await act(async () => {
@@ -201,8 +203,7 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent !== "MAX")!,
+    cta: lastButton,
     // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
@@ -252,9 +253,13 @@ describe.each([
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
 
-  it("stays open while the balance is still loading", async () => {
+  it("holds a cached balance until this session's read lands", async () => {
+    balance.walletAsset = { balanceAtomic: 10n * 10n ** 18n }
     assetsLoaded = false
-    await type("25")
+    await type(upTo)
+    expect(cta(container).disabled).toBe(true)
+    assetsLoaded = true
+    await act(async () => root.render(render()))
     expect(cta(container).disabled).toBe(false)
   })
 })
@@ -346,5 +351,42 @@ describe("NewLinkScreen — parked deposits", () => {
     })
     expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
+  })
+})
+
+/** Paying a request opens on its review, past the amount step, so the review holds too. */
+describe("ContactPayScreen — paying a request", () => {
+  let container: HTMLDivElement
+  let root: Root
+  const request = { id: "request", tag: "alice", amount: 5 }
+  const render = () => (
+    <MemoryRouter initialEntries={[{ pathname: "/contacts/alice/send", state: { request } }]}>
+      <Routes>
+        <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+      </Routes>
+    </MemoryRouter>
+  )
+
+  beforeEach(async () => {
+    pendingDeposits = false
+    balance.walletAsset = { balanceAtomic: 10n * 10n ** 18n }
+    ;({ container, root } = mountHarness(<div />))
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("holds a cached balance until this session's read lands", async () => {
+    assetsLoaded = false
+    await act(async () => root.render(render()))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(lastButton(container).disabled).toBe(true)
+    assetsLoaded = true
+    await act(async () => root.render(render()))
+    expect(lastButton(container).disabled).toBe(false)
   })
 })

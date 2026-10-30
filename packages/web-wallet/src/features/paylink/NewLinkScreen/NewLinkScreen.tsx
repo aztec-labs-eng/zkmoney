@@ -61,6 +61,7 @@ import { paylinkRowUrl } from "../../shortLinks"
 import { useSession } from "../../../platform/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -129,7 +130,8 @@ export function NewLinkScreen() {
   const overspent =
     !hasPendingDeposits() &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
-  const canNext = validAmount && !overspent
+  // A cached balance can be stale: the amount waits for this session's read.
+  const canNext = balance.live && validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
@@ -265,6 +267,7 @@ export function NewLinkScreen() {
                     <b>
                       ${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}
                     </b>
+                    {!balance.live && <> {balanceCopy.updating}</>}
                   </span>
                   <TextField
                     label={copy.rows.amount}
@@ -287,6 +290,7 @@ export function NewLinkScreen() {
                         className="zkm-btn-reset ww-pay__max"
                         onClick={() =>
                           main &&
+                          balance.live &&
                           decimals !== undefined &&
                           setAmount(floorToCents(main.atomic, decimals))
                         }
@@ -310,7 +314,7 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 <PrimaryGradientButton
-                  title={copy.next}
+                  title={balance.live ? copy.next : balanceCopy.checking}
                   isDisabled={!canNext}
                   onClick={() => setPhase("options")}
                 />

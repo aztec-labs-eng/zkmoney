@@ -144,15 +144,25 @@ describe("selectHomeMain", () => {
   const args = { arriving: 3n, lock: open, upgradesLoaded: true }
 
   it("adds funds on their way to Main's balance", () => {
-    expect(selectHomeMain(live(10n), args)).toEqual({ shown: 13n, known: true })
+    expect(selectHomeMain(live(10n), args)).toEqual({ shown: 13n, known: true, updating: false })
     expect(selectHomeMain(live(0n, { main: null }), args).shown).toBe(3n)
+  })
+
+  it("marks a cached figure updating until a read from this session lands", () => {
+    expect(selectHomeMain(live(10n, { live: false }), args)).toEqual({
+      shown: 13n,
+      known: true,
+      updating: true,
+    })
+    expect(selectHomeMain(live(10n, { live: false, known: false }), args).updating).toBe(false)
   })
 
   it("shows what a held upgrade will land, known once the lock is read", () => {
     const lock = { checked: true, held: true, main: 99n }
-    expect(selectHomeMain(live(10n, { known: false }), { ...args, lock })).toEqual({
+    expect(selectHomeMain(live(10n, { known: false, live: false }), { ...args, lock })).toEqual({
       shown: 99n,
       known: true,
+      updating: false,
     })
   })
 
@@ -164,7 +174,11 @@ describe("selectHomeMain", () => {
   )
 
   it("does not wait on the old versions' reads", () => {
-    expect(selectHomeMain(live(10n, { syncing: true }), args)).toEqual({ shown: 13n, known: true })
+    expect(selectHomeMain(live(10n, { syncing: true }), args)).toEqual({
+      shown: 13n,
+      known: true,
+      updating: false,
+    })
   })
 })
 

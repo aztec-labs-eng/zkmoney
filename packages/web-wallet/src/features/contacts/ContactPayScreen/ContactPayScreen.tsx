@@ -375,6 +375,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               walletBalance={fixedCents(main && { ...main, decimals })}
               maxAmount={main ? floorToCents(main.atomic, decimals) : undefined}
               overspent={overspent}
+              unconfirmed={!balance.live}
               limitError={limitError}
               validAmount={validAmount}
               onAmount={setAmount}
@@ -392,6 +393,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               ready={ready}
               busy={busy}
               overspent={overspent}
+              unconfirmed={!balance.live}
               limitError={limitError}
               isSend={isSend}
               payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
