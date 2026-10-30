@@ -76,8 +76,8 @@ The planner contains only the stable translation from capability-owner package n
 
 ```shell
 pnpm ci:plan
-pnpm ci:plan --base origin/next
-pnpm ci:plan --base origin/next --json
+pnpm ci:plan --base origin/main
+pnpm ci:plan --base origin/main --json
 ```
 
 The human-readable output is useful locally. The JSON form is the stable hand-off to `packages/tooling/ci-planner/run-ci-plan.mjs` and contains:

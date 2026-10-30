@@ -12,15 +12,15 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 | --- | --- | --- |
 | staging | Dispatch `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
-| prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
+| prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci.yml"]
-  ci --> merge["Merge to next"]
+  ci --> merge["Merge to main"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
-  merge --> rel["Release Prod<br/>dispatch on next"]
+  merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
 ```
@@ -42,17 +42,17 @@ Prod is never planned on a pull request. Its only PR coverage is `check` plus th
 
 ## Staging deployments
 
-AWS staging deployments are manual. Dispatch `Deploy zkMoney` for all layers, or select a layer-specific workflow below. AWS staging workflows require a source ref allowed by the `staging` GitHub environment; `CD — Backend APIs` additionally requires `next`.
+AWS staging deployments are manual. Dispatch `Deploy zkMoney` for all layers, or select a layer-specific workflow below. AWS staging workflows require a source ref allowed by the `staging` GitHub environment; `CD — Backend APIs` additionally requires `main`.
 
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
 | `deploy-infra.yml` | CD — App Tier IAC | Select `staging_app`; optionally `plan_only` | Terraform apply or plan of `zkmoney-app` as staging |
 | `deploy-web-wallet.yml` | CD — Web Wallet | No inputs | Build the wallet, publish to `wallet.staging.zk.money`, roll the svc proxy Lambda code |
-| `deploy-backend.yml` | CD — Backend APIs | Run from `next`; optionally select `services` | Build and roll backend images |
+| `deploy-backend.yml` | CD — Backend APIs | Run from `main`; optionally select `services` | Build and roll backend images |
 
 ## Deploy zkMoney
 
-`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `next` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
+`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ flowchart LR
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `target` | | `dev` or `staging` on dispatch; `prod` from the tag or a code-only dispatch from `next` |
+| `target` | | `dev` or `staging` on dispatch; `prod` from the tag or a code-only dispatch from `main` |
 | `infra`, `contracts`, `backend`, `web_wallet` | all `true` | Pick the layers. A new profile version is published only when both `infra` and `contracts` run |
 | `bootstrap_generation` | `false` | First deploy of a new profile generation (new tier, or a `MANIFEST_AZTEC_VERSION` bump) |
 | `no_previous_generation` | `false` | Fresh tier with no previous generation; only supplied with `bootstrap_generation` |
@@ -116,23 +116,23 @@ sequenceDiagram
 
 ## Production release
 
-1. Dispatch **Release Prod** (`release-prod.yml`) from `next` with a `version` (and optionally a `commit` on `next`). Select `bootstrap` for the first deploy of a profile generation.
+1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Select `bootstrap` for the first deploy of a profile generation.
 2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
 3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
 
-Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `next` can deploy the web wallet against the published profile.
+Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
 
-`Release Staging` creates an `rc-<version>` marker tag on `next`. Nothing deploys from it.
+`Release Staging` creates an `rc-<version>` marker tag on `main`. Nothing deploys from it.
 
 ## PR previews
 
-A label on a PR publishes a preview. The build runs the PR's code with no AWS credentials; a separate trusted workflow from `next` publishes the result.
+A label on a PR publishes a preview. The build runs the PR's code with no AWS credentials; a separate trusted workflow from `main` publishes the result.
 
 ```mermaid
 sequenceDiagram
   participant PR as Labeled PR
   participant B as CI build, PR code
-  participant G as Deploy preview, next code
+  participant G as Deploy preview, main code
   participant S3 as Preview bucket
   participant C as PR comment
 
@@ -169,15 +169,15 @@ Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
 - The admin roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
-- Preview builds run without credentials. The publish job runs the `next` copy of the workflow.
+- Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
 - Prod-backed previews publish with a narrow role. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
 
 ## Manual workflows
 
 | Workflow | Inputs | Use it to |
 | --- | --- | --- |
-| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end, or production code layers from `next` |
-| CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `next` |
+| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end, or production code layers from `main` |
+| CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | CD — Web Wallet | none | Republish the staging wallet |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
