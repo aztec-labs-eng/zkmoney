@@ -4,10 +4,11 @@
  * one (slow — the resolver proves per resolution). Pure async with injected deps; the screen
  * owns single-flight and retry. No wallet, no PXE.
  *
- * An embedded SIPA rides in an unsigned fragment, so a failed tag pin is reported as
- * `tagWarning` rather than thrown — the payee is the address, and the screen must say so. An
- * address takes one payment, so an embedded one that has already been paid or swept gives way to a
- * resolved one.
+ * An embedded SIPA rides in an unsigned fragment, so a tag pin that cannot be checked is reported
+ * as `tagWarning` rather than thrown — the payee is the address, and the screen must say so. A tag
+ * that now names another L2 account than the link pins refuses: the address pays the old account,
+ * and a payment sent on to the new one would not match the request. An address takes one payment,
+ * so an embedded one that has already been paid or swept gives way to a resolved one.
  *
  * Fee model: a SIPA deposit costs the quoted deposit fee, so fulfilling a request
  * of X means sending X + fee. Amounts at or below it leave nothing to credit — the
@@ -16,6 +17,7 @@
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  deploymentScanRange,
   deploymentSipaRoute,
   type RegistryTagResolution,
   sipaDeploymentTag,
@@ -25,6 +27,7 @@ import {
 import {
   readDepositFee,
   readDepositSIPAImplementation,
+  readUserL2AddressHistory,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
   SipaNameUndepositableError,
@@ -43,7 +46,7 @@ export interface AccountlessResolveResult {
   /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
   paymentUri: string
-  /** Tag pin failed or the @tag no longer matches — the SIPA is still the payee. */
+  /** The tag pin could not be checked — the SIPA is still the payee. */
   tagWarning?: string
   deployment: LinkDeployment
 }
@@ -114,6 +117,22 @@ export class RequesterNotUpgradedError extends Error {
   constructor(readonly tag: string) {
     super(recipientNotUpgradedCopy.title(tag))
     this.name = "RequesterNotUpgradedError"
+  }
+}
+
+/**
+ * The requester's tag names another L2 account than the link pins. `rotated`: the tag's account
+ * recorded the pinned address before, as when a backup passkey moves the account to a new address;
+ * otherwise the tag has another owner.
+ */
+export class RequesterMismatchError extends Error {
+  constructor(readonly tag: string, readonly rotated: boolean) {
+    super(
+      rotated
+        ? `@${tag} moved to a new account since this request was made`
+        : `@${tag} now belongs to another account than this request was made for`,
+    )
+    this.name = "RequesterMismatchError"
   }
 }
 
@@ -256,26 +275,51 @@ async function resolveSipaViaCcip(
   }
 }
 
+/** Throws `RequesterMismatchError` when the tag names another L2 account than the link pins. */
 async function pinRequester(
   packet: RequestInlinePacket,
-  deps: { resolveRequester(tag: string): Promise<RegistryTagResolution> },
+  deps: {
+    tuple: OxideEnvTuple
+    publicClient: PublicClient
+    resolveRequester(tag: string): Promise<RegistryTagResolution>
+  },
 ): Promise<{ error?: string; notUpgraded?: true }> {
+  let resolution: RegistryTagResolution
   try {
-    const resolution = await deps.resolveRequester(packet.requesterTag)
-    if (resolution.status === "staleRollup") {
-      return { error: recipientNotUpgradedCopy.title(packet.requesterTag), notUpgraded: true }
-    }
-    if (resolution.status !== "resolved") {
-      return { error: `@${packet.requesterTag} is no longer registered` }
-    }
-    if (
-      packet.requesterAddress &&
-      resolution.l2Address.toLowerCase() !== packet.requesterAddress.toLowerCase()
-    ) {
-      return { error: `@${packet.requesterTag} no longer matches this payment request` }
-    }
-    return {}
+    resolution = await deps.resolveRequester(packet.requesterTag)
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
   }
+  if (resolution.status === "staleRollup") {
+    return { error: recipientNotUpgradedCopy.title(packet.requesterTag), notUpgraded: true }
+  }
+  if (resolution.status !== "resolved") {
+    return { error: `@${packet.requesterTag} is no longer registered` }
+  }
+  const pinned = packet.requesterAddress
+  if (pinned && resolution.l2Address.toLowerCase() !== pinned.toLowerCase()) {
+    throw new RequesterMismatchError(
+      packet.requesterTag,
+      await recordedBefore(deps, resolution.account as Address, pinned),
+    )
+  }
+  return {}
+}
+
+/**
+ * Whether `account`'s record named `l2Address` at any point in the active deployment's life. A
+ * failed read throws, so the screen retries rather than guess which refusal to show.
+ */
+async function recordedBefore(
+  deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
+  account: Address,
+  l2Address: string,
+): Promise<boolean> {
+  const history = await readUserL2AddressHistory(
+    deps.publicClient,
+    requireTupleField(deps.tuple, "accountMetadataRegistry") as Address,
+    account,
+    await deploymentScanRange(deps.publicClient, deps.tuple),
+  )
+  return history.some((recorded) => recorded.toLowerCase() === l2Address.toLowerCase())
 }

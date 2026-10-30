@@ -242,6 +242,20 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).not.toContain("Try again")
   })
 
+  it.each([
+    [true, "@alice moved to a new account. Ask them for a new request link."],
+    [false, "@alice now belongs to a different account. Don't pay this link."],
+  ])("refuses a link whose @tag names another account (moved: %s)", async (rotated, copy) => {
+    const { RequesterMismatchError } = await import(
+      "../../../src/features/requests/accountlessRequest"
+    )
+    resolve.mockRejectedValue(new RequesterMismatchError("alice", rotated))
+    await render(fragmentFor())
+    expect(container.textContent).toContain(copy)
+    expect(container.textContent).not.toContain("Try again")
+    expect(button("Pay with an Ethereum wallet")).toBeUndefined()
+  })
+
   it("validates the packet against the portal's rollup, with no identity pinned", async () => {
     // No wallet has booted, so no network id is known yet.
     resolve.mockReturnValue(new Promise(() => {}))

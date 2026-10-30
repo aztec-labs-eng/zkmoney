@@ -6,6 +6,7 @@ import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
   RequestDecimalsMismatchError,
+  RequesterMismatchError,
   RequesterNotUpgradedError,
   resolveAccountlessRequest,
 } from "../../../src/features/requests/accountlessRequest"
@@ -17,18 +18,22 @@ import {
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
 const L2 = `0x${"cc".repeat(32)}`
+const MOVED = `0x${"dd".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}` as const
 const IMPLEMENTATION = `0x${"77".repeat(20)}`
 const PORTAL = `0x${"88".repeat(20)}`
 const FEE = 250_000n
+const HEAD = 500n
 
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
 const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
+const readUserL2AddressHistoryMock = vi.fn(async (..._args: unknown[]): Promise<string[]> => [L2])
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
+  readUserL2AddressHistory: (...args: unknown[]) => readUserL2AddressHistoryMock(...args),
   readDepositSIPAImplementation: async () => IMPLEMENTATION,
 }))
 
@@ -36,6 +41,8 @@ const tuple = {
   token: TOKEN,
   l2Token: `0x${"33".repeat(32)}`,
   registry: `0x${"44".repeat(20)}`,
+  accountMetadataRegistry: `0x${"45".repeat(20)}`,
+  deployedAtBlock: "100",
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   sipaFactory: `0x${"55".repeat(20)}`,
@@ -91,6 +98,7 @@ function l1(
           (address === TOKEN ? chain[args![0]]?.balance : 0n) ??
           0n,
     getCode: async ({ address }: { address: string }) => chain[address]?.code,
+    getBlockNumber: async () => HEAD,
   } as unknown as PublicClient
 }
 
@@ -109,6 +117,7 @@ describe("resolveAccountlessRequest", () => {
   beforeEach(() => {
     resolveSipaAddressMock.mockClear()
     readDepositFeeMock.mockClear()
+    readUserL2AddressHistoryMock.mockClear()
   })
   it("uses the embedded SIPA and never CCIP-resolves", async () => {
     const result = await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())
@@ -191,7 +200,7 @@ describe("resolveAccountlessRequest", () => {
     expect(result.paymentUri).toBe(`ethereum:${TOKEN}@11155111/transfer?address=${SIPA}`)
   })
 
-  it("keeps the QR when the @tag no longer matches — the SIPA is the payee", async () => {
+  it("keeps the QR when the @tag is no longer registered — the SIPA is the payee", async () => {
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA }),
       deps(async () => ({ status: "notFound" })),
@@ -200,13 +209,73 @@ describe("resolveAccountlessRequest", () => {
     expect(result.tagWarning).toMatch(/no longer registered/)
   })
 
-  it("warns when the @tag resolves to a different account than the link pinned", async () => {
+  it("keeps the QR when the @tag cannot be checked, and says why", async () => {
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA }),
-      deps(async () => ({ ...resolved, l2Address: `0x${"dd".repeat(32)}` })),
+      deps(async () => {
+        throw new Error("Failed to fetch")
+      }),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.tagWarning).toMatch(/no longer matches/)
+    expect(result.tagWarning).toBe("Failed to fetch")
+  })
+
+  it("pays a link that pins no address, whatever the @tag resolves to", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, requesterAddress: undefined }),
+      deps(async () => ({ ...resolved, l2Address: MOVED })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toBeUndefined()
+    expect(readUserL2AddressHistoryMock).not.toHaveBeenCalled()
+  })
+
+  describe("when the @tag names another account than the link pins", () => {
+    const moved = () => deps(async () => ({ ...resolved, l2Address: MOVED }))
+
+    it("refuses as moved when the tag's account recorded the pinned address", async () => {
+      readUserL2AddressHistoryMock.mockResolvedValueOnce([
+        L2.toUpperCase().replace("0X", "0x"),
+        MOVED,
+      ])
+      const refusal = resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved())
+      await expect(refusal).rejects.toBeInstanceOf(RequesterMismatchError)
+      await expect(refusal).rejects.toMatchObject({ tag: "alice", rotated: true })
+      expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+    })
+
+    it("refuses as another owner's when the pinned address is not in its history", async () => {
+      readUserL2AddressHistoryMock.mockResolvedValueOnce([MOVED])
+      await expect(
+        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
+      ).rejects.toMatchObject({ name: "RequesterMismatchError", rotated: false })
+      expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+    })
+
+    it("reads the tag's account history over the active deployment's life", async () => {
+      await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()).catch(() => {})
+      expect(readUserL2AddressHistoryMock).toHaveBeenCalledWith(
+        expect.anything(),
+        tuple.accountMetadataRegistry,
+        resolved.account,
+        { fromBlock: 100n, toBlock: HEAD },
+      )
+    })
+
+    it("refuses a link without an embedded SIPA before the resolver", async () => {
+      await expect(resolveAccountlessRequest(packet(), moved())).rejects.toBeInstanceOf(
+        RequesterMismatchError,
+      )
+      expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+    })
+
+    it("names no payee when the history cannot be read", async () => {
+      readUserL2AddressHistoryMock.mockRejectedValueOnce(new Error("RPC down"))
+      await expect(
+        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
+      ).rejects.toThrow(/RPC down/)
+      expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+    })
   })
 
   it("times out a CCIP resolve that never settles", async () => {

@@ -46,6 +46,7 @@ import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {
   RequestDecimalsMismatchError,
+  RequesterMismatchError,
   RequesterNotUpgradedError,
   resolveAccountlessRequest,
   type AccountlessResolveResult,
@@ -60,17 +61,31 @@ import { useShortLinkLookup } from "../shortLinks"
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
  * `notUpgraded`: the payee's tag is still on a retired rollup.
+ * `requesterMoved` / `requesterChanged`: the tag names another L2 account than the link pins, the
+ * requester's own new one or another owner's.
  */
-type PayProblem = RequestLinkProblem | "unknownPayee" | "notUpgraded"
+type PayProblem =
+  | RequestLinkProblem
+  | "unknownPayee"
+  | "notUpgraded"
+  | "requesterMoved"
+  | "requesterChanged"
 
-const PROBLEM_COPY: Record<PayProblem, string> = {
+const PROBLEM_COPY: Record<PayProblem, string | ((tag: string) => string)> = {
   unknownPayee: "There's no zk.money account with this name.",
   notUpgraded: recipientNotUpgradedCopy.payPageHint,
+  requesterMoved: (tag) => `@${tag} moved to a new account. Ask them for a new request link.`,
+  requesterChanged: (tag) => `@${tag} now belongs to a different account. Don't pay this link.`,
   expired: "This payment request has expired.",
   wrongNetwork: "This payment request is for a different network.",
   wrongToken: "This payment request is for a token this wallet doesn't support.",
   legacyUnverifiable:
     "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
+}
+
+function problemCopy(problem: PayProblem, tag: string): string {
+  const copy = PROBLEM_COPY[problem]
+  return typeof copy === "string" ? copy : copy(tag)
 }
 
 /**
@@ -270,7 +285,9 @@ function SignedInRequest({
     <InvitationChrome>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
-        <p className="ww-paylink-summary__caption">{problem ? PROBLEM_COPY[problem] : error}</p>
+        <p className="ww-paylink-summary__caption">
+          {problem ? problemCopy(problem, packet.requesterTag) : error}
+        </p>
       </div>
     </InvitationChrome>
   )
@@ -400,6 +417,9 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
+          if (e instanceof RequesterMismatchError) {
+            return { kind: "problem", problem: e.rotated ? "requesterMoved" : "requesterChanged" }
+          }
           const message = e instanceof Error ? e.message : String(e)
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
@@ -498,11 +518,13 @@ function AccountlessRequest({
         <PaySummary packet={packet} />
 
         {state.kind === "problem" ? (
-          <p className="ww-paylink-summary__caption">{PROBLEM_COPY[state.problem]}</p>
+          <p className="ww-paylink-summary__caption">
+            {problemCopy(state.problem, packet.requesterTag)}
+          </p>
         ) : (
           <>
-            {/* The @tag is the identity on screen but the link supplies the address — a mismatch
-                has to outrank the pay buttons, not sit under them. */}
+            {/* The @tag is the identity on screen but the link supplies the address — an
+                unchecked @tag has to outrank the pay buttons, not sit under them. */}
             {result?.tagWarning && (
               <p className="ww-invite-modal-error" role="alert">
                 {result.tagWarning} — check with them before sending.
