@@ -36,9 +36,9 @@ jobs:
     name: ${{ inputs.mode }} ${{ inputs.page }} (${{ inputs.target }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'maintenance-production' || inputs.target }}
-    # The wallet publish mutex: a publish deletes the parked pages this swap relies on.
+    # The tier's deploy lock: a wallet publish deletes the parked pages this swap relies on.
     concurrency:
-      group: deploy-web-${{ inputs.target }}
+      group: deploy-${{ inputs.target }}
       cancel-in-progress: false
     timeout-minutes: 10
     steps:

@@ -177,7 +177,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 
 ## Deploy
 
-`.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
+`.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `main` publishes staging; production ships only from a
 release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
@@ -256,7 +256,7 @@ whatever domains the project holds.
 
 ### Pointing a deployed tier at another target
 
-The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps the
+The target is repo configuration, not code: `deploy-new-version.yml`'s deploy step maps the
 environment-scoped GitHub settings below onto its `VITE_*` step env, which is what vite bakes — so
 retargeting a tier is a settings change plus a redeploy.
 
