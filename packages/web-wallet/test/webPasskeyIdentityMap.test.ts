@@ -420,6 +420,62 @@ describe("records that open the wallet", () => {
   })
 })
 
+describe("several records saved with other writes", () => {
+  const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+  beforeEach(() => localStorage.clear())
+
+  it("saves every record and the writes beside them in one transaction, each keeping its stored fields", async () => {
+    const storage = new WebStorageAdapter()
+    const map = new WebPasskeyIdentityMap(storage, RP)
+    await map.upsert({ ...entry("a"), transports: ["usb"] })
+    await rememberUsertag(RP, "a", "alice")
+    const saves: string[][] = []
+    testWalletDbs().onApply = (_version, ops) => void saves.push(ops.map(([key]) => key))
+
+    await map.upsertWith(
+      [
+        { ...entry("a"), l2Address: "0xmoved" },
+        { ...entry("b"), l2Address: "0xmoved", isMskRoot: false, backup: BACKUP },
+      ],
+      () => storage.setItem("beside", "1"),
+    )
+
+    expect(saves).toEqual([[MAP_KEY, "obsidion.beside"]])
+    expect(await map.get("a")).toMatchObject({ l2Address: "0xmoved", transports: ["usb"] })
+    expect(usertagFor(RP, "a")).toBe("alice")
+    expect(await map.get("b")).toMatchObject({
+      l2Address: "0xmoved",
+      backup: BACKUP,
+      isMskRoot: false,
+    })
+  })
+
+  it("refuses a record whose set lacks its own key before anything is written", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    const beside = vi.fn(async () => {})
+    await expect(
+      map.upsertWith([entry("a"), { ...entry("b"), passkeySet: ["cd".repeat(64)] }], beside),
+    ).rejects.toThrow("passkey set")
+    expect(await map.get("a")).toBeUndefined()
+    expect(beside).not.toHaveBeenCalled()
+  })
+
+  it("saves none of it when the transaction fails", async () => {
+    const storage = new WebStorageAdapter()
+    const map = new WebPasskeyIdentityMap(storage, RP)
+    testWalletDbs().onApply = () => {
+      throw new Error("page unloaded")
+    }
+    await expect(
+      map.upsertWith([entry("a"), entry("b")], () => storage.setItem("beside", "1")),
+    ).rejects.toThrow("page unloaded")
+    testWalletDbs().onApply = undefined
+    expect(await map.get("a")).toBeUndefined()
+    expect(await map.get("b")).toBeUndefined()
+    expect(await storage.getItem("beside")).toBeNull()
+  })
+})
+
 describe("WebPasskeyIdentityMap answered", () => {
   beforeEach(() => localStorage.clear())
 

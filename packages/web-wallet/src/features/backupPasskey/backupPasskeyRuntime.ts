@@ -264,6 +264,19 @@ export async function saveRerootedAccount(
 }
 
 /**
+ * The re-root's `session`: held while the generation is unchanged and `credentialId` is still
+ * signed in. A sign-out that landed before this call leaves a generation of its own, so only the
+ * second check sees it.
+ */
+export function rerootSession(
+  auth: Pick<WebAlphaAuthService, "sessionGeneration" | "sessionHeld">,
+  credentialId: string,
+): () => boolean {
+  const generation = auth.sessionGeneration()
+  return () => auth.sessionHeld(generation) && getActiveCredentialId() === credentialId
+}
+
+/**
  * Everything the rotation flow runs against for `owner`, on this session's keys: the L1 reads over
  * the fee token bridge's deployment, the root passkey's signature, the deposit address's rail record
  * and broadcast, the funding withdrawal through the wallet's burn path, the re-root of this browser
@@ -658,10 +671,7 @@ export async function buildBackupFlowDeps(input: {
             (await wallet.deriveAccountAddress(keys.secretKey, set)).toString(),
           root: { credentialId, pubkeyHex: rootPubkeyHex },
           rootRecord: () => auth.accountRecord(keys.account.getAddress().toString()),
-          session: () => {
-            const generation = auth.sessionGeneration()
-            return () => auth.sessionHeld(generation)
-          },
+          session: () => rerootSession(auth, credentialId),
           providerFor: (set) =>
             auth.providerFor({ credentialId, pubkeyHex: rootPubkeyHex, passkeys: set }),
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),

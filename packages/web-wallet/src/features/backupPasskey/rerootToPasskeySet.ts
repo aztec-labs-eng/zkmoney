@@ -10,7 +10,7 @@ export interface RerootDeps {
   root: { credentialId: string; pubkeyHex: string }
   /** The root's record for the one-key account; its fields carry over to the two-key one, never a `backup`. */
   rootRecord(): Promise<RecoveryMetadata | undefined>
-  /** Whether the session as it is now is still held, asked again once the account is built. */
+  /** Snapshots the session the re-root starts on; the returned check fails once it ends. */
   session(): () => boolean
   /** The root passkey's signer over `set`. */
   providerFor(set: readonly string[]): AlphaAuthProvider
@@ -47,6 +47,7 @@ export async function rerootToPasskeySet(
 ): Promise<RerootCheckpoints> {
   const { plan, backup } = record
   if (!plan || !backup.envelopeHex) throw new Error("nothing signed to install")
+  const held = deps.session()
   const set = [deps.root.pubkeyHex, backup.pubkeyHex]
   const address = await deps.derive(set)
   if (!sameHex(address, plan.address)) {
@@ -79,7 +80,6 @@ export async function rerootToPasskeySet(
     },
   ]
 
-  const held = deps.session()
   const provider = deps.providerFor(set)
   const account = await deps.account(provider)
   // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.

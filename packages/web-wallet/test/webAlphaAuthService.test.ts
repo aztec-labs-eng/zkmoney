@@ -282,6 +282,28 @@ describe("WebAlphaAuthService user handle", () => {
     const map = new WebPasskeyIdentityMap(synced.storage, "localhost")
     expect((await map.get(other.credentialId))?.securityKey).toBeUndefined()
   })
+
+  it("records several at once with what each one's creation knew", async () => {
+    const { service, ceremony, storage } = laptop(KEY)
+    const created = await service.createPasskey("alice")
+    const meta = { l2Address: "0xabc", isMskRoot: true }
+    await service.recordRecoveryMetadataWith(
+      [
+        { ...meta, credentialId: created.credentialId, pubkey: created.pubkey },
+        { ...meta, credentialId: "elsewhere", pubkey: "cd".repeat(64) },
+      ],
+      async () => {},
+    )
+    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
+    expect(await map.get(created.credentialId)).toMatchObject({
+      userHandle: handle,
+      securityKey: true,
+    })
+    const other = await map.get("elsewhere")
+    expect(other?.userHandle).toBeUndefined()
+    expect(other?.securityKey).toBeUndefined()
+  })
 })
 
 describe("WebAlphaAuthService transports", () => {
