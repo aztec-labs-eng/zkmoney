@@ -47,7 +47,7 @@ vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
 vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
+vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: () => null,
 }))
 vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({

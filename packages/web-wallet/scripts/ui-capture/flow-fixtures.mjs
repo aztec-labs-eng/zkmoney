@@ -31,7 +31,7 @@ export function flowFixturePlugin(walletDir) {
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
-    "features/onboarding/OnboardingScreen.tsx",
+    "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "features/receive/useReceiveCode.ts",
     "features/paylink/usePaylinkDeps.ts",
     "features/paylink/LinkViewScreen.tsx",

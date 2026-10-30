@@ -533,7 +533,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   })),
 }))
 
-const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
+const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
 const { activeNamespace, closeSession, session } = await import("../../../src/session/session")
 const { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } = await import(
@@ -3481,7 +3481,7 @@ describe("pending step — passkey telemetry", () => {
     vi.resetModules()
     await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
-      "../../../src/features/onboarding/OnboardingScreen"
+      "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
     )
     ;({ getPendingStore: pendingStore } = await import(
       "../../../src/features/registration/webRegistration"
@@ -5665,7 +5665,7 @@ describe("onboarding_started", () => {
     vi.resetModules()
     await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
-      "../../../src/features/onboarding/OnboardingScreen"
+      "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
     )
     await (await import("../../../src/features/registration/webRegistration"))
       .getPendingStore()
@@ -5684,7 +5684,7 @@ describe("onboarding_started", () => {
     vi.resetModules()
     await openHostSession(await pageModules())
     const { OnboardingScreen: Screen } = await import(
-      "../../../src/features/onboarding/OnboardingScreen"
+      "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
     )
     await (await import("../../../src/features/registration/webRegistration"))
       .getPendingStore()

@@ -1,4 +1,4 @@
-import { ModalFrame } from "../../ui/Modal"
+import { ModalFrame } from "../../../ui/Modal"
 import {
   useCallback,
   useEffect,
@@ -27,34 +27,34 @@ import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { NameClaimResponse, SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { oxideEnvFor } from "../../config/oxideTuple"
-import { mockOnboarding } from "../../dev/mockOnboarding"
-import { showReportableError } from "../../errors/errorModal"
+import { getConfig } from "../../../config/env"
+import { oxideEnvFor } from "../../../config/oxideTuple"
+import { mockOnboarding } from "../../../dev/mockOnboarding"
+import { showReportableError } from "../../../errors/errorModal"
 import {
   failureCode,
   fireEvent,
   fireOnboardingEvent,
   lapTimer,
   reportLanding,
-} from "../../lib/analytics"
-import { firstInTab } from "../../lib/trafficSource"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { useHoldEndpoints } from "../../ui/endpointsHold"
-import { peekPreBootCreate, takePreBootCreate } from "../../ui/preBootTaps"
-import { useAsyncAction, useNextRoute } from "../../ui/hooks"
+} from "../../../lib/analytics"
+import { firstInTab } from "../../../lib/trafficSource"
+import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
+import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
+import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
 import {
   recordDepositAdmission,
   hasDepositAdmission,
   useDepositAdmission,
-} from "../registration/admission"
+} from "../../registration/admission"
 import {
   PHONE_CREATION,
   isGateCancelled,
   useCeremonyGate,
   type UnheldPick,
-} from "../identity/ceremonyGate"
-import { IosFloorNotice } from "../identity/IosFloorNotice"
+} from "../../identity/ceremonyGate"
+import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import {
   PasskeyRefusal,
   isPasskeyNotOffered,
@@ -62,9 +62,9 @@ import {
   refusalFor,
   type RefusalState,
   type RouteRefusal,
-} from "../identity/PasskeyRefusal"
-import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
-import { signOut } from "../identity/signOut"
+} from "../../identity/PasskeyRefusal"
+import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
+import { signOut } from "../../identity/signOut"
 import {
   LaptopPasskeyRefusedError,
   NoPrfError,
@@ -85,17 +85,17 @@ import {
   type SheetReopen,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
-import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
-import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../identity/inAppUpFront"
+import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
+import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import {
   collectOnboardingKeys,
   loadOnboardedIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
   type OnboardingKeys,
-} from "../../session/account"
-import { markNewAccountHere } from "../migration/upgradeLock"
+} from "../../../session/account"
+import { markNewAccountHere } from "../../migration/upgradeLock"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -104,11 +104,11 @@ import {
   RECEIVE_TO_ACCOUNT,
   updateTicketSignup,
   type TicketSignupStash,
-} from "../paylink/claimStash"
-import { linkIdentity } from "../paylink/linkIdentity"
-import { openStashedLink } from "../paylink/linkStatus"
-import { endClaim, startClaim } from "../paylink/runningClaims"
-import { OperationHandOff } from "../operations/OperationHandOff"
+} from "../../paylink/claimStash"
+import { linkIdentity } from "../../paylink/linkIdentity"
+import { openStashedLink } from "../../paylink/linkStatus"
+import { endClaim, startClaim } from "../../paylink/runningClaims"
+import { OperationHandOff } from "../../operations/OperationHandOff"
 import {
   beginTicketSignupAccount,
   boundToTicketSignup,
@@ -118,30 +118,30 @@ import {
   loadTicketSignupAttempt,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
-} from "../paylink/ticketSignupAccount"
-import { reloadIfSessionSwitched } from "../../session/sessionReload"
+} from "../../paylink/ticketSignupAccount"
+import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
   boundTicketSignup,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
-} from "../paylink/ticketContinuation"
+} from "../../paylink/ticketContinuation"
 import {
   claimSponsoredLink,
   viewLink,
   type SponsoredPaylinkDeps,
-} from "../paylink/sponsoredPaylink"
-import { obtainEmailClaimProof } from "../paylink/emailClaim"
-import type { PaylinkKit } from "../paylink/usePaylinkDeps"
-import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
-import { useActiveWithdrawalFee } from "../withdraw/withdrawalFee"
-import { useRegistrationSpeed } from "../paylink/registrationProverTip"
-import { SpeedRow } from "../withdraw/speedChoice"
-import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { hasOpeningBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
-import { buildRetrySignDeps } from "../registration/registrationDeps"
+} from "../../paylink/sponsoredPaylink"
+import { obtainEmailClaimProof } from "../../paylink/emailClaim"
+import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
+import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
+import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
+import { SpeedRow } from "../../withdraw/speedChoice"
+import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
+import { getAuthService } from "../../../platform/auth/useAuthenticator"
+import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
+import { getActiveCredentialId, getActiveStorageId } from "../../../platform/storage/activeStorage"
+import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
   checkpointRegistrationTerms,
   claimTag,
@@ -155,18 +155,18 @@ import {
   type LinkDeposit,
   type PasskeyHints,
   type SignupStage,
-} from "./oxideOnboarding"
-import { prewarmGoldenTicket } from "./goldenTicket"
-import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "../registration/nameGrant"
-import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
+} from "../oxideOnboarding"
+import { prewarmGoldenTicket } from "../goldenTicket"
+import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "../../registration/nameGrant"
+import { grantPastUser, PastUserAlreadyUsedError } from "../pastUserClaim"
 import {
   pastUserClaimedAtGrant,
   setVerifyOpen,
   usePastUserVerified,
   useVerifyOpen,
-} from "./usePastUserCheck"
-import { loadPastUserVerified, savePastUserVerified } from "./pastUserCheck"
-import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
+} from "../usePastUserCheck"
+import { loadPastUserVerified, savePastUserVerified } from "../pastUserCheck"
+import { drawTag, routeGrantIsCurrent } from "../nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -176,50 +176,50 @@ import {
   registrationAddressPublished,
   registrationTermsAreInUse,
   runDetectionTick,
-} from "../registration/webRegistration"
-import { ActivationDraft } from "./ActivationHome"
-import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
-import { OwnTagSheet } from "./OwnTagSheet"
-import { confirmRegistrationTag, useRegistrationStage } from "../registration/openRegistration"
-import { InvitationChrome } from "./InvitationChrome"
-import { CreateWalletStep } from "./steps/CreateWalletStep"
-import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
-import { ConnectPendingNotice } from "../contacts/ConnectPendingNotice"
-import { OnboardingSpinnerBody } from "./OnboardingCard"
+} from "../../registration/webRegistration"
+import { ActivationDraft } from "../ActivationHome"
+import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "../tagPick"
+import { OwnTagSheet } from "../OwnTagSheet"
+import { confirmRegistrationTag, useRegistrationStage } from "../../registration/openRegistration"
+import { InvitationChrome } from "../InvitationChrome"
+import { CreateWalletStep } from "../steps/CreateWalletStep"
+import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard"
+import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
+import { OnboardingSpinnerBody } from "../OnboardingCard"
 import {
   claimErrorMessage,
   enterErrorMessage,
   passkeyErrorMessage,
   REGISTRATIONS_PAUSED_NOTICE,
-} from "./onboardingErrorCopy"
+} from "../onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import {
   formatDepositDue,
   formatDepositSeen,
   formatTokenAmount,
   swapAssetsLabel,
-} from "./steps/DepositTermsRows"
-import { runUserFlow } from "../provingGate"
-import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationSheet, type RegistrationCheck } from "./RegistrationSheet"
+} from "../steps/DepositTermsRows"
+import { runUserFlow } from "../../provingGate"
+import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
+import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"
 import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
   useRegistrationRefunded,
-} from "../registration/registrationQuoteRecovery"
-import { RegistrationRefundAction } from "./RegistrationRefundAction/RegistrationRefundAction"
-import { ManualSweepAction } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { useDepositTokens } from "../sipa/loadDepositFacts"
-import { heldDepositLine } from "../deposit/processingCopy"
+} from "../../registration/registrationQuoteRecovery"
+import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
+import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import { useSipaProcessing } from "../../deposit/sipaProcessing"
+import { useDepositTokens } from "../../sipa/loadDepositFacts"
+import { heldDepositLine } from "../../deposit/processingCopy"
 import { broadcastJob, broadcastSettled, canManualRegistrationSweep } from "@obsidion/front-core"
-import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
-import { ClaimTagModal } from "./steps/ClaimTagModal"
-import { ChooseTagStep } from "./steps/ChooseTagStep"
-import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
-import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { WelcomeStep } from "./steps/WelcomeStep"
-import { useDepositWatch } from "../sipa/useDepositWatch"
+import { InvitationStep, type InviteNotice } from "../steps/InvitationStep"
+import { ClaimTagModal } from "../steps/ClaimTagModal"
+import { ChooseTagStep } from "../steps/ChooseTagStep"
+import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
+import { PaylinkSignupRows } from "../steps/PaylinkSignupRows"
+import { WelcomeStep } from "../steps/WelcomeStep"
+import { useDepositWatch } from "../../sipa/useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -246,15 +246,15 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "../registration/registrationTerms"
-import { firstWalletEntry } from "./walletEntry"
+} from "../../registration/registrationTerms"
+import { firstWalletEntry } from "../walletEntry"
 import {
   rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
-} from "../registration/registrationFunnel"
-import { handOffAccount, session, useSession } from "../../session/session"
+} from "../../registration/registrationFunnel"
+import { handOffAccount, session, useSession } from "../../../session/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
