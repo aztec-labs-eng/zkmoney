@@ -154,12 +154,12 @@ describe("notification target -> activity detail", () => {
     expect(findBridgeItem(items, { openWithdrawalId: "nope" })).toBeUndefined()
   })
 
-  it("opens an address's own record, not another token it credited", () => {
+  it("opens an address's own record, not a past payment to it", () => {
     const credited = [
       {
         kind: "bridge.sipaDeposit",
         record: { sipaAddress: SIPA, tokenSymbol: "DAI" },
-        credit: "0x6b175474e89094c44da98b954eedeac495271d0f",
+        payment: "7",
       },
       { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA, tokenSymbol: "sUSDS" } },
     ] as unknown as ActivityItem[]

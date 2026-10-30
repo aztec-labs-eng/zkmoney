@@ -231,6 +231,9 @@ describe("bridge entries", () => {
       kind: "bridgeEnded",
       item: { record: { inboxIndex: "3", sweepTxHash: "0xs3" } },
     })
+    // Opening the earlier claim opens its own payment's row, not the address's latest.
+    expect(earlier.target).toMatchObject({ sourceId: `${addr("d1")}:3` })
+    expect(shown.find((e) => e.id === done("4"))!.target).toMatchObject({ sourceId: addr("d1") })
   })
 
   it("reports an earlier claim in the token it credited, whatever funded the address since", () => {

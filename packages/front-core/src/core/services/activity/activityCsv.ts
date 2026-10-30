@@ -233,9 +233,9 @@ const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
       ? [withdrawalRow(item.record)]
       : [],
-  // A token split out of its address's record is reported among that record's sweeps.
+  // A past payment split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
-    item.kind === "bridge.sipaDeposit" && !item.credit ? depositRows(item.record, ctx) : [],
+    item.kind === "bridge.sipaDeposit" && !item.payment ? depositRows(item.record, ctx) : [],
   "upgrade.batch": (item, ctx) =>
     item.kind === "upgrade.batch" && UPGRADE_SETTLED[item.batch.state]
       ? [upgradeRow(item.batch, ctx.walletToken)]

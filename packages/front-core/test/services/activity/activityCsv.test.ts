@@ -422,11 +422,11 @@ describe("deposits across rows", () => {
     ])
   })
 
-  it("reports a token split out of its address's record once, among the record's sweeps", () => {
+  it("reports a past payment split out of its address's record once, among the record's sweeps", () => {
     const split: ActivityItem = {
       kind: "bridge.sipaDeposit",
       record: (twoTokens as { record: SipaDeposit }).record,
-      credit: "0x6b175474e89094c44da98b954eedeac495271d0f",
+      payment: "7",
     }
     expect(buildActivityCsvRows({ ...EMPTY, items: [twoTokens, split] })).toHaveLength(2)
   })
