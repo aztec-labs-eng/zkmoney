@@ -2,7 +2,7 @@
  * The rules the activity feed and its detail sheets read off one record, with every clock passed
  * in. They name an action, never its words.
  */
-import { formatUnits } from "viem"
+import { formatUnits, type Hex } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { ActivityItem, BridgeActivityItem } from "../core/services/bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
@@ -208,7 +208,10 @@ export function withdrawalExit(record: WithdrawalRecord, now: number): Withdrawa
   return reason ? { kind: "swap", reason } : undefined
 }
 
-/** Phases past the account change: the backup was added, and its funding paid for it. */
+/**
+ * Phases past the account change: the backup was added. Money parked over them is extra, which the
+ * Passkeys card reports on its own, so the funding keeps the tracker's status.
+ */
 const BACKUP_ADDED: readonly BackupRotationPhase[] = [
   "swept",
   "installed",
@@ -219,7 +222,9 @@ const BACKUP_ADDED: readonly BackupRotationPhase[] = [
 
 export interface FundingRecovery {
   state: RecoveryState
-  rotation: BackupRotationRecord
+  /** What reached the deposit address and went back, base units; set once recovered. */
+  deposited?: string
+  recoveryTxHash?: Hex
 }
 
 /**
@@ -233,11 +238,19 @@ export function fundingRecovery(
 ): FundingRecovery | undefined {
   if (record.intent !== "backup" || record.phase !== "done") return undefined
   const rotation = rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
-  if (!rotation || (rotation.suspended && BACKUP_ADDED.includes(rotation.suspended))) {
-    return undefined
-  }
+  if (!rotation) return undefined
+  const { suspended, plan, recovery } = rotation
+  if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
+  // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
+  // over it later is not this funding's, and the recovery noted for that money is not its own.
+  if (suspended === "recovered") return { state: "recovered", deposited: plan?.deposited }
   const state = recoveryState(rotation)
-  return state && { state, rotation }
+  if (!state) return undefined
+  return {
+    state,
+    ...(state === "recovered" && plan?.deposited ? { deposited: plan.deposited } : {}),
+    ...(recovery ? { recoveryTxHash: recovery.txHash } : {}),
+  }
 }
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */

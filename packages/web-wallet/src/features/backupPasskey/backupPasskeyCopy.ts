@@ -197,6 +197,7 @@ export const recoveryCopy = {
       recovered: "This backup was not added. Your funds were sent back to Ethereum.",
     },
     sentBack: "Sent back",
+    recoveryTx: "Recovery tx",
     openPasskeys: "Open Passkeys",
   },
 }

@@ -9,7 +9,11 @@
  * render is not required by any current consumer.
  */
 
-import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
+import {
+  isAccountMoveSipa,
+  type SIPADepositRecord,
+  type SIPADepositStore,
+} from "../deposits/SIPADepositStore"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../deposits/sipaStuck"
 import { sipaCredits } from "../deposits/sipaCredits"
 import type { Address } from "viem"
@@ -195,7 +199,8 @@ export function hiddenBehindOwnWithdrawal(
   now: number,
 ): boolean {
   if (record.phase === "failed" || record.phase === "recoverable") return false
-  if (isStuckSweep(record, now)) return false
+  // A backup passkey's sweep can wait far past the stuck clock, and its row offers no exit.
+  if (isStuckSweep(record, now) && !isAccountMoveSipa(record)) return false
   const sipa = record.sipaAddress.toLowerCase()
   // A migration's arrival is a row of its own: the move is two legs, and the arrival ends it.
   const funding = withdrawals.filter(

@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  Spinner,
+  STATUS_STYLE,
+  StatusBadge,
+} from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   cancelRotation,
@@ -242,8 +249,6 @@ function CardAction({
   )
 }
 
-const RECOVERY_BADGE = { held: "failed", sent: "pending", recovered: "cancelled" } as const
-
 /**
  * An attempt whose funding has to go back, shown in place of the steps: none of the five steps is
  * true of an attempt that will not add its backup. Once sent there is no main button, so it does not
@@ -289,7 +294,11 @@ function RecoveryCard({
             {extra ? recoveryCopy.extraSubtitle : recoveryCopy.started(whenLabel(record.createdAt))}
           </span>
         </div>
-        <StatusBadge label={recoveryCopy.badge[state]} badgeStyle={RECOVERY_BADGE[state]} />
+        {/* The funding's Activity row wears the same badge, so it takes the row's style. */}
+        <StatusBadge
+          label={recoveryCopy.badge[state]}
+          badgeStyle={STATUS_STYLE[recoveryCopy.badge[state]]}
+        />
       </div>
       <p className="ww-backup__recovery-line">{line}</p>
       <div className="ww-backup__recovery-facts">

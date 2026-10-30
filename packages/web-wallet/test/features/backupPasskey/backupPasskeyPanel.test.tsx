@@ -9,7 +9,8 @@ import {
 import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -61,9 +62,15 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyPanel, errorLine } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import {
+  BackupPasskeyPanel,
+  errorLine,
+} from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import {
+  DepositReadError,
+  EmptyDepositError,
+} from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
