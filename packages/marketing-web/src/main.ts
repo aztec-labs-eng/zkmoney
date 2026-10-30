@@ -43,11 +43,6 @@ if (reduceMotion) {
   revealInView()
 }
 
-// Solid nav once the hero scrolls under it.
-const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 24)
-onScroll()
-window.addEventListener("scroll", onScroll, { passive: true })
-
 // The film with sound, in a dialog.
 const dialog = document.querySelector<HTMLDialogElement>("[data-film-dialog]")
 const filmVideo = document.querySelector<HTMLVideoElement>("[data-film-video]")
@@ -68,40 +63,3 @@ dialog?.addEventListener("close", () => filmVideo?.pause())
 dialog?.addEventListener("click", (e) => {
   if (e.target === dialog) closeFilm()
 })
-
-// The Savings balance counts up once it is in view, then keeps ticking, as the wallet's own does.
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 4,
-  maximumFractionDigits: 4,
-})
-for (const el of document.querySelectorAll<HTMLElement>("[data-tick]")) {
-  const target = Number(el.dataset.tick)
-  if (reduceMotion) {
-    el.textContent = money.format(target)
-    continue
-  }
-  let started = false
-  const run = () => {
-    if (started || el.getBoundingClientRect().top > window.innerHeight * 0.9) return
-    started = true
-    const t0 = performance.now()
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / 1800)
-      const eased = 1 - Math.pow(1 - p, 3)
-      el.textContent = money.format(target * eased)
-      if (p < 1) requestAnimationFrame(tick)
-      else {
-        let value = target
-        setInterval(() => {
-          value += 0.0001
-          el.textContent = money.format(value)
-        }, 600)
-      }
-    }
-    requestAnimationFrame(tick)
-  }
-  window.addEventListener("scroll", run, { passive: true })
-  run()
-}
