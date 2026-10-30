@@ -142,23 +142,15 @@ jobs:
           retention-days: 1
 
   sdk-tests:
-    name: SDK Integration Tests (${{ matrix.index }}/4)
+    name: SDK Integration Tests
     needs: [build-contracts]
     # This image bakes the Aztec toolchain. A hosted runner reinstalls it on every run (~2.5 min),
     # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
-    # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    # extra concurrent Spot job raises the chance that AWS reclaims one mid-run. The files share no
+    # on-chain state, so one sandbox and one build serve all of them.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-32cpu-ondemand]
     timeout-minutes: 20
     if: inputs.run_sdk
-
-    strategy:
-      fail-fast: false
-      matrix:
-        # Vitest cuts the `.sandbox.test.ts` inventory into four deterministic chunks, so every
-        # sandbox test lands in exactly one shard by construction. Balance follows the measured
-        # seconds in packages/sdk/test/setup/sandbox-durations.json; change the count here and in
-        # the run step together.
-        index: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -208,7 +200,7 @@ jobs:
       # suffix runs here.
       - name: Run sandbox tests
         run: >-
-          cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
+          cd packages/sdk && pnpm test:sandbox:parallel --maxWorkers=16
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
           --exclude 'test/paylink/email/**'
@@ -452,7 +444,7 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
+      # Here rather than in the sdk-tests job: same sandbox and sdk build. Keep the benchmark
       # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
       - name: Run FPC tests
         env:
