@@ -91,9 +91,7 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  # The cron boots from the tier's config profile.
-  enable_oidc_jwk_cron = true
-  enable_zkmoney_api   = true
+  enable_zkmoney_api = true
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
@@ -128,9 +126,6 @@ module "app_tier" {
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
   enable_account_service_profile = true
-
-  oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
-  oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image

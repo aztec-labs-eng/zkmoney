@@ -25,6 +25,7 @@ import {
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
 import { memoryStore, derived } from "../../src/engine/store"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
+import type { OnNetwork } from "../../src/types/networkStamp"
 
 const NOW = 1_800_000_000_000
 const OLD = NOW - NOTIFICATION_WINDOW_MS - 1
@@ -356,7 +357,7 @@ describe("saving", () => {
     const backend = memoryBackend()
     const n = await open(backend)
     backend.failing.commits = true
-    await expect(n.record(reclaimable())).rejects.toThrow("commit failed")
+    await expect(n.record(reclaimable())).rejects.toMatchObject({ code: "unknown" })
     expect(await n.has(reclaimable().id)).toBe(false)
     backend.failing.commits = false
     await n.record(reclaimable())
@@ -379,7 +380,7 @@ describe("saving", () => {
     })
     const stop = watchNotifications(sources.readonly, memoryStore(NOW).readonly, n)
     backend.failing.commits = true
-    await expect(n.record(reclaimable())).rejects.toThrow("commit failed")
+    await expect(n.record(reclaimable())).rejects.toMatchObject({ code: "unknown" })
     backend.failing.commits = false
     await n.observe([], [], NOW, true)
     expect(await n.has(reclaimable().id)).toBe(false)
@@ -586,7 +587,7 @@ describe("watchNotifications", () => {
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const activity = createActivity({ db: openDatabase(backend) })
     await activity.ready
     const n = await open()
     const sources = derived([activity.view], (rows) => quiet(rows.records))
@@ -601,10 +602,11 @@ describe("watchNotifications", () => {
           token,
           amountAtomic: 1n,
           timestamp: Date.now(),
+          networkId: "net",
         }),
       )
     backend.failing.commits = true
-    await expect(scan()).rejects.toThrow("commit failed")
+    await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(n.state.get().size).toBe(0)
     backend.failing.commits = false
     await scan()
@@ -618,9 +620,10 @@ describe("watchNotifications", () => {
 
   it("reports a claim reversal only once the demote is saved, and only once", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend), networkId: () => "net" })
+    const activity = createActivity({ db: openDatabase(backend) })
     await activity.record({
       id: "0xp",
+      networkId: "net",
       action: PaylinkActionEnum.PAY,
       emailPaymentAction: PaylinkActionEnum.PAY,
       status: "success",
@@ -632,7 +635,7 @@ describe("watchNotifications", () => {
       payToEmailSecret: "0xs",
       paylink: "url",
       isClaimed: true,
-    } as PaylinkTransaction)
+    } as OnNetwork<PaylinkTransaction>)
     const n = await open()
     const stop = watchNotifications(
       derived([activity.view], (rows) => quiet(rows.records)),
@@ -642,7 +645,7 @@ describe("watchNotifications", () => {
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", activity)).rejects.toThrow("commit failed")
+    await expect(demotePaylinkClaim("0xp", activity)).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
     expect(await demotePaylinkClaim("0xp", activity)).toBe(true)

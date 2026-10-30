@@ -18,15 +18,7 @@
 # `pnpm deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
-# The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
-# the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
-# publishes the document. Two consequences. A run that also ships a slice layer bakes the version
-# being moved off — the fallback is one deploy behind until build-web bakes the run's composed
-# document instead of the store. And for a generation with no current.json yet — a
-# MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# and bootstrap_generation ticked (publishes and promotes the document, with an artifact closure
-# holding only that deployment's classes), then once with only web_wallet ticked; a run that
-# forgets fails at build-web and publishes nothing.
+# Playground builds bake this run's published version while their runtime URL follows current.
 
 name: Deploy zkMoney
 
@@ -91,7 +83,8 @@ on:
         type: boolean
         default: true
       contracts:
-        description: "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
+        description:
+          "Contracts — deploy the graph + contracts profile slice (uncheck for manual prod)"
         required: false
         type: boolean
         default: true
@@ -244,25 +237,6 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      - name: Resolve deployment target
-        id: target
-        env:
-          PLYG_V6_NODE_URL: ${{ vars.PLYG_V6_NODE_URL }}
-          PLYG_V5_ARCHIVE_NODE_URL: ${{ vars.PLYG_V5_ARCHIVE_NODE_URL }}
-          V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
-          DEPLOY_WEB: ${{ inputs.web_wallet }}
-        run: |
-          source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
-          if [ -n "$TARGET_DEPLOYMENT" ]; then
-            : "${NODE_URL:?Set node_url or the playground variable PLYG_V6_NODE_URL}"
-            if [ "$DEPLOY_WEB" = true ]; then
-              : "${V5_ARCHIVE_NODE_URL:?Set v5_archive_node_url or the playground variable PLYG_V5_ARCHIVE_NODE_URL}"
-            fi
-            printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
-            printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
-            printf 'v5_archive_node_url=%s\n' "$V5_ARCHIVE_NODE_URL" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: ./.github/actions/setup-pnpm
 
       - name: Build the Oxide manifest parser
@@ -277,7 +251,11 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
+        id: target
         env:
+          PLYG_V6_NODE_URL: ${{ vars.PLYG_V6_NODE_URL }}
+          PLYG_V5_ARCHIVE_NODE_URL: ${{ vars.PLYG_V5_ARCHIVE_NODE_URL }}
+          V5_ARCHIVE_NODE_URL: ${{ inputs.v5_archive_node_url }}
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
@@ -287,7 +265,18 @@ jobs:
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
-        run: .github/scripts/deploy-gates.sh "${REQUESTED_TARGET}"
+        run: |
+          .github/scripts/deploy-gates.sh "${REQUESTED_TARGET}"
+          if [[ "$REQUESTED_TARGET" = playground/* ]]; then
+            source .github/scripts/playground-env.sh "${REQUESTED_TARGET}"
+            source .github/scripts/target-env.sh "${REQUESTED_TARGET}"
+            if [ "$DEPLOY_WEB" = true ]; then
+              : "${V5_ARCHIVE_NODE_URL:?Set the playground v5 archive default or override}"
+            fi
+            printf 'NODE_URL=%s\n' "$NODE_URL" >> "$GITHUB_ENV"
+            printf 'node_url=%s\n' "$NODE_URL" >> "$GITHUB_OUTPUT"
+            printf 'v5_archive_node_url=%s\n' "$V5_ARCHIVE_NODE_URL" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify the artifact-history base
         if: inputs.infra && inputs.contracts
@@ -317,11 +306,18 @@ jobs:
         if: inputs.infra
         run: |
           if [ "${{ inputs.bootstrap_infra }}" = true ]; then
-            export TF_VAR_oidc_jwk_cron_track_deployed_image=false
             export TF_VAR_account_service_track_deployed_image=false
             export TF_VAR_zkmoney_api_track_deployed_image=false
           fi
           packages/tooling/deployctl/bin/deployctl infra deploy --target "${REQUESTED_TARGET}"
+
+      - name: Prepare playground database
+        if: startsWith(inputs.target, 'playground/') && inputs.infra
+        run: node packages/tooling/deployctl/src/playground.ts database "${REQUESTED_TARGET}"
+
+      - name: Check playground database
+        if: startsWith(inputs.target, 'playground/') && inputs.backend
+        run: node packages/tooling/deployctl/src/playground.ts check-database "${REQUESTED_TARGET}"
 
       # Read the service list after a first tier apply has published its facts.
       - name: Check the tier's service set
@@ -349,13 +345,13 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
-  # Credential-free, so it runs alongside the environment-bound prepare job. The image and
-  # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
+  # Credential-free, so it runs alongside the environment-bound prepare job. The
+  # contracts and wallet jobs unpack the artifact over their checkout.
   toolchain:
     name: Compile contracts
     needs: guard
-    # Every layer but infra consumes the compiled artifacts.
-    if: (inputs.contracts || inputs.backend || inputs.web_wallet)
+    # Backend images build without compiled wallet contracts.
+    if: (inputs.contracts || inputs.web_wallet)
     runs-on: >-
       ${{ inputs.target == 'prod' &&
       fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
@@ -430,15 +426,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
-  # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
-  # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
-  # One runner, one buildx instance, every service image. The images share the manifests, fetch,
-  # deps and compile stages byte for byte, so a matrix paid for three identical computations of all
-  # four; sequential builds on one builder hit its local cache instead. The roll below stays a matrix.
+  # ── Stage 2a: backend images ────────────────────────────────────────────────
+  # One runner shares the dependency and compile layers across both images.
   build-images:
     name: Build images (${{ inputs.target }})
-    needs: [prepare, toolchain]
+    needs: prepare
     if: inputs.backend
     # The On-Demand Aztec class also has Docker and the 100 GB disk needed for image builds.
     runs-on: >-
@@ -463,16 +455,11 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      # The Dockerfile COPYs vendor/ and Dockerfile.service.dockerignore admits the oxide subtree.
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: contract-artifacts
-          path: packages/contracts/src/artifacts
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -582,13 +569,14 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
-  # Credential-free but environment-gated: WEB_WALLET_* vars/secrets are environment-scoped
-  # (staging / production hold different values). Independent of the contracts job so a
-  # contracts-less run can still ship the wallet.
+  # Playground reads its resolved build settings from SSM and bakes the published version.
   build-web:
     name: Build web wallet (${{ inputs.target }})
-    needs: [prepare, toolchain]
-    if: inputs.web_wallet
+    needs: [prepare, toolchain, publish-profile]
+    if:
+      ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' &&
+      needs.toolchain.result == 'success' && (!(inputs.infra && inputs.contracts) ||
+      needs['publish-profile'].result == 'success') }}
     runs-on: ubuntu-latest
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
@@ -601,6 +589,7 @@ jobs:
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
+      CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -616,7 +605,6 @@ jobs:
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           if [[ "$REQUESTED_TARGET" = playground/* ]]; then
-            [ -n "$S_L1" ] || { echo "::error::WEB_WALLET_L1_RPC_URL is unset"; exit 1; }
             exit 0
           fi
           missing=""
@@ -645,6 +633,12 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       - uses: ./.github/actions/setup-pnpm
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: startsWith(inputs.target, 'playground/')
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PLYG }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -741,7 +735,7 @@ jobs:
   # newer than that image is exactly what strands it.
   publish-profile:
     name: Publish profile (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts, build-web]
+    needs: [prepare, toolchain, build-images, contracts]
     # Runs on every run that ticks both slices, backend or not: the artifact release and the
     # version it pins are one publication, and finalize only ever promotes what this wrote. Only a
     # contracts run authors the oxide pointer, so only such a run can hand the roll a version whose
@@ -750,7 +744,7 @@ jobs:
     if:
       ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' &&
       (!inputs.backend || needs.build-images.result == 'success') && needs.contracts.result ==
-      'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+      'success' }}
     runs-on: ubuntu-latest
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
@@ -899,6 +893,45 @@ jobs:
 
       - name: Publish web wallet
         run: packages/tooling/deployctl/bin/deployctl web deploy --target "${REQUESTED_TARGET}"
+
+  # The tier's PostHog dashboards from zkmoney-api's seedSpec.ts, once the API that accepts their
+  # events has rolled. Creates and updates only: removing a panel stays a manual `--prune`. Nothing
+  # waits on it and a failure leaves the release green, so a dashboard never holds a deploy.
+  seed-dashboards:
+    name: Seed PostHog dashboards (${{ inputs.target }})
+    needs: [roll]
+    if:
+      ${{ !cancelled() && (inputs.target == 'staging' || inputs.target == 'prod') &&
+      needs.roll.result == 'success' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/zkmoney-api
+
+      - name: Seed dashboards
+        working-directory: packages/backend/zkmoney-api
+        env:
+          SEED_ENV: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          SEED_API_KEY: ${{ secrets.POSTHOG_SEED_API_KEY }}
+          SEED_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+        run: |
+          if [ -z "$SEED_API_KEY" ] || [ -z "$SEED_PROJECT_ID" ]; then
+            echo "::notice::POSTHOG_SEED_API_KEY or POSTHOG_PROJECT_ID is unset for this environment; dashboards not seeded"
+            exit 0
+          fi
+          prefix=POSTHOG_$(echo "$SEED_ENV" | tr '[:lower:]' '[:upper:]')
+          export "${prefix}_PERSONAL_API_KEY=$SEED_API_KEY" "${prefix}_PROJECT_ID=$SEED_PROJECT_ID"
+          pnpm posthog:seed --env "$SEED_ENV"
 
   finalize:
     name: Promote (${{ inputs.target }})

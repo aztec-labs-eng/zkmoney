@@ -21,7 +21,7 @@
 
 import { loadDeploymentJwks } from "./deployOidc.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -62,9 +62,10 @@ import {
   TESTNET_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
-import type { ContractName } from "@obsidion/core/types"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
+import { publicKeyToAddress } from "viem/accounts"
+import { readDomainOwner } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import {
   buildClaimFpcConfig,
@@ -76,7 +77,6 @@ import {
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
-  ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
   readSeedEnvelope,
@@ -336,6 +336,15 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // place, so it is validated on-chain before it can reach the config.
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
   await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
+  const domainOwnerPubKey = await resolveDomainOwnerPubKey({
+    accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+  })
+  if (process.env.TARGET_DEPLOYMENT) {
+    const owner = await readDomainOwner(l1Client, oxideRegistry as Hex)
+    if (owner.toLowerCase() !== publicKeyToAddress(domainOwnerPubKey).toLowerCase()) {
+      throw new Error("Domain-owner key does not match the selected Oxide NameRegistry")
+    }
+  }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
       claimFpcArtifact,
@@ -345,9 +354,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       namePortal: oxideNamePortal as Hex,
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
-      domainOwnerPubKey: await resolveDomainOwnerPubKey({
-        accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-      }),
+      domainOwnerPubKey,
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)

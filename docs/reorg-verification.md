@@ -4,7 +4,7 @@ title: Reorg Verification Recipe
 
 # Reorg Verification Recipe
 
-Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the web wallet's monitor mount) against real forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job); the manual scenarios further down remain app-in-the-loop and are not CI-runnable.
+Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the session's reorg task) against real forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job); the manual scenarios further down remain app-in-the-loop and are not CI-runnable.
 
 ## Automated harness
 
@@ -35,7 +35,7 @@ Hard-won mechanics baked into the harness (each was a live failure first):
 
 The reorg layer itself is never the slow part: it reacts within one poll tick of the prune.
 
-`ReorgMonitor` re-reads receipts on a fixed 30 s tick — chain state only changes when a block is built, so polling faster buys nothing in production. The e2e harness overrides it with `pollIntervalMs: 400` to keep detection tight against a sandbox it is actively driving.
+The session's reorg task (`front-core/src/engine/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible — chain state only changes when a block is built, so polling faster buys nothing in production. The e2e harness runs the monitor's passes every 400 ms itself to keep detection tight against a sandbox it is actively driving.
 
 The earlier "virgin-chain instability" was harness behavior, not chain flakiness. Its symptoms — `Existing nullifier` on the re-gossip, no demotion within the timeout, and later scenarios starving for checkpoints — traced to re-gossiping an already-re-included tx, calculating rollback depth from a racy adjacent L1-tip sample, allowing anvil to re-mine before the unwind was observed, and passive waits on an idle chain. Read the sandbox log and emitted outcomes before attributing a new failure to the platform; on failure the run uploads the sequencer's log as the `aztec-sandbox-log` artifact.
 
@@ -51,7 +51,7 @@ Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:
 
 Local network: `AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network` (30–45 s to come up; health-check via the `node_getNodeInfo` JSON-RPC call in CLAUDE.md). Anvil listens on `http://localhost:8545`, the L2 node on `http://localhost:8080`, and the node-admin API on `http://localhost:8880` (override with `SANDBOX_L1_RPC_URL`, `SANDBOX_URL`, and `AZTEC_NODE_ADMIN_URL` respectively).
 
-Driver script: [`scripts/reorg-l1.mjs`](../scripts/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
+Driver script: [`packages/front-core/test/e2e/reorg-l1.mjs`](../packages/front-core/test/e2e/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
 
 ## Scenario A — L1 reorg (sandbox-runnable)
 
@@ -59,11 +59,11 @@ Exercises: demote on receipt regression, grace-window self-heal, no alert on re-
 drop.
 
 1. `aztec start --local-network`, then `.github/scripts/wait-for-sandbox.sh` (waits for the node and removes anvil's block timestamp interval).
-2. Backend services up per `scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
+2. Backend services up per `packages/tooling/sandbox-env/scripts/dev-env/start-servers-sandbox.sh` (or the sandbox subset you
    normally run). Open the web wallet with a funded account.
 3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
    txHash receipt with its block anchor stamped on the row.
-4. Force the reorg: `node scripts/reorg-l1.mjs 3`. Expected: script prints
+4. Force the reorg: `node packages/front-core/test/e2e/reorg-l1.mjs 3`. Expected: script prints
    `L1 reorg done: tip N -> N-3 (depth 3)`; the L2 node's archiver sees the L1 unwind and drops the
    L2 blocks whose proposals were reorged out.
 5. Watch the wallet. The monitor's next pass re-reads the receipt. The receipt regresses (status
@@ -107,15 +107,15 @@ receipt walk as any reorg, exercised here at prune-like depth.
 1. Sandbox + app up, payment sent and **confirmed**, and enough chain history: the L1 tip must
    exceed the rollback depth (let the sandbox run, or send a few txs — the sandbox mines on
    activity).
-2. Foreground variant: `node scripts/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
+2. Foreground variant: `node packages/front-core/test/e2e/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
    every non-finalized receipt and reconciles the rows.
 3. App-closed variant: kill the app first, then run the rollback, then reopen. Expected: the on-open
    reconcile walks receipts per txHash before anything else.
 4. Reconcile outcome per record: if the tx re-included by the time the receipt is walked (the
    sandbox sequencer republishes fast), the record heals to **confirmed** with no false alert; if
    the receipt reads dropped, the record lands **failed** and the alert fires on open.
-5. PXE: fact retraction on unwind is silent; demand passes kick a PXE sync last, after which
-   balances self-heal.
+5. PXE: fact retraction on unwind is silent; a pass at start or on show syncs the PXE last, once
+   the first balance is in, after which balances self-heal.
 6. All stores consistent afterward: no record left in a state its receipt contradicts.
 
 ## Wallet-side observation points
@@ -130,7 +130,7 @@ receipt walk as any reorg, exercised here at prune-like depth.
 - **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
   re-confirm that had alerted. A domain record's own producer owns its outcome: a dropped withdrawal burn is reported once, as "Withdrawal failed" by the bridge producer, and the reorg producer stays silent for `source: "withdrawal"`; the corrective for a re-confirmed burn reads "Withdrawal resumed".
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
-  only. Grep-able tag: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures).
+  only. Grep-able tags: `[ReorgMonitor]` (record/listener failures) and `[runtime] reorg failed` (pass, tracker wake or PXE sync failures).
   Visible in the browser console.
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded
   variant), drops best-effort; Scenario B covers the app-closed reconcile and the deep-unwind path.

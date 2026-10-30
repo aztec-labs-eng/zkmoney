@@ -21,7 +21,7 @@ const source = {
   status: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim(),
   hashes: {},
 }
-for (const file of ["src/ui/shell.css", "src/ui/flow-layout.css", "src/features/contacts/ContactsScreen.tsx", "test/browser/contactsGeometry.browser.mjs"]) {
+for (const file of ["src/ui/shell.css", "src/ui/flow-layout.css", "src/features/contacts/ContactsScreen/ContactsScreen.tsx", "test/browser/contactsGeometry.browser.mjs"]) {
   source.hashes[file] = hash(await readFile(path.join(walletDir, file)))
 }
 before(async () => {

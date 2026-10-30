@@ -14,11 +14,5 @@
     "migrations": "src/db/migrate.ts",
     "maxBytes": 104857600,
     "migrationsDir": "packages/backend/zkmoney-api/src/db/migrations"
-  },
-  "oidc-jwk-cron": {
-    "dir": "packages/backend/oidc-jwk-cron",
-    "entry": "jwk-cron.ts",
-    "kind": "scheduled",
-    "maxBytes": 1153433600
   }
 }

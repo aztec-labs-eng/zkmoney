@@ -13,6 +13,11 @@ overrides:
 
 packageExtensionsChecksum: 9ad9c02fb8e71929100e8bca8fe22a89
 
+patchedDependencies:
+  '@aztec-labs/pxe@6.0.0':
+    hash: afbmod2znp2hzmlqothqzdawne
+    path: patches/@aztec-labs__pxe@6.0.0.patch
+
 importers:
 
   .:
@@ -92,6 +97,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../../oxide-build
@@ -107,6 +115,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.20.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       vitest:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
@@ -150,6 +161,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -202,6 +216,9 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node-cron':
         specifier: ^3.0.11
         version: 3.0.11
@@ -242,6 +259,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../../passkey-web
@@ -257,6 +277,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.20.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       vitest:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
@@ -346,7 +369,7 @@ importers:
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/pxe':
         specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        version: 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -405,6 +428,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^20.11.0
         version: 20.19.42
@@ -427,6 +453,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
@@ -450,7 +479,7 @@ importers:
         version: 6.0.0
       '@aztec-labs/pxe':
         specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        version: 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -488,9 +517,15 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -571,6 +606,9 @@ importers:
 
   packages/e2e-harness:
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
@@ -606,7 +644,7 @@ importers:
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/pxe':
         specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        version: 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/simulator':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -786,9 +824,15 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
@@ -817,6 +861,9 @@ importers:
         specifier: ^5.0.1
         version: 5.0.4
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
@@ -864,7 +911,7 @@ importers:
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/pxe':
         specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        version: 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -965,15 +1012,15 @@ importers:
       '@aztec-foundation/noir-noir_js':
         specifier: v6.0.0
         version: 6.0.0
-      '@aztec-labs/standard-contracts':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../backend/account-service
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
@@ -998,6 +1045,9 @@ importers:
       '@xmtp/node-sdk':
         specifier: ^4.5.0
         version: 4.6.0
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       fake-indexeddb:
         specifier: ^6.2.3
         version: 6.2.5
@@ -1020,6 +1070,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
@@ -1029,6 +1082,14 @@ importers:
       vitest:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+
+  packages/tooling/ci-exporter: {}
+
+  packages/tooling/ci-planner:
+    dependencies:
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
 
   packages/tooling/deployctl:
     devDependencies:
@@ -1093,6 +1154,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -1166,6 +1230,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -1195,7 +1262,7 @@ importers:
         version: 6.0.0
       '@aztec-labs/pxe':
         specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+        version: 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1221,6 +1288,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -12020,7 +12090,7 @@ snapshots:
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/pxe': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/pxe': 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12544,7 +12614,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/pxe@6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/pxe@6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-foundation/noir-acvm_js': 6.0.0
@@ -12750,7 +12820,7 @@ snapshots:
       '@aztec-labs/key-store': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/kv-store': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/pxe': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/pxe': 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -12830,7 +12900,7 @@ snapshots:
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/entrypoints': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
-      '@aztec-labs/pxe': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/pxe': 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       buffer: 6.0.3
     transitivePeerDependencies:
@@ -12849,7 +12919,7 @@ snapshots:
       '@aztec-labs/entrypoints': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/pxe': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/pxe': 6.0.0(patch_hash=afbmod2znp2hzmlqothqzdawne)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/wallet-sdk': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)

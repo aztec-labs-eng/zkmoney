@@ -62,7 +62,7 @@ import {
   type TokenService,
   type TokenTransfer,
 } from "@obsidion/sdk"
-import { logger } from "src/utils/logger"
+import { logger } from "../utils/logger"
 
 import { OxidePortalAbi, SipaIntent } from "@oxide/l1-contracts"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
@@ -102,12 +102,13 @@ import {
   directDepositSettled,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  type SIPADepositFields,
   type SIPADepositRecord,
   type SIPAPendingSweep,
   type SIPASweep,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
-import { syncCatchUp } from "src/engine/catchUp"
+import { syncCatchUp } from "../engine/catchUp"
 
 /** Node surface for the settlement check (`isL1ToL2MessageReady`) and the consumed check. */
 export interface SipaClaimsNode {
@@ -232,6 +233,8 @@ export interface SipaDepositSyncDeps {
   /** A row portal's `TX_AMOUNT_CAP()` when the caller keeps it across runs; read once per run and row without it. */
   txAmountCap?: (row: SipaRow) => Promise<bigint>
   l1ChainId: number
+  /** The wallet's network, stamped on the records the pass creates. */
+  networkId: string
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
    * hook for saving deposit-attested contacts. Wallet identity fields are set
@@ -715,6 +718,7 @@ async function recordDirectAnnouncements(
           recipientHash: commitment,
           recoveryAddress: "",
           l1ChainId: deps.l1ChainId,
+          networkId: deps.networkId,
           amount: "0",
           tokenSymbol: row.token.symbol,
           tokenAddress: row.token.address,
@@ -824,6 +828,7 @@ async function adoptStrays(
               recipientHash: deposit.recipientCommitment,
               recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
               l1ChainId: deps.l1ChainId,
+              networkId: deps.networkId,
               amount: "0",
               tokenSymbol: defaultRow(deps, intent).token.symbol,
               startTime: Date.now(),
@@ -865,7 +870,7 @@ function markForRescan(deps: SipaDepositSyncDeps, sipaAddress: Address, fromBloc
 async function attributeFunding(
   deps: SipaDepositSyncDeps,
   sipaAddress: Address,
-  fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+  fallback: SIPADepositFields,
   run: SyncRunContext,
   inflows: readonly TokenTransfer[],
 ): Promise<bigint | undefined> {
@@ -1386,13 +1391,14 @@ async function finishEvent(
       : undefined
   result.discovered += 1
 
-  const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
+  const fallback: SIPADepositFields = {
     recipientL2Address: deps.recipient.toString(),
     messageSecret: sharedSecretSalt.toString(),
     recipientHash: recipientCommitment.toString(),
     recoveryAddress: accountProtocol ? "" : recoveryAddress.toString(),
     origin,
     l1ChainId: deps.l1ChainId,
+    networkId: deps.networkId,
     amount: "0",
     tokenSymbol: defaultRow(deps, intent).token.symbol,
     startTime: Date.now(),
@@ -1506,8 +1512,11 @@ async function finishEvent(
 /** The rest of a due SIPA's sync, once the batched reads land. */
 async function scanOne(due: DueScan): Promise<void> {
   const { deps, result, run, sharedSecretSalt, sipaAddress, fallback, record, phase } = due
-  const { intent, implementation, discovered, observed } = due
-  const { tuple } = deps
+  const { intent, observed } = due
+  // History is dated by chain. A direct deposit's announcement writes its record before its deposit
+  // is seen, so that record is history until its first deposit is ledgered.
+  const discovered =
+    due.discovered || !!(record?.replayed && record.direct && !record.sweeps?.length)
 
   // Funding attribution: the token-level sender of the first Transfer into the SIPA. Read only
   // until it is stamped. Isolated: attribution is auxiliary and must not fail the claim path.
@@ -2078,14 +2087,6 @@ async function republishIfOverdue(deps: SipaDepositSyncDeps, run: SyncRunContext
     run.incomplete()
     logger.warn(`[sipaClaims] ${sipa} republish failed, asking again in a day:`, err)
   }
-}
-
-/** A claimed sweep the ledger has no entry for: the record was claimed before the ledger existed. */
-function unledgeredSweeps(record: SIPADepositRecord): boolean {
-  const claimed =
-    record.claimedInboxIndexes ??
-    (record.phase === "claimed" && record.inboxIndex ? [record.inboxIndex] : [])
-  return claimed.some((index) => !record.sweeps?.some((s) => s.inboxIndex === index))
 }
 
 /** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */

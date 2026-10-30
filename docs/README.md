@@ -22,7 +22,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | --- | --- | --- |
 | `current` | [`architecture/README.md`](architecture/README.md) | System overview: components, third parties, environments, and how services find their configuration. Start here. |
 | `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
-| `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, the JWK job and tag links. |
+| `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
 | `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
 
 Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
@@ -76,6 +76,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
+| `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the country and region on consented wallet events, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |
 | `ops` | [`cloud-console-read-contract.md`](cloud-console-read-contract.md) | Error-report read contract v1 for consoles: the restricted view and its columns, environment and 90-day visibility, the per-database reader login and its privileges, provisioning effects, migration prerequisites and the change policy. |
@@ -92,6 +93,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
+| `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
 
 ## Historical retired bridge stack

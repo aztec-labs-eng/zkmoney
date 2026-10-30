@@ -18,7 +18,6 @@ module "sentinel_logs" {
     # Created by iac/zkmoney-app as prod.
     "/ecs/obsidion-prod-account-service",
     "/ecs/obsidion-prod-zkmoney-api",
-    "/ecs/obsidion-prod-oidc-jwk-cron",
     # Oxide's TEE fleet in this account; created outside this repo.
     "/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router",
   ]

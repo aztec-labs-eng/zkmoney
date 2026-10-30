@@ -4,7 +4,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { parseUnits, type Address } from "viem"
 import { session } from "../../../src/platform/session"
 import { fixtureState, inOperation, operation } from "./control"
-import { TX_HASH, SIPA } from "./data"
+import { ROLLUP, TX_HASH, SIPA } from "./data"
 export * from "../../../src/features/withdraw/withdrawGateway"
 let sequence = 0
 /** `extra.rawAmount` carries the burn's gross where it is not the typed amount — a paylink cash-out
@@ -22,6 +22,7 @@ export async function captureWithdrawal(
   const rawAmount = extra.rawAmount ?? parseUnits(amount, 18).toString()
   await store.create({
     localId,
+    networkId: ROLLUP,
     recipient,
     amount,
     tokenSymbol: "DAI",

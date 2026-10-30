@@ -4,7 +4,7 @@ import {
   readMetadataStateHash,
 } from "@oxide/l1-contracts"
 import { zeroHash, type Address } from "viem"
-import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
+import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 
 /** Governance installs an empty destination registry. Wallet migration never submits this write. */
 export async function replaceMetadataRegistry(sandbox: OxideTokenSandbox, owner: Address) {

@@ -12,22 +12,22 @@ import { writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Gas } from "@aztec-labs/stdlib/gas"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import { TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
+import { type TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
 import {
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
@@ -40,10 +40,10 @@ import {
   openRailSpec,
   TEST_RAIL_REGISTERED,
   setupClaimFPC,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
-import { inspectTransaction } from "../utils/txInspector.js"
-import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasCapture } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
+import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/bench/benchmarkReporter.js"
 
 const REPORT_NAME = "claim-fpc-merkle"
 const NAME_HASH = toBytes(keccak256(toBytes("bench")))

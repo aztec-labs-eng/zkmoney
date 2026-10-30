@@ -17,7 +17,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `api.zk.money` | `api.dev.zk.money` | `api.staging.zk.money` | zkmoney-api | ALB, then ECS port 5070 | `obsidion-<env>-cloudfront` |
 | `cdn.zk.money` | `cdn.dev.zk.money` | `cdn.staging.zk.money` | Config profiles | S3 | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
-| `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=` | CloudFront Function only | none |
+| `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=`. `utm_*` parameters ride every redirect | CloudFront Function only | none |
 | none | none | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on staging's backend | S3 `previews/` | none |
 | none | none | `wallet-pr-<n>.preview.zk.money` | Wallet PR previews on **prod's** backend, hosted in the staging account | S3, plus `/svc/*` to staging's proxy Lambda | `obsidion-staging-web-wallet-prod-previews` |
 
@@ -112,7 +112,7 @@ flowchart TB
       nat["NAT gateway<br/>1 on dev and staging, 2 on prod"]
     end
     subgraph priv["Private subnets 10.0.10.0/24, 10.0.11.0/24"]
-      tasks["ECS tasks<br/>account-service, zkmoney-api, oidc-jwk-cron"]
+      tasks["ECS tasks<br/>account-service, zkmoney-api"]
       proxy["svc proxy Lambda"]
       rds[("RDS Postgres 16")]
       bastion["Bastion<br/>SSM only, no ingress"]

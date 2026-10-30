@@ -21,7 +21,7 @@ const builderLink = join(project, "node_modules/@aztec-labs/builder")
 mkdirSync(dirname(builderLink), { recursive: true })
 if (!existsSync(builderLink)) symlinkSync(relative(dirname(builderLink), builder), builderLink)
 const pin = JSON.parse(readFileSync(join(root, "EXPORT-MANIFEST.json"), "utf8")).oxidePin
-run("node", ["scripts/build-oxide-tee.mjs"], root, { ...process.env, OXIDE_VENDOR_SHA: pin })
+run("node", ["packages/oxide-build/scripts/build-oxide-tee.mjs"], root, { ...process.env, OXIDE_VENDOR_SHA: pin })
 
 for (const name of [
   "broadcaster_contract",

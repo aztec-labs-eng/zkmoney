@@ -9,14 +9,14 @@
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
     "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
-    "codegen": "scripts/codegen.sh",
-    "build-contracts": "scripts/build_contracts.sh",
+    "codegen": "packages/contracts/scripts/codegen.sh",
+    "build-contracts": "packages/contracts/scripts/build_contracts.sh",
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
-    "graph:check": "node scripts/check-package-graph.mjs",
-    "ci:plan": "node scripts/ci-plan.mjs",
-    "ci:run-plan": "node scripts/run-ci-plan.mjs",
+    "graph:check": "node packages/tooling/ci-planner/check-package-graph.mjs",
+    "ci:plan": "node packages/tooling/ci-planner/ci-plan.mjs",
+    "ci:run-plan": "node packages/tooling/ci-planner/run-ci-plan.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
@@ -32,8 +32,8 @@
     "build:packages": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
-    "sandbox:up": "./scripts/dev-env/sandbox-up.sh",
-    "sandbox:down": "./scripts/dev-env/sandbox-down.sh",
+    "sandbox:up": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
+    "sandbox:down": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
     "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
     "deployctl": "packages/tooling/deployctl/bin/deployctl"
@@ -64,6 +64,9 @@
           "@vercel/build-utils": "14.0.5"
         }
       }
+    },
+    "patchedDependencies": {
+      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch"
     }
   },
   "devDependencies": {

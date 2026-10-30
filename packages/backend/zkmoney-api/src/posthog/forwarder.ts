@@ -40,7 +40,7 @@ export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): Post
   }
 }
 
-type FetchLike = (
+export type FetchLike = (
   url: string,
   init: RequestInit,
 ) => Promise<{

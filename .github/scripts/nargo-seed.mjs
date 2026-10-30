@@ -21,7 +21,7 @@ import path from 'node:path';
 const KEY_SCHEMA = 'v2';
 
 // Every tree whose Nargo.toml files pin git dependencies. Kept in step with
-// scripts/build_contracts.sh SEARCH_ROOTS plus the libs they reach through.
+// packages/contracts/scripts/build_contracts.sh SEARCH_ROOTS plus the libs they reach through.
 const MANIFEST_ROOTS = ['packages/contracts', 'vendor/oxide/noir-projects'];
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {

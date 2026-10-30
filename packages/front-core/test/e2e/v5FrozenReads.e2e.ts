@@ -9,9 +9,9 @@ import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.
 import { createWalletClient, http, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { migrationRouteFor } from "../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
-import { SoftwareWebauthnKey } from "../../../sdk/test/utils/softwareWebauthn.js"
-import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
+import { migrationRouteFor } from "../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
+import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
+import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import {
   deployMigrationExecutorFeature,
   deployMigrationSweep,

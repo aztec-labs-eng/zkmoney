@@ -6,7 +6,7 @@ title: Compiling Noir contracts with Nix
 
 `ENABLE_NIX=1 pnpm build-contracts` compiles every Noir package, contracts and circuits, with Nix, in Docker, instead of with the host's `aztec compile` and `aztec-nargo compile`. A package whose inputs Nix has already built on this machine is reused instead of compiled, and with `NIMBUS_CACHE` set so is one any machine pushed to that Nimbus cache. Codegen, the injectable-artifact transform, the circuits' verification-key pins and the copy into `packages/contracts/src/artifacts` run on the host as without the flag. Without the flag nothing changes, and `pnpm bootstrap` with it saves nothing to the per-package artifact cache that bootstraps without it restore from.
 
-The code is `packages/contracts/nix/`; `scripts/build_contracts.sh` routes packages to it.
+The code is `packages/contracts/nix/`; `packages/contracts/scripts/build_contracts.sh` routes packages to it.
 
 ## Where it runs
 
@@ -23,10 +23,10 @@ Each package is one derivation, and Nix names its output after every input that 
 - the package's `Nargo.toml` and `src/**/*.nr`, and those of each local `path` dependency, transitively, read from the manifests at evaluation;
 - each git dependency nargo clones, by content hash, with the git dependencies its own manifests name (`gitDeps` in `lock.json`);
 - the toolchain: the nargo release and the pinned nixpkgs, and for a contract or a circuit whose verification key is pinned also Node and the npm packages `aztec-toolchain/package-lock.json` resolves, `@aztec-labs/aztec` and `@aztec-foundation/bb.js` among them;
-- the `aztec compile` arguments, which `compile_args` in `scripts/build_contracts.sh` decides for both paths;
+- the `aztec compile` arguments, which `compile_args` in `packages/contracts/scripts/build_contracts.sh` decides for both paths;
 - for a circuit whose verification key is pinned, `packages/sdk/scripts/generate-vk.mjs`.
 
-bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to each of their keys. `default.nix` pins it itself rather than reading `scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
+bb's CRS is an input of those same packages too, but it never changes, so it adds the same store paths to each of their keys. `default.nix` pins it itself rather than reading `packages/tooling/sandbox-env/scripts/dev-env/bb-crs.manifest`, so editing that file leaves every key alone.
 
 `target/`, codegen leftovers, other files in a package and the rest of the repository stay out, so a frontend change or another contract's change leaves a key alone. These are the per-package closures `.github/scripts/noir-cache.mjs` keys CI's artifact cache on, with the toolchain added by content rather than by version string.
 
@@ -61,7 +61,7 @@ Measured on an 8-core Linux VM with Aztec 6.0.0, `pnpm build-contracts` with `SK
 | Empty Nix volume, all sixteen from Nimbus | 58 | 28 |
 | All sixteen in the local store | 31 | 2 |
 
-The rest runs on the host: codegen and the transform, about 2.5 s a contract, and the two verification-key pins, about 0.1 s each. On an empty volume Docker first copies the image's `/nix` into it, about 10 s of the Nix step.
+The rest runs on the host: codegen and the transform, about 2.5 s a contract, and the two verification-key pins, about 0.1 s each. With `CODEGEN_JOBS=4`, which `pnpm bootstrap` sets, up to four contracts run codegen and the transform at once, and this part takes about 12 s on the same VM. On an empty volume Docker first copies the image's `/nix` into it, about 10 s of the Nix step.
 
 ## Updating
 

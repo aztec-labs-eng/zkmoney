@@ -9,7 +9,10 @@
 
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, LocalAccount } from "viem"
-import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
+import {
+  createKmsAccount,
+  type KmsAccountConfig,
+} from "@obsidion/service-runtime/signers/kmsAccount"
 
 type SignTypedDataArg = Parameters<LocalAccount["signTypedData"]>[0]
 
@@ -20,9 +23,12 @@ export class OperatorSigner {
     label: string
     privateKey?: Hex
     kmsKeyArn?: string
+    kmsClient?: KmsAccountConfig["client"]
   }): Promise<OperatorSigner> {
     if (opts.kmsKeyArn) {
-      return new OperatorSigner(await createKmsAccount({ keyArn: opts.kmsKeyArn }))
+      return new OperatorSigner(
+        await createKmsAccount({ keyArn: opts.kmsKeyArn, client: opts.kmsClient }),
+      )
     }
     if (opts.privateKey) {
       return new OperatorSigner(privateKeyToAccount(opts.privateKey))

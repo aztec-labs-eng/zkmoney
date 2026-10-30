@@ -13,10 +13,10 @@ import type { ContractName } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
-import { passkeyRefundOwner } from "../../src/services/FrozenRefundMigrationRuntime.js"
+import { passkeyRefundOwner } from "../../src/services/migration/FrozenRefundMigrationRuntime.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 
 /** The production account class over the sandbox wallet's PXE; a refund is authorized with a P-256 key. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
@@ -31,7 +31,7 @@ let wallet: PasskeyAccountWallet
 beforeAll(async () => {
   const setup = await setupTest()
   node = setup.node
-  wallet = new PasskeyAccountWallet(setup.wallet.pxe, node)
+  wallet = new PasskeyAccountWallet(setup.wallet.pxe, node, setup.wallet.networkId)
 }, TIMEOUT)
 
 describe("passkeyRefundOwner", () => {
