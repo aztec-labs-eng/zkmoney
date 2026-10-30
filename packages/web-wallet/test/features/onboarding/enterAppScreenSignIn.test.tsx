@@ -117,6 +117,7 @@ vi.mock("../../../src/features/onboarding/webRegistration", async (importOrigina
   getPendingStore: () => ({
     list: () => [],
     get: () => null,
+    current: () => null,
     load: async () => {},
     onListChanged: () => () => {},
   }),
@@ -1319,7 +1320,6 @@ describe("the accounts from earlier rollups", () => {
 })
 
 describe("Show passkeys and the cancels", () => {
-
   it("a passkey whose account holds more keys than the sign-in could read is sent to the tag field, no retry", async () => {
     const { PasskeySetUnreadError } = await import(
       "../../../src/features/onboarding/oxideOnboarding"
