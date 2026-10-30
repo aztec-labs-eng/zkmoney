@@ -16,15 +16,13 @@ export interface PreviousAccountMove {
 
 /**
  * The watch over the one-key account a rotated wallet left: open until `watchUntilMs` and past it
- * until a check proves the account empty. `closedAtMs` dates the close and `lastCheckAtMs` a closed
- * watch's last daily check.
+ * until a check proves the account empty. `lastCheckAtMs` dates a closed watch's last daily check.
  */
 export interface PreviousAccountWatch {
   /** The one-key account's L2 address; the record key. */
   address: string
   watchUntilMs: number
   closed?: true
-  closedAtMs?: number
   lastCheckAtMs?: number
   move?: PreviousAccountMove
 }
@@ -54,7 +52,6 @@ function isWatch(v: unknown, key: string): v is PreviousAccountWatch {
     v.address.toLowerCase() === key &&
     isNum(v.watchUntilMs) &&
     (v.closed === undefined || v.closed === true) &&
-    (v.closedAtMs === undefined || isNum(v.closedAtMs)) &&
     (v.lastCheckAtMs === undefined || isNum(v.lastCheckAtMs)) &&
     (v.move === undefined || isMove(v.move))
   )

@@ -15,10 +15,11 @@ import type { PreviousAccountWatch } from "../storages/PreviousAccountWatchStore
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long the watch stays open after the account last held something or was moved from. */
 export const WATCH_WINDOW_MS = 7 * DAY_MS
-/** How often a closed watch checks the account again. */
+/**
+ * How often a closed watch checks the account again, for good: its deposit addresses can be paid at
+ * any time, and only this check sweeps and claims what lands there.
+ */
 export const WATCH_CHECK_MS = DAY_MS
-/** How long after closing a watch keeps checking daily; after that it stops. */
-export const WATCH_TAPER_MS = 21 * DAY_MS
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -110,15 +111,15 @@ export function openWatch(address: string, now: number): PreviousAccountWatch {
 
 /** The watch open until a window from now at the earliest. */
 export function pushWatch(watch: PreviousAccountWatch, now: number): PreviousAccountWatch {
-  const { closed: _, closedAtMs: __, ...open } = watch
+  const { closed: _, ...open } = watch
   return { ...open, watchUntilMs: Math.max(watch.watchUntilMs, now + WATCH_WINDOW_MS) }
 }
 
 /**
  * The watch after a check at `now`. Holding pushes it out. It closes only past its end, on a
  * complete check that found nothing, with no chunk stored or being sent. A closed watch reopens on
- * money or a chunk; an incomplete check leaves it closed and unchecked, dated so the taper still
- * runs out. A watch is returned as it is when nothing changes.
+ * money or a chunk; an incomplete check leaves it closed and unchecked. A watch is returned as it is
+ * when nothing changes.
  */
 export function observeWatch(
   watch: PreviousAccountWatch,
@@ -128,20 +129,15 @@ export function observeWatch(
   const moving = observation.inFlight || !!watch.move
   if (watch.closed) {
     if (observation.held || moving) return pushWatch(watch, now)
-    if (observation.completed) {
-      return { ...watch, closedAtMs: watch.closedAtMs ?? now, lastCheckAtMs: now }
-    }
-    return watch.closedAtMs === undefined ? { ...watch, closedAtMs: now } : watch
+    return observation.completed ? { ...watch, lastCheckAtMs: now } : watch
   }
   if (observation.held) return pushWatch(watch, now)
   if (!observation.completed || moving || now < watch.watchUntilMs) return watch
-  return { ...watch, closed: true, closedAtMs: now, lastCheckAtMs: now }
+  return { ...watch, closed: true, lastCheckAtMs: now }
 }
 
-/** Whether a closed watch is due its daily check; none is due once the taper has run out. */
+/** Whether a closed watch is due its daily check. */
 export function watchCheckDue(watch: PreviousAccountWatch, now: number): boolean {
   if (!watch.closed) return false
-  const closedAt = watch.closedAtMs ?? watch.lastCheckAtMs ?? now
-  if (now >= closedAt + WATCH_TAPER_MS) return false
   return watch.lastCheckAtMs === undefined || now - watch.lastCheckAtMs >= WATCH_CHECK_MS
 }

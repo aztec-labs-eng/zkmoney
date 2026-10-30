@@ -221,8 +221,8 @@ export class PreviousAccountWatcher {
 
   /**
    * Reads the previous account's balance now, whatever its watch: the history scan filed a transfer
-   * to it, so funds there reopen a closed or stopped watch and Home offers to move them. A fresh
-   * device's history restore files many chunks, so the calls during a read share one more read.
+   * to it, so funds there reopen a closed watch and Home offers to move them. A fresh device's
+   * history restore files many chunks, so the calls during a read share one more read.
    */
   checkNow(): Promise<void> {
     if (this.checking) {

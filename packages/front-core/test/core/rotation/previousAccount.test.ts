@@ -3,7 +3,6 @@ import type { RecoveryMetadata } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
   WATCH_CHECK_MS,
-  WATCH_TAPER_MS,
   WATCH_WINDOW_MS,
   isDust,
   observeWatch,
@@ -165,7 +164,6 @@ describe("the watch window", () => {
       address: ONE_KEY,
       watchUntilMs: end,
       closed: true,
-      closedAtMs: end + 1,
       lastCheckAtMs: end + 1,
     })
   })
@@ -206,27 +204,15 @@ describe("the watch window", () => {
       expect(watchCheckDue(unchecked, closedAt)).toBe(true)
     })
 
-    it("dates a closed watch with no close date at its next check, so the taper still runs out", () => {
-      const { closedAtMs: _, ...undated } = closed
-      let watch = observeWatch(undated, empty, nextDay)
-      expect(watch.closedAtMs).toBe(nextDay)
-      for (let day = 2; day < 60 && watchCheckDue(watch, nextDay + day * WATCH_CHECK_MS); day++) {
-        watch = observeWatch(watch, empty, nextDay + day * WATCH_CHECK_MS)
+    it("keeps its daily check however long ago it closed: a deposit address is paid any time", () => {
+      let watch = closed
+      const years = 2 * 365
+      for (let day = 1; day <= years; day++) {
+        const now = closedAt + day * WATCH_CHECK_MS
+        expect(watchCheckDue(watch, now)).toBe(true)
+        watch = observeWatch(watch, empty, now)
       }
-      expect(watch.closedAtMs).toBe(nextDay)
-      expect(watch.lastCheckAtMs).toBeLessThan(nextDay + WATCH_TAPER_MS)
-      expect(watchCheckDue(watch, nextDay + WATCH_TAPER_MS + WATCH_CHECK_MS)).toBe(false)
-    })
-
-    it("stops its daily checks once the taper after the close has run out", () => {
-      const lastDay = closedAt + WATCH_TAPER_MS - 1
-      expect(watchCheckDue({ ...closed, lastCheckAtMs: lastDay - WATCH_CHECK_MS }, lastDay)).toBe(
-        true,
-      )
-      expect(watchCheckDue(closed, closedAt + WATCH_TAPER_MS)).toBe(false)
-      const checkedDaily = observeWatch(closed, empty, closedAt + WATCH_TAPER_MS - WATCH_CHECK_MS)
-      expect(checkedDaily.closedAtMs).toBe(closedAt)
-      expect(watchCheckDue(checkedDaily, closedAt + WATCH_TAPER_MS + WATCH_CHECK_MS)).toBe(false)
+      expect(watch).toEqual({ ...closed, lastCheckAtMs: closedAt + years * WATCH_CHECK_MS })
     })
 
     it("stays closed on a complete check that found nothing, and is not due again that day", () => {
@@ -241,7 +227,6 @@ describe("the watch window", () => {
         watchUntilMs: nextDay + WATCH_WINDOW_MS,
         lastCheckAtMs: closedAt,
       })
-      expect(observeWatch(closed, holding, nextDay).closedAtMs).toBeUndefined()
     })
 
     it("stays closed and unchecked on an incomplete check, so it is still due", () => {
@@ -249,15 +234,6 @@ describe("the watch window", () => {
       expect(observeWatch(closed, short, nextDay)).toBe(closed)
       expect(watchCheckDue(closed, nextDay + 1)).toBe(true)
       expect(observeWatch(closed, { ...holding, completed: false }, nextDay).closed).toBeUndefined()
-    })
-
-    it("dates an undated closed watch on an incomplete check, so the taper still runs out", () => {
-      const { closedAtMs: _, ...undated } = closed
-      const short = { ...empty, completed: false }
-      const dated = observeWatch(undated, short, nextDay)
-      expect(dated).toEqual({ ...undated, closedAtMs: nextDay })
-      expect(observeWatch(dated, short, nextDay + WATCH_TAPER_MS)).toBe(dated)
-      expect(watchCheckDue(dated, nextDay + WATCH_TAPER_MS)).toBe(false)
     })
 
     it("reopens when a chunk is stored or being sent", () => {

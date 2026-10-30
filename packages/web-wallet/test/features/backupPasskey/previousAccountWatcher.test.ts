@@ -635,12 +635,27 @@ describe("the previous account's passes", () => {
     expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1)
   })
 
-  it("reads a stopped watch at once when the history scan files a transfer to the account", async () => {
+  it("still runs the daily claims pass on a watch an earlier build closed and dated months ago", async () => {
+    const savedByEarlierBuild = { closedAtMs: T0 - 80 * DAY }
+    await seed({
+      watchUntilMs: T0 - 90 * DAY,
+      closed: true,
+      lastCheckAtMs: T0 - 2 * DAY,
+      ...savedByEarlierBuild,
+    })
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    getPreviousAccountWatcher().start(pxe.wallet)
+
+    await vi.waitFor(() => expect(h.gateway.syncRecipient).toHaveBeenCalledTimes(1))
+    await vi.waitFor(async () => expect((await watchOf())?.lastCheckAtMs).toBe(T0))
+  })
+
+  it("reads a closed watch at once when the history scan files a transfer, ahead of its daily check", async () => {
     await seed({
       watchUntilMs: T0 - 60 * DAY,
       closed: true,
-      closedAtMs: T0 - 50 * DAY,
-      lastCheckAtMs: T0 - 30 * DAY,
+      lastCheckAtMs: T0 - 60_000,
     })
     h.balance = 2n * ONE
     const pxe = fakeWallet()
@@ -675,8 +690,7 @@ describe("the previous account's passes", () => {
     await seed({
       watchUntilMs: T0 - 60 * DAY,
       closed: true,
-      closedAtMs: T0 - 50 * DAY,
-      lastCheckAtMs: T0 - 30 * DAY,
+      lastCheckAtMs: T0 - 60_000,
     })
     const pxe = fakeWallet()
     signIn(ROOT)

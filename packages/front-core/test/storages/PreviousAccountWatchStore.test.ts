@@ -55,12 +55,22 @@ describe("PreviousAccountWatchStore", () => {
 
   it("reads every field back after a reload", async () => {
     const storage = new InMemoryStorageAdapter()
-    const full = watch({ closed: true, closedAtMs: 800, lastCheckAtMs: 900, move: MOVE })
+    const full = watch({ closed: true, lastCheckAtMs: 900, move: MOVE })
     await PreviousAccountWatchStore.get(storage).update(ADDRESS, () => full)
     PreviousAccountWatchStore.resetForTests()
     expect(await PreviousAccountWatchStore.get(storage).get(ADDRESS)).toEqual(full)
     expect(JSON.parse((await storage.getItem(PREVIOUS_ACCOUNT_WATCH_STORAGE_KEY))!)).toEqual({
       [KEY]: full,
+    })
+  })
+
+  it("reads a watch saved with the close date earlier builds wrote", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const saved = { ...watch({ closed: true, lastCheckAtMs: 900 }), closedAtMs: 800 }
+    await storage.setItem(PREVIOUS_ACCOUNT_WATCH_STORAGE_KEY, blob(saved))
+    expect(await PreviousAccountWatchStore.get(storage).get(ADDRESS)).toMatchObject({
+      closed: true,
+      lastCheckAtMs: 900,
     })
   })
 
@@ -129,7 +139,6 @@ describe("PreviousAccountWatchStore", () => {
       JSON.stringify({ "0x99": watch() }),
       blob({ ...watch(), watchUntilMs: "1000" }),
       blob({ ...watch(), closed: false }),
-      blob({ ...watch(), closedAtMs: "soon" }),
       blob({ ...watch(), lastCheckAtMs: "soon" }),
       blob({ ...watch(), move: { ...MOVE, txHash: "0x33" } }),
       blob({ ...watch(), move: { ...MOVE, amount: "7.5" } }),
