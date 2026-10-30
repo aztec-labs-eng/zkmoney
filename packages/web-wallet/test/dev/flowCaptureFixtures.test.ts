@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -71,7 +72,7 @@ describe("capture service boundary contracts", () => {
     provingProgress.on("signing-end", end)
     // No document here: the page is always visible.
     vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} })
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
   })
 
   afterEach(() => {

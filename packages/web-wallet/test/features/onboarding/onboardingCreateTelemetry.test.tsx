@@ -175,7 +175,7 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async (importOrigina
   getClaimStatus: h.getClaimStatus,
   claimTag: h.claimTag,
 }))
-vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: h.collectOnboardingKeys,
 }))

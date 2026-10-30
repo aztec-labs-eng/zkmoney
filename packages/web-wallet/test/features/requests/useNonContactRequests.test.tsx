@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
 import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebStorageAdapter, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -35,7 +36,7 @@ function Inbox() {
 
 describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     await session().requests.add(pending)
     // A reload whose requests load before the activity rows that would pay them.
     closeSession()
@@ -47,7 +48,7 @@ describe("useNonContactRequests", () => {
     testWalletDbs().onApply = async (_version, ops) => {
       if (ops.some(([key]) => key.endsWith("acct/meta/activity"))) await landed
     }
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     ContactStorage.get(webStorage)
     const config = new LocalConfigStore(new WebStorageAdapter())
     const root = createRoot(document.createElement("div"))

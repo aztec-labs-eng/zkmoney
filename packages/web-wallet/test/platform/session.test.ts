@@ -81,27 +81,27 @@ describe("switchSession", () => {
   })
 
   it("returns the open session for the same account", () => {
-    const first = switchSession(a)
-    expect(switchSession(a)).toBe(first)
+    const first = switchSession(a, pageSessionDeps)
+    expect(switchSession(a, pageSessionDeps)).toBe(first)
     expect(session()).toBe(first)
   })
 
   it("never opens another account's session on this page, and says so", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const first = switchSession(a)
-    expect(switchSession({ id: "b", prefix: "b." })).toBe(first)
+    const first = switchSession(a, pageSessionDeps)
+    expect(switchSession({ id: "b", prefix: "b." }, pageSessionDeps)).toBe(first)
     // Signed out in between: the page still served "a".
     closeSession()
-    const open = switchSession(anonymous)
-    expect(switchSession({ id: "b", prefix: "b." })).toBe(open)
+    const open = switchSession(anonymous, pageSessionDeps)
+    expect(switchSession({ id: "b", prefix: "b." }, pageSessionDeps)).toBe(open)
     expect(openedSession.get()?.namespace.id).toBeNull()
     expect(error).toHaveBeenCalledTimes(2)
   })
 
   it("replaces the anonymous session with the first account's, and the old one stops hearing", async () => {
-    const before = switchSession(anonymous)
+    const before = switchSession(anonymous, pageSessionDeps)
     await vi.waitFor(() => expect(before.activity.view.get().loaded).toBe(true))
-    const after = switchSession(a)
+    const after = switchSession(a, pageSessionDeps)
     expect(after === before).toBe(false)
     expect(session()).toBe(after)
     await commitRow(pageDb(), "", "op-late")
@@ -134,7 +134,7 @@ describe("switchSession", () => {
 
   it("hears its namespace until it closes", async () => {
     const db = pageDb()
-    const open = switchSession(a)
+    const open = switchSession(a, pageSessionDeps)
     await vi.waitFor(() => expect(open.activity.view.get().loaded).toBe(true))
     await commitRow(db, "a.", "op-1")
     expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])

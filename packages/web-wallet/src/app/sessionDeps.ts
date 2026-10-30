@@ -195,6 +195,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     secretKey: () => getAuthService().getSecretKey(),
     custody: registrationCustody,
     features: sessionTasks,
+    page: pageSessionDeps,
     ...(namespace.id
       ? {
           sipaProcessingObserver,

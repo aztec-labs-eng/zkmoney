@@ -8,7 +8,8 @@ import { warmBoot } from "./bootWarmup"
 import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
 import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
-import { onSessionSaved } from "./platform/auth/useAuthenticator"
+import { pageSessionDeps } from "./app/sessionDeps"
+import { getAuthService } from "./platform/auth/useAuthenticator"
 import { followSavedSession } from "./session/session"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
@@ -19,7 +20,6 @@ import "../../design-system/src/styles/cards-modals.css"
 void warmBoot(location.pathname)
 markInAppBrowser()
 setSponsorAccountsResolver(sessionSponsorAccounts)
-onSessionSaved(followSavedSession)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
@@ -43,12 +43,14 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
         await previewInput((await import("./dev/demoProfile")).demoBootInput()),
       )
     : await resolveBootConfig(await previewInput({ bakedProfile, fetchImpl: profileFetch }))
-  if (!scenario) return resolved
-  const { seedDemo } = await import("./dev/seedDemo")
+  const onSessionSaved = () => followSavedSession(pageSessionDeps)
+  if (scenario && (await (await import("./dev/seedDemo")).seedDemo(scenario, onSessionSaved))) {
+    return resolved
+  }
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
-  return (await seedDemo(scenario))
-    ? resolved
-    : resolveBootConfig(await previewInput({ bakedProfile }))
+  const config = scenario ? await resolveBootConfig(await previewInput({ bakedProfile })) : resolved
+  getAuthService(onSessionSaved)
+  return config
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */

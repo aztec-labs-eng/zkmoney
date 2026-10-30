@@ -79,7 +79,9 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("selfFinalizeWithdrawal", () => {

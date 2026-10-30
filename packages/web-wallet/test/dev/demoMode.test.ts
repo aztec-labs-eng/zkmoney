@@ -69,7 +69,9 @@ async function bootConfig() {
 async function seed(scenario: string): Promise<boolean> {
   await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  return seedDemo(scenario as never)
+  const { followSavedSession } = await import("../../src/session/session")
+  const { pageSessionDeps } = await import("../../src/app/sessionDeps")
+  return seedDemo(scenario as never, () => followSavedSession(pageSessionDeps))
 }
 
 /** Move the wall clock the fake L1 ages its transactions and its head against. */

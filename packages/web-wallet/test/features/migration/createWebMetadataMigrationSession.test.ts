@@ -35,7 +35,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ signMetadataChallenge: h.sign }),
 }))
-vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
 }))

@@ -58,6 +58,7 @@ const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
 /** A session with no wallet or account up. */
 const servicesDown = () => {
@@ -65,7 +66,7 @@ const servicesDown = () => {
   closeSession()
   openTestSession()
 }
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {

@@ -23,22 +23,18 @@ import {
   withdrawalTracker,
   type AccountResource,
   type AccountStorage,
-  type Activity,
   type Balances,
   type BalanceSource,
   type BalanceStorage,
   type CatchUp,
   type ContactStorage,
   type Database,
-  type Milestones,
-  type Notifications,
   type OperationStore,
   type ReadonlyStore,
   type RecordSet,
   type SipaDeposit,
   type Resource,
   type Runtime,
-  type SipaDeposits,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
@@ -57,8 +53,6 @@ import type {
   TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
-import { pageSessionDeps } from "../app/sessionDeps"
-import type { SessionFeatures } from "../app/sessionTasks"
 import { getActiveStorageId } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 
@@ -119,24 +113,20 @@ export interface SessionDeps {
   signIn?: SignInDeps
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
   features(core: SessionCore): SessionFeatures
+  /** Builds the deps of the next session this page opens. */
+  page: PageSessionDeps
 }
 
-/** What a session builds before its features, and hands them. */
-export interface SessionCore {
-  deps: SessionDeps
-  db: Database
-  activity: Activity
-  withdrawals: Withdrawals
-  sipaDeposits: SipaDeposits
-  notifications: Notifications
-  milestones: Milestones
-  account: AccountResource | null
-  token: Resource<TokenService> | null
-  /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
-  sipaProcessingObserver(): SipaProcessingObserver | undefined
-  withdrawalTracker: Task
-  wake: Runtime["wake"]
-}
+/** The deps of this page's session for a namespace: `app/sessionDeps.ts` builds them. */
+export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) => SessionDeps
+
+/**
+ * `app/sessionTasks.ts` adds its builder's result here as `features`, so `session/` names that type
+ * without importing `app/`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
+export interface SessionParts {}
+type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 
 /** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
 export type BroadcastDeps = Pick<
@@ -155,12 +145,11 @@ const NO_BALANCES: BalanceSource = {
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
-/** Builds a session from its deps; `switchSession` makes one current. */
-export function openSession(deps: SessionDeps) {
+/** What a session builds before its features: its stores, resources and milestones. */
+function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
-  const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -172,10 +161,6 @@ export function openSession(deps: SessionDeps) {
     },
   })
   let observer: SipaProcessingObserver | undefined
-  const sipaProcessingObserver = () =>
-    (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view))
-  const notifications = createNotifications(db)
-  const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const account: AccountResource | null = signIn
     ? accountResource({
@@ -190,26 +175,40 @@ export function openSession(deps: SessionDeps) {
     signIn && account
       ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
       : null
-  let balances: Balances | undefined
-  const tracker = withdrawalTracker({
-    wallet,
-    store: withdrawals,
-    rails: deps.withdrawalRails,
-  })
-  const features = deps.features({
+  return {
     deps,
+    ended,
     db,
-    activity,
+    activity: createActivity({ db }),
     withdrawals,
     sipaDeposits,
-    notifications,
-    milestones,
+    /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
+    sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
+    notifications: createNotifications(db),
+    milestones: createMilestones({ catchUp: deps.catchUp }),
+    teeSigner,
     account,
     token,
-    sipaProcessingObserver,
-    withdrawalTracker: tracker,
-    wake: (task) => runtime.wake(task),
-  })
+    withdrawalTracker: withdrawalTracker({
+      wallet,
+      store: withdrawals,
+      rails: deps.withdrawalRails,
+    }),
+    wake,
+  }
+}
+
+/** What `app/sessionTasks.ts` builds a session's features over. */
+export type SessionCore = ReturnType<typeof openCore>
+
+/** Builds a session from its deps; `switchSession` makes one current. */
+export function openSession(deps: SessionDeps) {
+  const { namespace, wallet, contractService, signIn } = deps
+  const core = openCore(deps, (task) => runtime.wake(task))
+  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { teeSigner, account, token, withdrawalTracker: tracker } = core
+  let balances: Balances | undefined
+  const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
   const runtime = startRuntime([tracker, ...features.tasks], {
     db,
@@ -219,6 +218,7 @@ export function openSession(deps: SessionDeps) {
   features.started()
   return {
     namespace,
+    page: deps.page,
     get network() {
       return deps.network
     },
@@ -232,7 +232,7 @@ export function openSession(deps: SessionDeps) {
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
-      return sipaProcessingObserver()
+      return core.sipaProcessingObserver()
     },
     notifications,
     milestones,
@@ -303,7 +303,7 @@ export function openSession(deps: SessionDeps) {
       token?.close()
       account?.close()
       teeSigner.close()
-      ended.abort()
+      core.ended.abort()
     },
   }
 }
@@ -327,27 +327,31 @@ export function servesAnotherAccount(): boolean {
  * Makes the namespace's session current: at boot, on sign-in and from the demo seed. The same
  * namespace keeps the open session, which takes `handoff` as its account; an open account's session
  * stays until it closes. Another account's never opens on this page: its sign-in reloads first, and
- * reaching here instead is a bug.
+ * reaching here instead is a bug. `page` builds the deps of a session this opens.
  */
-export function switchSession(namespace: Namespace, handoff?: ObsidionAccount): Session {
+export function switchSession(
+  namespace: Namespace,
+  page: PageSessionDeps,
+  handoff?: ObsidionAccount,
+): Session {
   const open = current.get()
   if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? switchSession(namespaceOf(null))
+    return open ?? switchSession(namespaceOf(null), page)
   }
   if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
     if (handoff) open.account?.handOff(handoff)
     return open
   }
   open?.close()
-  const session = openSession(pageSessionDeps(namespace, handoff))
+  const session = openSession(page(namespace, handoff))
   current.set(session)
   return session
 }
 
 /** Gives the account a sign-in built to the committed account's session. */
 export function handOffAccount(account: ObsidionAccount): void {
-  switchSession(activeNamespace(), account)
+  switchSession(activeNamespace(), session().page, account)
 }
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
@@ -361,10 +365,10 @@ export function closeSession(): void {
 }
 
 /** Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. */
-export function followSavedSession(): void {
+export function followSavedSession(page: PageSessionDeps): void {
   const namespace = activeNamespace()
   if (namespace.id === null) closeSession()
-  switchSession(namespace)
+  switchSession(namespace, page)
 }
 
 function opened(open: Session | null): Session {

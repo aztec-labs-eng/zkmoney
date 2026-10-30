@@ -121,7 +121,8 @@ const { getOperationStore } = await import("../../../src/features/operations/ope
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>

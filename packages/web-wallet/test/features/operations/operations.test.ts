@@ -12,6 +12,7 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -43,7 +44,7 @@ afterEach(() => {
   closeSession()
 })
 
-const opened = () => switchSession(activeNamespace())
+const opened = () => switchSession(activeNamespace(), pageSessionDeps)
 const activity = () => opened().activity
 const sweepStores = () => {
   const { db, activity, withdrawals } = opened()

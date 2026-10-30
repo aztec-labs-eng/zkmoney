@@ -324,9 +324,10 @@ const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testWalletDbs } = await import("../../../support/fakeWalletDb")
 const { openTestSession } = await import("../../../support/session")
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 const burns = () => session().withdrawals.list.get().records
 
@@ -906,7 +907,7 @@ describe("useClaimLinkFlow", () => {
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      switchSession(activeNamespace())
+      switchSession(activeNamespace(), pageSessionDeps)
       await render()
       await settle()
       expect(ticketSignupContinuation).not.toHaveBeenCalled()

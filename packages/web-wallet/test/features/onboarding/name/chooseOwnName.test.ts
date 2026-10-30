@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
   claimTag: h.claimTag,
 }))
-vi.mock("../../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/session/account")>()),
   collectOnboardingKeys: async () => h.keys,
 }))
@@ -61,7 +61,9 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("chooseOwnName", () => {
@@ -146,7 +148,7 @@ describe("chooseOwnName", () => {
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeSession()
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     expect(session().withdrawals.list.get().hydrated).toBe(false)
     await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
     expect(h.claimTag).not.toHaveBeenCalled()

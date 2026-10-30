@@ -11,6 +11,7 @@ import {
   saveWalletIdentity,
 } from "../../../src/session/account"
 import { closeSession, switchSession } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
 const address = `0x${"ab".repeat(32)}`
 
@@ -52,7 +53,7 @@ describe("reloadIfSessionSwitched", () => {
 
   // Last: from here on this page has served "acct-a".
   it("reloads a passkey reuse that committed another account than the page serves", async () => {
-    switchSession({ id: "acct-a", prefix: "a." })
+    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps)
     setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
@@ -61,10 +62,10 @@ describe("reloadIfSessionSwitched", () => {
   })
 
   it("reloads a sign-in after a dropped key when the page served another account", async () => {
-    switchSession({ id: "acct-a", prefix: "a." })
+    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps)
     // The dropped key: the page falls back to the anonymous namespace.
     closeSession()
-    switchSession({ id: null, prefix: "" })
+    switchSession({ id: null, prefix: "" }, pageSessionDeps)
     setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)

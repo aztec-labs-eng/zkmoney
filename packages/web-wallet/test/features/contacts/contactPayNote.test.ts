@@ -100,10 +100,11 @@ const { runContactPay, RecipientNotUpgradedError } = await import(
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 
 beforeEach(() => {
-  const opened = switchSession(activeNamespace())
+  const opened = switchSession(activeNamespace(), pageSessionDeps)
   h.activity = opened.activity
   vi.spyOn(h.activity, "insertPending")
   h.requestAdd = vi.spyOn(opened.requests, "add")

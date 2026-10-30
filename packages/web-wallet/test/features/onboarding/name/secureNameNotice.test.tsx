@@ -194,7 +194,9 @@ const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 beforeEach(async () => {
@@ -268,7 +270,7 @@ describe("SecureNameNoticeCard", () => {
     ],
   ])("promises no short wait %s", async (_, state, status) => {
     const { memoryStore } = await import("@obsidion/front-core")
-    const open = switchSession(activeNamespace())
+    const open = switchSession(activeNamespace(), pageSessionDeps)
     // The session's pending-deposit observer, stating the reason a test gives.
     const observe = (value: unknown) =>
       Object.defineProperty(open, "sipaProcessingObserver", { configurable: true, value })

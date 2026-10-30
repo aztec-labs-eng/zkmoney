@@ -132,8 +132,9 @@ const { TxInFlightError } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>

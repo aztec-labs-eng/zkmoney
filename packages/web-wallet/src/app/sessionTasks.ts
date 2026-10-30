@@ -17,16 +17,10 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
-  type Activity,
-  type Database,
-  type Milestones,
-  type Notifications,
   type OxideResumeDeps,
   type ReadonlyStore,
   type Resource,
-  type SipaDeposits,
   type SipaProcessingState,
-  type Withdrawals,
 } from "@obsidion/front-core"
 import {
   createWalletSyncSource,
@@ -91,14 +85,9 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 ).readonly
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(
-  db: Database,
-  stores: { activity: Activity; withdrawals: Withdrawals; sipaDeposits: SipaDeposits },
-  notifications: Notifications,
-  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
-  milestones: Milestones,
-) {
-  const { activity, withdrawals, sipaDeposits } = stores
+function views(core: SessionCore) {
+  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(activity)
   const requests = createRequests({
     db,
@@ -139,13 +128,7 @@ export function sessionTasks(core: SessionCore) {
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(
-      db,
-      { activity, withdrawals, sipaDeposits },
-      notifications,
-      core.sipaProcessingObserver()?.states ?? NOTHING_WAITS,
-      milestones,
-    )
+    built = views(core)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
       // The payer of each paid request becomes a full contact.
@@ -375,4 +358,8 @@ export function sessionTasks(core: SessionCore) {
   }
 }
 
-export type SessionFeatures = ReturnType<typeof sessionTasks>
+declare module "../session/session" {
+  interface SessionParts {
+    features: ReturnType<typeof sessionTasks>
+  }
+}

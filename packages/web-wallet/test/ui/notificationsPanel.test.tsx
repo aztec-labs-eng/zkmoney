@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { scannedRow, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../../src/ui/NotificationsBell/NotificationsBell"
 import {
@@ -81,7 +82,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
 })
 
 afterEach(async () => {

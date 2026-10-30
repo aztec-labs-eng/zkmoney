@@ -8,6 +8,7 @@ import {
   switchSession,
   openedSession,
 } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   getActiveStorageId,
   readCommittedSession,
@@ -152,8 +153,8 @@ describe("session commit against the wallet database", () => {
   })
 
   it("removes what it saved when its attempt is cancelled mid-save, and opens no session", async () => {
-    const { service, input } = await setup(followSavedSession)
-    const anonymous = switchSession({ id: null, prefix: "" })
+    const { service, input } = await setup(() => followSavedSession(pageSessionDeps))
+    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps)
     let live = true
     const held = holdNextWrite()
     const commit = service.commitSecret(input, () => live)

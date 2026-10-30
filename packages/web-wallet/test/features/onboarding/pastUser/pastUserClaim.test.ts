@@ -8,11 +8,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   deriveBootstrapKey: () => ({ address: `0x${"AB".repeat(20)}` }),
 }))
-vi.mock("../../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: "sk" }),
 }))
-vi.mock("../../../../src/features/registration/registrationDeps", () => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
+vi.mock("../../../../src/features/registration/registrationDeps", () => ({
   accountServiceFor: () => ({ claimPastUser: h.claim }),
 }))
 vi.mock("../../../../src/features/onboarding/pastUserProver", () => ({ provePastUser: h.prove }))

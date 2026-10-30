@@ -120,8 +120,9 @@ const { trackBackgroundProve } = await import("../../../../src/features/provingG
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { startPageWallet } = await import("../../../../src/platform/wallet")
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 const account = `0x${"aa".repeat(20)}`
@@ -442,7 +443,7 @@ describe("a registration-funding claim's burn record", () => {
         page.demand()
         await vi.waitFor(() => expect(page.get().status).toBe("ready"))
         closeSession()
-        const { milestones, tasks, wake } = switchSession(activeNamespace())
+        const { milestones, tasks, wake } = switchSession(activeNamespace(), pageSessionDeps)
         milestones.mark("firstBalance")
         await wake(tasks.sipaBroadcasts)
         sendsAlone(ALONE, async () => {

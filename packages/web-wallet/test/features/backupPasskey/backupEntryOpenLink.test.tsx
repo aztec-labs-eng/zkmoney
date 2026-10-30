@@ -65,6 +65,7 @@ const { markPaylinksRescanned, providePaylinkRescan } = await import(
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 /** A link the account made on another device, as the rescan rebuilds it. */
 const rebuilt: PaylinkTransaction = {
@@ -100,7 +101,7 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
-  const { activity } = switchSession(activeNamespace())
+  const { activity } = switchSession(activeNamespace(), pageSessionDeps)
   for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")

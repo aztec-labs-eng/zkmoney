@@ -21,12 +21,6 @@ import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
 
 let singleton: WebAlphaAuthService | undefined
-let sessionSaved = (): void => {}
-
-/** Names what follows each saved change of the session pointers; the page entry sets it. */
-export function onSessionSaved(listener: () => void): void {
-  sessionSaved = listener
-}
 
 /**
  * The e2e build writes each create request's device ask, hints and timeout into the wallet
@@ -54,36 +48,42 @@ function recordingCreateRequests(ceremony: PasskeyCeremony): PasskeyCeremony {
   }
 }
 
-/** Process-wide auth-service singleton. */
-export function getAuthService(): WebAlphaAuthService {
-  if (!singleton) {
-    const config = getConfig()
-    // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
-    // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
-    // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
-    // an id widens a gate on the key a funded wallet derives, so mainnet refuses the flag outright,
-    // as it does for the other build flags that relax a check.
-    const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
-    if (virtualAuthenticators && config.network === Network.MAINNET) {
-      throw new WalletError(
-        "config.invalid",
-        "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
-      )
-    }
-    const ceremony = passkeyTelemetry.wrap(
-      new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+/**
+ * The page's auth service. The page entry builds it, passing `onSessionSaved` to follow each saved
+ * change of the session pointers, once the config resolves and before anything else reads it. One
+ * built elsewhere, as in a test, follows no saved session.
+ */
+export function getAuthService(onSessionSaved?: () => void): WebAlphaAuthService {
+  if (singleton && onSessionSaved) throw new WalletError("invariant", "auth service built early")
+  return (singleton ??= buildAuthService(onSessionSaved))
+}
+
+function buildAuthService(onSessionSaved?: () => void): WebAlphaAuthService {
+  const config = getConfig()
+  // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
+  // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
+  // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
+  // an id widens a gate on the key a funded wallet derives, so mainnet refuses the flag outright,
+  // as it does for the other build flags that relax a check.
+  const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
+  if (virtualAuthenticators && config.network === Network.MAINNET) {
+    throw new WalletError(
+      "config.invalid",
+      "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
     )
-    singleton = new WebAlphaAuthService({
-      storage: webStorage,
-      rpId: config.rpId,
-      rpName: config.rpName,
-      ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,
-      laptopHints: virtualAuthenticators ? null : undefined,
-      extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
-      onSessionSaved: () => sessionSaved(),
-    })
   }
-  return singleton
+  const ceremony = passkeyTelemetry.wrap(
+    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+  )
+  return new WebAlphaAuthService({
+    storage: webStorage,
+    rpId: config.rpId,
+    rpName: config.rpName,
+    ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,
+    laptopHints: virtualAuthenticators ? null : undefined,
+    extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
+    onSessionSaved,
+  })
 }
 
 /** The singleton if one was built; a sign-out before any boot has nothing to clear. */

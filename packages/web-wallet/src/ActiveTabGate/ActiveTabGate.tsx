@@ -23,6 +23,7 @@ import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import { clearWalletIdentity } from "../session/account"
 import { activeNamespace, switchSession } from "../session/session"
+import { pageSessionDeps } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
@@ -166,7 +167,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       await discardIncompatiblePasskeyState(config.rpId, clearWalletIdentity)
       await findRetiredSession(config.rpId)
       bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot))
-      switchSession(activeNamespace())
+      switchSession(activeNamespace(), pageSessionDeps)
     },
     activate: activateTab,
     revoke: revokeTab,

@@ -11,6 +11,7 @@ import {
   switchSession,
   session,
 } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -97,7 +98,7 @@ describe("importHistoricActivityOnce", () => {
 
   it("carries the account's rows from the retired rollup's database into this one, once", async () => {
     await activate("acct1")
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     const old = dbs.db(OLD_ROLLUP).state
     old.set(scoped("acct1", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xA1")]))
     old.set(scoped("acct1", CURSOR), "10")

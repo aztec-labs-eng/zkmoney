@@ -122,6 +122,7 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
 import { SidebarLayout, useShellActions } from "../../src/ui/AppShell/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
 import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 
 let host: HTMLDivElement
@@ -209,7 +210,7 @@ beforeEach(async () => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
-  const { bell, notifications, milestones } = switchSession(activeNamespace())
+  const { bell, notifications, milestones } = switchSession(activeNamespace(), pageSessionDeps)
   // Booted to the bell's milestones: its list is complete, so new entries toast.
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")

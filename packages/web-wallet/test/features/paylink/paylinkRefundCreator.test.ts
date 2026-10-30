@@ -35,6 +35,7 @@ const { recoverSponsoredLink } = await import("../../../src/features/paylink/spo
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {
   action: "Pay To Email",
@@ -74,7 +75,7 @@ const deps = (account: string) =>
 
 beforeEach(async () => {
   refund.mockClear()
-  await switchSession(activeNamespace()).activity.importHistoricRows([link])
+  await switchSession(activeNamespace(), pageSessionDeps).activity.importHistoricRows([link])
 })
 afterEach(closeSession)
 

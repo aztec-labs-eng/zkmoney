@@ -28,6 +28,7 @@ const { TagValidationError } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "../../../src/features/contacts/unsavedContact"
 )
@@ -40,7 +41,7 @@ beforeEach(() => {
   m.entries = []
   m.ownHandle = "me"
   m.addContact.mockResolvedValue({ success: true })
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
 })
 afterEach(closeSession)
 

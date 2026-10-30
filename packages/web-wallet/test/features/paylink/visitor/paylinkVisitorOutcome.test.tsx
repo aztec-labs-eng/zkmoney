@@ -91,6 +91,7 @@ import {
   switchSession,
   session,
 } from "../../../../src/session/session"
+import { pageSessionDeps } from "../../../../src/app/sessionDeps"
 
 const recipient = "0x2222222222222222222222222222222222222222"
 const record: WithdrawalRecord = {
@@ -148,7 +149,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>

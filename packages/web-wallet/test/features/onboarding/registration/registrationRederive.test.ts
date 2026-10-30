@@ -51,7 +51,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
     resolver: { resolverPublicKey: RESOLVER_KEY },
   }),
 }))
-vi.mock("../../../../src/features/registration/registrationDeps", () => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
+vi.mock("../../../../src/features/registration/registrationDeps", () => ({
   registrationAddressDeps: async (...args: unknown[]) => (
     h.depsClient(args[5]),
     {

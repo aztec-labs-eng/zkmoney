@@ -57,7 +57,7 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
 }))
-vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: h.collectOnboardingKeys,
 }))
@@ -323,6 +323,7 @@ async function openPage() {
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
+  const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -332,7 +333,7 @@ async function openPage() {
   )
   wallet.demand()
   await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
-  switchSession(namespaceOf(null))
+  switchSession(namespaceOf(null), pageSessionDeps)
 }
 
 async function render(path = "/enter", strictMode = false) {

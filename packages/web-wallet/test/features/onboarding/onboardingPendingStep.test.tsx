@@ -416,11 +416,11 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async (importOrigina
   claimTag: h.claimTag,
   reusePasskeyAccount: h.reusePasskeyAccount,
 }))
-vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: h.collectOnboardingKeys,
 }))
-vi.mock("../../../src/features/registration/registrationDeps", async (importOriginal) => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
+vi.mock("../../../src/features/registration/registrationDeps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/registrationDeps")>()),
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))

@@ -34,7 +34,8 @@ const { savingsMoveStatus } = await import("../../../src/features/savings/Saving
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 

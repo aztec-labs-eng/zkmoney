@@ -11,7 +11,7 @@ import { earnedTerms, nameClaim } from "../../../support/registrationFixtures"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
-vi.mock("../../../../src/features/registration/registrationDeps", async (importOriginal) => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
+vi.mock("../../../../src/features/registration/registrationDeps", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   accountServiceFor: () => ({ signDomain: mocks.signDomain }),
 }))

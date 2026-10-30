@@ -21,10 +21,12 @@ const record = pendingRecord({ l1ChainId: 31337 })
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
+
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}
 beforeEach(async () => {
-  const { withdrawals } = switchSession(activeNamespace())
+  const { withdrawals } = switchSession(activeNamespace(), pageSessionDeps)
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
 })
@@ -43,7 +45,7 @@ describe("openRegistration", () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     unwatch()
     closeSession()
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     expect(openRegistration()?.stage).toBeUndefined()
     const burns = await session().withdrawals.all()
     expect(openRegistration(burns)?.stage).toBe("reserved")

@@ -74,8 +74,10 @@ async function shown(): Promise<void> {
 const { activeNamespace, closeSession, session, switchSession } = await import(
   "../../../src/session/session"
 )
+
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("who owes a registration's broadcast", () => {
