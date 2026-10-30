@@ -14,6 +14,7 @@ import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocab
 import {
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
+  SUPPORTED_KEYS,
   SUPPORTED_NAMES,
 } from "../../src/refusals/refusalCopy.js"
 import {
@@ -116,9 +117,8 @@ const option = (s: SignUpOptions, id: SignUpChoice) => {
 const L = PHONE_STEPS_COPY.local
 const C = SIGN_UP_SHEET_COPY
 const { "apple": ICLOUD, "gpm": GPM, "1password": ONE_PASSWORD } = SUPPORTED_NAMES
-const KEY = PHONE_STEPS_COPY.supported.providers.filter(
-  (p) => !Object.values(SUPPORTED_NAMES).includes(p),
-)
+const SAMSUNG_PASS = "Samsung Pass"
+const KEY = [SUPPORTED_KEYS]
 
 type Row = {
   name: string
@@ -460,12 +460,14 @@ describe("signUpOptionsFor", () => {
     const linuxChrome = sheet(UA.linuxChrome, { extension: "1password" })
     expect(supported(linuxChrome, "computer")).toEqual([GPM])
     expect(supported(linuxChrome, "1password")).toEqual([ONE_PASSWORD])
-    expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
+    // Samsung Pass is a phone's manager only: no row lists it on this computer.
+    expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD, SAMSUNG_PASS])
     expect(supported(linuxChrome, "key")).toEqual(KEY)
     expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([
       ICLOUD,
       GPM,
       ONE_PASSWORD,
+      SAMSUNG_PASS,
       ...KEY,
     ])
   })

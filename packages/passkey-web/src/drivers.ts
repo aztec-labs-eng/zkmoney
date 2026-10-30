@@ -43,7 +43,7 @@ import {
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import { bitwardenLineFor } from "./refusals/refusalCopy.js"
+import { SAMSUNG_PASS_CHROME_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -155,6 +155,15 @@ function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | u
   return host ? bitwardenLineFor(host) : undefined
 }
 
+/** A phone refuses Samsung Pass only outside Google Chrome, the one browser it was measured in. */
+const samsungPassAdvice = (
+  posture: DevicePosture,
+  aaguid: string | undefined,
+): string | undefined =>
+  posture === "phone" && providerSlugFor(aaguid) === "samsung_pass"
+    ? SAMSUNG_PASS_CHROME_COPY
+    : undefined
+
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
 function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
   if (!(error instanceof RelatedOriginPasskeyError) || !error.bitwarden) return error
@@ -225,12 +234,17 @@ export async function runPasskeyCreation(
       localManagers,
       advice,
     )
-    if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
+    const route = {
+      posture,
+      attachment: created.authenticatorAttachment,
+      userAgent: options.userAgent,
+    }
+    if (!providerAllowed(created.aaguid, securityKey, options.extraProviders, route)) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
-        advice,
+        advice: advice ?? samsungPassAdvice(posture, created.aaguid),
       })
     }
     // A laptop's own passkey must come from a manager the row admits, by a name it reported: the

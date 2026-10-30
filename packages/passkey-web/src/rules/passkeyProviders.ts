@@ -11,6 +11,9 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import type { LocalManager } from "./laptopCreation.js"
+import type { DevicePosture } from "../browser/devicePosture.js"
+import type { UserAgentInfo } from "../browser/userAgentInfo.js"
+import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
 
 /**
@@ -32,6 +35,9 @@ export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
   GPM_AAGUID,
   ONEPASSWORD_AAGUID,
 ])
+
+/** Measured on some routes only, so it is not in the set above; see `samsungPassRouteMeasured`. */
+export const SAMSUNG_PASS_AAGUID = "53414d53-554e-4700-0000-000000000000"
 
 /** The id Chromium's virtual authenticators report, which the wallet's browser-test build admits. */
 export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-030405060708"
@@ -70,7 +76,7 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   "f8a011f3-8c0a-4d15-8006-17111f9edc7d": { name: "Security Key by Yubico", slug: "yubikey" },
   "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
   "50726f74-6f6e-5061-7373-50726f746f6e": { name: PROTON_PASS, slug: "proton_pass" },
-  "53414d53-554e-4700-0000-000000000000": { name: "Samsung Pass", slug: "samsung_pass" },
+  [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
 }
 
 /**
@@ -114,21 +120,53 @@ export function refusalKindFor(
   return aaguid && SECURITY_KEY_AAGUIDS.has(aaguid.toLowerCase()) ? "security-key" : "manager"
 }
 
+/** Where a creation was answered, for a manager admitted on some routes only. */
+export type CreationRoute = {
+  posture: DevicePosture
+  attachment: PasskeyAttachment | undefined
+  userAgent: UserAgentInfo | undefined
+}
+
+/**
+ * The routes Samsung Pass was measured on: its own phone in Google Chrome on Android, and a laptop
+ * over QR. A laptop's QR read of a phone-made passkey held in `first` what the phone binds as
+ * `second`, so a passkey made on either route opens on the other. Samsung Internet and other
+ * Android browsers are unmeasured.
+ */
+export function samsungPassRouteMeasured({
+  posture,
+  attachment,
+  userAgent,
+}: CreationRoute): boolean {
+  if (posture === "laptop") return attachment === "cross-platform"
+  return (
+    attachment === "platform" &&
+    userAgent?.osFamily === "android" &&
+    userAgent.browserFamily === "chrome" &&
+    userAgent.browserFromHints === true
+  )
+}
+
 /**
  * Whether a reported id may create a wallet, judged against the class that answered. `extra`
  * admits ids beyond the measured set and exists for the browser-test build, whose virtual
- * authenticator reports a fixed id; production passes none.
+ * authenticator reports a fixed id; production passes none. `route` admits Samsung Pass where it
+ * was measured; without one it is refused.
  */
 export function providerAllowed(
   aaguid: string | undefined,
   securityKey: boolean,
   extra: readonly string[] = [],
+  route?: CreationRoute,
 ): boolean {
   if (!aaguid) return true
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return true
   const measured = securityKey ? SECURITY_KEY_AAGUIDS : PASSKEY_MANAGER_AAGUIDS
   if (measured.has(id)) return true
+  if (!securityKey && id === SAMSUNG_PASS_AAGUID && route && samsungPassRouteMeasured(route)) {
+    return true
+  }
   return extra.some((allowed) => allowed.toLowerCase() === id)
 }
 

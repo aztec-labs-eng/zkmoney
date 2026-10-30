@@ -148,6 +148,9 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
 
+/** The tip's security-key entry, named so the sign-up sheet can tell it from the managers. */
+export const SUPPORTED_KEYS = "YubiKey 5, Trezor or Ledger security key"
+
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
@@ -178,7 +181,8 @@ export const PHONE_STEPS_COPY = {
       "iCloud Keychain",
       "Google Password Manager",
       "1Password",
-      "YubiKey 5, Trezor or Ledger security key",
+      "Samsung Pass",
+      SUPPORTED_KEYS,
     ],
     refused: "Other password managers aren't supported yet.",
   },
@@ -275,6 +279,10 @@ export const PHONE_STEPS_COPY = {
  * (`chromeTip` of `gpm`).
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
+
+/** Ends a phone's refusal of Samsung Pass, which is measured in Chrome alone. */
+export const SAMSUNG_PASS_CHROME_COPY =
+  "Samsung Pass works in Chrome: to use it, open zk.money in Chrome and sign up there."
 
 /**
  * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match

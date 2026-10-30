@@ -6,11 +6,14 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  type CreationRoute,
   LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
+  SAMSUNG_PASS_AAGUID,
   WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
   localManagersClause,
@@ -115,6 +118,83 @@ describe("providerAllowed", () => {
     // Ids arrive from a parser that emits lowercase, but a caller's list is hand-written.
     expect(providerAllowed(UNMEASURED, false, [UNMEASURED.toUpperCase()])).toBe(true)
   })
+
+  describe("Samsung Pass, admitted on the routes it was measured on", () => {
+    const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"
+    const chromeAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Google Chrome", version: "155" },
+        ],
+      },
+    })
+    const samsungInternet = parseUserAgent({
+      userAgent: `${ANDROID} SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Samsung Internet", version: "28.0" },
+          { brand: "Chromium", version: "130" },
+        ],
+      },
+    })
+    // A Chromium fork that names no brand reads as Chrome from the string alone.
+    const unbrandedChromium = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+    })
+    const chromeMac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform: "macOS", brands: [{ brand: "Google Chrome", version: "155" }] },
+    })
+    const phone = (userAgent: CreationRoute["userAgent"]): CreationRoute => ({
+      posture: "phone",
+      attachment: "platform",
+      userAgent,
+    })
+    const overQr: CreationRoute = {
+      posture: "laptop",
+      attachment: "cross-platform",
+      userAgent: chromeMac,
+    }
+
+    it("in Google Chrome on an Android phone, and on a phone a laptop reached over QR", () => {
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(chromeAndroid))).toBe(true)
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID.toUpperCase(), false, [], overQr)).toBe(true)
+      // The laptop's browser is not checked, as on every manager's QR route.
+      expect(
+        providerAllowed(SAMSUNG_PASS_AAGUID, false, [], { ...overQr, userAgent: undefined }),
+      ).toBe(true)
+    })
+
+    it("refused in any other phone browser, or where the browser made no claims", () => {
+      for (const ua of [samsungInternet, unbrandedChromium, undefined]) {
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(ua))).toBe(false)
+      }
+    })
+
+    it("refused as a laptop's own passkey, as a key's id, and with no route", () => {
+      const laptopLocal: CreationRoute = { ...overQr, attachment: "platform" }
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], laptopLocal)).toBe(false)
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, true, [], overQr)).toBe(false)
+      expect(
+        providerAllowed(SAMSUNG_PASS_AAGUID, false, [], {
+          ...phone(chromeAndroid),
+          attachment: undefined,
+        }),
+      ).toBe(false)
+      // The backup gate asks with no route; its own candidates admit Samsung Pass there.
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false)).toBe(false)
+    })
+
+    it("admits no other unmeasured manager on those routes", () => {
+      expect(providerAllowed(UNMEASURED, false, [], phone(chromeAndroid))).toBe(false)
+      expect(providerAllowed(UNMEASURED, false, [], overQr)).toBe(false)
+    })
+  })
 })
 
 describe("refusalKindFor", () => {
@@ -139,7 +219,7 @@ describe("providerNameFor", () => {
   })
 
   it("can name everything it admits", () => {
-    for (const id of [...PASSKEY_MANAGER_AAGUIDS, ...SECURITY_KEY_AAGUIDS]) {
+    for (const id of [...PASSKEY_MANAGER_AAGUIDS, SAMSUNG_PASS_AAGUID, ...SECURITY_KEY_AAGUIDS]) {
       expect(providerNameFor(id)).toBeTruthy()
     }
   })

@@ -21,6 +21,8 @@ zk.money works with a passkey saved in:
 - iCloud Keychain (Apple Passwords)
 - Google Password Manager
 - 1Password
+- Samsung Pass, on a Samsung Galaxy phone: sign up in Chrome on the phone, or scan the QR code from
+  a computer (Samsung Internet isn't supported yet)
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
   account name on the sign-in screen: it does not appear under **Show passkeys**)
 
@@ -94,7 +96,8 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again.
+[Which passkeys work](#which-passkeys-work) and sign up again. On a Samsung phone, Samsung Pass
+works in Chrome: open zk.money in Chrome and sign up there.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the

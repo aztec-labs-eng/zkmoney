@@ -41,7 +41,7 @@ const PICKS = {
   macComputer: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
   phone: {
     choice: "phone",
-    supported: ["iCloud Keychain", "Google Password Manager", "1Password"],
+    supported: ["iCloud Keychain", "Google Password Manager", "1Password", "Samsung Pass"],
   },
   key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },

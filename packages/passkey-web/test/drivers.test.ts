@@ -36,11 +36,13 @@ import {
   UnsupportedProviderError,
   passkeyWritten,
 } from "../src/refusals/passkeyErrors.js"
-import { bitwardenLineFor } from "../src/refusals/refusalCopy.js"
+import { SAMSUNG_PASS_CHROME_COPY, bitwardenLineFor } from "../src/refusals/refusalCopy.js"
 import { trustsAttachmentLabel } from "../src/browser/passkeyCapabilities.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  SAMSUNG_PASS_AAGUID,
   WINDOWS_HELLO,
+  providerNameFor,
 } from "../src/rules/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
@@ -1214,6 +1216,82 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       expect(err.name).toBe(name)
       expect(err.message).not.toContain(line)
     }
+  })
+})
+
+describe("Samsung Pass at sign-up", () => {
+  const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"
+  const chromeAndroid = parseUserAgent({
+    userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+    userAgentData: { platform: "Android", brands: [{ brand: "Google Chrome", version: "155" }] },
+  })
+  const samsungInternet = parseUserAgent({
+    userAgent: `${ANDROID} SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`,
+    userAgentData: {
+      platform: "Android",
+      brands: [{ brand: "Samsung Internet", version: "28.0" }],
+    },
+  })
+  const providerName = providerNameFor(SAMSUNG_PASS_AAGUID)
+  // As measured: no PRF at creation, and the read after it adds one hash over QR, as the fake's
+  // 1Password does, so a QR read's `first` is the phone's `second`.
+  const samsungPass = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
+    manager: "1password",
+    aaguid: SAMSUNG_PASS_AAGUID,
+    prfAtCreate: false,
+    ...over,
+  })
+
+  it("phone in Chrome: binds second from the follow-up read, the cell a laptop's QR read holds in first", async () => {
+    const { ceremony, run } = create("phone", samsungPass({ route: "local" }), {
+      userAgent: chromeAndroid,
+    })
+    const result = await run
+    expect(result.slot).toBe("second")
+    expect(result.chained).toBeDefined()
+    const id = result.created.credentialId
+    expect(bytesToHex(result.prfOutput)).toBe(bytesToHex(ceremony.prfFor(id, "second")))
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(id, "first", "cross-device")),
+    )
+  })
+
+  it("laptop over QR: binds first, the cell the phone's own read holds in second", async () => {
+    const { ceremony, run } = create("laptop", samsungPass({ route: "cross-device" }))
+    const result = await run
+    expect(result.slot).toBe("first")
+    const id = result.created.credentialId
+    expect(bytesToHex(result.prfOutput)).toBe(bytesToHex(ceremony.prfFor(id, "first")))
+    expect(bytesToHex(result.prfOutput)).toBe(bytesToHex(ceremony.prfFor(id, "second", "local")))
+  })
+
+  it("keeps the backup gate: a passkey that cannot be backed up is refused", async () => {
+    for (const [posture, route, userAgent] of [
+      ["phone", "local", chromeAndroid],
+      ["laptop", "cross-device", undefined],
+    ] as const) {
+      const { run } = create(posture, samsungPass({ route, backupEligible: false }), { userAgent })
+      await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    }
+  })
+
+  it("is refused in any other phone browser before the follow-up read, pointing at Chrome", async () => {
+    for (const userAgent of [samsungInternet, undefined]) {
+      const { ceremony, run } = create("phone", samsungPass({ route: "local" }), { userAgent })
+      const err = await run.catch((e: Error) => e)
+      expect(err).toMatchObject({ name: "UnsupportedProviderError", providerName })
+      expect((err as Error).message).toContain(SAMSUNG_PASS_CHROME_COPY)
+      expect(ceremony.assertRequests).toHaveLength(0)
+    }
+  })
+
+  it("is refused as a laptop's own passkey, without the phone's Chrome line", async () => {
+    const { run } = create("laptop", samsungPass({ route: "local" }), {
+      localCreation: { managers: ["gpm", "1password"] },
+    })
+    const err = await run.catch((e: Error) => e)
+    expect(err).toMatchObject({ name: "UnsupportedProviderError", providerName })
+    expect((err as Error).message).not.toContain(SAMSUNG_PASS_CHROME_COPY)
   })
 })
 
