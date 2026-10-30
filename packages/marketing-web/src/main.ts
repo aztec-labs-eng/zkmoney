@@ -48,28 +48,6 @@ const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 2
 onScroll()
 window.addEventListener("scroll", onScroll, { passive: true })
 
-// Clips carry no autoplay attribute: they play only while on screen, and with reduced motion they
-// wait for a tap.
-const clips = Array.from(document.querySelectorAll<HTMLVideoElement>("[data-clip]"))
-if (reduceMotion) {
-  for (const v of clips) {
-    v.pause()
-    v.controls = true
-  }
-} else if ("IntersectionObserver" in window) {
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        const v = target as HTMLVideoElement
-        if (isIntersecting) v.play().catch(() => {})
-        else v.pause()
-      }
-    },
-    { threshold: 0.15 },
-  )
-  clips.forEach((v) => io.observe(v))
-}
-
 // The film with sound, in a dialog.
 const dialog = document.querySelector<HTMLDialogElement>("[data-film-dialog]")
 const filmVideo = document.querySelector<HTMLVideoElement>("[data-film-video]")

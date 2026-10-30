@@ -2,7 +2,7 @@
 
 The zk.money marketing site, meant for the apex host **zk.money**. One static page: hero, feature beats, the privacy comparison, passkeys, how it works, plain facts, FAQ and a closing call to action. Every call to action leaves for the web wallet at `wallet.zk.money`; everything that needs more words links to the product docs at `docs.zk.money`.
 
-Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the phone menu, reveal-on-scroll, the solid nav, clip playback, the film dialog and the Savings count-up). The page reads and links with JavaScript off: every clip has a poster, and with reduced motion the clips wait for a tap instead of looping. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
+Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the phone menu, reveal-on-scroll, the solid nav, the film dialog and the Savings count-up). The page reads and links with JavaScript off, and with reduced motion the scenes show their end state. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -18,9 +18,9 @@ pnpm typecheck  # tsc --noEmit
 
 ## Assets
 
-- `public/media/hero-loop.mp4` and `film-sound.mp4` are cut from `tutorials/all-in-one-place/preview-1080p.mp4`: the muted hero loop keeps the five feature beats (3.6s to 28.6s) and the film with sound stops at 36.5s, before an end card that still points at the retired launch host. Both are H.264 at 1280 wide with `+faststart` and a `.jpg` poster. Re-cut when the film changes.
+- `public/media/film-sound.mp4` is cut from `tutorials/all-in-one-place/preview-1080p.mp4` and stops at 36.5s, before an end card that still points at the retired launch host. It is H.264 at 1280 wide with `+faststart` and a `.jpg` poster, and plays only from the hero's "Watch the film" dialog. Re-cut when the film changes.
 - The feature beats are CSS and SVG scenes in `index.html` (`.scene`, one idea each, sized in container-query units so they scale with the column). Each loop holds its end state, and reduced motion jumps straight to it.
-- `public/screens/home.jpg` is the wallet's Home screen captured by `tutorials/all-in-one-place/capture.mjs` from the ui-capture demo server: fixture data, no real accounts, no real funds. The page says so in its caption and footer. Re-capture there and re-export at 1600px wide when the wallet UI changes.
+- `public/screens/home.jpg` is the hero's still: the wallet's Home screen captured by `tutorials/all-in-one-place/capture.mjs` from the ui-capture demo server: fixture data, no real accounts, no real funds. The page says so in its caption and footer. Re-capture there and re-export at 1600px wide when the wallet UI changes.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
 - `public/favicon.png`, `public/og.png` and `public/earn-coin.webp` are the wallet's own.
 

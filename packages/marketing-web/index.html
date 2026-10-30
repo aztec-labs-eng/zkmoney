@@ -70,11 +70,10 @@
     <main id="main">
       <section class="hero">
         <div class="container hero__inner">
-          <p class="eyebrow">A private wallet on the Aztec Network</p>
           <h1 class="hero__title">Your money,<br /><span class="gradient-text">private by default.</span></h1>
           <p class="hero__lede">
-            Pay people by name, get paid with a link and earn on your savings. Your balance and payments inside
-            zk.money are never public.
+            A private wallet on the Aztec Network. Pay people by name, get paid with a link and earn on your
+            savings. Your balance and payments inside zk.money are never public.
           </p>
           <div class="hero__actions">
             <a class="btn btn--primary btn--lg" href="https://wallet.zk.money">Open wallet</a>
@@ -88,22 +87,27 @@
           </ul>
         </div>
         <div class="container hero__shot reveal">
-          <div class="film">
-            <video class="film__video" muted loop playsinline preload="metadata" poster="/media/hero-loop.jpg" aria-label="The zk.money wallet: Home, Savings, Send, Receive and Deposit screens in one floating window" data-clip>
-              <source src="/media/hero-loop.mp4" type="video/mp4" />
-            </video>
+          <figure class="shot">
+            <img
+              class="shot__img"
+              src="/screens/home.jpg"
+              alt="The zk.money Home screen: Main Account balance, Deposit, Send, Receive and Withdraw, and two payment requests"
+              width="1600"
+              height="1000"
+            />
+          </figure>
+          <div class="hero__film">
             <button class="film__play" type="button" data-open-film>
               <span class="film__play-icon" aria-hidden="true"></span>
-              Watch with sound
+              Watch the film
             </button>
+            <p class="caption">Screens show demo data.</p>
           </div>
-          <p class="caption">Screens show demo data.</p>
         </div>
       </section>
 
       <section class="section" id="features">
         <div class="container">
-          <p class="eyebrow">Features</p>
           <h2 class="section__title">Pay, get paid, save.</h2>
         </div>
 
@@ -127,8 +131,7 @@
               <span class="ui-row__name">Ada<small>@ada.zk.money</small></span>
               <span class="ui-row__amt">$24.00</span>
             </div>
-            <div class="ui-btn">Send funds</div>
-            <div class="ui-check"></div>
+            <div class="ui-btn"><span class="ui-btn__label">Send funds</span><span class="ui-check"></span></div>
           </div>
         </div>
 
@@ -228,14 +231,24 @@
 
       <section class="section section--dark" id="private">
         <div class="container">
-          <p class="eyebrow">Privacy</p>
-          <h2 class="section__title">Private inside. Public only at the edges.</h2>
-          <p class="section__lede">
-            On a public chain, your balance, every payment and everyone you pay are there for anyone to read.
-            Inside zk.money they are not.
-          </p>
-          <div class="privacy reveal">
-          <div class="compare">
+          <div class="privacy">
+            <div>
+              <h2 class="section__title">Private inside. Public only at the edges.</h2>
+              <p class="section__lede">
+                On a public chain, your balance, every payment and everyone you pay are there for anyone to read.
+                Inside zk.money they are not.
+              </p>
+            </div>
+            <div class="scene anim-eye reveal" aria-hidden="true">
+              <div class="ui-card ui-card--balance">
+                <span class="ui-card__label">Balance<i class="ui-eye"></i></span>
+                <span class="ui-amount">$1,960.00</span>
+                <span class="ui-dots">••••••</span>
+                <span class="ui-received">+$120.00</span>
+              </div>
+            </div>
+          </div>
+          <div class="compare reveal">
             <div class="compare__col compare__col--public">
               <h3>On a public chain</h3>
               <ul>
@@ -255,15 +268,6 @@
               </ul>
             </div>
           </div>
-          <div class="scene anim-eye" aria-hidden="true">
-            <div class="ui-card ui-card--balance">
-              <span class="ui-card__label">Balance<i class="ui-eye"></i></span>
-              <span class="ui-amount">$1,960.00</span>
-              <span class="ui-dots">••••••</span>
-              <span class="ui-received">+$120.00</span>
-            </div>
-          </div>
-          </div>
           <p class="fineprint">
             Funds enter from an Ethereum address and leave to one. Those steps are public, like every Ethereum
             transaction. Your tag is public too, so people can pay you by it. What happens in between is private.
@@ -275,7 +279,6 @@
       <section class="section" id="passkeys">
         <div class="container passkeys">
           <div class="passkeys__text reveal">
-            <p class="eyebrow">Passkeys</p>
             <h2 class="section__title">Your key is you.</h2>
             <p class="section__lede">
               No seed phrase. You open your wallet with your face, your fingerprint or a security key. The passkey
@@ -311,7 +314,6 @@
 
       <section class="section section--dark" id="how">
         <div class="container">
-          <p class="eyebrow">How it works</p>
           <h2 class="section__title">Built to be checked, not trusted.</h2>
           <div class="cards reveal">
             <article class="card">
@@ -339,7 +341,7 @@
               </p>
             </article>
           </div>
-          <div class="links-row">
+          <div class="links-row links-row--after">
             <a class="link-arrow" href="https://docs.zk.money/docs/trust">Trust model</a>
             <a class="link-arrow" href="https://docs.zk.money/docs/exit">Exiting zk.money</a>
             <a class="link-arrow" href="https://github.com/aztec-labs-eng/zkmoney-public">Source on GitHub</a>
@@ -349,7 +351,6 @@
 
       <section class="section" id="facts">
         <div class="container">
-          <p class="eyebrow">Plain facts</p>
           <h2 class="section__title">Good to know before you start.</h2>
           <dl class="facts reveal">
             <div class="facts__item">
@@ -380,7 +381,7 @@
               </dd>
             </div>
           </dl>
-          <div class="links-row">
+          <div class="links-row links-row--after">
             <a class="link-arrow" href="https://docs.zk.money/docs/limits">Limits and fees</a>
             <a class="link-arrow" href="https://download.zk.money">Desktop app</a>
           </div>
@@ -389,7 +390,6 @@
 
       <section class="section section--dark" id="faq">
         <div class="container container--narrow">
-          <p class="eyebrow">FAQ</p>
           <h2 class="section__title">Questions, answered.</h2>
           <div class="faq reveal">
             <details class="faq__item">
