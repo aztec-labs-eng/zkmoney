@@ -2,6 +2,10 @@
 export { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountContractManager.js"
 export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
+export {
+  SecretCodeAccountContract,
+  loadSecretCodeAccountArtifact,
+} from "./alpha/account/SecretCodeAccountContract.js"
 export { deriveAccountSecretKey } from "./alpha/account/accountSecretKey.js"
 export {
   SECRET_CODE_COMMITMENT_LABEL,

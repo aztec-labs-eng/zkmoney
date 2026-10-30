@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import {
+  SecretCodeAccountContract,
+  loadSecretCodeAccountArtifact,
+} from "../../src/obsidion/alpha/account/SecretCodeAccountContract.js"
 import {
   SECRET_CODE_COMMITMENT_LABEL,
   SECRET_CODE_SECOND_FACTOR_LABEL,
@@ -11,6 +19,10 @@ import {
   secretCodeAuthWitness,
   secretCodeSecretFromBytes,
 } from "../../src/obsidion/alpha/account/secretCode.js"
+
+/** Class id of the committed `artifacts/ObsidionAccountSecretCode.json` (Aztec 6.0.0). */
+const SECRET_CODE_ACCOUNT_CLASS_ID =
+  "0x05048fa63521a581437202c7f8e182921700950fc23fdbcac44203dfb806539c"
 
 // Pinned to `alpha_lib::secret_codes` (`secret 42, salt 7, message 0xabc`).
 const COMMITMENT = "0x0f106671e8bcfa1833518f9f834c9a8c996f1e8b1609ff076a413a1a30ccd556"
@@ -54,6 +66,29 @@ describe("secret code", () => {
     )
     expect(witness.requestHash.equals(message)).toBe(true)
     expect(witness.witness.map((field) => field.toBigInt())).toEqual([9n, 42n, 1_800_000_000n])
+  })
+
+  it("loads the committed artifact: no constructor, passkey immutables, pinned class id", async () => {
+    const json = JSON.parse(
+      readFileSync(
+        new URL("../../../../artifacts/ObsidionAccountSecretCode.json", import.meta.url),
+        "utf8",
+      ),
+    ) as NoirCompiledContract
+    const artifact = loadSecretCodeAccountArtifact(json)
+    expect(artifact.name).toBe("ObsidionAccountSecretCode")
+    expect(
+      artifact.functions.filter((fn) => fn.functionType === "private" && !fn.verificationKey),
+    ).toEqual([])
+    expect((await getContractClassFromArtifact(artifact)).id.toString()).toBe(
+      SECRET_CODE_ACCOUNT_CLASS_ID,
+    )
+
+    const auth = new EcdsaK256AlphaAuthProvider(new Fr(7n).toBuffer())
+    const account = await SecretCodeAccountContract.create(artifact, auth)
+    const immutables = await account.getImmutablesHash()
+    expect(await account.getInitializationFunctionAndArgs()).toBeUndefined()
+    expect(immutables.equals((await auth.getPasskeySet()).immutablesHash)).toBe(true)
   })
 
   it("reduces stretched password bytes to a stable field", () => {
