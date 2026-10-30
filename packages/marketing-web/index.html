@@ -8,7 +8,7 @@
     <title>zk.money — Your money, private by default</title>
     <meta
       name="description"
-      content="zk.money is a self-custodial wallet on the Aztec Network. Send, receive, save and get paid with one link. Everything a wallet does, and none of what it tells the world."
+      content="zk.money is a self-custodial wallet on the Aztec Network. Pay people by name, get paid with a link and earn on your savings, without your balance or payments ever being public."
     />
     <link rel="canonical" href="https://zk.money/" />
     <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
@@ -17,7 +17,7 @@
     <meta property="og:title" content="zk.money — Your money, private by default" />
     <meta
       property="og:description"
-      content="A self-custodial wallet on Aztec. Send, receive, save and get paid with one link. Nothing you do inside shows up on a public chain."
+      content="A self-custodial wallet on Aztec. Pay people by name, get paid with a link and earn on your savings. Your balance and payments inside zk.money are never public."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://zk.money/" />
@@ -73,8 +73,8 @@
           <p class="eyebrow">A private wallet on the Aztec Network</p>
           <h1 class="hero__title">Your money,<br /><span class="gradient-text">private by default.</span></h1>
           <p class="hero__lede">
-            Send, receive, save and get paid with one link. Everything a wallet does, and none of what it tells
-            the world.
+            Pay people by name, get paid with a link and earn on your savings. Your balance and payments inside
+            zk.money are never public.
           </p>
           <div class="hero__actions">
             <a class="btn btn--primary btn--lg" href="https://wallet.zk.money">Open wallet</a>
@@ -82,7 +82,7 @@
           </div>
           <ul class="trust" aria-label="At a glance">
             <li>No seed phrase</li>
-            <li>No gas on payments inside</li>
+            <li>No network fees inside</li>
             <li>Self-custodial</li>
             <li>Open source</li>
           </ul>
@@ -104,20 +104,20 @@
       <section class="section" id="features">
         <div class="container">
           <p class="eyebrow">Features</p>
-          <h2 class="section__title">Everything a wallet does.</h2>
+          <h2 class="section__title">Pay, get paid, save.</h2>
         </div>
 
         <div class="container beat reveal">
           <div class="beat__text">
-            <h3 class="beat__title">Pay a name.<br />Not 42 characters.</h3>
+            <h3 class="beat__title">Pay a name,<br />not an address.</h3>
             <p>
-              Claim a tag like <strong>@ada</strong> and pay your contacts by name. A payment between two zk.money
-              users never reaches a public chain: no amount, no sender, no recipient.
+              Claim a tag like <strong>@ada</strong> and pay your contacts by name. Nothing about a payment
+              between two zk.money users is public: not the amount, the sender or the recipient.
             </p>
             <ul class="checks">
-              <li>Tags resolve to private accounts, so you never paste an address</li>
-              <li>Add a memo and a payments chat with every contact</li>
-              <li>Request funds by tag, and see when they are paid</li>
+              <li>A tag leads to an Aztec account, so you never paste an address</li>
+              <li>Add a note to any payment, and keep a payments chat with each contact</li>
+              <li>Ask a contact for funds, and they pay or decline</li>
             </ul>
           </div>
           <div class="scene anim-send" aria-hidden="true">
@@ -136,13 +136,13 @@
           <div class="beat__text">
             <h3 class="beat__title">Get paid with one link.</h3>
             <p>
-              Share a request link and anyone can pay it, even without an account. They pay from any Ethereum
-              wallet, and the funds land privately in yours.
+              Share a request link and anyone can pay it, with or without a zk.money account. Someone without one
+              pays from any Ethereum wallet, and the funds arrive privately in yours.
             </p>
             <ul class="checks">
-              <li>A fresh deposit address for every request, so payments cannot be linked to each other</li>
-              <li>A live QR code for in-person payments, or a printed card for your counter</li>
-              <li>Requests from people outside your contacts go to a separate inbox</li>
+              <li>Each request gets a fresh deposit address, so payments into your wallet can't be linked to each other</li>
+              <li>A live QR code for paying in person, and a printable card for your counter</li>
+              <li>Requests from people outside your contacts go to a separate inbox, which you can turn off</li>
             </ul>
           </div>
           <div class="scene anim-link" aria-hidden="true">
@@ -156,17 +156,17 @@
           <div class="beat__text">
             <h3 class="beat__title">One link, two ways out.</h3>
             <p>
-              Send funds to someone who has never heard of zk.money. Create a pay link from your balance and share
-              it anywhere. The person who opens it chooses how to take the funds.
+              Send funds to someone who has never used zk.money. Create a payment link from your balance and share
+              it. Whoever opens it chooses how to take the funds, so treat it like cash.
             </p>
             <ul class="checks">
-              <li>Claim into a new zk.money wallet, with the link covering their first steps</li>
-              <li>Or send straight to any Ethereum address, as DAI, USDC, USDT or ETH</li>
-              <li>You see when it is claimed. Nobody else sees anything.</li>
+              <li>They can claim into a zk.money wallet with a new passkey</li>
+              <li>Or send it straight to any Ethereum address, as DAI, USDC, USDT or ETH</li>
+              <li>You see when it's claimed, and you can take the funds back until it is</li>
             </ul>
           </div>
           <div class="scene anim-split" aria-hidden="true">
-            <div class="ui-card ui-card--link"><span>Pay link</span><b>$40.00</b></div>
+            <div class="ui-card ui-card--link"><span>Payment link</span><b>$40.00</b></div>
             <svg class="ui-split-lines" viewBox="0 0 100 56" preserveAspectRatio="none">
               <path d="M50 24 C 50 36, 24 30, 24 42" />
               <path d="M50 24 C 50 36, 76 30, 76 42" />
@@ -180,13 +180,14 @@
           <div class="beat__text">
             <h3 class="beat__title">Earn on it. Privately.</h3>
             <p>
-              Move funds from your Main Account into Savings and earn the Sky Savings Rate while you watch your
-              balance tick up. The rate is variable and set by Sky, not by zk.money, and zk.money takes none of it.
+              Move funds from your Main Account into Savings and earn the Sky Savings Rate, with your balance
+              ticking up as it earns. The rate is variable and set by Sky, not by zk.money, and zk.money takes no
+              cut of it.
             </p>
             <ul class="checks">
-              <li>Your Savings balance is a private note that only you can see or spend</li>
-              <li>No lockup. Move funds back to Main Account whenever you like.</li>
-              <li>Every move is signed by your passkey; nobody can start one for you</li>
+              <li>Savings holds Sky's sUSDS as a private note that only you can see or spend</li>
+              <li>No lockup. A move either way takes about 40 minutes and pays a small Ethereum fee.</li>
+              <li>Every move is signed with your passkey; nobody can start one for you</li>
             </ul>
             <a class="link-arrow" href="https://docs.zk.money/docs/savings">How Savings works</a>
           </div>
@@ -203,13 +204,13 @@
 
         <div class="container beat reveal" id="deposit">
           <div class="beat__text">
-            <h3 class="beat__title">The shortest path in. And out.</h3>
+            <h3 class="beat__title">In from Ethereum.<br />Back out to it.</h3>
             <p>
-              Deposit DAI, USDC or USDT from Ethereum: to a one-time deposit address, or straight from a connected
+              Deposit DAI, USDC or USDT from Ethereum, to a one-time deposit address or straight from a connected
               wallet. Withdraw to any Ethereum address or ENS name as DAI, USDC, USDT or ETH.
             </p>
             <ul class="checks">
-              <li>Withdraw to a fresh address that nothing on chain links to you</li>
+              <li>Withdraw to a fresh address with no history, with a little ETH for gas so nothing else has to fund it</li>
               <li>Watch every deposit and withdrawal move through its steps in your activity</li>
               <li>Export your activity as CSV when you need the records</li>
             </ul>
@@ -228,7 +229,7 @@
       <section class="section section--dark" id="private">
         <div class="container">
           <p class="eyebrow">Privacy</p>
-          <h2 class="section__title">None of what it tells the world.</h2>
+          <h2 class="section__title">Private inside. Public only at the edges.</h2>
           <p class="section__lede">
             On a public chain, your balance, every payment and everyone you pay are there for anyone to read.
             Inside zk.money they are not.
@@ -247,10 +248,10 @@
             <div class="compare__col compare__col--private">
               <h3>Inside zk.money</h3>
               <ul>
-                <li>Only you can read your balance</li>
-                <li>Amounts stay between you and the recipient</li>
-                <li>No name reaches a chain</li>
-                <li>Your history lives in your wallet, not on a ledger</li>
+                <li>Only you can see your balance</li>
+                <li>Amounts are private</li>
+                <li>Who you pay is private</li>
+                <li>Your history is encrypted, and only your wallet can read it</li>
               </ul>
             </div>
           </div>
@@ -265,8 +266,8 @@
           </div>
           <p class="fineprint">
             Funds enter from an Ethereum address and leave to one. Those steps are public, like every Ethereum
-            transaction. What happens in between is not.
-            <a href="https://docs.zk.money/docs/privacy">Read the privacy model</a>
+            transaction. Your tag is public too, so people can pay you by it. What happens in between is private.
+            <a href="https://docs.zk.money/docs/privacy">How privacy works</a>
           </p>
         </div>
       </section>
@@ -277,16 +278,17 @@
             <p class="eyebrow">Passkeys</p>
             <h2 class="section__title">Your key is you.</h2>
             <p class="section__lede">
-              No seed phrase. Your wallet opens with the face or fingerprint that unlocks your phone. The passkey
-              signs every payment, answers only the real zk.money, and brings your wallet back on a new device.
+              No seed phrase. You open your wallet with your face, your fingerprint or a security key. The passkey
+              signs every payment, works only on the real zk.money, and opens the same wallet on a new device.
             </p>
             <ul class="checks">
-              <li>Keep it in iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5</li>
+              <li>Keep it in iCloud Keychain, Google Password Manager or 1Password, or on a YubiKey 5, Trezor or Ledger</li>
               <li>A lookalike site gets nothing, because a passkey is bound to the real domain</li>
-              <li>zk.money never sees your passkey and keeps no copy of it</li>
+              <li>Your passkey stays with your device or password manager. zk.money keeps no copy.</li>
             </ul>
             <p class="fineprint">
-              Your passkey is your account. A synced passkey is your backup. Lose it and you lose the wallet.
+              Your passkey is your account. A passkey that syncs across your devices is your backup; a security
+              key holds the only copy. Lose every copy and you lose the wallet.
               <a href="https://docs.zk.money/docs/passkeys">About passkeys</a>
             </p>
           </div>
@@ -315,31 +317,31 @@
             <article class="card">
               <h3>Aztec Network</h3>
               <p>
-                Your funds live as private notes on Aztec, a privacy network that settles on Ethereum. Each payment
-                is proven with zero-knowledge proofs on your device, so the chain learns that it was valid and
-                nothing else.
+                Your funds are private notes on Aztec, a privacy network built on Ethereum. Your device proves each
+                payment with a zero-knowledge proof, so the network can check it without seeing the amount, the
+                sender or the recipient.
               </p>
             </article>
             <article class="card">
               <h3>Oxide</h3>
               <p>
-                An independent check that runs alongside Aztec. Each operation is co-signed inside a sealed enclave
-                that cannot spend your funds and never sees your balance. If Aztec's proving ever fails, Oxide still
-                holds the line.
+                A second, independent check alongside Aztec. A sealed enclave co-signs every token operation. It
+                cannot spend your funds, and whoever runs its machine sees only encrypted data. Taking funds would
+                need a fault in Aztec and a compromised enclave at the same time.
               </p>
             </article>
             <article class="card">
               <h3>No admin keys</h3>
               <p>
-                The contracts on Ethereum cannot be upgraded, and no function lets anyone take funds from them. The
-                last step of every deposit and withdrawal is open to all, so you can finish it yourself if every
-                operator stops.
+                The contracts on Ethereum cannot be upgraded, and no function lets anyone take funds out of them.
+                Anyone can send the last step of a deposit or a withdrawal, so if a relayer stops, the wallet lets
+                you send it yourself.
               </p>
             </article>
           </div>
           <div class="links-row">
-            <a class="link-arrow" href="https://docs.zk.money/docs/how-it-works">How it works, in full</a>
             <a class="link-arrow" href="https://docs.zk.money/docs/trust">Trust model</a>
+            <a class="link-arrow" href="https://docs.zk.money/docs/exit">Exiting zk.money</a>
             <a class="link-arrow" href="https://github.com/aztec-labs-eng/zkmoney-public">Source on GitHub</a>
           </div>
         </div>
@@ -352,19 +354,30 @@
           <dl class="facts reveal">
             <div class="facts__item">
               <dt>Limits</dt>
-              <dd>Every deposit, payment and withdrawal stays below $2,500 at launch. Hold as much as you like.</dd>
+              <dd>
+                Each deposit, payment and withdrawal must stay below $5,000 at launch. You can hold more than that.
+              </dd>
             </div>
             <div class="facts__item">
               <dt>Fees</dt>
-              <dd>Payments inside zk.money cost no gas. Deposits, withdrawals and your tag carry small flat fees.</dd>
+              <dd>
+                No network fees inside zk.money today, for up to 100 transactions a day. A deposit costs $0.35 and a
+                withdrawal $0.20. A tag costs $5, plus $0.60 in fees.
+              </dd>
             </div>
             <div class="facts__item">
               <dt>Assets</dt>
-              <dd>Your balance is DAI, shown in dollars. Deposit DAI, USDC or USDT from Ethereum.</dd>
+              <dd>
+                Your Main Account holds DAI, shown in dollars. Deposit DAI, USDC or USDT from Ethereum; USDC and
+                USDT are swapped to DAI at the market price.
+              </dd>
             </div>
             <div class="facts__item">
               <dt>Devices</dt>
-              <dd>The web wallet runs in your browser. A desktop app runs the same wallet on your own computer.</dd>
+              <dd>
+                The web wallet runs in your browser. The desktop app runs the same wallet from your own computer,
+                with the same passkey.
+              </dd>
             </div>
           </dl>
           <div class="links-row">
@@ -382,8 +395,9 @@
             <details class="faq__item">
               <summary>Does zk.money hold my funds?</summary>
               <p>
-                No. zk.money is self-custodial. Only your passkey can sign a payment, and no zk.money or Oxide
-                service can move your funds. There is no admin role and no server with keys to your wallet.
+                No. zk.money is self-custodial. Only your passkey can sign a payment. A zk.money or Oxide service
+                can refuse or delay a transaction, but none can move your funds. There is no admin role and no
+                server with keys to your wallet.
               </p>
             </details>
             <details class="faq__item">
@@ -405,15 +419,16 @@
             <details class="faq__item">
               <summary>Do I need crypto to get started?</summary>
               <p>
-                You need a deposit from Ethereum to claim your tag, or a pay link from someone who already uses
-                zk.money, which can cover your first steps. After that, payments inside zk.money cost no gas.
+                Yes. Your first deposit claims your tag: at least $10 in DAI, USDC or USDT on Ethereum, plus ETH
+                for gas. $5.60 of it covers the tag and its fees. You may be able to waive the $5 tag fee when you
+                sign up. After that, payments inside zk.money pay no network fees.
               </p>
             </details>
             <details class="faq__item">
               <summary>Can I pay someone who does not have zk.money?</summary>
               <p>
-                Yes. Create a pay link and share it. The recipient can claim it into a new zk.money wallet or send
-                it to any Ethereum address. The other way round works too: anyone can pay your request link from an
+                Yes. Create a payment link and share it. The recipient can claim it into a new zk.money wallet or
+                send it to any Ethereum address. The other way round works too: anyone can pay your request link from an
                 ordinary Ethereum wallet.
               </p>
             </details>
@@ -433,7 +448,7 @@
           <div class="coin" aria-hidden="true">
             <img class="coin__face" src="/earn-coin.webp" alt="" width="96" height="96" loading="lazy" />
           </div>
-          <h2 class="cta__title">Everything a wallet does.<br /><span class="gradient-text">None of what it tells the world.</span></h2>
+          <h2 class="cta__title">Your money is<br /><span class="gradient-text">your business.</span></h2>
           <div class="hero__actions">
             <a class="btn btn--primary btn--lg" href="https://wallet.zk.money">Open wallet</a>
             <a class="btn btn--ghost btn--lg" href="https://docs.zk.money/docs">Read the docs</a>
@@ -461,9 +476,9 @@
           <div>
             <h4>Learn</h4>
             <a href="https://docs.zk.money/docs">Documentation</a>
-            <a href="https://docs.zk.money/docs/how-it-works">How it works</a>
-            <a href="https://docs.zk.money/docs/privacy">Privacy model</a>
+            <a href="https://docs.zk.money/docs/privacy">Privacy</a>
             <a href="https://docs.zk.money/docs/trust">Trust model</a>
+            <a href="https://docs.zk.money/docs/limits">Limits and fees</a>
           </div>
           <div>
             <h4>Company</h4>
@@ -474,7 +489,7 @@
         </nav>
       </div>
       <div class="container footer__legal">
-        <p>Screens on this page show demo data. Savings rates are variable and set by Sky.</p>
+        <p>Screens on this page show demo data. The Savings rate is variable and set by Sky.</p>
       </div>
     </footer>
 
