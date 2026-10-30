@@ -7,6 +7,7 @@
  * balance.
  */
 import { useEffect, useState } from "react"
+import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
@@ -38,21 +39,31 @@ type Reader = Pick<PublicClient, "readContract">
 export interface EtherfiCheckDeps {
   mainnet: Reader
   optimism: Reader
+  /** Seconds between attempts at a failed read. */
+  retryDelaysS?: readonly number[]
 }
 
 const DEBOUNCE_MS = 300
+const RETRY_DELAYS_S = [0.5, 1]
 
 export async function checkEtherfiAddress(
   address: Address,
   deps: EtherfiCheckDeps,
 ): Promise<EtherfiAddressVerdict> {
   const ask = (client: Reader, functionName: "isTopUpContract" | "isEtherFiSafe") =>
-    client.readContract({
-      address: ETHERFI_FACTORY,
-      abi: ETHERFI_FACTORY_ABI,
-      functionName,
-      args: [address],
-    })
+    retry(
+      () =>
+        client.readContract({
+          address: ETHERFI_FACTORY,
+          abi: ETHERFI_FACTORY_ABI,
+          functionName,
+          args: [address],
+        }),
+      `ether.fi ${functionName}`,
+      makeBackoff([...(deps.retryDelaysS ?? RETRY_DELAYS_S)]),
+      undefined,
+      true,
+    )
   const [topUp, safe] = await Promise.allSettled([
     ask(deps.mainnet, "isTopUpContract"),
     ask(deps.optimism, "isEtherFiSafe"),
@@ -61,6 +72,20 @@ export async function checkEtherfiAddress(
   if (safe.status === "fulfilled" && safe.value) return { kind: "account" }
   if (topUp.status === "rejected" || safe.status === "rejected") return { kind: "unknown" }
   return { kind: "rejected" }
+}
+
+/**
+ * Asked as a withdrawal is confirmed: true to go on. An address ether.fi knows calls `toEtherfi`
+ * instead, since Cash credits neither DAI nor ETH. One ether.fi could not be asked about goes on;
+ * the flow has warned the user.
+ */
+export function confirmNotEtherfi(
+  kind: EtherfiAddressVerdict["kind"],
+  toEtherfi: () => void,
+): boolean {
+  if (!isEtherfiCash(kind)) return true
+  toEtherfi()
+  return false
 }
 
 /** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
