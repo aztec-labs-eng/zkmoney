@@ -8,7 +8,7 @@ import {
   passThroughScreener,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
-import type { DepositAddress } from "../../../src/features/deposit/sipaAddresses"
+import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { MAINNET_USDC, tokenOption } from "../../support/depositTokens"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"

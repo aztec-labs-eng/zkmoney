@@ -25,7 +25,7 @@ import {
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import type { L1ExitChannel } from "./sipaRecovery"
+import type { L1ExitChannel } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */

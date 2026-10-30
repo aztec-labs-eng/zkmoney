@@ -21,7 +21,8 @@ import type { submitViaDesktopBridge } from "../../platform/desktopBridge"
 import type { getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
 import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
-import type { DepositAddress, DepositStage } from "./sipaAddresses"
+import type { DepositStage } from "./sipaAddresses"
+import type { DepositAddress } from "../sipa/depositTarget"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])

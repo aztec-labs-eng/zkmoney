@@ -32,7 +32,7 @@ import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
-import type { L1ExitStage } from "../deposit/recovery/sipaRecovery"
+import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,

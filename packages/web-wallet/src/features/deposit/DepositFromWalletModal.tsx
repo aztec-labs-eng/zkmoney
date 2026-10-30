@@ -30,7 +30,8 @@ import {
   type DepositTokenOption,
 } from "../sipa/loadDepositFacts"
 import { session } from "../../session/session"
-import type { DepositAddress, DepositStage } from "./sipaAddresses"
+import type { DepositStage } from "./sipaAddresses"
+import type { DepositAddress } from "../sipa/depositTarget"
 import type { DepositTarget } from "../sipa/depositTarget"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"

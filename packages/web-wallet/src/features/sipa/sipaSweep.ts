@@ -70,7 +70,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/recovery/sipaRecovery"
+} from "./l1ExitChannels"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet

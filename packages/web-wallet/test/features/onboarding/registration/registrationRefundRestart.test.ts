@@ -155,7 +155,7 @@ vi.mock("../../../../src/features/registration/registrationDepositSeed", () => (
 vi.mock("../../../../src/features/registration/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => h.broadcast,
 }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", async (original) => ({
+vi.mock("../../../../src/features/sipa/l1ExitChannels", async (original) => ({ // slice-check-ignore: the channels moved here from sipaRecovery
   ...(await original<object>()),
   injectedWalletChannel: async () => ({
     target: OWNER,

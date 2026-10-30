@@ -1022,9 +1022,7 @@ describe("withdrawal self-finalize", () => {
   it("drives the delayed record to a finalization hash without advancing its phase", async () => {
     await seed("activity")
     const { getConfig } = await import("../../src/config/env")
-    const { injectedWalletChannel } = await import(
-      "../../src/features/deposit/recovery/sipaRecovery"
-    )
+    const { injectedWalletChannel } = await import("../../src/features/sipa/l1ExitChannels")
     const { selfFinalizeWithdrawal } = await import("../../src/features/withdraw/selfFinalize")
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")

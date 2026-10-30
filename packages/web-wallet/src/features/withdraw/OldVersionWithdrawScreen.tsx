@@ -20,7 +20,7 @@ import {
   desktopBridgeChannel,
   injectedWalletChannel,
   type L1ExitStage,
-} from "../deposit/recovery/sipaRecovery"
+} from "../sipa/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,

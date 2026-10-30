@@ -74,7 +74,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
     account: h.connected.current,
   }),
 }))
-vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
+vi.mock("../../../src/features/sipa/l1ExitChannels", () => ({ // slice-check-ignore: the channels moved here from sipaRecovery
   injectedWalletChannel: h.injectedWalletChannel,
   desktopBridgeChannel: h.desktopBridgeChannel,
 }))
