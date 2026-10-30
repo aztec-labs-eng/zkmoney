@@ -58,7 +58,7 @@ try {
 } catch {
   console.error(
     `slice-check: ${base} is missing or not an ancestor of HEAD. Fetch it and rebase onto it first ` +
-      "(for example `git fetch origin next`).",
+      "(for example `git fetch origin main`).",
   )
   process.exit(2)
 }

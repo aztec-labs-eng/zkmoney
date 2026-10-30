@@ -17,10 +17,10 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 ```mermaid
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci.yml"]
-  ci --> merge["Merge to next"]
+  ci --> merge["Merge to main"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
-  merge --> rel["Release Prod<br/>dispatch on next"]
+  merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
 ```
@@ -132,7 +132,7 @@ A label on a PR publishes a preview. The build runs the PR's code with no AWS cr
 sequenceDiagram
   participant PR as Labeled PR
   participant B as CI build, PR code
-  participant G as Deploy preview, next code
+  participant G as Deploy preview, main code
   participant S3 as Preview bucket
   participant C as PR comment
 
