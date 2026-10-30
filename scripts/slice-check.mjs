@@ -44,14 +44,17 @@ const RULES = [
     match:
       /(toThrow|toBe|toEqual|toContain|toMatch|toHaveTextContent)\(\s*["'`][^"'`]*\s[^"'`]*["'`]/,
   },
-  // An edit to a mock the base already had is not a new one: the same module, or where git moved it.
+  // An edit to a mock the base already had is not a new one: the same module, where git moved it,
+  // or a module that took code from one the test already mocked.
   {
     name: "vi-mock",
     applies: isTest,
     match: /\bvi\.mock\(/,
     edit: (f, text, next) => {
       const spec = mockSpec(text, next)
-      return spec !== undefined && removedMocks.has(`${f} ${resolveMock(spec, f, headFiles)}`)
+      if (spec === undefined) return false
+      const target = resolveMock(spec, f, headFiles)
+      return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
   { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
@@ -70,7 +73,7 @@ try {
 
 const diff = execFileSync(
   "git",
-  ["diff", "-U0", "--diff-filter=AMR", `${base}...HEAD`, "--", ...SCOPE],
+  ["diff", "-U0", "--diff-filter=AMRD", `${base}...HEAD`, "--", ...SCOPE],
   {
     encoding: "utf8",
     maxBuffer: 1 << 28,
@@ -101,6 +104,9 @@ function resolveMock(spec, file, files) {
 }
 
 const added = []
+const removedLines = new Map()
+const addedLines = new Map()
+const linesOf = (map, key) => map.get(key) ?? map.set(key, new Set()).get(key)
 const removedMocks = new Set()
 let oldFile = null
 let file = null
@@ -121,10 +127,34 @@ for (const row of diff.split("\n")) {
   else if (row.startsWith("+++ "))
     file = /\.tsx?$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
   else if (row.startsWith("@@")) line = Number(/\+(\d+)/.exec(row)[1])
-  else if (file && row.startsWith("-")) removed.push(row.slice(1))
+  else if (row.startsWith("-")) {
+    linesOf(removedLines, oldFile).add(row.slice(1).trim())
+    if (file) removed.push(row.slice(1))
+  }
   else if (file && row.startsWith("+")) added.push({ file, line: line++, text: row.slice(1) })
 }
 flushRemoved()
+for (const { file, text } of added) linesOf(addedLines, file).add(text.trim())
+
+// A module took code from another when at least three substantial lines left one and reached it.
+const moved = (from, to) => {
+  const reached = addedLines.get(to)
+  if (!reached) return false
+  let shared = 0
+  for (const text of removedLines.get(from) ?? [])
+    if (text.length >= 20 && reached.has(text) && ++shared >= 3) return true
+  return false
+}
+const baseOf = new Map([...renames].map(([from, to]) => [to, from]))
+// Whether `target` took code from a module `file` already mocked at the base.
+function tookMockedCode(file, target) {
+  const before = baseOf.get(file) ?? file
+  if (!baseFiles.has(before)) return false
+  const text = git("show", `${mergeBase}:${before}`)
+  return [...text.matchAll(/\bvi\.mock\(\s*["'`]([^"'`]+)["'`]/g)].some(([, spec]) =>
+    moved(resolveMock(spec, before, baseFiles), target),
+  )
+}
 
 const hits = []
 for (const [i, { file, line, text }] of added.entries()) {
@@ -139,7 +169,8 @@ for (const [i, { file, line, text }] of added.entries()) {
 }
 
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
-// feature, platform/ imports only platform/, and no import joins two features into a cycle.
+// feature and nothing from app/, platform/ imports only platform/, and no import joins two features
+// into a cycle.
 const SRC = "packages/web-wallet/src"
 const LAYOUT_BASELINE = "scripts/slice-check-layout-baseline.txt"
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
@@ -191,7 +222,7 @@ for (const [file, text] of contents) {
       if (!featureEdges.has(a)) featureEdges.set(a, new Set())
       featureEdges.get(a).add(b)
     }
-    if (from === "session" && b) layout.add(`session ${edge}`)
+    if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
     if (from === "platform") layout.add(`platform ${edge}`)
   }
 }
