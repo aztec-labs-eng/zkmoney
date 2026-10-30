@@ -2,7 +2,7 @@
   "name": "@obsidion/ci-sandbox-e2e",
   "version": "0.0.0",
   "private": true,
-  "description": "Graph-only owner for the full sandbox environment capability.",
+  "description": "Graph-only owner for the full sandbox E2E environment capability.",
   "dependencies": {
     "@obsidion/account-service": "workspace:*",
     "@obsidion/config-service-host": "workspace:*",
