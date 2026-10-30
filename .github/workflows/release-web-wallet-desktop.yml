@@ -4,7 +4,7 @@ name: Release Web Wallet Desktop
 # Desktop installer release for packages/web-wallet-desktop
 # ─────────────────────────────────────────────────────────────────────────────
 # Builds the wallet bundle ONCE on Linux (same toolchain/cache tiers as
-# deploy-web-wallet.yml, same WEB_WALLET_* vars/secrets for the network
+# deploy-new-version.yml, same WEB_WALLET_* vars/secrets for the network
 # target), fans out to a 3-OS matrix that composes the launcher config and
 # packages installers (dmg/zip, nsis, AppImage), and attaches them — plus a
 # SHA256SUMS file and the two user docs — to a DRAFT GitHub release for the
@@ -50,7 +50,7 @@ concurrency:
 
 jobs:
   gate:
-    # Kill switch + config presence check (mirrors deploy-web-wallet.yml).
+    # Kill switch + config presence check (mirrors deploy-new-version.yml).
     if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     outputs:
@@ -125,7 +125,7 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      # Same store as ci-sandbox.yml / deploy-web-wallet.yml, so a release from a commit
+      # Same store as ci-sandbox.yml, so a release from a commit
       # CI already built restores instead of recompiling. all-hit replaces the old
       # artifacts-on-disk probe: a partial restore leaves JSON in target/ but still needs
       # nargo for the misses, which that probe read as "nothing to build".

@@ -360,8 +360,8 @@ if [ "${ACTION}" = finalize ]; then
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
   fi
 
-  # Compose stamped publishedAt before this document became a workflow artifact. Do not stamp it
-  # again here: publish-profile and promote must agree on the exact bytes the new tasks rolled on.
+  # Compose stamped publishedAt. Do not stamp it again here: the version publish and the promote
+  # must agree on the exact bytes the new tasks rolled on.
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
@@ -382,7 +382,7 @@ if [ "${ACTION}" = finalize ]; then
   # A key another publish allocated is never overwritten. A re-run of this same commit may correct
   # its own version in place, compare-and-swapped on the ETag it read; that exceptional mutable path
   # waits for its invalidation before the version is handed to the roll. Promotion must see the
-  # exact bytes publish-profile stored and copies them without rewriting the version.
+  # exact bytes the version publish stored and copies them without rewriting the version.
   vkey="$(version_key "${ver}")"
   put_args=(--bucket "${CS_BUCKET}" --key "${vkey}" --body "${OUT_FILE}"
     --content-type application/json --cache-control "public, max-age=60, must-revalidate"
