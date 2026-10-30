@@ -10,26 +10,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   rerootSession,
   saveRerootedAccount,
-} from "../src/features/backupPasskey/backupPasskeyRuntime"
+} from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import {
   rerootToPasskeySet,
   type RerootDeps,
-} from "../src/features/backupPasskey/rerootToPasskeySet"
-import { signOut } from "../src/features/identity/signOut"
-import { loadWalletIdentity, saveWalletIdentity } from "../src/features/identity/walletIdentity"
-import { SessionChangedError } from "../src/platform/auth/sessionErrors"
+} from "../../../src/features/backupPasskey/rerootToPasskeySet"
+import { signOut } from "../../../src/features/identity/signOut"
+import {
+  loadWalletIdentity,
+  saveWalletIdentity,
+} from "../../../src/features/identity/walletIdentity"
+import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import {
   WebAlphaAuthService,
   type StoredAccountSnapshot,
-} from "../src/platform/auth/WebAlphaAuthService"
-import { getActiveCredentialId, readCachedMsk } from "../src/platform/storage/activeStorage"
-import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "../src/platform/storage/storageKeys"
-import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { TWO_KEY, signedRecord, word } from "./support/backupAdd"
-import { testWalletDbs } from "./support/fakeWalletDb"
+} from "../../../src/platform/auth/WebAlphaAuthService"
+import { getActiveCredentialId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
+import {
+  PASSKEY_IDENTITY_MAP_KEY,
+  WEB_STORAGE_PREFIX,
+} from "../../../src/platform/storage/storageKeys"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { TWO_KEY, signedRecord, word } from "../../support/backupAdd"
+import { testWalletDbs } from "../../support/fakeWalletDb"
 
-vi.mock("../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/config/env")>()),
+vi.mock("../../../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({
     rpId: "localhost",
     rpName: "zk.money",
