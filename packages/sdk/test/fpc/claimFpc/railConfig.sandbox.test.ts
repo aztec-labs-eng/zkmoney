@@ -6,101 +6,46 @@
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { beforeAll, describe, expect, it } from "vitest"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { keccak256, toBytes, type Hex } from "viem"
-import {
-  TestTokenContract,
-  ClaimFPCContract,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  Network,
-  NodeContractServiceStorage,
-  claimFpcOverheadGas,
-  getHardcodedArtifact,
-} from "@obsidion/contracts"
-import type { PXE } from "@aztec-labs/pxe/server"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
-import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
-import {
-  fixtureVkeyHash,
-  registerFixtureRegistryEntries,
-  toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
+import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import { type TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
-  SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
-  type ClaimFpcMeasuredTx,
-  type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlyAuthWitHash,
-  padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { TIMEOUT, deployTestToken, getChainTimestamp } from "../../utils/index.js"
-import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message, warpSandboxTimeTo } from "../../../src/utils/helper.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
+import { warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
-  derivePaylinkKeys,
-  registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
-import {
-  TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
   TEST_RAIL_REGISTERED,
-  type ClaimFPCFixture,
   byAnyEntry,
-  classWitnessFor,
   fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
-  makeTestRegistrant,
-  noGate,
   openRailSpec,
-  registrationGate,
-  sendRegistrationMessage,
   setupClaimFPC,
-  testL1Client,
-  testNamePortalAccount,
-  TEST_RAIL_VOUCHER,
-  type TestRegistrant,
-  voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+} from "../../utils/claimFpc/claimFpcFixture.js"
 import {
   BOOTSTRAP_PK,
   NAME_HASH,
   TRANSFER_AMOUNT,
   buildAuthorizeIntentsCall,
   buildSponsoredTransfer,
-  deliverRegistrationMessage,
-  freshFundedUser,
-  intentsAuthWitHash,
   railMaxTx,
-  repointContractService,
   s,
   setupClaimFpcSuite,
-  transferInteraction,
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
@@ -110,21 +55,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
-  let fpc: ClaimFPCFixture
-  let fpcContract: ClaimFPCContract
-  let paylinkArtifact: ContractArtifact
-  let emailArtifact: ContractArtifact
-  let accountArtifact: ContractArtifact
   let accountContract: Contract
   let accountWitness: ClassWitnessInput
-  let sponsoredRail: ClaimFpcRailPolicy
-  let singleShotRail: ClaimFpcRailPolicy
-  let messageRail: ClaimFpcRailPolicy
-  let messageRailAlt: ClaimFpcRailPolicy
-  let contractService: ContractService
-  let inboxAddress: Hex
-  let rollupVersion: number
-  let portalL1: ReturnType<typeof testL1Client>
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: false })
@@ -135,21 +67,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       user,
       userAuthProvider,
       token,
-      fpc,
-      fpcContract,
-      paylinkArtifact,
-      emailArtifact,
-      accountArtifact,
       accountContract,
       accountWitness,
-      sponsoredRail,
-      singleShotRail,
-      messageRail,
-      messageRailAlt,
-      contractService,
-      inboxAddress,
-      rollupVersion,
-      portalL1,
     } = s)
   }, TIMEOUT)
 

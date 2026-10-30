@@ -71,26 +71,77 @@ store() {
   rm -rf "${tmp:?}" "${dest:?}/${tmp##*/}"
 }
 
-# Before the contracts: build_contracts.sh ends by building oxide-build, which runs forge.
+# Before oxide-build, which runs forge.
 FK=$(forge_key)
 if [ ! -f "$OXIDE_L1_DIST/.vendor-sha" ] && restore oxide-forge "$FK" "$OXIDE_L1_DIST"; then
   step "oxide forge artifacts: cache hit $FK"
 fi
 
+# Sets UNION_ARGS to the filters of one pnpm run that builds every target, so a package two targets
+# share builds once. Fails unless every target is a plain filtered build with the same exclusions,
+# since an exclusion applies to the whole run.
+union_args() {
+  local filters filter
+  filters=$(node -e '
+    const { scripts } = require("./package.json")
+    const filters = new Set()
+    const exclusions = new Set()
+    for (const target of process.argv.slice(1)) {
+      const plainBuild = /^pnpm ((?:--filter \x27[^\x27]+\x27 )+)-r --if-present run build$/
+      const run = plainBuild.exec(scripts[target])
+      if (!run) process.exit(1)
+      const own = [...run[1].matchAll(/--filter \x27([^\x27]+)\x27/g)].map((match) => match[1])
+      for (const filter of own) filters.add(filter)
+      exclusions.add(own.filter((filter) => filter.startsWith("!")).sort().join(" "))
+    }
+    if (exclusions.size > 1) process.exit(1)
+    console.log([...filters].join("\n"))
+  ' "${TARGETS[@]}") || return 1
+  UNION_ARGS=()
+  while IFS= read -r filter; do UNION_ARGS+=(--filter "$filter"); done <<<"$filters"
+}
+
+OXIDE_PID=
+# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps. A build that
+# wants Oxide's refund circuits leaves it to the targets' run: they compile with nargo, which shares
+# the host compile's dependency cache.
+start_oxide_build() {
+  [ "${OXIDE_REFUND_CIRCUITS:-}" != required ] || return 0
+  OXIDE_LOG=$(mktemp)
+  step "oxide-build, in the background (log: $OXIDE_LOG)"
+  pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
+  OXIDE_PID=$!
+  # Killed mid-build, it can leave output its next run trusts, so a run that stops early waits.
+  trap '[ -z "$(jobs -pr)" ] || { step "waiting for oxide-build before exiting"; wait; }' EXIT
+}
+targets_build_oxide() {
+  local projects
+  union_args && projects=$(pnpm "${UNION_ARGS[@]}" ls -r --depth -1 --json) &&
+    grep -q '"name": "@obsidion/oxide-build"' <<<"$projects"
+}
+compile_contracts() {
+  start_oxide_build
+  # The targets' run builds the contracts' dist; build_contracts.sh's own would race oxide-build.
+  SKIP_CONTRACTS_DIST_REBUILD=1 CODEGEN_JOBS=${CODEGEN_JOBS:-4} pnpm build-contracts ${1+"$@"}
+  TARGETS=(build:contracts "${TARGETS[@]}")
+}
+
 # Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
 if [ "$CACHE_ROOT" = off ]; then
   step "contract artifacts: compiling"
-  pnpm build-contracts
+  compile_contracts
 else
   NOIR_STORE=$CACHE_ROOT/noir
   noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
     node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
   out=$(noir_cache restore)
   grep -v '=' <<<"$out" || true
-  if ! grep -qx 'all-hit=true' <<<"$out"; then
+  if grep -qx 'all-hit=true' <<<"$out"; then
+    if targets_build_oxide; then start_oxide_build; fi
+  else
     read -ra exclude <<<"$(sed -n 's/^exclude-args=//p' <<<"$out")"
     step "contract artifacts: compiling the misses"
-    pnpm build-contracts ${exclude[@]+"${exclude[@]}"}
+    compile_contracts ${exclude[@]+"${exclude[@]}"}
     # The Nix store caches a Nix build; only host builds enter the store that bootstraps without ENABLE_NIX restore.
     [ "${ENABLE_NIX:-0}" = 1 ] || noir_cache save --no-prune
   fi
@@ -110,10 +161,25 @@ else
   noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
 fi
 
-for t in "${TARGETS[@]}"; do
-  step "pnpm $t"
-  pnpm "$t"
-done
+if [ -n "$OXIDE_PID" ]; then
+  step "waiting for oxide-build"
+  if ! wait "$OXIDE_PID"; then
+    tail -40 "$OXIDE_LOG"
+    echo "oxide-build failed; full log: $OXIDE_LOG" >&2
+    exit 1
+  fi
+  rm -f "$OXIDE_LOG"
+fi
+
+if union_args; then
+  step "pnpm ${TARGETS[*]}, as one run"
+  pnpm "${UNION_ARGS[@]}" -r --if-present run build
+else
+  for t in "${TARGETS[@]}"; do
+    step "pnpm $t"
+    pnpm "$t"
+  done
+fi
 # Only output built from the current pin; a target that skipped oxide-build can leave an older pin's output here.
 if [ "$(cat "$OXIDE_L1_DIST/.vendor-sha" 2>/dev/null)" = "$(git -C vendor/oxide rev-parse HEAD)" ]; then
   store oxide-forge "$FK" "$OXIDE_L1_DIST"

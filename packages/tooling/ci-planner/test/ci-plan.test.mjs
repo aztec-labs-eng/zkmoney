@@ -15,7 +15,7 @@ import {
   packageTasks,
   parseArgs,
 } from "../ci-plan.mjs"
-import { commandsForPlan, formatCommand } from "../run-ci-plan.mjs"
+import { commandsForPlan, formatCommand, readPlan } from "../run-ci-plan.mjs"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 
@@ -389,6 +389,17 @@ test("the executor rejects unknown plan schemas and orders build before test bef
   )
   assert.ok(commands[0].args.includes("@obsidion/oxide-build"))
   assert.match(formatCommand(commands[0]), /^pnpm --filter /)
+})
+
+test("the executor runs the same commands from the env's version and tasks alone", () => {
+  const full = plan(["packages/core/src/index.ts"])
+  const env = { CI_PLAN_VERSION: String(full.version), CI_PLAN_TASKS: JSON.stringify(full.tasks) }
+  assert.deepEqual(commandsForPlan(readPlan({}, env)), commandsForPlan(full))
+  assert.throws(
+    () => commandsForPlan(readPlan({}, { CI_PLAN_TASKS: env.CI_PLAN_TASKS })),
+    /unsupported CI plan version/,
+  )
+  assert.throws(() => readPlan({}, {}), /provide --plan/)
 })
 
 test("the CLI defaults to the working tree only when given nothing else", () => {

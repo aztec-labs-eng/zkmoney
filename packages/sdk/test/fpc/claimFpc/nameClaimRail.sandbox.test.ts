@@ -7,108 +7,55 @@
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { beforeAll, describe, expect, it } from "vitest"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import { keccak256, toBytes, type Hex } from "viem"
+import type { Hex } from "viem"
 import {
-  TestTokenContract,
-  ClaimFPCContract,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  Network,
-  NodeContractServiceStorage,
+  type TestTokenContract,
+  type ClaimFPCContract,
   claimFpcOverheadGas,
-  getHardcodedArtifact,
 } from "@obsidion/contracts"
-import type { PXE } from "@aztec-labs/pxe/server"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
-import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
 import {
-  fixtureVkeyHash,
-  registerFixtureRegistryEntries,
-  toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
-import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
   SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { TIMEOUT, mintTokensToPrivate } from "../../utils/index.js"
 import {
-  TIMEOUT,
-  deployTestToken,
-  getChainTimestamp,
-  mintTokensToPrivate,
-} from "../../utils/index.js"
-import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
-import {
-  derivePaylinkKeys,
-  registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
-import {
-  TEST_CLAIM_FPC_PASSWORD,
-  TEST_MAX_FEE_PER_GAS,
-  TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
-  byAnyEntry,
   classWitnessFor,
-  fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
-  makeTestClaimFpcConfig,
   nameClaimGate,
-  makeTestRegistrant,
-  noGate,
-  openRailSpec,
-  registrationGate,
-  sendRegistrationMessage,
-  setupClaimFPC,
-  testL1Client,
-  testNamePortalAccount,
-  TEST_RAIL_VOUCHER,
-  type TestRegistrant,
-  voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
-import { escrowTerms } from "../../utils/escrowTerms.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+} from "../../utils/claimFpc/claimFpcFixture.js"
+import {
+  withClaimFpcGasCapture,
+  withClaimFpcGasRecord,
+} from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import {
   BOOTSTRAP_PK,
   NAME_HASH,
   TRANSFER_AMOUNT,
   buildAuthorizeIntentsCall,
   buildSponsoredTransfer,
-  deliverRegistrationMessage,
   freshFundedUser,
   intentsAuthWitHash,
   railMaxTx,
-  repointContractService,
   s,
   setupClaimFpcSuite,
-  transferInteraction,
 } from "./suite.js"
 
 /** How far past its anchor a ClaimFPC tx stays includable (libs/fpc `MAX_AUTHORIZATION_TTL_SECONDS`). */
@@ -118,25 +65,15 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
-  let paylinkArtifact: ContractArtifact
-  let emailArtifact: ContractArtifact
   let accountArtifact: ContractArtifact
-  let accountContract: Contract
   let accountWitness: ClassWitnessInput
   let sponsoredRail: ClaimFpcRailPolicy
   let singleShotRail: ClaimFpcRailPolicy
-  let messageRail: ClaimFpcRailPolicy
-  let messageRailAlt: ClaimFpcRailPolicy
-  let contractService: ContractService
-  let inboxAddress: Hex
-  let rollupVersion: number
-  let portalL1: ReturnType<typeof testL1Client>
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: true })
@@ -144,25 +81,15 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      recipient,
       user,
       userAuthProvider,
       token,
       fpc,
       fpcContract,
-      paylinkArtifact,
-      emailArtifact,
       accountArtifact,
-      accountContract,
       accountWitness,
       sponsoredRail,
       singleShotRail,
-      messageRail,
-      messageRailAlt,
-      contractService,
-      inboxAddress,
-      rollupVersion,
-      portalL1,
     } = s)
   }, TIMEOUT)
 
@@ -604,30 +531,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   )
 
   it(
-    "builds a batch whose call targets the FPC itself, through the ByAny leaf",
-    async () => {
-      // `ByAny` matches the FPC's own functions, so the builder routes this through that leaf
-      // instead of refusing it. Nothing is granted by that: `configure` is one-shot behind
-      // PublicImmutable's initialization nullifier, and the entrypoints refuse a dispatched call
-      // on `msg_sender must be none`, so neither is reachable however a policy is written.
-      const selfCall = (
-        await fpcContract.methods.configure(TEST_CLAIM_FPC_PASSWORD, fpc.config).request()
-      ).calls[0]!
-      await expect(
-        buildClaimSponsorPayload({
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: sponsoredRail.railId,
-          policy: sponsoredRail.policy,
-          user: user.getAddress(),
-          innerCalls: [selfCall],
-        }),
-      ).resolves.toBeDefined()
-    },
-    TIMEOUT,
-  )
-
-  it(
     "rejects a forged policy witness on-chain",
     async () => {
       // Inflate the committed `ByAny` entry's per-batch budget: the client-side matcher accepts
@@ -701,321 +604,4 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     },
     TIMEOUT,
   )
-
-  it(
-    "sponsors a DIRECT paylink creation under the ByAny entry, then the link is claimable",
-    async () => {
-      const PAYLINK_AMOUNT = TRANSFER_AMOUNT
-      const untilClaimable = BigInt((await getChainTimestamp(wallet.node)) + 86400)
-
-      // Counterfactual escrow: per-link instances are unknowable in advance; the `ByAny` entry
-      // dispatches them like anything else. Deployed with keys from a known secret so the escrow's
-      // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        fallbackSecret: Fr.random(),
-      })
-      const depositArgs = [
-        PAYLINK_AMOUNT,
-        0n,
-        untilClaimable,
-        untilClaimable,
-        token.address,
-        user.getAddress(),
-        emptyTransferMeta(),
-      ]
-      const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        salt: new Fr(0n),
-        publicKeys: paylinkKeys.publicKeys,
-      })
-      await registerPaylinkContractWithKeys({
-        wallet,
-        instance,
-        artifact: paylinkArtifact,
-        keyMaterial: paylinkKeys,
-      })
-
-      // The deposit tags the escrow's balance note and the funder's change note as sender = the
-      // escrow, so the minting PXE only sees them once the escrow is a tracked sender.
-      await wallet.registerSender(instance.address)
-
-      const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
-      const depositCall = (await escrow.methods.deposit!(...depositArgs).request()).calls[0]!
-
-      // The escrow pulls the funding from the user (deposit's explicit `sender`): the token sees
-      // from=user, msg_sender=escrow, and consumes the user's collapsed authwit. Nonce 0 -- the
-      // paylink lib hardcodes it.
-      const pullInteraction = token.methods.transfer(
-        user.getAddress(),
-        instance.address,
-        PAYLINK_AMOUNT,
-        emptyTransferMeta(),
-        0,
-      )
-      const intentHash = await computeAuthWitMessageHash(
-        { caller: instance.address, action: pullInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const combinedWitness = await userAuthProvider.createAuthWit(
-        await intentsAuthWitHash(user, [intentHash]),
-      )
-
-      const paylinkWitness = await classWitnessFor(instance)
-      const payload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
-        user: user.getAddress(),
-        innerCalls: [await buildAuthorizeIntentsCall(intentHash), depositCall],
-        classWitnesses: [accountWitness, paylinkWitness],
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-      })
-
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress(), instance.address],
-        fee: claimFpcSponsoredFee(sponsoredRail.policy, [
-          { name: "authorize_intents" },
-          { name: "deposit" },
-        ]),
-      })
-
-      // The sponsored creation produced a REAL paylink. Claim it SPONSORED too: the batch
-      // dispatches claim(recipient) ByClass, and the explicit recipient routes the payout to
-      // the claimant instead of msg_sender (the FPC) — what makes claiming sponsorable.
-      // The claim is authorized BY the recipient (msg_sender = FPC ≠ recipient consumes the
-      // recipient's authwit), so the batch carries authorize_intents over the claim intent —
-      // a unique non-empty set (an EMPTY set would collide with any prior empty-intents
-      // authorization: the intents-hash slot init nullifies a constant).
-      const balanceBefore = (
-        await token.methods.balance_of(user.getAddress()).simulate({
-          from: user.getAddress(),
-        })
-      ).result
-      const claimInteraction = escrow.methods.claim!(
-        user.getAddress(),
-        Fr.random(),
-        emptyTransferMeta(),
-        await escrowTerms(escrow, user.getAddress()),
-      )
-      const claimCall = (await claimInteraction.request()).calls[0]!
-      const claimIntentHash = await computeAuthWitMessageHash(
-        { caller: fpc.fpcAddress, action: claimInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const claimWitness = await userAuthProvider.createAuthWit(
-        await intentsAuthWitHash(user, [claimIntentHash]),
-      )
-      const claimAuthCall = (
-        await accountContract.methods.authorize_intents!(
-          padIntentHashes([claimIntentHash]),
-        ).request()
-      ).calls[0]!
-      const claimPayload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
-        user: user.getAddress(),
-        innerCalls: [claimAuthCall, claimCall],
-        classWitnesses: [accountWitness, paylinkWitness],
-        intentHashes: [claimIntentHash],
-        combinedAuthWitness: claimWitness,
-      })
-      await wallet.sendTx(claimPayload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress(), instance.address],
-        fee: claimFpcSponsoredFee(sponsoredRail.policy, [
-          { name: "authorize_intents" },
-          { name: "claim" },
-        ]),
-      })
-
-      const balanceAfter = (
-        await token.methods.balance_of(user.getAddress()).simulate({
-          from: user.getAddress(),
-        })
-      ).result
-      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "sponsors an EMAIL paylink creation and its zkJWT claim under the ByAny entry",
-    async () => {
-      const PAYLINK_AMOUNT = TRANSFER_AMOUNT
-      const untilClaimable = BigInt((await getChainTimestamp(wallet.node)) + 86400)
-
-      // The claim's freshness gate rides an enqueued OidcKeyRegistry view — deploy one and
-      // allowlist the fixture's (iss, aud, jwk). The proof is bound to THIS run's user, so it is
-      // regenerated per run (nargo + bb.js, ~1 min) and never persisted over the shared fixture.
-      const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())]).toString()
-      const registryServer = new OidcKeyRegistryServer(
-        wallet as never,
-        admin,
-        networkID,
-        contractService,
-      )
-      const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
-        GOOGLE_CLIENT_ID,
-      )
-      const fixture = await generateZkJwtFixtureForCaller(user.getAddress().toString(), {
-        persist: false,
-      })
-      await registerFixtureRegistryEntries({
-        registryServer,
-        contractService,
-        wallet,
-        oidcKeyRegistryAddress: registryContract.address,
-        registryArtifact: await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oidcKeyRegistry,
-        ),
-        deployerAccount: admin,
-        fixture,
-      })
-
-      // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
-      const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        fallbackSecret: Fr.random(),
-      })
-      const depositArgs = [
-        PAYLINK_AMOUNT,
-        registryContract.address,
-        fixtureVkeyHash(fixture),
-        preEmailHash,
-        0n,
-        untilClaimable,
-        untilClaimable,
-        token.address,
-        user.getAddress(),
-        emptyTransferMeta(),
-      ]
-      const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
-        salt: new Fr(0n),
-        publicKeys: paylinkKeys.publicKeys,
-      })
-      await registerPaylinkContractWithKeys({
-        wallet,
-        instance,
-        artifact: emailArtifact,
-        keyMaterial: paylinkKeys,
-      })
-      await wallet.registerSender(instance.address)
-      const escrow = Contract.at(instance.address, emailArtifact, wallet)
-      const emailWitness = await classWitnessFor(instance)
-
-      const pullInteraction = token.methods.transfer(
-        user.getAddress(),
-        instance.address,
-        PAYLINK_AMOUNT,
-        emptyTransferMeta(),
-        0,
-      )
-      const pullIntent = await computeAuthWitMessageHash(
-        { caller: instance.address, action: pullInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const depositPayload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
-        user: user.getAddress(),
-        innerCalls: [
-          await buildAuthorizeIntentsCall(pullIntent),
-          (await escrow.methods.deposit!(...depositArgs).request()).calls[0]!,
-        ],
-        classWitnesses: [accountWitness, emailWitness],
-        intentHashes: [pullIntent],
-        combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await intentsAuthWitHash(user, [pullIntent]),
-        ),
-      })
-      await wallet.sendTx(depositPayload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress(), instance.address],
-        fee: claimFpcSponsoredFee(sponsoredRail.policy, [
-          { name: "authorize_intents" },
-          { name: "deposit" },
-        ]),
-      })
-
-      // ── Sponsored zkJWT claim: proof bound to the recipient, recipient-authorized ──
-      const balanceBefore = (
-        await token.methods.balance_of(user.getAddress()).simulate({
-          from: user.getAddress(),
-        })
-      ).result
-      const { zkProof } = toZkProofClaimInput(fixture)
-      const [, emailHash, , audHash, iat, jwkId, hIss] = zkProof.public_inputs.map((hex) =>
-        Fr.fromHexString(hex),
-      )
-      const claimInteraction = escrow.methods.claim!(
-        zkProof.vkey,
-        zkProof.proof,
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        user.getAddress(),
-        Fr.random(),
-        emptyTransferMeta(),
-        await escrowTerms(escrow, user.getAddress()),
-      )
-      const claimIntentHash = await computeAuthWitMessageHash(
-        { caller: fpc.fpcAddress, action: claimInteraction },
-        { chainId: user.getChainId(), version: user.getVersion() },
-      )
-      const claimPayload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        railId: sponsoredRail.railId,
-        policy: sponsoredRail.policy,
-        user: user.getAddress(),
-        innerCalls: [
-          await buildAuthorizeIntentsCall(claimIntentHash),
-          (await claimInteraction.request()).calls[0]!,
-        ],
-        classWitnesses: [accountWitness, emailWitness],
-        intentHashes: [claimIntentHash],
-        combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await intentsAuthWitHash(user, [claimIntentHash]),
-        ),
-      })
-      await wallet.sendTx(claimPayload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress(), instance.address],
-        fee: claimFpcSponsoredFee(sponsoredRail.policy, [
-          { name: "authorize_intents" },
-          { name: "claim" },
-        ]),
-      })
-
-      const balanceAfter = (
-        await token.methods.balance_of(user.getAddress()).simulate({
-          from: user.getAddress(),
-        })
-      ).result
-      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
-    },
-    // The first zkJWT fixture of a job pays a cold nargo compile (~5 min on a CI runner) before
-    // proving; the shared TIMEOUT covers only the warm path.
-    TIMEOUT * 3,
-  )
-
-  afterAll(() => {
-    // generateZkJwtFixtureForCaller installs the Google/Apple JWKS fetch interceptor.
-    restoreFetch()
-  })
 })

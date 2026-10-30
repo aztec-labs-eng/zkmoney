@@ -35,9 +35,9 @@ import {
   readExecutorSubsidy,
   readPlainWithdrawalFee,
 } from "../../src/index.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
-import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -46,9 +46,9 @@ import {
   TEST_RAIL_REGISTERED,
   makeNameClaimWitness,
   nameClaimGate,
-} from "../utils/claimFpcFixture.js"
-import { liveSkySandbox } from "../utils/liveSkySandbox.js"
-import { shareStackTokenImmutables } from "../utils/oxideTokenSandbox.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { liveSkySandbox } from "../utils/relayer/liveSkySandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
 
 const FUNDED = 20n * 10n ** 18n
 

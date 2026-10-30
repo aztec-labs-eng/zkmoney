@@ -14,6 +14,7 @@ import {
   type IStorageAdapter,
   type RecoveredCandidates,
   type WebAuthnData,
+  WalletError,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -94,7 +95,6 @@ import { type RetiredSession, retiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { UNASKED_PASSKEY_MESSAGE } from "./unaskedPasskey"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import {
   type PasskeyAnswer,
@@ -811,7 +811,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
-      throw new Error("the signing key is not in its account's passkey set")
+      throw new WalletError("invariant", "the signing key is not in its account's passkey set")
     }
     const signFn = makeWebauthnSignFn(
       this.ceremony,
@@ -1052,12 +1052,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   async getDerivedKey(domain: string): Promise<Uint8Array> {
     if (DOMAIN_SEPARATORS[domain] === undefined) {
-      throw new Error(`Unknown derived-key domain: ${domain}`)
+      throw new WalletError("invariant", `Unknown derived-key domain: ${domain}`)
     }
     const hit = this.derivedKeys.get(domain)
     if (hit) return hit
     if (!this.msk) {
-      throw new Error("MSK is not available; unlock (recover + commit) before deriving keys")
+      throw new WalletError(
+        "invariant",
+        "MSK is not available; unlock (recover + commit) before deriving keys",
+      )
     }
     const key = await deriveKeyFromSecret(this.msk, domain)
     this.derivedKeys.set(domain, key)
@@ -1087,7 +1090,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.heldCreation = undefined
     // The gate makes this unreachable: it hands out "this-device" only with a snapshot that allows it.
     if (opts?.route === "this-device" && !creation?.local) {
-      throw new Error("laptop creation was not offered")
+      throw new WalletError("invariant", "laptop creation was not offered")
     }
     const localCreation =
       opts?.route === "this-device" && creation?.local
@@ -1488,7 +1491,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         recovered.credentialId !== credentialId ||
         recovered.expectedAddress !== record.l2Address
       ) {
-        throw new Error(UNASKED_PASSKEY_MESSAGE)
+        throw new WalletError("passkey.unasked")
       }
       let msk: Fr
       try {
@@ -1548,7 +1551,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       !memberOf(setOf(record), record.pubkey) ||
       !memberOf(setOf(session), record.pubkey)
     ) {
-      throw new Error(UNASKED_PASSKEY_MESSAGE)
+      throw new WalletError("passkey.unasked")
     }
     return record
   }
@@ -1627,7 +1630,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       phone: asked?.phone,
     })
     // The sheet was held to the named credential; an answer from any other is not the session's.
-    if (rootId && assertion.credentialId !== rootId) throw new Error(UNASKED_PASSKEY_MESSAGE)
+    if (rootId && assertion.credentialId !== rootId) throw new WalletError("passkey.unasked")
     const record = await this.openingRecord(assertion.credentialId)
     const steered = asked?.phone === true
     if (record?.backup) {
@@ -1681,7 +1684,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
         if (pubkey !== undefined) {
           const wanted = normalKey(pubkey)
           if (!pubkeyCandidates.includes(wanted)) {
-            throw new Error("That key is not a candidate of this sign-in's signature")
+            throw new WalletError(
+              "invariant",
+              "That key is not a candidate of this sign-in's signature",
+            )
           }
           const set = passkeys ? passkeys.map(normalKey) : [wanted]
           return this.recovered({
@@ -1751,7 +1757,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       phone: hint.phone,
     })
     if (chosen !== undefined && assertion.credentialId !== chosen) {
-      throw new Error(UNASKED_PASSKEY_MESSAGE)
+      throw new WalletError("passkey.unasked")
     }
     const record = await this.openingRecord(assertion.credentialId)
     const steered = hint.phone === true

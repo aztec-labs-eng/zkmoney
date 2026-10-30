@@ -13,6 +13,8 @@ import { broadcastLanded, getBroadcastLedger, oweRotationBroadcast } from "../br
 export interface RotationDepositInput {
   record: BackupRotationRecord
   l1ChainId: number
+  /** The wallet's network, stamped on the deposit record. */
+  networkId: string
   token: Address
   sipaFactory: Address
   /** The factory that predicts the account from its bootstrap key. */
@@ -49,6 +51,7 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
       recipientHash: rotation.intent.recipientCommitment,
       recoveryAddress: "",
       l1ChainId: input.l1ChainId,
+      networkId: input.networkId,
       amount: "0",
       tokenSymbol: WALLET_TOKEN_SYMBOL,
       startTime: Date.now(),

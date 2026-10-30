@@ -91,6 +91,15 @@ if [[ ${#EXCLUDE_CONTRACTS[@]} -gt 0 ]]; then
   echo "Excluding contracts containing: ${EXCLUDE_CONTRACTS[*]}"
 fi
 
+# CODEGEN_JOBS above 1 finishes up to that many contracts at once in the background while the loop
+# moves on. Each codegen starts its own Aztec CLI, about 300 MB, and touches only its contract's
+# files.
+CODEGEN_JOBS=${CODEGEN_JOBS:-1}
+if ! [[ "$CODEGEN_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: CODEGEN_JOBS must be a positive integer, not '$CODEGEN_JOBS'"
+  exit 1
+fi
+
 # Clean up all codegenCache.json files first
 echo "Cleaning up all codegenCache.json files..."
 find packages/contracts -name "codegenCache.json" -type f -delete
@@ -249,6 +258,94 @@ if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   fi
 fi
 
+# Copies a package's target/ outputs to the central target directory. Runs in the package directory.
+copy_target() {
+  local CONTRACT_DIR="$1" CONTRACT_NAME="$2" PKG_TYPE="$3"
+  if [ -d "./target" ]; then
+    CONTRACT_OUTPUT_DIR="$COMPILED_TARGET_DIR/$CONTRACT_NAME"
+    mkdir -p "$CONTRACT_OUTPUT_DIR"
+
+    if [[ "$PKG_TYPE" == "contract" ]]; then
+      # Contract target/ contains only fresh aztec-compile output — copy and wipe.
+      echo "Copying compiled outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
+      cp -r ./target/* "$CONTRACT_OUTPUT_DIR/"
+      echo "Cleaning up target folder in $CONTRACT_DIR"
+      rm -rf ./target
+    else
+      # Circuit target/ also holds tracked fixtures (proof/, vk/) — only touch the regenerable
+      # outputs at the top of target/ so the fixtures stay put.
+      echo "Copying nargo outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
+      shopt -s nullglob
+      for OUT_FILE in ./target/*.json ./target/*.gz; do
+        cp "$OUT_FILE" "$CONTRACT_OUTPUT_DIR/"
+      done
+      echo "Cleaning up nargo outputs in $CONTRACT_DIR/target (preserving proof/, vk/)"
+      rm -f ./target/*.json ./target/*.gz ./target/*.vk
+      shopt -u nullglob
+    fi
+  else
+    echo "WARNING: No target directory found for $CONTRACT_DIR"
+  fi
+}
+
+# Codegen and the injectable transform for a compiled contract, then its copy. Runs in the package
+# directory.
+finish_contract() {
+  local CONTRACT_DIR="$1" CONTRACT_NAME="$2"
+  if should_skip "$CONTRACT_DIR"; then
+    echo "Skipping aztec codegen for: $CONTRACT_DIR"
+  else
+    # Run codegen with error handling - if it fails, log the error but continue
+    echo "Running codegen for: $CONTRACT_DIR"
+    if aztec codegen ./ -o "$ARTIFACTS_DIR"; then
+      # Find the generated TS file and transform it
+      # Extract contract class name from JSON filename in target/
+      # Pattern: package_name-ContractName.json -> ContractName.ts
+      for JSON_FILE in ./target/*.json; do
+        if [[ -f "$JSON_FILE" ]]; then
+          JSON_BASENAME=$(basename "$JSON_FILE")
+          # Extract ContractName from "package_name-ContractName.json"
+          CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
+          CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
+          GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
+
+          if [[ -f "$GENERATED_TS" ]]; then
+            echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
+            if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
+              echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
+            else
+              echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+            fi
+          fi
+        fi
+      done
+    else
+      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+    fi
+  fi
+  copy_target "$CONTRACT_DIR" "$CONTRACT_NAME" contract
+}
+
+CODEGEN_LOGS=$(mktemp -d)
+CODEGEN_PIDS=()
+CODEGEN_REAPED=0
+CODEGEN_FAILED=0
+reap_codegen() {
+  wait "${CODEGEN_PIDS[$CODEGEN_REAPED]}" || CODEGEN_FAILED=1
+  CODEGEN_REAPED=$((CODEGEN_REAPED + 1))
+}
+# Prints the background contracts' logs not yet printed, in build order.
+replay_codegen_logs() {
+  local i
+  for i in "${!CODEGEN_PIDS[@]}"; do
+    [[ -f "$CODEGEN_LOGS/$i.log" ]] || continue
+    cat "$CODEGEN_LOGS/$i.log"
+    rm "$CODEGEN_LOGS/$i.log"
+  done
+}
+# A failed build first waits for the contracts still finishing, so none writes into the next run.
+trap 'wait; replay_codegen_logs; rm -rf "$CODEGEN_LOGS"' EXIT
+
 for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
   PKG_TYPE=$(get_nargo_type "$CONTRACT_DIR/Nargo.toml")
 
@@ -288,37 +385,13 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
       rm codegenCache.json
     fi
 
-    # 4) Generate artifacts using aztec codegen and transform
-    if should_skip "$CONTRACT_DIR"; then
-      echo "Skipping aztec codegen for: $CONTRACT_DIR"
+    if [[ "$CODEGEN_JOBS" == "1" ]]; then
+      finish_contract "$CONTRACT_DIR" "$CONTRACT_NAME"
     else
-      # Run codegen with error handling - if it fails, log the error but continue
-      echo "Running codegen for: $CONTRACT_DIR"
-      if aztec codegen ./ -o "$ARTIFACTS_DIR"; then
-        # Find the generated TS file and transform it
-        # Extract contract class name from JSON filename in target/
-        # Pattern: package_name-ContractName.json -> ContractName.ts
-        for JSON_FILE in ./target/*.json; do
-          if [[ -f "$JSON_FILE" ]]; then
-            JSON_BASENAME=$(basename "$JSON_FILE")
-            # Extract ContractName from "package_name-ContractName.json"
-            CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
-            CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
-            GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
-
-            if [[ -f "$GENERATED_TS" ]]; then
-              echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
-              if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
-                echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
-              else
-                echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
-              fi
-            fi
-          fi
-        done
-      else
-        echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
-      fi
+      ((${#CODEGEN_PIDS[@]} - CODEGEN_REAPED < CODEGEN_JOBS)) || reap_codegen
+      finish_contract "$CONTRACT_DIR" "$CONTRACT_NAME" \
+        >"$CODEGEN_LOGS/${#CODEGEN_PIDS[@]}.log" 2>&1 &
+      CODEGEN_PIDS+=("$!")
     fi
   else
     # Circuits are single-entry-point, so the injectable-artifact wrapping the contract codegen produces doesn't apply.
@@ -367,37 +440,19 @@ for CONTRACT_DIR in "${PACKAGE_DIRS[@]}"; do
         fi
       fi
     fi
-  fi
-
-  # 6) Copy target folder contents to the central target directory
-  if [ -d "./target" ]; then
-    CONTRACT_OUTPUT_DIR="$COMPILED_TARGET_DIR/$CONTRACT_NAME"
-    mkdir -p "$CONTRACT_OUTPUT_DIR"
-
-    if [[ "$PKG_TYPE" == "contract" ]]; then
-      # Contract target/ contains only fresh aztec-compile output — copy and wipe.
-      echo "Copying compiled outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
-      cp -r ./target/* "$CONTRACT_OUTPUT_DIR/"
-      echo "Cleaning up target folder in $CONTRACT_DIR"
-      rm -rf ./target
-    else
-      # Circuit target/ also holds tracked fixtures (proof/, vk/) — only touch the regenerable
-      # outputs at the top of target/ so the fixtures stay put.
-      echo "Copying nargo outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
-      shopt -s nullglob
-      for OUT_FILE in ./target/*.json ./target/*.gz; do
-        cp "$OUT_FILE" "$CONTRACT_OUTPUT_DIR/"
-      done
-      echo "Cleaning up nargo outputs in $CONTRACT_DIR/target (preserving proof/, vk/)"
-      rm -f ./target/*.json ./target/*.gz ./target/*.vk
-      shopt -u nullglob
-    fi
-  else
-    echo "WARNING: No target directory found for $CONTRACT_DIR"
+    copy_target "$CONTRACT_DIR" "$CONTRACT_NAME" "$PKG_TYPE"
   fi
 
   cd - > /dev/null
 done
+
+# The background contracts' output in build order. A failed copy fails the build, as it does inline.
+while ((CODEGEN_REAPED < ${#CODEGEN_PIDS[@]})); do reap_codegen; done
+replay_codegen_logs
+if [[ "$CODEGEN_FAILED" == "1" ]]; then
+  echo "ERROR: finishing a contract failed (see above)"
+  exit 1
+fi
 
 # # 6) Run aztec-postprocess-contract after all contracts are compiled
 # echo "============================================================"

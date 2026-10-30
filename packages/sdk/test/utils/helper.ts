@@ -1,26 +1,24 @@
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Logger } from "@aztec-labs/foundation/log"
-import { type Wallet } from "@aztec-labs/aztec.js/wallet"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Logger } from "@aztec-labs/foundation/log"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { Contract, SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import { Contract, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { type Account, BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { type Account, type BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import {
   ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
-  TestTokenContract,
-  ObsidionAccount,
-  EcdsaK256AlphaAuthProvider,
+  type TestTokenContract,
   Network,
-  ObsidionWallet,
+  type ObsidionWallet,
   sendEmptyTxs,
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
@@ -28,7 +26,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { PXE } from "@aztec-labs/pxe/server"
+import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
@@ -68,15 +66,19 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
-export const setupTest = async (): Promise<TestSetupResult> => {
+export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
   // One store per vitest worker: files that run side by side must not open the same PXE.
   const rollup = (await node.getL1ContractAddresses()).rollupAddress
-  const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: sharedStack()
-      ? process.env.E2E_PXE_DIRECTORY!
-      : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
-  })
+  const wallet = await ObsidionWalletTest.create(
+    node,
+    {
+      dataDirectory: sharedStack()
+        ? process.env.E2E_PXE_DIRECTORY!
+        : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+    },
+    pxeOptions,
+  )
   const accountsData = sharedStack()
     ? Array.from({ length: 3 }, () => ({
         secret: Fr.random(),
@@ -323,7 +325,7 @@ export async function mintTokensToPrivate(
     throw new Error("Token contract methods not available")
   }
 
-  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options)
+  await tokenAsMinter.methods.mint_to_private(recipient, amount).send(options)
 }
 
 /**
@@ -345,7 +347,9 @@ export async function waitForPaylinkDepositMined(
   await waitForTx(node, txHash)
 }
 
-export function calculateTotalGates(profileResult: any): number {
+export function calculateTotalGates(profileResult: {
+  executionSteps?: { gateCount?: number }[]
+}): number {
   let totalGates = 0
 
   if (profileResult && profileResult.executionSteps) {

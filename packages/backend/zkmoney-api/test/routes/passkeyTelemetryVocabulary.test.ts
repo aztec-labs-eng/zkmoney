@@ -8,7 +8,7 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
+} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_ENUM_PROPS,

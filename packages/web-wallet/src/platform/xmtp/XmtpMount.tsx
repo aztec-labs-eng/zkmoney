@@ -20,19 +20,20 @@ import {
   XmtpInboxReceiverDriver,
   createClaimedTagVerifier,
   flushPendingConnectBacks,
-  getActiveNetworkId,
   importHistory,
   navigateIdFor,
   startArchivePublisher,
   startHistoryImporter,
-  useBootReady,
+  useAfter,
+  type After,
   useLocalConfigStore,
+  useResource,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
-import { session } from "../session"
+import { session, useSession } from "../session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -58,6 +59,7 @@ async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
+  networkId: string,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
@@ -79,7 +81,7 @@ async function createLeaderClient(
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage, signal, allowNonContactRequests)
+    return await mountReceivePipeline(client, storage, signal, allowNonContactRequests, networkId)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -93,6 +95,7 @@ async function mountReceivePipeline(
   storage: WebStorageAdapter,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
+  networkId: string,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
@@ -157,8 +160,8 @@ async function mountReceivePipeline(
       const identity = loadWalletIdentity()
       // Nameless accounts have no messaging identity yet: XMTP rows key on the tag.
       if (!identity?.handle) return null
-      // rollupId is the rollup address published at boot; the driver stamps received rows with it.
-      return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
+      // The driver stamps received rows with the rollup id.
+      return { tag: identity.handle, l2Address: identity.address, rollupId: networkId }
     },
     asyncStorage: storage,
   })
@@ -214,15 +217,19 @@ async function mountReceivePipeline(
   }
 }
 
+/** The client is a large WASM, a database and a network sync. */
+const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
   const config = useLocalConfigStore()
-  const ready = useBootReady("messaging")
+  const session = useSession()
+  const ready = useAfter(session.milestones, AFTER)
+  const networkId = useResource(session.wallet)?.networkId
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
       return () => setXmtpUiState("off")
     }
-    if (!ready) return
+    if (!ready || !networkId) return
     const lifecycle = new XmtpLifecycle({
       locks: navigator.locks,
       isVisible: () => document.visibilityState === "visible",
@@ -232,12 +239,12 @@ export function XmtpMount(): null {
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
       createClient: (key, signal) =>
-        createLeaderClient(key, signal, () => config.get("allowNonContactRequests")),
+        createLeaderClient(key, signal, () => config.get("allowNonContactRequests"), networkId),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
     return () => lifecycle.stop()
-  }, [config, ready])
+  }, [config, ready, networkId])
   return null
 }

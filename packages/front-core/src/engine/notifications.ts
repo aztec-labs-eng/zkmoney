@@ -12,6 +12,7 @@ import {
   timeKey,
   type RecordSet,
 } from "./persistentStore"
+import { WalletError } from "./errors"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
 
 /** How long after its record settles an entry still rings when first seen; older ones never show. */
@@ -208,7 +209,8 @@ const UNREAD = "1"
 
 /** Imports the previous version's two stores, or, before them, the legacy blob; they stay as they were. */
 async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
-  if (from !== undefined) throw new Error(`notifications: unknown version ${from}`)
+  if (from !== undefined)
+    throw new WalletError("invariant", `notifications: unknown version ${from}`)
   const [stateVersion, eventsVersion, blob] = await w.getMany([
     "acct/meta/notificationState",
     "acct/meta/notificationEvents",

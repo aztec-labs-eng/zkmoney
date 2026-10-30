@@ -13,7 +13,7 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { liveSwapSandbox } from "../../../sdk/test/utils/liveSwapSandbox"
+import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
 // the advertised swap. There is deliberately no manual escrow deployment/release fallback.

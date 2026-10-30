@@ -21,7 +21,7 @@
 
 import { loadDeploymentJwks } from "./deployOidc.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -62,7 +62,6 @@ import {
   TESTNET_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
-import type { ContractName } from "@obsidion/core/types"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import { publicKeyToAddress } from "viem/accounts"
@@ -78,7 +77,6 @@ import {
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
-  ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
   readSeedEnvelope,

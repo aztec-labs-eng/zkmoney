@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { OnNetwork } from "../../src/types/networkStamp"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord } from "../../src/engine/persistentStore"
@@ -13,9 +14,11 @@ import {
 } from "../../src/engine/withdrawals"
 
 const HASH = `0x${"ab".repeat(32)}` as const
+const NO_CREDENTIAL = "Passkey assertion returned no credential"
 
-const withdrawal = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalRecord> => ({
   localId: "wdraw_a",
+  networkId: "0xnet",
   recipient: "0x0000000000000000000000000000000000000001",
   recipientProvenance: "saved-recipient",
   amount: "1",
@@ -68,7 +71,7 @@ const FIXTURE_BLOB = JSON.stringify({
 })
 
 const open = (backend: MemoryBackend = memoryBackend()) =>
-  createWithdrawals({ db: openDatabase(backend), networkId: () => "0xnet" })
+  createWithdrawals({ db: openDatabase(backend) })
 
 /** Every record, newest first, once loaded. */
 const listed = async (store: ReturnType<typeof open>) =>
@@ -143,14 +146,14 @@ describe("withdrawals: the migration at open", () => {
         "This withdrawal was interrupted before it finished. The amount is still in your balance.",
       ),
       text("b", "Withdrawal transaction dropped in a reorg"),
-      text("c", "Passkey assertion returned no credential"),
+      text("c", NO_CREDENTIAL),
     ])
     backend.entries.set(KEY_WITHDRAWALS, JSON.stringify(blob))
     const store = open(backend)
     expect((await store.get("a"))?.failure).toEqual({ code: "withdrawal.interrupted" })
     expect((await store.get("b"))?.failure).toEqual({ code: "withdrawal.reorged" })
     expect(await store.get("c")).toMatchObject({
-      failure: { code: "withdrawal.failed", detail: "Passkey assertion returned no credential" },
+      failure: { code: "withdrawal.failed", detail: NO_CREDENTIAL },
     })
     expect(await store.get("c")).not.toHaveProperty("error")
   })
@@ -174,7 +177,7 @@ describe("withdrawalFailure", () => {
 })
 
 describe("withdrawals: reads and writes", () => {
-  it("creates at the current record version, on the active network, newest first", async () => {
+  it("creates at the current record version, on its network, newest first", async () => {
     const store = open()
     await store.create(withdrawal({ localId: "wdraw_old", startTime: 1 }))
     const created = await store.create(withdrawal({ localId: "WDRAW_New", startTime: 2 }))
@@ -184,8 +187,8 @@ describe("withdrawals: reads and writes", () => {
     expect(await listed(store)).toEqual(["WDRAW_New", "wdraw_old"])
   })
 
-  it("keeps the network a record names", async () => {
-    expect((await open().create(withdrawal({ networkId: "0xother" }))).networkId).toBe("0xother")
+  it("stamps the network a record names, lowercase", async () => {
+    expect((await open().create(withdrawal({ networkId: "0xOther" }))).networkId).toBe("0xother")
   })
 
   it("stamps endTime on a record created terminal", async () => {

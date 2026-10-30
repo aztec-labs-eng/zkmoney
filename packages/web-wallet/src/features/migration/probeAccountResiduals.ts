@@ -8,13 +8,14 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
-  bootPriority,
+  type After,
   type CheckSpent,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   retiredDatabaseOf,
+  sourceTagResolver,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -35,7 +36,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { session } from "../../platform/session"
+import { session as openSession } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -44,6 +45,14 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
+
+/** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
+const REFUNDED_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
 import {
   recordRetiredSourceRead,
   retiredSourceCandidate,
@@ -58,7 +67,7 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const { activity, notifications } = session()
+  const { activity, notifications } = openSession()
   return {
     activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
@@ -79,7 +88,11 @@ export async function reconcilePendingPaylinks(
 ): Promise<void> {
   const storageId = getActiveStorageId()
   const sec = await chainSeconds(wallet)
-  if (sec != null) await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(sec)
+  if (sec != null)
+    await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(
+      sec,
+      wallet.networkId,
+    )
 }
 
 /** Whether `destination`'s deployment publishes a usable migration route for `source`. */
@@ -310,35 +323,38 @@ export async function probeAccountResiduals(
       .then(async (chain) => {
         if (chain.kind !== "generation") return true
         const { session } = chain
+        // `/tags`: a source read before counterparty tags were checked is read once more for them.
         const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
           session.rollupAddress
-        }/${tuple.l2Token.toLowerCase()}`
-        const replay = importHistoricActivityOnce({
+        }/${tuple.l2Token.toLowerCase()}/tags`
+        const replay = importHistoricActivityOnce(storageId, {
           key,
-          read: async () =>
-            retiredDatabaseOf(
-              tuple.rollupVersion,
-              await session.history({
-                ...(await sourceSipaScanParams({
-                  tuple,
-                  publicClient,
-                  masterSecret: msk,
-                  scanHead,
-                })),
-                accountTag: loadWalletIdentity()?.handle ?? session.address,
-                linkBase: `${location.origin}/link#`,
-                // A settled source still names the portal of a Savings move made through it.
-                deployments: [...historic, ...settled].filter(
-                  (t) => t.rollupVersion === tuple.rollupVersion,
-                ),
-              }),
-            ),
+          read: async () => {
+            const { entries, short } = await session.history({
+              ...(await sourceSipaScanParams({
+                tuple,
+                publicClient,
+                masterSecret: msk,
+                scanHead,
+              })),
+              accountTag: loadWalletIdentity()?.handle ?? session.address,
+              linkBase: `${location.origin}/link#`,
+              // A settled source still names the portal of a Savings move made through it.
+              deployments: [...historic, ...settled].filter(
+                (t) => t.rollupVersion === tuple.rollupVersion,
+              ),
+              resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
+            })
+            if (short.length)
+              console.warn(`[migration] ${tuple.portal} read short: ${short.join(", ")}`)
+            return retiredDatabaseOf(tuple.rollupVersion, entries, short.length > 0)
+          },
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )
-        await bootPriority.whenReady("refundedLinks")
+        if (!(await openSession().milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce()])
+        await Promise.allSettled([replay, importHistoricActivityOnce(storageId)])
         await markRefundedSourceLinks({ session, tuple, current, storageId })
         if (getActiveStorageId() !== storageId) return false
         // A link row either import brings in later would miss its refund check.
@@ -390,10 +406,10 @@ export async function probeAccountResiduals(
     console.info("[migration] account changed — probe results dropped")
     return null
   }
-  const { withdrawals } = session()
+  const { withdrawals } = openSession()
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
-  await pendingPaylinks.recordPending(pending)
+  await pendingPaylinks.recordPending(pending, wallet.networkId)
   // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
   const claimed = new Set(pending.map((row) => row.txHash))
   await pendingPaylinks.retire(

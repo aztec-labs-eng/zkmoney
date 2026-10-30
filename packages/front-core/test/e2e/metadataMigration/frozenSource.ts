@@ -17,9 +17,9 @@ import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alph
 import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
-} from "../../../../sdk/src/services/FrozenRefundMigrationRuntime.js"
-import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipaClaim.js"
-import { TokenService } from "../../../../sdk/src/services/TokenService.js"
+} from "../../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
+import { readSipaDepositsConsumed } from "../../../../sdk/src/services/sipa/sipaClaim.js"
+import { TokenService } from "../../../../sdk/src/services/token/TokenService.js"
 import { waitForSandboxL1ToL2Message } from "../../../../sdk/src/utils/helper.js"
 import {
   l1DepositAndClaimPrivateBalance,
@@ -28,8 +28,8 @@ import {
   publishThrough,
   tryDeploySandboxTeePortalStack,
   type OxideTokenSandbox,
-} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
-import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/softwareWebauthn.js"
+} from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
+import { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
 
 /** The rollup a source portal lives on, reached through its own test wallet. */
 export type SourceChain = Pick<
@@ -67,10 +67,11 @@ export async function createPasskeyUsers(
   const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
-      const user = await new PasskeyAccountWallet(wallet.pxe, node).createObsidionAccount(
-        secret,
-        signer.provider(set),
-      )
+      const user = await new PasskeyAccountWallet(
+        wallet.pxe,
+        node,
+        wallet.networkId,
+      ).createObsidionAccount(secret, signer.provider(set))
       await wallet.setAccounts([user], "alpha")
       return user
     }),

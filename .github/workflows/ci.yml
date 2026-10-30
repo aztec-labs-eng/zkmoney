@@ -3,8 +3,8 @@ name: CI
 # `ci / gate` below is the only required status check on `next` — every suite reports
 # through it, so no matrix-interpolated job name has to be pinned in branch protection.
 #
-# deploy-web-wallet.yml keys its workflow_run trigger on this workflow's name ("CI");
-# renaming it there and here has to happen together.
+# ci-web-wallet-preview.yml and ci-metrics-export.yml key their workflow_run triggers on this
+# workflow's name ("CI"); renaming it there and here has to happen together.
 
 on:
   push:
@@ -192,3 +192,24 @@ jobs:
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
+
+  # GitHub starts no workflow_run for a run that GITHUB_TOKEN dispatched, as ci-draft does, so
+  # such a run dispatches its own metrics export. The export waits for this run to complete.
+  metrics-export:
+    name: Dispatch metrics export
+    needs: gate
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      github.triggering_actor == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: >-
+          gh workflow run ci-metrics-export.yml -R "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
+          -f run_id="$GITHUB_RUN_ID" -f run_attempt="$GITHUB_RUN_ATTEMPT"

@@ -1,7 +1,15 @@
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
-import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import {
+  AccountStorage,
+  memoryStore,
+  useResource,
+  useStore,
+  type Resource,
+  type ResourceState,
+} from "@obsidion/front-core"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -22,6 +30,8 @@ import { hasRecordFor, walletKeysFor } from "../../platform/auth/WebPasskeyIdent
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
+import { errorCopy } from "../../errors/catalog"
+import copy from "./UnlockGate.copy"
 import {
   BACKUP_ENVELOPE,
   PasskeyRefusal,
@@ -31,6 +41,7 @@ import {
 } from "./PasskeyRefusal"
 import { KeyCards } from "./KeyCards"
 import { signOut } from "./signOut"
+import { useSession } from "../../platform/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
 type OtherKey = { label: string; credentialId?: string }
@@ -128,19 +139,44 @@ function UnlockChoice({
   )
 }
 
+const NO_ACCOUNT = memoryStore<ResourceState<ObsidionAccount>>({ status: "pending" }).readonly
+const existence = (stored: { value: unknown; loaded: boolean }) =>
+  stored.loaded ? stored.value !== undefined : undefined
+
+/** Unlocks the account again; resolves once it is unlocked or has failed. */
+function retryUnlock(account: Resource<ObsidionAccount> | null): Promise<void> {
+  if (!account) return Promise.resolve()
+  return new Promise((resolve) => {
+    const off = account.subscribe(() => {
+      if (account.get().status === "pending") return
+      off()
+      resolve()
+    })
+    account.retry()
+  })
+}
+
 /**
  * Holds the wallet surface until the account is unlocked. A session whose cached key proves out
- * never lands here: the auth service restores it before front-core asks. The locked pane is the
- * no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with passkey"
- * opens the browser's own prompt, one assertion re-derives the key, verified against this browser's
- * record through the wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
- * installs the account. A device whose AccountStorage record is gone, or whose active passkey has no
- * record here, is routed to /enter. A wallet with a backup shows its keys as cards, each unlocking
+ * never lands here: the auth service restores it before the session's unlock asks. The locked pane
+ * is the no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with
+ * passkey" opens the browser's own prompt, one assertion re-derives the key, verified against this
+ * browser's record through the wallet's pure address derivation (`unlock`), then the session's
+ * account unlocks again from the key it cached. A device whose AccountStorage record is gone, or
+ * whose active passkey has no record here, is routed to /enter. A wallet with a backup shows its keys as cards, each unlocking
  * with that key alone.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
-  const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
-  const { obsidionWallet } = useAztecContext()
+  const session = useSession()
+  const account = useStore(session.account ?? NO_ACCOUNT)
+  const obsidionAccount = account.status === "ready" ? account.value : undefined
+  const unlockError =
+    account.status === "failed"
+      ? errorCopy(account.error) ??
+        (account.error instanceof Error ? account.error.message : copy.unlockFailed)
+      : undefined
+  const accountExists = useStore(AccountStorage.get().current, existence)
+  const obsidionWallet = useResource(useSession().wallet)
   const { busy, run } = useAsyncAction()
   // `asked`: the key the refused unlock asked for, when the user chose one; its retries ask it again.
   const [refusal, setRefusal] = useState<RouteRefusal & { asked?: string }>()
@@ -246,9 +282,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         throw e
       }
       if (controller.signal.aborted) return
-      await retryUnlock()
+      await retryUnlock(session.account)
       // An installed account unmounts this pane; a pane still here means the install failed and
-      // front-core's `unlockError` now carries the reason.
+      // `unlockError` carries the reason.
       setInstallFailed(true)
     }, "identity:unlock")
   }

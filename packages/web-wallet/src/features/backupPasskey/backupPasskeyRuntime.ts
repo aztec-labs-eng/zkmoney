@@ -398,6 +398,7 @@ export async function buildBackupFlowDeps(input: {
   const depositInput = async (record: BackupRotationRecord) => ({
     record,
     l1ChainId: config.l1ChainId,
+    networkId: wallet.networkId,
     token: tuple.token,
     sipaFactory: tuple.factory,
     accountFactory: await ownerFactory(),
@@ -424,7 +425,6 @@ export async function buildBackupFlowDeps(input: {
             set.map((key) => `${key.qx.slice(2)}${key.qy.slice(2)}`),
           ),
         publicKey: deriveStealthKey(keys.secretKey).publicKey,
-        resolverOperator: env.resolver.owner as Address,
       }),
     fundability: async (rotation) =>
       readRotationFundability(client, {
@@ -599,7 +599,7 @@ export async function buildBackupFlowDeps(input: {
       publishRotationAddress({ ...(await depositInput(record)), owner, rotation }),
     strandedDeposit: async (record) => {
       const { sipaAddress } = await seedRotationDeposit(await depositInput(record))
-      return readStrandedToken(sipaAddress, tuple.token).catch((err: unknown) => {
+      return readStrandedToken(sipaAddress, tuple.token, wallet.networkId).catch((err: unknown) => {
         if (err instanceof EmptyDepositError) throw err
         throw new DepositReadError(err instanceof Error ? err.message : String(err))
       })
