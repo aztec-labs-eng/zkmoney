@@ -357,7 +357,8 @@ describe("BackupPasskeyPanel", () => {
   })
 
   it("refuses to cancel once the deposit address shows money, and says so", async () => {
-    const made = makeFlowDeps({ world: { balance: 1n } })
+    // Cancel ignores less than the plan's deposit, less its fee margin, as someone else's dust.
+    const made = makeFlowDeps({ world: { balance: BigInt(PLAN.fundingAmount) } })
     made.deps.publish = vi.fn(() => new Promise<void>(() => {}))
     await made.store.put(signedRecord())
     await render(made, false)
