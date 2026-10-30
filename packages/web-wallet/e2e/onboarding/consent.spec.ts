@@ -22,6 +22,8 @@ test("consent granted: usage events post to the ingest API", async ({ context, p
 
   // An invite link from an X post; the signup then opens on its own page load.
   await page.goto("/?invite=k7mv2xq&utm_source=x-post")
+  // main.tsx keeps the landing after the load event that goto waits for; onboard() leaves at once.
+  await page.waitForFunction(() => localStorage.getItem("webwallet.inbound-invite") !== null)
   await onboard(page, suiteHandle("ag"), FLOW_TIMEOUT, { consent: "grant" })
 
   // The signup's steps went on the onboarding stream, attributed to the landing; the next boot is
