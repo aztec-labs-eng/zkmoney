@@ -129,9 +129,6 @@ const { showReportableError } = await import("../../../src/errors/errorModal")
 const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
-const { getBroadcastLedger, resetBroadcastsForTests } = await import(
-  "../../../src/features/broadcasts/broadcasts"
-)
 const { getConfig } = await import("../../../src/config/env")
 const { saveRegistrationTerms } = await import("../../../src/features/onboarding/registrationTerms")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
@@ -144,7 +141,7 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession, session } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
@@ -222,7 +219,6 @@ describe("DepositScreen — claiming gate", () => {
       held,
       token: () => MANIFEST_TOKEN as Hex,
     })
-    resetBroadcastsForTests()
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -319,12 +315,10 @@ describe("DepositScreen — claiming gate", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    const ledger = getBroadcastLedger()
+    const { sipaDeposits } = session()
     const owed = (n: number, kind: "deposit" | "pool") =>
-      ledger.enqueue({
-        address: `0x${n.toString(16).padStart(40, "0")}`,
+      sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
         kind,
-        scope: null,
         source: { type: "slot", cacheKey: "k", day: 1, nonce: n },
       })
     await owed(1, "deposit")
@@ -343,11 +337,17 @@ describe("DepositScreen — claiming gate", () => {
     expect(showReportableError).not.toHaveBeenCalled()
     const calls = depositAddress.mock.calls.length
 
-    // Ledger activity that frees nothing does not try again.
+    // Broadcast activity that frees nothing does not try again.
     await act(async () => void (await owed(3, "pool")))
     expect(depositAddress).toHaveBeenCalledTimes(calls)
 
-    await act(async () => void (await ledger.markLanded(`0x${"1".padStart(40, "0")}`)))
+    await act(
+      async () =>
+        void (await sipaDeposits.apply(`0x${"1".padStart(40, "0")}`, {
+          type: "broadcastLanded",
+          at: Date.now(),
+        })),
+    )
     expect(depositAddress).toHaveBeenCalledTimes(calls + 1)
     expect(container.textContent).toContain("0xdeadbeef")
   })
@@ -514,7 +514,7 @@ describe("DepositScreen — claiming gate", () => {
     const generate = coinRow()
     await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    // The ledger publishes it; the sheet shows the address at once. Its broadcast shows once funds wait on it.
+    // The broadcasts task publishes it; the sheet shows the address at once. Its broadcast shows once funds wait on it.
     expect(container.innerHTML).toContain("0xdeadbeef")
     expect(container.textContent).not.toContain(CREATING)
     expect(container.querySelector("[data-testid='broadcast-status']")).toBeNull()
@@ -726,7 +726,6 @@ describe("DepositScreen — a target", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    resetBroadcastsForTests()
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })

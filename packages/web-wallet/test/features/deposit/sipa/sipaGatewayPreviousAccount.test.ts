@@ -5,11 +5,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import type { SipaDepositFields } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   OperationStore,
+  broadcastJob,
+  type SipaDepositFields,
   type SipaDepositSyncDeps,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -55,11 +56,8 @@ vi.mock("../../../../src/features/broadcasts/broadcastState", () => ({
 const { getSipaDepositGateway, resetSipaDepositGatewayForTests } = await import(
   "../../../../src/features/deposit/sipaGateway"
 )
-const { getBroadcastLedger, resetBroadcastsForTests, startBroadcasts } = await import(
-  "../../../../src/features/broadcasts/broadcasts"
-)
-const { getActiveStorageId } = await import("../../../../src/platform/storage/activeStorage")
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession, session: openSession } = await import("../../../../src/platform/session")
+const { startPageWallet } = await import("../../../../src/platform/wallet")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 
@@ -124,23 +122,20 @@ const previous = () => AztecAddress.fromStringUnsafe(PREVIOUS)
 
 /** A landed broadcast job for `address`, as this device holds once it published the address. */
 async function landedJob(address: Address) {
-  const ledger = getBroadcastLedger()
-  await ledger.enqueue({
-    address,
+  const { sipaDeposits } = openSession()
+  await sipaDeposits.oweBroadcast(address, {
     kind: "deposit",
-    scope: getActiveStorageId(),
     source: { type: "slot", cacheKey: "webwallet.sipa.address.test", day: 1, nonce: 0 },
   })
-  await ledger.markLanded(address)
-  return ledger
+  await sipaDeposits.apply(address, { type: "broadcastLanded", at: Date.now() })
 }
 
-let stop: (() => void) | undefined
+const jobOf = (address: Address) =>
+  broadcastJob(openSession().sipaDeposits.view.get().records, address)
 
 beforeEach(() => {
   localStorage.clear()
   resetSipaDepositGatewayForTests()
-  resetBroadcastsForTests()
   OperationStore.reset()
   h.pass.mockReset()
   h.events.mockReset()
@@ -150,8 +145,6 @@ beforeEach(() => {
 
 afterEach(() => {
   closeSession()
-  stop?.()
-  stop = undefined
   vi.restoreAllMocks()
 })
 
@@ -225,7 +218,7 @@ describe("syncRecipient", () => {
 
   it("republishes a paid-again address of the recipient whose landed broadcast this device holds", async () => {
     const { gw } = gateway()
-    const ledger = await landedJob(sipa(2))
+    await landedJob(sipa(2))
     h.pass.mockImplementation(async (deps: SipaDepositSyncDeps) => {
       await deps.onSweptAddressFunded!(sipa(2))
       return passResult(true)
@@ -233,7 +226,7 @@ describe("syncRecipient", () => {
 
     await gw.syncRecipient(wallet, previous(), vi.fn())
 
-    expect(ledger.get(sipa(2))).toMatchObject({ state: "queued", republishSince: 40 })
+    expect(jobOf(sipa(2))).toMatchObject({ state: "queued", republishSince: 40 })
   })
 })
 
@@ -245,15 +238,33 @@ describe("a deposit address's broadcast", () => {
     )
 
   it("lands by its record's recipient, so a queued republish for a previous-account address is not sent again", async () => {
-    const { gw } = gateway()
+    gateway()
     await seedSipaDeposit({ sipaAddress: sipa(3), phase: "sweeping", ...recordFor(PREVIOUS) })
-    const ledger = await landedJob(sipa(3))
-    expect(await ledger.republish(sipa(3), 40)).toBe(true)
+    await landedJob(sipa(3))
+    await openSession().sipaDeposits.apply(sipa(3), {
+      type: "broadcastRepublish",
+      sinceBlock: 40,
+      at: Date.now(),
+    })
+    expect(jobOf(sipa(3))).toMatchObject({ state: "queued", republishSince: 40 })
     eventsOf(PREVIOUS)
 
-    stop = startBroadcasts(wallet, { slot: gw.slotExecutor(wallet) })
+    // The session's broadcasts task runs once its wallet is ready and the first balance is read.
+    closeSession()
+    const pageWallet = { ...(wallet as object), pxe: { sync: async () => {} } } as never
+    const page = startPageWallet({} as never, {} as never, async () => pageWallet)
+    try {
+      page.demand()
+      await vi.waitFor(() => expect(page.get().status).toBe("ready"))
+      const { milestones, tasks, wake } = openTestSession()
+      milestones.mark("firstBalance")
+      void wake(tasks.sipaBroadcasts)
 
-    await vi.waitFor(() => expect(ledger.get(sipa(3))?.state).toBe("landed"))
+      await vi.waitFor(() => expect(jobOf(sipa(3))?.state).toBe("landed"))
+    } finally {
+      closeSession()
+      page.close()
+    }
     expect(h.sent).toEqual([])
     const [, , recipient, range] = h.events.mock.calls[0]!
     expect(String(recipient)).toBe(PREVIOUS)

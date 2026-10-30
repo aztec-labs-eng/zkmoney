@@ -1,7 +1,7 @@
 import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { logger } from "../utils/logger"
-import type { Database, Write } from "./database"
+import type { Database, Reads, Write } from "./database"
 import { WalletError, type Failure } from "./errors"
 import {
   decodeRecord,
@@ -11,6 +11,7 @@ import {
   type RecordSet,
 } from "./persistentStore"
 import {
+  broadcastStub,
   SIPA_DEPOSIT_RECORD_VERSION,
   sipaDepositTransition,
   type SipaDepositEvent,
@@ -212,7 +213,69 @@ export interface SipaDeposit {
   walletAddress?: string
   walletProvider?: string
   walletImageUrl?: string
+  /** The address's broadcast, owed by this wallet until it lands. */
+  broadcast?: SipaBroadcast
 }
+
+/**
+ * `registration`: a name's deposit address. `deposit`: an address handed to the user. `pool`: one
+ * broadcast ahead of need, which nobody has seen yet.
+ */
+export type BroadcastKind = "registration" | "deposit" | "pool"
+
+/** What the executor rebuilds the broadcast from. Nothing secret: the keys re-derive the rest. */
+export type BroadcastSource =
+  | { type: "registration"; account: string }
+  | {
+      type: "slot"
+      cacheKey: string
+      day: number
+      nonce: number
+      /** A pool fill's deployment (`sipaPoolDeployment`); a fill of a retired one is never broadcast. */
+      deployment?: string
+    }
+  | { type: "rotation"; owner: string }
+
+/**
+ * `queued`: owed, and waiting for its turn or its retry time. `proving`: a page is building it.
+ * `sent`: the node accepted it; the chain decides. `landed`: included, nothing left to do.
+ */
+export type BroadcastState = "queued" | "proving" | "sent" | "landed"
+
+/** What a deferred broadcast waits for. */
+export type SipaBroadcastWait = "unlock" | "registration" | "balanceMove"
+
+export interface SipaBroadcast {
+  kind: BroadcastKind
+  source: BroadcastSource
+  state: BroadcastState
+  /** When it was first owed: the queue's order within a rank. */
+  createdAt: number
+  /** First shown to the user. */
+  shownAt?: number
+  /** Funds were seen at the address. */
+  fundedAt?: number
+  /** Attempts that failed. An interruption or a wait is not one. */
+  failures: number
+  /** Not run again before this time, ms. */
+  retryAt?: number
+  txHash?: string
+  /** The operation the attempts report through; none for a pool broadcast. */
+  operationId?: string
+  landedAt?: number
+  /** Paid again after landing: only a broadcast mined at or after this L2 block lands it. */
+  republishSince?: number
+  /** The last attempt's failure. */
+  failure?: Failure
+  wait?: SipaBroadcastWait
+}
+
+/** A record's broadcast with its lowercase address: what an executor runs. */
+export type BroadcastJob = SipaBroadcast & { address: string }
+
+/** What owes a broadcast: it starts `queued`, or `sent` when its hash is already known. */
+export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
+  Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "txHash" | "republishSince">>
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {
@@ -355,9 +418,60 @@ export function storedSipaDeposits(db: {
   return [...out.values()]
 }
 
+/** The blob older builds kept every namespace's broadcasts in, keyed by lowercase address. */
+export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
+
+/** What an older build's failure text meant. */
+const LEGACY_WAITS: Record<string, SipaBroadcastWait> = {
+  "Waiting for unlock": "unlock",
+  "Waiting for the tag to register": "registration",
+  "Waiting for the balance move": "balanceMove",
+}
+
+/** A legacy broadcast's failure text as a wait or a failure. */
+function legacyOutcome(text: unknown): Pick<SipaBroadcast, "wait" | "failure"> {
+  if (typeof text !== "string") return {}
+  const wait = LEGACY_WAITS[text]
+  if (wait) return { wait }
+  return text === "The network dropped the broadcast"
+    ? { failure: { code: "deposit.broadcastDropped" } }
+    : { failure: { code: "deposit.broadcastFailed", detail: text } }
+}
+
+/**
+ * The broadcasts a legacy blob holds for namespace `scope`, as this store keeps them. One that is
+ * not a broadcast is skipped; a blob that does not parse holds none.
+ */
+export function decodeBroadcasts(
+  raw: string | undefined,
+  scope: string | null,
+): [string, SipaBroadcast][] {
+  let parsed: unknown
+  try {
+    parsed = raw === undefined ? undefined : JSON.parse(raw)
+  } catch {
+    logger.warn("[sipaDeposits] the saved broadcasts do not parse")
+    return []
+  }
+  if (!isObject(parsed)) return []
+  return Object.values(parsed).flatMap((value): [string, SipaBroadcast][] => {
+    if (!isObject(value) || typeof value.address !== "string" || !isObject(value.source)) return []
+    if ((value.scope ?? null) !== scope) return []
+    const job = Object.fromEntries(
+      Object.entries(value).filter(([k]) => !["address", "scope", "lastError"].includes(k)),
+    ) as unknown as SipaBroadcast
+    return [[sipaDepositId(value.address), { ...job, ...legacyOutcome(value.lastError) }]]
+  })
+}
+
 export interface SipaDepositsDeps {
   /** The account's database. */
   db: Database
+  /**
+   * The page's database, where older builds kept every namespace's broadcasts under
+   * `BROADCASTS_STORAGE_KEY`, and the namespace's id (`null` for a page with no account).
+   */
+  legacy?: { db: Pick<Reads, "get">; scope: string | null }
   /** Whether the namespace is an account's: a page with no account takes no registration seed. */
   account: boolean
 }
@@ -384,23 +498,40 @@ export interface SipaDeposits {
   adopt(record: SipaDepositFields): Promise<boolean>
   /** Stamps version 1 records of `networkId` with the one bridge their sweeps settled on. */
   stampSweepRows(networkId: string, pinned: SipaSweepRow): Promise<SipaDeposit[]>
+  /** Owes the address's broadcast; an address with no record gets one holding just the broadcast. */
+  oweBroadcast(address: string, owed: OwedBroadcast): Promise<SipaDeposit | undefined>
 }
 
 export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const { db } = deps
-  /** The first open carries every legacy record forward: several exist only on this device. */
+  /**
+   * Version 1 carries every legacy record forward: several exist only on this device. Version 2
+   * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
+   */
   const migrate = async (from: number | undefined, w: Write): Promise<void> => {
-    if (from !== undefined)
+    if (from !== undefined && from !== 1)
       throw new WalletError("invariant", `sipaDeposits: unknown version ${from}`)
-    const records = decodeSipaDeposits(await w.get(KEY_SIPA_DEPOSITS))
-    const saved = await w.getMany(records.map(([id]) => `${PREFIX}/${id}`))
-    records.forEach(([id, record], i) => {
-      if (saved[i] === undefined) w.put(`${PREFIX}/${id}`, encodeRecord(record))
+    if (from === undefined) {
+      const records = decodeSipaDeposits(await w.get(KEY_SIPA_DEPOSITS))
+      const saved = await w.getMany(records.map(([id]) => `${PREFIX}/${id}`))
+      records.forEach(([id, record], i) => {
+        if (saved[i] === undefined) w.put(`${PREFIX}/${id}`, encodeRecord(record))
+      })
+    }
+    if (!deps.legacy) return
+    const { db: page, scope } = deps.legacy
+    const jobs = decodeBroadcasts(await page.get(BROADCASTS_STORAGE_KEY), scope)
+    const saved = await w.getMany(jobs.map(([id]) => `${PREFIX}/${id}`))
+    jobs.forEach(([id, job], i) => {
+      const raw = saved[i]
+      const record = raw === undefined ? broadcastStub(id, job) : (decodeRecord(raw) as SipaDeposit)
+      if (raw === undefined || !record.broadcast)
+        w.put(`${PREFIX}/${id}`, encodeRecord({ ...record, broadcast: job }))
     })
   }
   const store = persistentStore<SipaDeposit, "recipient">(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (record) => sipaDepositId(record.sipaAddress),
     migrate,
     indexes: {
@@ -451,6 +582,12 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
         await applyAll([[record.sipaAddress, { type: "imported", fields: record }]], w)
         return true
       }),
+    async oweBroadcast(address, owed) {
+      const [next] = await applyAll([
+        [address, { type: "broadcastOwed", address, owed, at: Date.now() }],
+      ])
+      return next
+    },
     async stampSweepRows(networkId, pinned) {
       const due = (await loadRecords(store.view)).filter(
         (r) => (r.version ?? 1) < SIPA_DEPOSIT_RECORD_VERSION,

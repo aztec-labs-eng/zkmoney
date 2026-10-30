@@ -12,6 +12,7 @@ import {
 } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  broadcastJob,
   goldenTicketBurn,
   NameClaimStore,
   loadRecords,
@@ -26,11 +27,7 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import {
-  freshPayloads,
-  getBroadcastLedger,
-  resetBroadcastsForTests,
-} from "../../../../src/features/broadcasts/broadcasts"
+import { freshPayloads } from "../../../../src/features/broadcasts/registrationExecutor"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import {
   getPendingStore,
@@ -283,7 +280,7 @@ beforeEach(async () => {
     configurable: true,
     get: () => h.observer.current,
   })
-  resetBroadcastsForTests()
+  freshPayloads.clear()
   vi.clearAllMocks()
   h.withdrawalFee.mockResolvedValue(0n)
   localStorage.clear()
@@ -835,7 +832,7 @@ describe("refund then restart the earned registration", () => {
       if (result.kind !== "pending") throw new Error("expected new deposit")
       // The sheet that shows the new address owes it, on the payload the session kept; the old
       // address is never owed.
-      expect(getBroadcastLedger().get(NEW)).toBeNull()
+      expect(broadcastJob(testSipaDeposits().view.get().records, NEW)).toBeUndefined()
       expect(freshPayloads.has(NEW.toLowerCase())).toBe(true)
       expect(freshPayloads.has(OLD.toLowerCase())).toBe(false)
       expect(getPendingStore().get(OWNER)).toMatchObject({

@@ -49,6 +49,7 @@ export default migrated({
     "src/features/contacts/RequestDetailModal/RequestDetailModal.tsx",
     "src/features/contacts/SendScreen/SendScreen.tsx",
     "src/features/cutover/ChooseTransactions/ChooseTransactions.tsx",
+    "src/features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx",
     "src/features/deposit/DepositExitModal/DepositExitModal.tsx",
     "src/features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx",
     "src/features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx",

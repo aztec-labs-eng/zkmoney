@@ -50,7 +50,10 @@ import {
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../identity/walletIdentity"
-import { oweRegistrationBroadcast, rememberRegistrationPayload } from "../broadcasts/broadcasts"
+import {
+  oweRegistrationBroadcast,
+  rememberRegistrationPayload,
+} from "../broadcasts/registrationExecutor"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)

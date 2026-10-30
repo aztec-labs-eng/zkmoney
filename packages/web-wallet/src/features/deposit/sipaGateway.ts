@@ -75,8 +75,11 @@ import {
   selfSipaResolverKeys,
   sipaDeployArgCandidates,
   type SipaRecoverCandidate,
-  BroadcastAbandoned,
+  BROADCAST_WAIT_MS,
   BroadcastDeferred,
+  broadcastJob,
+  broadcastJobs,
+  WalletError,
   setupSipaDiscovery,
   syncSipaDeposits,
   ensureDirectMigrationDepositRecords,
@@ -120,15 +123,7 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsors
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import {
-  WAITING_FOR_BALANCE_MOVE,
-  WAITING_FOR_REGISTRATION,
-  WAITING_FOR_UNLOCK,
-  WAIT_MS,
-  getBroadcastLedger,
-} from "../broadcasts/broadcasts"
 import { balanceMovingNow } from "../backupPasskey/backupRotationStore"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -348,6 +343,12 @@ export async function drainRetiredSipaPools(
   }
   if (ops.length) await walletStorage.commitTransaction(ops)
   await removeMatchingFromOtherDatabases((key) => isAccountPoolKey(key, network, account))
+}
+
+/** Runs the broadcasts task now: something it owes changed. */
+function wakeBroadcasts(): void {
+  const { tasks, wake } = session()
+  void wake(tasks.sipaBroadcasts)
 }
 
 /** An unshown pool fill of `cacheKey` on `deployment`. A view taking a fill makes it a deposit job. */
@@ -804,7 +805,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const pooled = await takeFromSipaPool(cacheKey, deployment)
     if (pooled) {
       await this.wakeDeposit(pooled.address)
-      await getBroadcastLedger().markShown(pooled.address)
       return handedOut({ address: pooled.address, name, source: "pool" })
     }
 
@@ -814,13 +814,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (filling) {
       try {
         await saveCachedSipa(cacheKey, filling)
-        await getBroadcastLedger().markShown(filling.address)
+        await this.store.apply(filling.address, { type: "shown", at: Date.now() })
       } catch (err) {
         // Nobody was shown it: the next view, or the pool, takes it.
         this.claimedFills.delete(filling.address.toLowerCase())
         throw err
       }
-      await this.wakeDeposit(filling.address)
       return handedOut({
         address: filling.address,
         name,
@@ -832,13 +831,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     if (
       opts?.publishingLimit !== undefined &&
-      addressesPublishing(getBroadcastLedger().list(), getActiveStorageId()) >= opts.publishingLimit
+      addressesPublishing(this.broadcasts()) >= opts.publishingLimit
     )
       throw new AddressesPublishingError()
 
     // The slot is about to hold the new address; the one it held stays owed to the ledger.
     const previous = readCachedSipa(cacheKey)
-    if (previous && !previous.published && !getBroadcastLedger().get(previous.address))
+    if (previous && !previous.published && !this.job(previous.address))
       await this.oweSlot(cacheKey, previous, "deposit", Date.now())
 
     const keys = await this.unlockedKeys(wallet)
@@ -875,22 +874,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     void this.refillPool(wallet, contractService, tuple, cacheKey, maxAgeMs)
     if (!pooled) return null
     await this.wakeDeposit(pooled.address)
-    await getBroadcastLedger().markShown(pooled.address)
     return { address: pooled.address, day: pooled.day }
   }
 
   /**
-   * Stamp the feed time as now on hand-out. The record was created when the background broadcast
-   * was discovered, so `startTime` is the fill moment, and the activity row would sort as if it
-   * were old and the sync would poll at its idle cadence. Only the hidden unfunded shape is touched,
-   * whatever its phase; a record with any evidence of funds is the rail's.
+   * The hand-out, saved before the address renders: a pool broadcast becomes the user's, and the
+   * feed time of a record with no funds yet is now, so its row sorts as new.
    */
   private async wakeDeposit(address: Address): Promise<void> {
-    try {
-      await this.store.apply(address, { type: "shown", at: Date.now() })
-    } catch (err) {
-      console.warn("[sipaGateway] could not rearm the deposit record", err)
-    }
+    await this.store.apply(address, { type: "shown", at: Date.now() })
   }
 
   private refilling = false
@@ -922,14 +914,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * would hold. The claim is synchronous, so two views never take the same fill.
    */
   private fillingPoolEntry(cacheKey: string, deployment: string): CachedSipa | null {
-    const job = getBroadcastLedger()
-      .list()
-      .find(
-        (j) =>
-          isPoolFill(j, cacheKey, deployment) &&
-          j.state !== "landed" &&
-          !this.claimedFills.has(j.address),
-      )
+    const job = this.broadcasts().find(
+      (j) =>
+        isPoolFill(j, cacheKey, deployment) &&
+        j.state !== "landed" &&
+        !this.claimedFills.has(j.address),
+    )
     if (!job || job.source.type !== "slot") return null
     this.claimedFills.add(job.address)
     return {
@@ -960,12 +950,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const keys = await this.unlockedKeys(wallet)
       if (!keys) return
       await this.seedLedger(tuple)
-      const ledger = getBroadcastLedger()
-      await ledger.load()
+      await this.store.ready
       const deployment = sipaPoolDeployment(tuple)
-      const filling = ledger
-        .list()
-        .filter((j) => isPoolFill(j, cacheKey, deployment) && j.state !== "landed").length
+      const filling = this.broadcasts().filter(
+        (j) => isPoolFill(j, cacheKey, deployment) && j.state !== "landed",
+      ).length
       const now = Date.now()
       const ready = readSipaPool(cacheKey, deployment, now).filter(
         (e) => e.day > (now - maxAgeMs) / DAY_MS,
@@ -1002,29 +991,32 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.drainedFor = deployment
   }
 
-  /** A sender who paid an address whose broadcast is still owed moves it to the front. */
-  private async markOwedFunded(): Promise<void> {
-    const ledger = getBroadcastLedger()
-    await ledger.load()
-    for (const job of ledger.list()) {
-      if (job.state === "landed" || job.fundedAt !== undefined || job.source.type !== "slot")
-        continue
-      const record = await this.store.get(job.address)
-      if (record && Number(record.amount) > 0) await ledger.markFunded(job.address).catch(() => {})
-    }
+  /** The broadcasts this wallet owes, and those landed. */
+  private broadcasts() {
+    return broadcastJobs(this.store.view.get().records)
   }
 
-  /** Owe a derived address's broadcast to the ledger. Owing one already owed keeps its progress. */
+  private job(address: string) {
+    return broadcastJob(this.store.view.get().records, address)
+  }
+
+  /** Owes a landed broadcast again from L2 block `sinceBlock`; false when it is not landed. */
+  private async republish(sipa: Address, sinceBlock: number): Promise<boolean> {
+    const at = Date.now()
+    const reopened = await this.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at })
+    wakeBroadcasts()
+    return !!reopened
+  }
+
+  /** Owe a derived address's broadcast. Owing one already owed keeps its progress. */
   private async oweSlot(
     cacheKey: string,
     entry: CachedSipa,
     kind: BroadcastKind,
     shownAt?: number,
   ): Promise<void> {
-    await getBroadcastLedger().enqueue({
-      address: entry.address,
+    await this.store.oweBroadcast(entry.address, {
       kind,
-      scope: getActiveStorageId(),
       source: {
         type: "slot",
         cacheKey,
@@ -1035,6 +1027,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       ...(shownAt !== undefined ? { shownAt } : {}),
       ...(entry.broadcastTxHash ? { txHash: entry.broadcastTxHash } : {}),
     })
+    wakeBroadcasts()
   }
 
   /**
@@ -1146,27 +1139,32 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * rail can pay for it, and with the attempt's error once one fails.
    */
   private waitForBroadcast(address: Address): Promise<void> {
-    const ledger = getBroadcastLedger()
+    const { view } = this.store
     const key = address.toLowerCase()
     return new Promise((resolve, reject) => {
       let failures: number | undefined
+      let done = false
       const check = () => {
-        const job = ledger.get(key)
+        if (done || !view.get().loaded) return
+        const job = this.job(key)
         const pending = this.registrationPending.get(key)
         failures ??= job?.failures ?? 0
         const settle = (fn: () => void) => {
+          done = true
           off()
           fn()
         }
-        if (!job) return settle(() => reject(new Error("This address is no longer published")))
+        if (!job) return settle(() => reject(new WalletError("deposit.addressUnpublished")))
         if (job.state === "landed") return settle(resolve)
         if (job.state !== "queued") return
         if (pending) return settle(() => reject(pending))
         if (job.failures > failures)
-          return settle(() => reject(new Error(job.lastError ?? "The address was not published")))
+          return settle(() =>
+            reject(new WalletError(job.failure?.code ?? "deposit.broadcastFailed")),
+          )
       }
-      const off = ledger.onListChanged(check)
-      void ledger.load().then(check)
+      const off = view.subscribe(check)
+      check()
     })
   }
 
@@ -1202,13 +1200,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return {
       landed: (job) => this.broadcastLanded(wallet, job.address, job.republishSince),
       send: async (job, attempt) => {
-        if (job.source.type !== "slot") throw new BroadcastAbandoned("Not a deposit address")
+        if (job.source.type !== "slot")
+          throw new WalletError("deposit.addressRetired", "not a deposit address")
         this.bind(wallet)
         const keys = await this.unlockedKeys(wallet)
-        if (!keys) throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_UNLOCK)
+        if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
         // The broadcast pays with the note a backup passkey's balance move spends.
         if (await balanceMovingNow(keys.account.getAddress().toString()))
-          throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_BALANCE_MOVE)
+          throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
         const tuple = await getOxideTuple(this.config)
         const contractService = ContractService.getInstance()
         let sponsor: ClaimSponsorContext
@@ -1220,14 +1219,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         } catch (err) {
           if (!(err instanceof RegistrationPendingError)) throw err
           this.registrationPending.set(job.address, err)
-          throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_REGISTRATION)
+          throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "registration")
         }
         this.registrationPending.delete(job.address)
         // Registered on the pinned deployment's rollup: the previous deployment's pool is spent.
         const deployment = sipaPoolDeployment(tuple)
         await this.drainRetiredPools(deployment)
         if (job.kind === "pool" && job.source.deployment !== deployment)
-          throw new BroadcastAbandoned("A pool fill of a retired deployment")
+          throw new WalletError("deposit.addressRetired", "pool fill of a retired deployment")
         const entry: CachedSipa = {
           address: getAddress(job.address),
           day: job.source.day,
@@ -1249,7 +1248,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         // Nobody saw it: it waits in the pool for the next view, unless its deployment is retired.
         // Read again after the await, which a view can take it during.
         const pinned = sipaPoolDeployment(await getOxideTuple(this.config))
-        const current = getBroadcastLedger().get(job.address) ?? job
+        const current = this.job(job.address) ?? job
         if (
           current.kind === "pool" &&
           current.shownAt === undefined &&
@@ -1306,7 +1305,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       derived.address.toLowerCase() === entry.address.toLowerCase()
         ? { ...derived, messageSecret: derived.resolution.messageSecret }
         : await this.recordedPublishInputs(entry.address, tuple)
-    if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
+    if (!inputs) throw new WalletError("deposit.addressRetired", "the address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
     const [deployed, routes] = await Promise.all([
       readSipaDeployed(this.publicClient, address),
@@ -1564,9 +1563,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       console.warn("[sipaGateway] could not record the funding transaction locally", err)
     }
     // Funds wait on its broadcast now: it goes first among what is owed.
-    await getBroadcastLedger()
-      .markFunded(address)
-      .catch(() => {})
+    wakeBroadcasts()
   }
 
   /** They run while the first balance is read, and the pass finds them cached. */
@@ -1694,14 +1691,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       onFundingWalletDetected: upsertDepositL1WalletContact,
       onSweptAddressFunded: async (sipa: Address) => {
         const since = Number(await wallet.node.getBlockNumber())
-        if (!(await getBroadcastLedger().republish(sipa, since)))
+        if (!(await this.republish(sipa, since)))
           console.warn(
             `[sipaGateway] ${sipa} has no landed broadcast to repeat; stuck exits remain`,
           )
       },
       // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
       onSweepOverdue: async (sipa: Address) =>
-        getBroadcastLedger().republish(sipa, Number(await wallet.node.getBlockNumber())),
+        this.republish(sipa, Number(await wallet.node.getBlockNumber())),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(this.publicClient, tuple, head)).fromBlock,
@@ -1740,7 +1737,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
-    await this.markOwedFunded()
 
     // The sync loop is the pool's heartbeat: fills it before the first Receive of a session and
     // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).

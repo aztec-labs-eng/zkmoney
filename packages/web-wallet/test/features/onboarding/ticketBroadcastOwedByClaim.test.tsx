@@ -6,15 +6,11 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore } from "@obsidion/front-core"
+import { PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { saveRegistrationTerms } from "../../../src/features/onboarding/registrationTerms"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
-import {
-  freshPayloads,
-  getBroadcastLedger,
-  resetBroadcastsForTests,
-} from "../../../src/features/broadcasts/broadcasts"
+import { freshPayloads } from "../../../src/features/broadcasts/registrationExecutor"
 import { useOweRegistrationBroadcast } from "../../../src/features/broadcasts/useOweRegistrationBroadcast"
 import { buildWebDetectionDeps } from "../../../src/features/onboarding/webRegistration"
 import {
@@ -75,9 +71,10 @@ async function shown(): Promise<void> {
   await act(async () => root.unmount())
 }
 
-const { activeNamespace, closeSession, switchSession } = await import(
+const { activeNamespace, closeSession, session, switchSession } = await import(
   "../../../src/platform/session"
 )
+const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
@@ -86,29 +83,29 @@ describe("who owes a registration's broadcast", () => {
     localStorage.clear()
     sessionStorage.clear()
     resetRegistrationStores()
-    resetBroadcastsForTests()
+    freshPayloads.clear()
     await PendingRegistrationStore.get(webStorage).upsert(record.account, {}, record)
-    await getBroadcastLedger().load()
+    await session().sipaDeposits.ready
   })
 
   it("a surface showing an ordinary registration's address owes it to the ledger", async () => {
     saveRegistrationTerms({ ...ticketBoundTerms(), paylinkFunded: false, paylinkId: undefined })
     await shown()
-    expect(getBroadcastLedger().get(record.sipaAddress)).toMatchObject({ kind: "registration" })
+    expect(jobOf(record.sipaAddress)).toMatchObject({ kind: "registration" })
   })
 
   it("nothing owes a ticket signup's on the tab holding its link: that claim publishes it", async () => {
     saveRegistrationTerms(ticketBoundTerms())
     stashClaimLink("paylink-frag")
     await shown()
-    expect(getBroadcastLedger().get(record.sipaAddress)).toBeNull()
+    expect(jobOf(record.sipaAddress)).toBeUndefined()
   })
 
   it("a surface showing a ticket signup's address without its link owes it, since nothing claims", async () => {
     saveRegistrationTerms(ticketBoundTerms())
     stashClaimLink("another-link")
     await shown()
-    expect(getBroadcastLedger().get(record.sipaAddress)).toMatchObject({ kind: "registration" })
+    expect(jobOf(record.sipaAddress)).toMatchObject({ kind: "registration" })
   })
 
   describe("a detection tick", () => {
@@ -120,7 +117,7 @@ describe("who owes a registration's broadcast", () => {
       saveRegistrationTerms(ticketBoundTerms())
       stashClaimLink("paylink-frag")
       await owe()
-      expect(getBroadcastLedger().get(record.sipaAddress)).toBeNull()
+      expect(jobOf(record.sipaAddress)).toBeUndefined()
       expect(freshPayloads.get(record.sipaAddress.toLowerCase())).toBe(payload)
     })
 
@@ -128,7 +125,7 @@ describe("who owes a registration's broadcast", () => {
       saveRegistrationTerms(ticketBoundTerms())
       stashClaimLink("another-link")
       await owe()
-      expect(getBroadcastLedger().get(record.sipaAddress)).toMatchObject({ kind: "registration" })
+      expect(jobOf(record.sipaAddress)).toMatchObject({ kind: "registration" })
       expect(freshPayloads.get(record.sipaAddress.toLowerCase())).toBe(payload)
     })
   })

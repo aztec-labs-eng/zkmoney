@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
+  broadcastJobs,
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
   maximumSendAtomic,
@@ -18,6 +19,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
+import { errorCopy } from "../../errors/catalog"
 import {
   amountBucket,
   failureCode,
@@ -84,8 +86,6 @@ import { CheckAgainPill } from "./WaitingBlock"
 import { getSipaDepositGateway, type DepositStage } from "./sipaGateway"
 import type { ShownAddress } from "./depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { getBroadcastLedger } from "../broadcasts/broadcasts"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -131,7 +131,7 @@ function friendlyError(e: unknown): string {
   if (/UserNotFound|User not found/i.test(msg)) {
     return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
   }
-  return msg
+  return errorCopy(e) ?? msg
 }
 
 /** The Fee row while the quote is still being read. */
@@ -459,16 +459,13 @@ function DepositScreenBody({
   ])
 
   // Held by the limit until one of the counted addresses lands or is funded.
+  const stillPublishing = addressesPublishing(broadcastJobs(records))
   useEffect(() => {
-    if (!capped) return
-    const ledger = getBroadcastLedger()
-    return ledger.onListChanged((jobs) => {
-      if (addressesPublishing(jobs, getActiveStorageId()) >= PUBLISHING_LIMIT) return
-      setCapped(false)
-      // The sheet is waiting on it: derive now.
-      if (sheetOpen) void resolveAddress()
-    })
-  }, [capped, sheetOpen, resolveAddress])
+    if (!capped || stillPublishing >= PUBLISHING_LIMIT) return
+    setCapped(false)
+    // The sheet is waiting on it: derive now.
+    if (sheetOpen) void resolveAddress()
+  }, [capped, stillPublishing, sheetOpen, resolveAddress])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {

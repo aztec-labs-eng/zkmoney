@@ -5,6 +5,7 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import {
   createSipaDeposits,
+  BROADCASTS_STORAGE_KEY,
   KEY_SIPA_DEPOSITS,
   sipaCursorKey,
   type SipaDeposit,
@@ -106,6 +107,90 @@ describe("createSipaDeposits migration", () => {
     await store.ready
 
     expect(await db.get(sipaCursorKey(A, RECIPIENT))).toBeUndefined()
+  })
+})
+
+describe("createSipaDeposits broadcast migration", () => {
+  const PAGE = "obsidion."
+  const ACCOUNT = `${PAGE}acct.`
+  const job = (address: string, over: Record<string, unknown> = {}) => ({
+    address: address.toLowerCase(),
+    kind: "deposit",
+    scope: "acct",
+    source: { type: "slot", cacheKey: "k", day: 1, nonce: 1 },
+    createdAt: 7,
+    state: "queued",
+    failures: 0,
+    ...over,
+  })
+  const openAccount = (backend: MemoryBackend) => {
+    const page = openDatabase(backend)
+    return createSipaDeposits({
+      db: page.scoped(ACCOUNT),
+      account: true,
+      legacy: { db: page.scoped(PAGE), scope: "acct" },
+    })
+  }
+
+  it("folds this namespace's broadcasts into their records, and keeps an owed one with no record", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(`${ACCOUNT}${KEY_SIPA_DEPOSITS}`, JSON.stringify({ [A]: fields() }))
+    const blob = JSON.stringify({
+      a: job(A, { lastError: "Waiting for unlock", retryAt: 9 }),
+      b: job(B, { failures: 2, lastError: "The network dropped the broadcast" }),
+      c: job("0x00000000000000000000000000000000000000c3", { scope: "other" }),
+      d: { address: 5 },
+    })
+    backend.entries.set(`${PAGE}${BROADCASTS_STORAGE_KEY}`, blob)
+    const store = openAccount(backend)
+    const records = await loadRecords(store.view)
+
+    expect(records.map((r) => [r.sipaAddress.toLowerCase(), r.broadcast?.state])).toEqual([
+      [A.toLowerCase(), "queued"],
+      [B.toLowerCase(), "queued"],
+    ])
+    expect(records[0]).toMatchObject({
+      recipientL2Address: RECIPIENT,
+      broadcast: { wait: "unlock" },
+    })
+    expect(records[0].broadcast).not.toHaveProperty("address")
+    expect(records[1]).toMatchObject({
+      recipientL2Address: "",
+      broadcast: { failures: 2, failure: { code: "deposit.broadcastDropped" } },
+    })
+    expect(backend.entries.get(`${PAGE}${BROADCASTS_STORAGE_KEY}`)).toBe(blob)
+  })
+
+  it("fills in a record that held only its broadcast when the address is created", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(`${PAGE}${BROADCASTS_STORAGE_KEY}`, JSON.stringify({ a: job(A) }))
+    const store = openAccount(backend)
+    await store.apply(A, { type: "derived", fields: fields() })
+
+    expect(await store.get(A)).toMatchObject({
+      recipientL2Address: RECIPIENT,
+      networkId: NETWORK,
+      broadcast: { state: "queued", createdAt: 7 },
+    })
+    expect(await store.byRecipient(RECIPIENT)).toHaveLength(1)
+  })
+
+  it("opens a store saved at version 1 at version 2, folding its broadcasts once", async () => {
+    const backend = memoryBackend()
+    await openAccount(backend).ready
+    backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "1")
+    backend.entries.set(`${PAGE}${BROADCASTS_STORAGE_KEY}`, JSON.stringify({ a: job(A) }))
+    const store = openAccount(backend)
+
+    expect((await loadRecords(store.view)).map((r) => r.broadcast?.kind)).toEqual(["deposit"])
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("2")
+  })
+
+  it("opens with no broadcasts over a blob that does not parse", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(`${PAGE}${BROADCASTS_STORAGE_KEY}`, CORRUPT)
+
+    expect(await loadRecords(openAccount(backend).view)).toEqual([])
   })
 })
 

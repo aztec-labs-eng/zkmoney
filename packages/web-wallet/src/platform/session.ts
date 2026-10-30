@@ -23,6 +23,7 @@ import {
   memoryStore,
   oldVersionWithdrawalTask,
   reorg,
+  sipaBroadcasts,
   savingsLookup,
   startRuntime,
   teeSignerResource,
@@ -49,6 +50,7 @@ import {
   type SipaDeposit,
   type Resource,
   type SipaDeposits,
+  type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type SipaProcessingState,
   type Task,
@@ -141,8 +143,18 @@ export interface SessionDeps {
   withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaObserver?(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver | undefined
+  broadcasts: BroadcastDeps
   /** An account's session only. */
   signIn?: SignInDeps
+}
+
+/** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
+export type BroadcastDeps = Pick<
+  SipaBroadcastsDeps<ObsidionWallet>,
+  "executors" | "runExclusive" | "busy" | "describe"
+> & {
+  /** Fires when a proof the task waited on ends. */
+  onIdle(listener: () => void): () => void
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
@@ -203,7 +215,11 @@ export function openSession(deps: SessionDeps) {
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
-  const sipaDeposits = createSipaDeposits({ db, account: namespace.id !== null })
+  const sipaDeposits = createSipaDeposits({
+    db,
+    account: namespace.id !== null,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+  })
   let observer: SipaProcessingObserver | undefined
   const sipaObserver = () => (observer ??= deps.sipaObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
@@ -317,6 +333,15 @@ export function openSession(deps: SessionDeps) {
     return { scan, savings, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const { onIdle, ...broadcasting } = deps.broadcasts
+  const broadcasts = sipaBroadcasts<ObsidionWallet>({
+    ...broadcasting,
+    wallet,
+    store: sipaDeposits,
+    operations: deps.operations,
+    txState: broadcastState,
+    scope: namespace.id,
+  })
   const tasks = {
     withdrawalTracker: withdrawalTracker({
       wallet,
@@ -324,12 +349,14 @@ export function openSession(deps: SessionDeps) {
       rails: deps.withdrawalRails,
     }),
     transferScan: work?.scan.task ?? null,
+    sipaBroadcasts: broadcasts.task,
   }
   const { operations } = deps
   // They need the page's wallet: demo mode has none, so they never run.
   const runtime = startRuntime(
     [
       tasks.withdrawalTracker,
+      tasks.sipaBroadcasts,
       reorg({
         wallet,
         activity,
@@ -352,6 +379,7 @@ export function openSession(deps: SessionDeps) {
     ],
     { db, milestones, visible: deps.visible },
   )
+  stops.push(onIdle(() => void runtime.wake(broadcasts.task)))
   return {
     namespace,
     get network() {
@@ -364,6 +392,14 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
+    /** This page sends the address's broadcast itself: the task leaves it until released. */
+    holdBroadcast(address: string) {
+      const release = broadcasts.hold(address)
+      return () => {
+        release()
+        void runtime.wake(broadcasts.task)
+      }
+    },
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaObserver() {
       return sipaObserver()
@@ -486,6 +522,11 @@ export function switchSession(namespace: Namespace, handoff?: ObsidionAccount): 
 /** Gives the account a sign-in built to the committed account's session. */
 export function handOffAccount(account: ObsidionAccount): void {
   switchSession(activeNamespace(), account)
+}
+
+/** Stops the open session's work for a page that is leaving; it stays current for the last render. */
+export function stopSession(): void {
+  current.get()?.close()
 }
 
 export function closeSession(): void {

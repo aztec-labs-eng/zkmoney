@@ -172,30 +172,4 @@ describe("WebStorageAdapter durability", () => {
     testWalletDbs().onApply = undefined
     expect(records.getByKey("a")).toEqual({ id: "a", v: 1 })
   })
-
-  it("keeps every account's owed broadcasts when the account switches under a loaded ledger", async () => {
-    const { BroadcastLedger } = await import("@obsidion/front-core")
-    const job = (n: number, scope: string) => ({
-      address: `0x${n.toString(16).padStart(40, "0")}`,
-      kind: "deposit" as const,
-      scope,
-      source: { type: "slot" as const, cacheKey: "k", day: 1, nonce: n },
-    })
-    await bind("bbb")
-    await new BroadcastLedger(new WebStorageAdapter()).enqueue(job(1, "bbb"))
-    await bind("aaa")
-    const ledger = new BroadcastLedger(new WebStorageAdapter())
-    await ledger.enqueue(job(2, "aaa"))
-    await bind("bbb")
-    await ledger.enqueue(job(3, "bbb"))
-
-    const reloaded = new BroadcastLedger(new WebStorageAdapter())
-    await reloaded.load()
-    const saved = reloaded.list().map((j) => [j.address.slice(-1), j.scope])
-    expect(saved.sort()).toEqual([
-      ["1", "bbb"],
-      ["2", "aaa"],
-      ["3", "bbb"],
-    ])
-  })
 })

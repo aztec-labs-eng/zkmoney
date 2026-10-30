@@ -1,8 +1,15 @@
 import type { Address, Hash } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { notElsewhere, type OnNetwork } from "../types/networkStamp"
-import { WalletError } from "./errors"
-import type { SIPASweep, SipaDeposit, SipaSweepRow } from "./sipaDeposits"
+import { WalletError, type Failure } from "./errors"
+import type {
+  OwedBroadcast,
+  SIPASweep,
+  SipaBroadcast,
+  SipaBroadcastWait,
+  SipaDeposit,
+  SipaSweepRow,
+} from "./sipaDeposits"
 
 /** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
 export const SIPA_DEPOSIT_RECORD_VERSION = 2
@@ -12,7 +19,7 @@ export type SipaDepositFields = OnNetwork<SipaDeposit>
 
 /** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
 export type SipaObservation = Partial<
-  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "reorgEpoch">
+  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "reorgEpoch" | "broadcast">
 >
 
 /**
@@ -77,6 +84,26 @@ export type SipaDepositEvent =
   | { type: "recoveryReverted"; txHash: Hash }
   /** A refunded registration address takes a new deposit. */
   | { type: "reentered" }
+  /** The address's broadcast is owed. One already owed keeps its progress; shown and funded move on. */
+  | { type: "broadcastOwed"; address: string; owed: OwedBroadcast; at: number }
+  /** The user asked for another try: clears a queued broadcast's backoff and failure count. */
+  | { type: "broadcastRetry" }
+  | { type: "broadcastProving"; operationId?: string }
+  /** The proven tx's hash, saved before the node takes the tx. */
+  | { type: "broadcastHash"; txHash: string }
+  /** The node took the tx whose hash the record holds. */
+  | { type: "broadcastSent"; txHash: string }
+  | { type: "broadcastLanded"; at: number }
+  /** The attempt failed: back to the queue after a backoff. */
+  | { type: "broadcastFailed"; failure: Failure; at: number }
+  /** Not possible yet: tried again at `until`. */
+  | { type: "broadcastDeferred"; until: number; wait?: SipaBroadcastWait }
+  /** A page stopped mid-attempt: the chain decides a known hash, anything else is owed again. */
+  | { type: "broadcastInterrupted" }
+  /** Nothing is left to publish: the broadcast leaves the record. */
+  | { type: "broadcastAbandoned" }
+  /** Paid again after landing: owed once more, landing only at or after `sinceBlock`. */
+  | { type: "broadcastRepublish"; sinceBlock: number; at: number }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -124,6 +151,14 @@ function stampTerminal(record: SipaDeposit, now: number): SipaDeposit {
 /** The fields an existing record lacks, from a creation event. */
 function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaDepositFields }) {
   const { fields } = event
+  // A record that only held a broadcast becomes the one created, keeping the broadcast.
+  if (isBroadcastStub(record))
+    return {
+      version: SIPA_DEPOSIT_RECORD_VERSION,
+      ...fields,
+      networkId: fields.networkId.toLowerCase(),
+      broadcast: record.broadcast,
+    }
   const filled: Partial<SipaDeposit> = {}
   if (!record.messageSecret && fields.messageSecret) filled.messageSecret = fields.messageSecret
   if (!record.recipientHash && fields.recipientHash) filled.recipientHash = fields.recipientHash
@@ -171,6 +206,137 @@ function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
   }
 }
 
+const RETRY_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000]
+
+/** Wait before the next attempt after `failures` failed ones. A broadcast never stops retrying. */
+export function retryDelay(failures: number): number {
+  return RETRY_BACKOFF_MS[Math.min(failures, RETRY_BACKOFF_MS.length) - 1] ?? 0
+}
+
+type BroadcastEvent = Extract<SipaDepositEvent, { type: `broadcast${string}` }>
+
+/** Funds are waiting on it: a broadcast backing off runs at once. */
+function markFunded(job: SipaBroadcast, at: number): SipaBroadcast {
+  if (job.state === "landed" || job.fundedAt !== undefined) return job
+  return { ...job, fundedAt: at, retryAt: job.state === "queued" ? undefined : job.retryAt }
+}
+
+/** The user saw the address: a pool broadcast becomes theirs, with none of the pool's failures. */
+function markShown(job: SipaBroadcast, at: number): SipaBroadcast {
+  if (job.state === "landed") return job
+  if (job.kind === "pool")
+    return { ...job, shownAt: job.shownAt ?? at, kind: "deposit", failures: 0, retryAt: undefined }
+  return job.shownAt === undefined ? { ...job, shownAt: at } : job
+}
+
+function owe(job: SipaBroadcast | undefined, owed: OwedBroadcast, at: number): SipaBroadcast {
+  if (!job) return { ...owed, createdAt: at, state: owed.txHash ? "sent" : "queued", failures: 0 }
+  const seen = owed.shownAt === undefined ? job : markShown(job, owed.shownAt)
+  return owed.fundedAt === undefined ? seen : markFunded(seen, owed.fundedAt)
+}
+
+/**
+ * A broadcast's next state: `null` when it leaves the record, `undefined` when it stays as it is.
+ * A landed broadcast is final but for a republish; `sent` takes the hash already saved.
+ */
+function broadcastTransition(
+  job: SipaBroadcast | undefined,
+  event: BroadcastEvent,
+): SipaBroadcast | null | undefined {
+  if (event.type === "broadcastOwed") return owe(job, event.owed, event.at)
+  if (!job) return undefined
+  if (event.type === "broadcastRepublish")
+    return job.state === "landed"
+      ? {
+          ...job,
+          state: "queued",
+          republishSince: event.sinceBlock,
+          fundedAt: event.at,
+          failures: 0,
+          retryAt: undefined,
+          txHash: undefined,
+          failure: undefined,
+          wait: undefined,
+          operationId: undefined,
+          landedAt: undefined,
+        }
+      : undefined
+  if (job.state === "landed") return undefined
+  switch (event.type) {
+    case "broadcastRetry":
+      return job.state === "queued" && (job.failures > 0 || job.retryAt !== undefined)
+        ? { ...job, failures: 0, retryAt: undefined }
+        : undefined
+    case "broadcastProving":
+      return {
+        ...job,
+        state: "proving",
+        retryAt: undefined,
+        txHash: undefined,
+        wait: undefined,
+        operationId: event.operationId ?? job.operationId,
+      }
+    case "broadcastHash":
+      return job.txHash === event.txHash ? undefined : { ...job, txHash: event.txHash }
+    case "broadcastSent":
+      return job.txHash ? { ...job, state: "sent", txHash: event.txHash } : undefined
+    case "broadcastLanded":
+      return { ...job, state: "landed", landedAt: event.at, retryAt: undefined }
+    case "broadcastFailed": {
+      const failures = job.failures + 1
+      return {
+        ...job,
+        state: "queued",
+        failures,
+        failure: event.failure,
+        wait: undefined,
+        txHash: undefined,
+        retryAt: event.at + retryDelay(failures),
+      }
+    }
+    case "broadcastDeferred":
+      return { ...job, state: "queued", wait: event.wait, retryAt: event.until }
+    case "broadcastInterrupted":
+      return job.state === "proving" ? { ...job, state: job.txHash ? "sent" : "queued" } : undefined
+    case "broadcastAbandoned":
+      return null
+  }
+}
+
+/**
+ * A record that holds only `job`: the broadcast of an address with no deposit record yet. Nothing
+ * observes it until a creation event fills it in.
+ */
+export function broadcastStub(address: string, job: SipaBroadcast): SipaDeposit {
+  return {
+    sipaAddress: address.toLowerCase() as Address,
+    recipientL2Address: "",
+    messageSecret: "",
+    recipientHash: "",
+    recoveryAddress: "",
+    l1ChainId: 0,
+    amount: "0",
+    tokenSymbol: "",
+    phase: "resolved",
+    startTime: job.createdAt,
+    broadcast: job,
+  }
+}
+
+/** A record holding only its broadcast: `broadcastStub`'s chain id is no chain's. */
+function isBroadcastStub(record: SipaDeposit): boolean {
+  return record.l1ChainId === 0 && !record.recipientL2Address && !record.messageSecret
+}
+
+/** `record` with `job` as its broadcast. */
+function withBroadcast(
+  record: SipaDeposit,
+  job: SipaBroadcast | null | undefined,
+): SipaDeposit | undefined {
+  if (job === undefined || job === record.broadcast) return undefined
+  return { ...record, broadcast: job ?? undefined }
+}
+
 /**
  * The one place a SIPA deposit record changes: the next record, `undefined` to leave it as it is,
  * or `null` to remove it.
@@ -185,6 +351,8 @@ export function sipaDepositTransition(
   now: number,
 ): SipaDeposit | null | undefined {
   if (!record) {
+    if (event.type === "broadcastOwed")
+      return broadcastStub(event.address, owe(undefined, event.owed, event.at))
     if (!createsSipaDeposit(event) || !("fields" in event)) return undefined
     const fields = event.fields as SipaDepositFields
     if (!fields.networkId)
@@ -224,6 +392,9 @@ export function sipaDepositTransition(
       }
       if ("pendingSweeps" in event.fields)
         next.pendingSweeps = unclaimed(next, fields.pendingSweeps)
+      // A sender paid an address whose broadcast is still owed: it moves to the front.
+      if (next.broadcast?.source.type === "slot" && /[1-9]/.test(next.amount))
+        next.broadcast = markFunded(next.broadcast, now)
       return stampTerminal(next, now)
     }
     case "misfiled":
@@ -268,11 +439,17 @@ export function sipaDepositTransition(
         observedFrom: undefined,
         rescanFrom: undefined,
       }
-    case "shown":
-      return isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : undefined
+    case "shown": {
+      const job = record.broadcast && markShown(record.broadcast, event.at)
+      const restamped = isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : record
+      const next = job !== record.broadcast ? { ...restamped, broadcast: job } : restamped
+      return next === record ? undefined : next
+    }
     case "fundingSent": {
       const defined = Object.entries(event.fields).filter(([, v]) => v !== undefined)
-      return defined.length > 0 ? { ...record, ...Object.fromEntries(defined) } : undefined
+      const job = record.broadcast && markFunded(record.broadcast, now)
+      if (defined.length === 0 && job === record.broadcast) return undefined
+      return { ...record, ...Object.fromEntries(defined), broadcast: job }
     }
     case "sweepSent": {
       const phase = BEFORE_SWEEP.has(record.phase) ? "sweeping" : record.phase
@@ -301,6 +478,8 @@ export function sipaDepositTransition(
             endTime: undefined,
           }
         : undefined
+    default:
+      return withBroadcast(record, broadcastTransition(record.broadcast, event))
   }
 }
 

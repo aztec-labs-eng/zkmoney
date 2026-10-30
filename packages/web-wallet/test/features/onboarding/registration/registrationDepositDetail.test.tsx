@@ -188,9 +188,10 @@ const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import(
 )
 const { FAKE_ACTIVE_KEY } = await import("../../../support/fakeCapacity")
 const { depositCapacityStore } = await import("../../../../src/features/deposit/capacityStore")
-const { getBroadcastLedger, resetBroadcastsForTests } = await import(
-  "../../../../src/features/broadcasts/broadcasts"
-)
+const { broadcastJob } = await import("@obsidion/front-core")
+const { session: openSession } = await import("../../../../src/platform/session")
+const jobOf = (address: string) =>
+  broadcastJob(openSession().sipaDeposits.view.get().records, address)
 const { confirmRegistrationTag } = await import(
   "../../../../src/features/onboarding/openRegistration"
 )
@@ -299,24 +300,27 @@ describe("RegistrationDepositDetailModal", () => {
   })
 
   it("owes the broadcast of the unpublished address it shows once its tag is confirmed", async () => {
-    resetBroadcastsForTests()
     const unpublished = record({ broadcast: false })
     render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
     for (let i = 0; i < 3; i++) await act(async () => {})
-    expect(getBroadcastLedger().get(SIPA)).toBeFalsy()
+    expect(jobOf(SIPA)).toBeFalsy()
     act(() => confirmRegistrationTag(unpublished))
-    await vi.waitFor(() =>
-      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
-    )
+    await vi.waitFor(() => expect(jobOf(SIPA)).toMatchObject({ kind: "registration" }))
   })
 
   it("offers a re-broadcast of a funded unpublished address once its broadcast is held", async () => {
-    resetBroadcastsForTests()
     const unpublished = record({ broadcast: false, fundedAt: Date.now() })
     confirmRegistrationTag(unpublished)
     render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
-    await vi.waitFor(() => expect(getBroadcastLedger().get(SIPA)).not.toBeNull())
-    await act(async () => getBroadcastLedger().markFailed(SIPA, "offline"))
+    await vi.waitFor(() => expect(jobOf(SIPA)).toBeDefined())
+    await act(
+      async () =>
+        void (await openSession().sipaDeposits.apply(SIPA, {
+          type: "broadcastFailed",
+          failure: { code: "deposit.broadcastFailed" },
+          at: Date.now(),
+        })),
+    )
     expect(container.querySelector('[data-testid="broadcast-retry"]')?.textContent).toBe(
       "Re-broadcast",
     )

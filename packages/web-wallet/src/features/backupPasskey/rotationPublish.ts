@@ -1,5 +1,7 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  WalletError,
+  broadcastSettled,
   rotationDepositOrigin,
   type BackupRotationRecord,
   type SipaDeposit,
@@ -7,7 +9,7 @@ import {
 import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { session } from "../../platform/session"
-import { broadcastLanded, getBroadcastLedger, oweRotationBroadcast } from "../broadcasts/broadcasts"
+import { oweRotationBroadcast } from "../broadcasts/rotationBroadcastExecutor"
 
 export interface RotationDepositInput {
   record: BackupRotationRecord
@@ -71,7 +73,11 @@ export async function publishRotationAddress(
   const sipa = input.rotation.sipa
   await seedRotationDeposit(input)
   await oweRotationBroadcast(input.owner, sipa)
-  await broadcastLanded(sipa.toLowerCase())
+  const { view } = session().sipaDeposits
+  while (!(await broadcastSettled(view, sipa))) {
+    if (!(await session().sipaDeposits.get(sipa))?.broadcast)
+      throw new WalletError("deposit.addressUnpublished")
+  }
 }
 
 /**
@@ -85,13 +91,19 @@ export async function republishRotationAddress(
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa.toLowerCase()
   if (!sipa) return false
-  const ledger = getBroadcastLedger()
-  await ledger.load()
-  const job = ledger.get(sipa)
+  const { sipaDeposits, tasks, wake } = session()
+  const job = (await sipaDeposits.get(sipa))?.broadcast
   if (!job) {
     await oweRotationBroadcast(owner, sipa, await sinceBlock())
     return true
   }
   if (job.state !== "landed") return false
-  return ledger.republish(sipa, await sinceBlock())
+  const at = Date.now()
+  const reopened = await sipaDeposits.apply(sipa, {
+    type: "broadcastRepublish",
+    sinceBlock: await sinceBlock(),
+    at,
+  })
+  void wake(tasks.sipaBroadcasts)
+  return !!reopened
 }
