@@ -5,6 +5,7 @@ import { useResource } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
 import { DepositExitModal } from "./DepositExitModal/DepositExitModal"
+import { FrozenDepositRefundModal } from "./FrozenDepositRefundModal"
 import { readStrandedToken } from "./sipaRecovery"
 import copy from "./StrandedRecoveryModal.copy"
 
@@ -23,6 +24,8 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
   const networkId = obsidionWallet?.networkId
 
+  if (found && "frozen" in found)
+    return <FrozenDepositRefundModal found={found} onClose={onClose} />
   if (found) {
     return (
       <DepositExitModal

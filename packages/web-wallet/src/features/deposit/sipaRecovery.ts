@@ -71,6 +71,7 @@ import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sip
 import { predictSipaCandidate } from "./sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
+import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "./loadDepositFacts"
 import copy from "./sipaRecovery.copy"
 
@@ -512,15 +513,34 @@ export interface StrandedToken {
   balance: string
 }
 
+/** A previous version's deposit address whose sweep waits in that version's frozen portal. */
+export interface StrandedFrozenDeposit {
+  record: SIPADepositRecord
+  frozen: FrozenDeposit
+}
+
+interface StrandedLookup {
+  /** Also look on the previous Aztec generation, as this account. */
+  previousVersion?: Parameters<typeof findPreviousVersionDeposit>[1]
+}
+
 export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
-  opts: {
-    /** Also look on the previous Aztec generation, as this account. */
-    previousVersion?: Parameters<typeof findPreviousVersionDeposit>[1]
-  } = {},
-): Promise<StrandedToken> {
+): Promise<StrandedToken>
+export async function readStrandedToken(
+  sipa: Address,
+  token: Address,
+  networkId: string,
+  opts: StrandedLookup,
+): Promise<StrandedToken | StrandedFrozenDeposit>
+export async function readStrandedToken(
+  sipa: Address,
+  token: Address,
+  networkId: string,
+  opts: StrandedLookup = {},
+): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
   const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
@@ -560,7 +580,14 @@ export async function readStrandedToken(
     .catch(() => {
       throw new Error(copy.stranded.notErc20)
     })
-  if (balance === 0n) throw new EmptyDepositError()
+  if (balance === 0n) {
+    const frozen =
+      opts.previousVersion && record.networkId !== networkId
+        ? await findFrozenDeposit(record)
+        : null
+    if (frozen) return { record, frozen }
+    throw new EmptyDepositError()
+  }
   const [symbol, decimals] = await Promise.all([
     client
       .readContract({ ...erc20, functionName: "symbol" })
