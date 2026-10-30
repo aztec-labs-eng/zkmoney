@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
+  backupAddCost,
   canSelfSweep,
   depositDetailOffer,
   depositExitOffer,
@@ -208,5 +210,45 @@ describe("migrationAmounts", () => {
 
   it("prices nothing while a fee is missing", () => {
     expect(migrationAmounts({ amount: "85", relayerTip: "1", tokenDecimals: 18 })).toBeUndefined()
+  })
+})
+
+describe("backupAddCost", () => {
+  const cents = (n: bigint) => (n * 10n ** 16n).toString()
+  const funding = {
+    intent: "backup",
+    amount: "1.3",
+    rawAmount: cents(130n),
+    tokenDecimals: 18,
+  } as WithdrawalRecord
+  // 1.10 reached the address: 0.50 ran the change and 0.60 came back.
+  const credit = {
+    ...stuck,
+    intent: "user-op",
+    phase: "claimed",
+    netAmount: cents(60n),
+    fee: cents(50n),
+    sweeps: [{ inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n) }],
+  } as SIPADepositRecord
+
+  it("prices the add at what was sent less what came back, splitting the fees", () => {
+    expect(backupAddCost(funding, credit)).toEqual({
+      withdrawalFeeDisplay: "0.2",
+      accountChangeFeeDisplay: "0.5",
+      returnedDisplay: "0.6",
+      costDisplay: "0.7",
+    })
+  })
+
+  it("prices nothing before the credit is claimed, or when the address took other money", () => {
+    expect(backupAddCost(funding, { ...credit, phase: "pendingClaim" })).toBeUndefined()
+    expect(backupAddCost(funding, { ...credit, netAmount: cents(90n) })).toBeUndefined()
+    const twice = [
+      ...credit.sweeps!,
+      { inboxIndex: "2", sweepTxHash: "0x02" as Hex, netAmount: "1" },
+    ]
+    expect(backupAddCost(funding, { ...credit, sweeps: twice })).toBeUndefined()
+    expect(backupAddCost({ ...funding, intent: undefined }, credit)).toBeUndefined()
+    expect(backupAddCost(funding, { ...credit, intent: undefined })).toBeUndefined()
   })
 })

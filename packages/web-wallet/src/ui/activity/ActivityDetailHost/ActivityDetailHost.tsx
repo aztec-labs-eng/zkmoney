@@ -482,10 +482,15 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
+        // Only the feed item carries it: the credit it reads is on a deposit the bridge list hides.
+        const cost = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
+        )[0]?.cost
         return (
           <WithdrawalDetailModal
             record={record}
-            amount={withdrawalHeroAmount(record)}
+            amount={withdrawalHeroAmount(record, cost)}
+            cost={cost}
             notice={detailNoticeFor(notice, record)}
             onClose={close}
             onCheckAgain={
