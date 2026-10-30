@@ -39,13 +39,20 @@ import {
 } from "../support/browser"
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
 import {
+  connectInjectedWallet,
   fundSipaAddress,
   fundWalletBalance,
   injectWallet,
   signedRegistrationFloor,
 } from "../support/l1"
 import { onboard, pendingRegistrationRecord, storedRegistrationTerms } from "../support/onboarding"
-import { navigateTo, pollBalance, waitForDepositAddress, walletBalance } from "../support/wallet"
+import {
+  navigateTo,
+  pollBalance,
+  recoverFromSettings,
+  waitForDepositAddress,
+  walletBalance,
+} from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
@@ -152,13 +159,14 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await failSourceSends(stuckContext)
     await onboard(stuckPage, stuckHandle, 2_400_000, {
       broadcast: false,
-      fund: async (address) =>
-        fundSipaAddress(
+      fund: async (address) => {
+        await fundSipaAddress(
           address,
           (await signedRegistrationFloor(await storedRegistrationTerms(stuckPage))) +
             STUCK_REMAINDER,
-        ),
-      sweep: (address) => sweepByHand(stuckPage, l1, address as Address),
+        )
+        await sweepByHand(stuckPage, l1, address as Address)
+      },
     })
     const stuckSipa = (await pendingRegistrationRecord(stuckPage))!
     expect(stuckSipa.broadcast).toBe(false)
@@ -372,22 +380,12 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       })
     const pastedBefore = await pastedBalance()
     const refundFrom = await l1.getBlockNumber()
-    await navigateTo(strandedPage, "Settings")
-    await strandedPage.getByText("Recover a Deposit", { exact: true }).click()
-    const form = strandedPage.getByRole("dialog", { name: "Recover a deposit token" })
-    await form.getByLabel("Deposit address").fill(strandedSipa)
-    await form.getByLabel("Token address").fill(tokenA)
-    await form.getByRole("switch").click()
-    await form.getByRole("button", { name: "Continue" }).click()
+    await recoverFromSettings(strandedPage, strandedSipa, tokenA, { previousVersion: true })
     const strandedAmount = strandedDeposit.args.amount
     const refundSheet = strandedPage.getByRole("dialog", { name: "Refund a v5 deposit" })
     await expect(refundSheet).toContainText(formatUnits(strandedAmount, 18), { timeout: 600_000 })
     await refundSheet.getByLabel("Send to").fill(PASTED_RECIPIENT)
-    const connect = refundSheet.getByRole("button", { name: "Connect your wallet" })
-    if (await connect.isVisible().catch(() => false)) {
-      await connect.click()
-      await strandedPage.getByRole("button", { name: "Rabby Wallet" }).first().click()
-    }
+    await connectInjectedWallet(strandedPage, refundSheet)
     await refundSheet.getByRole("button", { name: "Refund", exact: true }).click()
     await expect(strandedPage.getByRole("dialog", { name: "Deposit refunded" })).toBeVisible({
       timeout: 1_200_000,
@@ -1034,11 +1032,7 @@ async function sweepByHand(page: Page, l1: PublicClient, sipa: Address) {
   }).toPass({ timeout: 300_000, intervals: [5_000] })
   await sweepManually.click()
   const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
-  const connect = sheet.getByRole("button", { name: "Connect wallet" })
-  if (await connect.isVisible().catch(() => false)) {
-    await connect.click()
-    await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
-  }
+  await connectInjectedWallet(page, sheet)
   await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
   await expect
     .poll(async () => (await sweeps(l1, sipa)).length, { timeout: 300_000, intervals: [2_000] })

@@ -1073,7 +1073,7 @@ describe("StrandedRecoveryModal", () => {
       stuck.sipaAddress,
       "0x00000000000000000000000000000000000000d4",
       "0x00000000000000000000000000000000000000e1",
-      { previousVersion: undefined },
+      undefined,
     )
     expect(document.body.querySelector("input")).toBeNull()
     expect(document.body.textContent).toContain("DAI")

@@ -47,7 +47,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   }
 
   const active =
-    obsidionWallet && obsidionAccount && tokenService && contractService
+    previousVersion && obsidionWallet && obsidionAccount && tokenService && contractService
       ? { wallet: obsidionWallet, account: obsidionAccount, tokenService, contractService }
       : undefined
   const valid = isAddress(sipa) && isAddress(token) && !!networkId && (!previousVersion || active)
@@ -56,11 +56,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
     setChecking(true)
     setError(undefined)
     try {
-      setFound(
-        await readStrandedToken(sipa as Address, token as Address, networkId, {
-          previousVersion: previousVersion ? active : undefined,
-        }),
-      )
+      setFound(await readStrandedToken(sipa as Address, token as Address, networkId, active))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

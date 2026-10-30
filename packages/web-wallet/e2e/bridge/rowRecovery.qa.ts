@@ -3,9 +3,14 @@ import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
-import { L1_RPC, L1_WALLET as WALLET, injectWallet } from "../support/l1"
+import { L1_RPC, L1_WALLET as WALLET, connectInjectedWallet, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/wallet"
+import {
+  navigateTo,
+  openDepositSheet,
+  recoverFromSettings,
+  waitForDepositAddress,
+} from "../support/wallet"
 
 /**
  * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
@@ -63,20 +68,11 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   expect(balanceOf(token, sipa)).toBe(AMOUNT)
   const before = balanceOf(token, WALLET)
 
-  await navigateTo(page, "Settings")
-  await page.getByText("Recover a Deposit", { exact: true }).click()
-  const form = page.getByRole("dialog", { name: "Recover a deposit token" })
-  await form.getByLabel("Deposit address").fill(sipa)
-  await form.getByLabel("Token address").fill(token)
-  await form.getByRole("button", { name: "Continue" }).click()
+  await recoverFromSettings(page, sipa, token)
 
   const sheet = page.getByRole("dialog").filter({ hasText: "USDS" }).last()
   await expect(sheet).toBeVisible({ timeout: 120_000 })
-  const connect = sheet.getByRole("button", { name: "Connect wallet" })
-  if (await connect.isVisible().catch(() => false)) {
-    await connect.click()
-    await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
-  }
+  await connectInjectedWallet(page, sheet)
   // "Recover", or "Recover to <address>" once the wallet is connected: either sends.
   await sheet
     .getByRole("button", { name: /^Recover( to |$)/ })
@@ -211,11 +207,7 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
     await row.click()
     await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
     const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
-    const connect = sheet.getByRole("button", { name: "Connect wallet" })
-    if (await connect.isVisible().catch(() => false)) {
-      await connect.click()
-      await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
-    }
+    await connectInjectedWallet(page, sheet)
     await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
 
     await expect

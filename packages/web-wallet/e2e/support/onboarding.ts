@@ -98,8 +98,6 @@ export async function onboard(
     route?: "local"
     /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
     broadcast?: false
-    /** Sweeps the funded address in place of the relayer. */
-    sweep?: (depositAddress: string) => Promise<void>
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -136,7 +134,6 @@ export async function onboard(
     .toBe(true)
   const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  await opts?.sweep?.(depositAddress)
   // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
   await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })

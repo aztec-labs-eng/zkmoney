@@ -10,7 +10,7 @@ import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { execFileSync, execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 import { writeWalletKey } from "./browser"
@@ -244,4 +244,13 @@ export async function injectWallet(page: Page) {
     },
     { rpc: L1_RPC, account: L1_WALLET },
   )
+}
+
+/** Connects {@link injectWallet}'s wallet from `sheet`, when the sheet asks for one. */
+export async function connectInjectedWallet(page: Page, sheet: Locator) {
+  const connect = sheet.getByRole("button", { name: /^Connect (your )?wallet/ })
+  if (await connect.isVisible().catch(() => false)) {
+    await connect.click()
+    await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
+  }
 }

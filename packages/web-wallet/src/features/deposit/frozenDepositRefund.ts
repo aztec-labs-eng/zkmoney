@@ -3,13 +3,9 @@
  * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
  * picks. The user's L1 wallet submits it and pays the gas.
  */
-import { erc20Abi, type Address } from "viem"
+import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import {
-  deploymentScanRange,
-  scanSweptDeposits,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
+import type { SIPADepositRecord } from "@obsidion/front-core"
 import type {
   ContractService,
   FrozenRefundCandidate,
@@ -25,7 +21,9 @@ import {
   openOldVersionExit,
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
+import { sweptDepositsOf } from "../migration/sourceSipaSources"
 import { portalContract } from "../token/oxideToken"
+import { tokenMetadata } from "./loadDepositFacts"
 import {
   runFrozenExit,
   type FrozenExitProgress,
@@ -70,30 +68,16 @@ export async function findFrozenDeposit(
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     if (!(await portalContract(publicClient, tuple.portal as Address).isFrozen())) continue
-    const range = await deploymentScanRange(publicClient, tuple, head)
-    const { descriptors } = await scanSweptDeposits(
+    const { descriptors } = await sweptDepositsOf({ publicClient, tuple, scanHead: head }, [
       {
-        publicClient,
-        portal: tuple.portal as Address,
-        token: tuple.token as Address,
-        fromBlock: range.fromBlock,
-        head: range.toBlock,
+        sipaAddress: record.sipaAddress,
+        recipientL2Address: record.recipientL2Address,
+        messageSecret: record.messageSecret,
+        recipientCommitment: record.recipientHash,
       },
-      [
-        {
-          sipaAddress: record.sipaAddress,
-          recipientL2Address: record.recipientL2Address,
-          messageSecret: record.messageSecret,
-          recipientCommitment: record.recipientHash,
-        },
-      ],
-    )
-    if (!descriptors.length) continue
-    const token = { address: bridgeUnderlying(tuple) as Address, abi: erc20Abi } as const
-    const [symbol, decimals] = await Promise.all([
-      publicClient.readContract({ ...token, functionName: "symbol" }),
-      publicClient.readContract({ ...token, functionName: "decimals" }),
     ])
+    if (!descriptors.length) continue
+    const { symbol, decimals } = await tokenMetadata(config, bridgeUnderlying(tuple) as Address)
     return {
       source: {
         source: tuple,

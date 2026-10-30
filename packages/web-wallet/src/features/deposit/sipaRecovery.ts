@@ -418,13 +418,7 @@ async function recoveryDeployment(
       ? await retiredRollupMajor(record.networkId)
       : undefined
   if (origin?.protocol === "account" && major) {
-    const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy({
-      implementation: origin.implementation,
-      intentHash: origin.intentHash,
-      recoveryCommitment: origin.recoveryCommitment,
-      rollupVersion: origin.rollupVersion,
-      resweepable: origin.resweepable,
-    }) as Hex
+    const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy(origin) as Hex
     return {
       readDeployed,
       candidates: [{ protocol: "account", sipaFactory: origin.sipaFactory, deployCall }],
@@ -519,11 +513,7 @@ export interface StrandedFrozenDeposit {
   frozen: FrozenDeposit
 }
 
-interface StrandedLookup {
-  /** Also look on the previous Aztec generation, as this account. */
-  previousVersion?: ActiveSession
-}
-
+/** `previousVersion` also looks on the previous Aztec generation, as this account. */
 export async function readStrandedToken(
   sipa: Address,
   token: Address,
@@ -533,13 +523,13 @@ export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
-  opts: StrandedLookup,
+  previousVersion: ActiveSession | undefined,
 ): Promise<StrandedToken | StrandedFrozenDeposit>
 export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
-  opts: StrandedLookup = {},
+  previousVersion?: ActiveSession,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
   const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
@@ -548,21 +538,22 @@ export async function readStrandedToken(
   const ok = () => true
   const failed = () => false
   const healed = await healRegistrationDeposits(config, networkId).then(ok, failed)
+  let record = await stored()
   const rederived =
-    (await stored()) !== null ||
-    (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
-  if (!(await stored()) && opts.previousVersion) {
-    await findPreviousVersionDeposit(sipa, opts.previousVersion).catch((error: unknown) => {
+    record !== null || (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
+  if (!record) record = await stored()
+  if (!record && previousVersion) {
+    await findPreviousVersionDeposit(sipa, previousVersion).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new Error(copy.stranded.unreadableV5)
     })
+    record = await stored()
   }
-  const record = await stored()
   if (!record) {
     throw new Error(
       !(healed && rederived)
         ? copy.stranded.uncheckedRegistrations
-        : opts.previousVersion
+        : previousVersion
         ? copy.stranded.noDepositAnyVersion
         : copy.stranded.noDeposit,
     )
@@ -581,9 +572,7 @@ export async function readStrandedToken(
       throw new Error(copy.stranded.notErc20)
     })
   if (balance === 0n) {
-    const frozen = opts.previousVersion
-      ? await findFrozenDeposit(record, opts.previousVersion)
-      : null
+    const frozen = previousVersion ? await findFrozenDeposit(record, previousVersion) : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }
