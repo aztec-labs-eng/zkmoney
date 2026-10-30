@@ -1,6 +1,6 @@
 /**
  * Stamping the funding transfer RACES the deposit record's own creation, and normally loses: the L1
- * receipt lands seconds after the transfer, while only the observe pass's discovery may create the
+ * receipt lands seconds after the transfer, while only the scan's discovery may create the
  * record. So the ordering these cover is the common one — hash first, record second — and the hash
  * has to survive the gap.
  */

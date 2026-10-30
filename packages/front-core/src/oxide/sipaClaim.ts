@@ -1,7 +1,7 @@
 /**
- * The claim half of the SIPA pipeline: claims into the PXE the sweeps the observe half left pending
+ * The claim half of the SIPA pipeline: claims into the PXE the sweeps the scan half left pending
  * on a recipient's records, then saves them `claimed` in one write. It reads no L1: every claim
- * input, time and fee is on the record, and the observe half marks the deposits already spent, so
+ * input, time and fee is on the record, and the scan half marks the deposits already spent, so
  * they cost no claim. `store_deposit` asserts the settled root, so a sweep whose L1→L2 message is
  * not ready waits for a later run.
  */
@@ -18,7 +18,7 @@ import type {
   SIPAPendingSweep,
 } from "../engine/sipaDeposits"
 import { logger } from "../utils/logger"
-import { sipaClaimFields, sipaLedgerEntry, stopIfAborted } from "./sipaObserve"
+import { sipaClaimFields, sipaLedgerEntry, stopIfAborted } from "./sipaScan"
 import { sipaSweepRow, type SipaRow } from "./sipaRows"
 
 /** Node surface for the readiness check (`isL1ToL2MessageReady`). */
@@ -67,7 +67,7 @@ interface Due {
   row: SipaRow
 }
 
-/** The sweeps the observe half left on `records`, with the row each settles on. */
+/** The sweeps the scan half left on `records`, with the row each settles on. */
 function pendingSweeps(deps: SipaClaimDeps, records: readonly SipaDeposit[]): Due[] {
   return records.flatMap((record) => {
     const claimed = new Set(record.claimedInboxIndexes ?? [])

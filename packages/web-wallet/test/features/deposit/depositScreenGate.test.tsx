@@ -208,11 +208,11 @@ describe("DepositScreen — claiming gate", () => {
       gotIt?.click()
     })
 
-  let observe: ReturnType<typeof provideFakeDepositRail>
+  let check: ReturnType<typeof provideFakeDepositRail>
   beforeEach(() => {
     vi.clearAllMocks()
     held.mockResolvedValue(0n)
-    observe = provideFakeDepositRail({
+    check = provideFakeDepositRail({
       addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
       held,
       token: () => MANIFEST_TOKEN as Hex,
@@ -588,7 +588,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => coinRow()!.click())
       held.mockResolvedValue(floor - 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(observe).toHaveBeenCalled()
+      expect(check).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
       // At the floor the sweep accepts it, so the screen spots it.
@@ -612,7 +612,7 @@ describe("DepositScreen — claiming gate", () => {
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(observe).toHaveBeenCalled()
+      expect(check).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
 
@@ -648,7 +648,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       held.mockResolvedValue(6n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(observe.mock.calls.length).toBeGreaterThan(1)
+      expect(check.mock.calls.length).toBeGreaterThan(1)
 
       expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
       expect(container.textContent).toContain("spotted")

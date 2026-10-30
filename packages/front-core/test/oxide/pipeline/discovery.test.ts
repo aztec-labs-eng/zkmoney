@@ -37,9 +37,9 @@ describe("discovery", () => {
     const block = w.l1.head - 40n
     const sweep = w.sweep(sipa, 7n, { block })
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed).toMatchObject({ discovered: 1, failed: 0, complete: true, replaying: true })
+    expect(scanned).toMatchObject({ discovered: 1, failed: 0, complete: true, replaying: true })
     expect(claimed).toMatchObject({ claimed: 1, failed: 0, complete: true })
     expect(w.l2.claims).toEqual([
       { l2Token: L2_TOKEN, inboxIndex: 7n, amount: ONE - FEE, salt: sipa.salt.toString() },
@@ -84,9 +84,9 @@ describe("discovery", () => {
     }
     w.l2.claimError = (index) => (index === 1n ? new Error("pxe hiccup") : undefined)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed.discovered).toBe(2)
+    expect(scanned.discovered).toBe(2)
     expect(claimed).toMatchObject({ claimed: 1, failed: 1 })
     expect(await w.get(b.address)).toMatchObject({ phase: "claimed" })
   })
@@ -118,7 +118,7 @@ describe("discovery", () => {
     const sipa = await w.announced(1)
     await w.saved(sipa, { phase: "funded", messageSecret: "", recipientHash: "", amount: "1.0" })
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "funded",
@@ -134,7 +134,7 @@ describe("discovery", () => {
     await w.saved(sipa, { phase: "broadcast", recoveryAddress: "0xoldrecovery" })
     const before = await w.get(sipa.address)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       messageSecret: before!.messageSecret,
@@ -146,7 +146,7 @@ describe("discovery", () => {
   it("fails fast on a staging-shaped tuple (no SIPA surface)", async () => {
     const w = await pipelineWorld()
     const tuple = { ...TUPLE, sipaFactory: undefined } as unknown as OxideEnvTuple
-    await expect(w.observe({ tuple })).rejects.toMatchObject({ code: "config.invalid" })
+    await expect(w.scan({ tuple })).rejects.toMatchObject({ code: "config.invalid" })
   })
 })
 
@@ -173,9 +173,9 @@ describe("self-initiated records", () => {
     w.pay(theirs.address, ONE)
     w.sweep(theirs, 4n)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed).toMatchObject({ failed: 0 })
+    expect(scanned).toMatchObject({ failed: 0 })
     expect(claimed.claimed).toBe(0)
     expect(await w.get(ELSEWHERE)).toMatchObject({ phase: "broadcast" })
     expect((await w.get(settled.address))?.observedFrom).toBe(w.l1.head.toString())
@@ -211,7 +211,7 @@ describe("self-initiated records", () => {
     w.pay(sipa.address, ONE)
     const intents = pricedIntents(w)
 
-    await w.observe()
+    await w.scan()
 
     expect(intents).toEqual([2])
     expect(await w.get(sipa.address)).toMatchObject({ intent: "registration" })
@@ -226,7 +226,7 @@ describe("self-initiated records", () => {
     w.pay(sipa.address, ONE)
     const intents = pricedIntents(w)
 
-    await w.observe()
+    await w.scan()
 
     expect(intents).toEqual([2])
   })

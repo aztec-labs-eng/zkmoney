@@ -721,7 +721,7 @@ function DepositScreenBody({
     if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
   }, [watched.readAt, watchedBalance, recordRead])
 
-  /** An observe pass, on demand. */
+  /** A check, on demand. */
   const refresh = () => {
     if (!shown || !qrToken || refreshing) return
     setRefreshing(true)

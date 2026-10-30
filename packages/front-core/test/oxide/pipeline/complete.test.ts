@@ -50,12 +50,12 @@ describe("complete", () => {
   it("is set by a pass that claims cleanly, and by one with nothing to read", async () => {
     const w = await pipelineWorld()
     await swept(w)
-    const { observed, claimed } = await w.pass()
-    expect(observed.complete).toBe(true)
+    const { scanned, claimed } = await w.pass()
+    expect(scanned.complete).toBe(true)
     expect(claimed).toMatchObject({ claimed: 1, complete: true })
 
     const empty = await pipelineWorld()
-    expect(await empty.observe()).toMatchObject({ complete: true })
+    expect(await empty.scan()).toMatchObject({ complete: true })
     expect(await empty.claim()).toMatchObject({ complete: true })
   })
 
@@ -64,7 +64,7 @@ describe("complete", () => {
     await setCursor(w, w.l1.head - 10n)
     await w.announced(1)
 
-    const result = await w.observe({
+    const result = await w.scan({
       historyStartBlock: async () => {
         throw new Error("rpc down")
       },
@@ -83,7 +83,7 @@ describe("complete", () => {
     w.l1.intentOf.set(STRAY_CLONE.toLowerCase(), 1)
     if (!adopted) w.l1.failing = (c) => c.method === "eth_getTransactionReceipt"
 
-    expect(await w.observe()).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
     expect(!!(await w.get(STRAY_CLONE))).toBe(adopted)
   })
 
@@ -101,7 +101,7 @@ describe("complete", () => {
     w.db.write = async () => {
       throw new Error("quota exceeded")
     }
-    expect(await w.observe()).toMatchObject({ complete: false })
+    expect(await w.scan()).toMatchObject({ complete: false })
     w.db.write = write
     expect(await w.cursor()).toBeUndefined()
   })
@@ -123,7 +123,7 @@ describe("complete", () => {
       throw new Error("node down")
     })
 
-    expect(await w.observe({ onSweptAddressFunded })).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan({ onSweptAddressFunded })).toMatchObject({ failed: 0, complete: false })
     expect(onSweptAddressFunded).toHaveBeenCalledWith(sipa.address)
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
   })
@@ -142,7 +142,7 @@ describe("complete", () => {
       throw new Error("node down")
     })
 
-    expect(await w.observe({ onSweepOverdue })).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan({ onSweepOverdue })).toMatchObject({ failed: 0, complete: false })
     expect(onSweepOverdue).toHaveBeenCalledWith(sipa.address)
   })
 
@@ -150,15 +150,15 @@ describe("complete", () => {
     const w = await pipelineWorld()
     w.pay((await w.announced(1)).address, ONE)
     w.l1.failing = (c) => c.fn === "rowFor"
-    expect(await w.observe()).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
   })
 
   it("is cleared by a swept deposit whose fee it cannot read, which still claims", async () => {
     const w = await pipelineWorld()
     await swept(w)
     w.l1.failing = (c) => c.fn === "rowFor"
-    const { observed, claimed } = await w.pass()
-    expect(observed).toMatchObject({ failed: 0, complete: false })
+    const { scanned, claimed } = await w.pass()
+    expect(scanned).toMatchObject({ failed: 0, complete: false })
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
   })
 
@@ -169,20 +169,20 @@ describe("complete", () => {
       c.method === "eth_getLogs" &&
       String((c.params as { address?: string }[])[0]?.address).toLowerCase() ===
         FACTORY.toLowerCase()
-    expect(await w.observe()).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
   })
 
   it("is cleared when funding attribution fails", async () => {
     const w = await pipelineWorld()
     await swept(w)
-    const { observed, claimed } = await w.pass({
-      observe: {
+    const { scanned, claimed } = await w.pass({
+      scan: {
         onFundingWalletDetected: async () => {
           throw new Error("contacts down")
         },
       },
     })
-    expect(observed).toMatchObject({ failed: 0, complete: false })
+    expect(scanned).toMatchObject({ failed: 0, complete: false })
     expect(claimed.claimed).toBe(1)
   })
 
@@ -214,7 +214,7 @@ describe("a stray over two recipients of one key", () => {
     const passes = [{}, { recipient: OTHER }]
 
     for (const recipient of recordedFirst ? passes : passes.reverse())
-      expect(await w.observe(recipient)).toMatchObject({ failed: 0 })
+      expect(await w.scan(recipient)).toMatchObject({ failed: 0 })
 
     expect(w.l1.count({ method: "eth_getTransactionReceipt" })).toBe(1)
     expect(await w.get(STRAY_CLONE)).toMatchObject({

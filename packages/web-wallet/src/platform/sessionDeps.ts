@@ -195,7 +195,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     custody: registrationCustody,
     ...(namespace.id
       ? {
-          sipaObserver: sipaProcessingObserver,
+          sipaProcessingObserver,
           signIn: {
             storageId: namespace.id,
             accounts: AccountStorage.get(webStorage),

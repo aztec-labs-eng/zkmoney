@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Deposit sync benchmark: one account with a history of deposits, synced through the real
- * observe and claim passes against a local JSON-RPC L1 and a fake L2 node, each answering after a fixed
+ * scan and claim passes against a local JSON-RPC L1 and a fake L2 node, each answering after a fixed
  * latency. One HTTP request costs one latency however many JSON-RPC calls it batches, as it does
  * against a real RPC. Run it on two checkouts to compare pipelines; the storage a run leaves can seed
  * the other's "previous storage" layout.
@@ -65,7 +65,7 @@ import { memoryBackend } from "../src/engine/memoryBackend"
 import { createSipaDeposits, type SipaDeposits } from "../src/engine/sipaDeposits"
 import { computeSIPAAddress } from "../src/core/services/deposits/sipa/sipaAddress"
 import { deriveStealthKey } from "../src/oxide/oxideAccountKeys"
-import { observeSipaDeposits } from "../src/oxide/sipaObserve"
+import { scanSipaDeposits } from "../src/oxide/sipaScan"
 import { claimSipaDeposits } from "../src/oxide/sipaClaim"
 
 const HEAD = 21_000_000n
@@ -466,7 +466,7 @@ async function pass(
     },
   ]
   const started = performance.now()
-  const observed = await observeSipaDeposits({
+  const scanned = await scanSipaDeposits({
     publicClient: publicClient as never,
     wallet: {} as never,
     node: node as never,
@@ -506,8 +506,8 @@ async function pass(
   const result = {
     claimed: claimed.claimed,
     reconciled: claimed.reconciled,
-    recoverable: observed.recoverable,
-    failed: observed.failed + claimed.failed,
+    recoverable: scanned.recoverable,
+    failed: scanned.failed + claimed.failed,
   }
   const ms = Math.round(performance.now() - started)
   const rpc = [...stats.calls.values()].reduce((a, b) => a + b, 0)

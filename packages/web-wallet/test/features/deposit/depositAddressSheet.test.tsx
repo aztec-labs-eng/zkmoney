@@ -126,7 +126,7 @@ describe("DepositScreen with the address sheet", () => {
 
   let container: HTMLDivElement
   let root: Root
-  let observe: ReturnType<typeof provideFakeDepositRail>
+  let check: ReturnType<typeof provideFakeDepositRail>
 
   const render = () =>
     act(async () => {
@@ -159,7 +159,7 @@ describe("DepositScreen with the address sheet", () => {
     l1.pickerOpen = false
     layout.phone = false
     localStorage.clear()
-    observe = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
+    check = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -354,9 +354,9 @@ describe("DepositScreen with the address sheet", () => {
 
     // The pill spins for a moment after a press before it takes another.
     await tick(800)
-    const passes = observe.mock.calls.length
+    const passes = check.mock.calls.length
     await act(async () => byTestId("deposit-check-again")!.click())
-    expect(observe).toHaveBeenCalledTimes(passes + 1)
+    expect(check).toHaveBeenCalledTimes(passes + 1)
     expect(byTestId("deposit-balance")!.textContent).toBe(
       "Balance at this address: $0 USDC · Last checked 0s ago",
     )

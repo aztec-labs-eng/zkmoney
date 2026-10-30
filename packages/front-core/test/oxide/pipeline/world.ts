@@ -23,7 +23,7 @@ import {
 import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa/stealth"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
-import { observeSipaDeposits, type SipaObserveDeps } from "../../../src/oxide/sipaObserve"
+import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { FakeL1 } from "./fakeL1"
 import { FakeL2 } from "./fakeL2"
@@ -197,8 +197,8 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       }
       await store.apply(sipa.address, { type: "derived", fields })
     },
-    observe: (over: Partial<SipaObserveDeps> = {}) =>
-      observeSipaDeposits({
+    scan: (over: Partial<SipaScanDeps> = {}) =>
+      scanSipaDeposits({
         publicClient: l1.client,
         wallet: l2.wallet as never,
         node: l2.node as never,
@@ -234,13 +234,13 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         tokenServiceFor: async (l2Token) => l2.tokenService(l2Token),
         ...over,
       }),
-    /** Observe, settle every message seen, then claim: one full pass. */
-    async pass(over: { observe?: Partial<SipaObserveDeps>; claim?: Partial<SipaClaimDeps> } = {}) {
-      const observed = await this.observe(over.observe)
+    /** Scan, settle every message seen, then claim: one full pass. */
+    async pass(over: { scan?: Partial<SipaScanDeps>; claim?: Partial<SipaClaimDeps> } = {}) {
+      const scanned = await this.scan(over.scan)
       for (const r of await loadRecords(store.view))
         for (const s of r.pendingSweeps ?? []) l2.settle(s.messageKey)
       const claimed = await this.claim(over.claim)
-      return { observed, claimed }
+      return { scanned, claimed }
     },
     get: (address: string) => store.get(address),
     records: () => loadRecords(store.view),

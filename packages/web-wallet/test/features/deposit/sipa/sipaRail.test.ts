@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The rail keys the observe pass with the account's own deposit nullifier hiding key. */
+/** The rail keys the scan with the account's own deposit nullifier hiding key. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -27,7 +27,7 @@ const TUPLE = {
 afterEach(() => ContractService.resetInstance())
 
 describe("sipaKeysResource", () => {
-  it("hands the observe pass the account's nullifier hiding key", async () => {
+  it("hands the scan the account's nullifier hiding key", async () => {
     await seedBootConfig()
     primeOxideTuple(getConfig(), TUPLE)
     // Only registration uses the contract service and the PXE. The test never registers.

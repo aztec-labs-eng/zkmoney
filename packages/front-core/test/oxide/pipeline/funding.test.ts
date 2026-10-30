@@ -19,7 +19,7 @@ describe("funding", () => {
     // Past the window's top: the credited amount is `balance − fee`.
     w.pay(c.address, CAP + FEE + 1n)
 
-    const result = await w.observe()
+    const result = await w.scan()
 
     expect(result).toMatchObject({ discovered: 3, recoverable: 2 })
     expect(await w.get(b.address)).toMatchObject({ phase: "sweeping", fee: FEE.toString() })
@@ -35,7 +35,7 @@ describe("funding", () => {
       if (daiBalance > 0n) w.pay(sipa.address, daiBalance)
       const funding = w.pay(sipa.address, 5_000_000n, USDC)
 
-      const result = await w.observe()
+      const result = await w.scan()
 
       expect(result).toMatchObject({ discovered: 1, active: 1 })
       expect(await w.get(sipa.address)).toMatchObject({
@@ -60,7 +60,7 @@ describe("funding", () => {
       return missed
     }
 
-    await w.observe()
+    await w.scan()
 
     expect(w.l1.count({ method: "eth_call", fn: "balanceOf", to: USDC.toLowerCase() })).toBe(1)
     expect(w.l1.count({ method: "eth_call", fn: "balanceOf", to: DAI.toLowerCase() })).toBe(0)
@@ -75,9 +75,9 @@ describe("funding", () => {
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed.failed).toBe(1)
+    expect(scanned.failed).toBe(1)
     expect(claimed.claimed).toBe(1)
   })
 
@@ -88,7 +88,7 @@ describe("funding", () => {
     w.pay(sipa.address, 10n ** 12n)
     w.pay(sipa.address, 500_000n, USDC)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "recoverable",
@@ -116,7 +116,7 @@ describe("funding", () => {
         block: w.l1.head - 40n,
       })
       if (settled) w.l2.settle(key)
-      await w.observe()
+      await w.scan()
       await w.claim()
       const funding = w.l1.tx()
       w.l1.emit(
@@ -131,7 +131,7 @@ describe("funding", () => {
       )
       w.l1.head += 10n
 
-      await w.observe()
+      await w.scan()
       await w.claim()
 
       expect(await w.get(sipa.address)).toMatchObject({
@@ -212,7 +212,7 @@ describe("pricing", () => {
     w.pay(a.address, 5n * FEE)
     w.pay(b.address, 5n * FEE)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(a.address)).toMatchObject({
       phase: "sweeping",
@@ -237,7 +237,7 @@ describe("pricing", () => {
     w.pay(a.address, balance)
 
     // fee 0.14 + min 0.2 = 0.34: what `RegistrationController._checkPayment` takes.
-    await w.observe({
+    await w.scan({
       registrationScheduleFor: () => ({ min: 2n * 10n ** 17n, fee: REGISTRATION_FEE }),
     })
 
@@ -249,7 +249,7 @@ describe("pricing", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, 5n * FEE)
 
-    await w.observe({ registrationScheduleFor: () => ({ min: ONE, fee: ONE }) })
+    await w.scan({ registrationScheduleFor: () => ({ min: ONE, fee: ONE }) })
 
     expect(await w.get(sipa.address)).toMatchObject({ phase: "sweeping" })
   })
@@ -260,7 +260,7 @@ describe("pricing", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, 5n * 10n ** 14n)
 
-    const result = await w.observe()
+    const result = await w.scan()
 
     expect(result).toMatchObject({ discovered: 1, failed: 0 })
     const record = (await w.get(sipa.address))!
@@ -275,13 +275,13 @@ describe("pricing", () => {
     w.pay(sipa.address, 5n * FEE)
     w.l1.failing = (c) => c.fn === "TX_AMOUNT_CAP"
 
-    await w.observe()
+    await w.scan()
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({ phase: "broadcast", amount: "0.5" })
     expect(record.fee).toBeUndefined()
 
     w.l1.failing = () => false
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "sweeping", fee: FEE.toString() })
   })
 
@@ -296,7 +296,7 @@ describe("pricing", () => {
     })
     w.pay(a.address, 5n * 10n ** 14n)
 
-    await w.observe({ registrationScheduleFor: () => null })
+    await w.scan({ registrationScheduleFor: () => null })
 
     expect(await w.get(a.address)).toMatchObject({ phase: "recoverable", amount: "0.0005" })
   })
@@ -312,7 +312,7 @@ describe("pricing", () => {
     })
     w.pay(a.address, ONE)
 
-    const result = await w.observe({ registrationScheduleFor: () => "unsweepable" })
+    const result = await w.scan({ registrationScheduleFor: () => "unsweepable" })
 
     expect(result).toMatchObject({ recoverable: 1 })
     expect(await w.get(a.address)).toMatchObject({ phase: "recoverable", amount: "1" })
@@ -323,7 +323,7 @@ describe("pricing", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, 5n * FEE)
 
-    await w.observe({ registrationScheduleFor: () => undefined })
+    await w.scan({ registrationScheduleFor: () => undefined })
 
     expect(await w.get(sipa.address)).toMatchObject({ phase: "sweeping" })
   })
@@ -351,7 +351,7 @@ describe("pricing", () => {
     let failures = 1
     w.l1.failing = (c) => c.fn === "rowFor" && failures-- > 0
 
-    await w.observe()
+    await w.scan()
 
     expect(w.l1.count({ fn: "rowFor" })).toBe(2)
     const fees = [(await w.get(a.address))?.fee, (await w.get(b.address))?.fee]
@@ -365,7 +365,7 @@ describe("exits", () => {
     const sipa = await w.announced(1)
     await w.saved(sipa, { phase: "recoverable", startTime: 1, amount: "0.4" })
 
-    await w.observe()
+    await w.scan()
 
     // Which transaction emptied it is not knowable from here.
     const record = (await w.get(sipa.address))!
@@ -380,7 +380,7 @@ describe("exits", () => {
     await w.saved(sipa, { phase: "broadcast", startTime: 1, amount: "0", fee: "140" })
     w.l1.setBalance(sipa.address, zeroAddress, 10n ** 16n)
 
-    expect(await w.observe()).toMatchObject({ recoverable: 1 })
+    expect(await w.scan()).toMatchObject({ recoverable: 1 })
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({
       phase: "recoverable",
@@ -410,7 +410,7 @@ describe("exits", () => {
     await w.saved(sipa, claimed)
     w.l1.setBalance(sipa.address, zeroAddress, 10n ** 16n)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject(claimed)
   })
@@ -422,7 +422,7 @@ describe("exits", () => {
     w.pay(sipa.address, 15n * ONE)
     const recovery = w.l1.transfer(DAI, sipa.address, TARGET, 15n * ONE, w.l1.head - 10n)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "recovered",
@@ -438,7 +438,7 @@ describe("exits", () => {
     // A claim off this SIPA explains the empty balance without any recovery.
     await w.saved(b, { phase: "recoverable", startTime: 1, claimedInboxIndexes: ["4"] })
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(a.address)).toMatchObject({ phase: "sweeping" })
     expect(await w.get(b.address)).toMatchObject({ phase: "recoverable" })
@@ -460,7 +460,7 @@ describe("exits", () => {
       })
     }
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
   })

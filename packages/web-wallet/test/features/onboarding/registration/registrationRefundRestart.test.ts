@@ -276,7 +276,7 @@ const keys = {
 } as never
 beforeEach(async () => {
   // The session's pending-deposit observer is the one a case drives.
-  Object.defineProperty(openTestSession(), "sipaObserver", {
+  Object.defineProperty(openTestSession(), "sipaProcessingObserver", {
     configurable: true,
     get: () => h.observer.current,
   })

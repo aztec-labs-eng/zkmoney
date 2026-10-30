@@ -271,7 +271,7 @@ describe("SecureNameNoticeCard", () => {
     const open = switchSession(activeNamespace())
     // The session's pending-deposit observer, stating the reason a test gives.
     const observe = (value: unknown) =>
-      Object.defineProperty(open, "sipaObserver", { configurable: true, value })
+      Object.defineProperty(open, "sipaProcessingObserver", { configurable: true, value })
     observe(
       state && {
         stateFor: () => state,

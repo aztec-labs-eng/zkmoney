@@ -4,13 +4,13 @@ import { memoryStore, type Task } from "@obsidion/front-core"
 import { session } from "../../src/platform/session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
-/** The watch task's pace while a screen watches an address. */
-const WATCH_MS = 4_000
+/** The check task's pace while a screen shows an address. */
+const CHECK_MS = 4_000
 
 /**
- * Stands in for the session's watch task: each pass writes what `held` answers, in fee-token
+ * Stands in for the session's check task: each pass writes what `held` answers, in fee-token
  * units, onto the record of each address `addresses` names. A pass that sees nothing new writes
- * nothing, as the task's does. A watch runs a pass at once, then on the watch pace. Call it once the
+ * nothing, as the task's does. A watch runs a pass at once, then on the check pace. Call it once the
  * test session is open.
  */
 export function provideFakeDepositRail(opts: {
@@ -20,7 +20,7 @@ export function provideFakeDepositRail(opts: {
 }) {
   const open = session()
   const observedAt = memoryStore<number | undefined>(undefined)
-  const observe = vi.fn(async () => {
+  const check = vi.fn(async () => {
     for (const address of opts.addresses()) {
       if (!address) continue
       const balance = await opts.held(address as Address)
@@ -45,19 +45,19 @@ export function provideFakeDepositRail(opts: {
     }
     observedAt.set(Date.now())
   })
-  const task = { name: "sipaWatch" } as unknown as Task
+  const task = { name: "sipaCheck" } as unknown as Task
   const wake = open.wake
   const define = (name: string, value: unknown) =>
     Object.defineProperty(open, name, { configurable: true, value })
-  define("tasks", { ...open.tasks, sipaWatch: task })
-  define("wake", (target: Task) => (target === task ? observe() : wake(target)))
+  define("tasks", { ...open.tasks, sipaCheck: task })
+  define("wake", (target: Task) => (target === task ? check() : wake(target)))
   define("sipaPipeline", {
     observedAt: observedAt.readonly,
     watch() {
-      void observe()
-      const timer = setInterval(() => void observe(), WATCH_MS)
+      void check()
+      const timer = setInterval(() => void check(), CHECK_MS)
       return () => clearInterval(timer)
     },
   })
-  return observe
+  return check
 }

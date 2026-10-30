@@ -45,11 +45,11 @@ describe("observation windows", () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
     const historyStartBlock = vi.fn(async () => START)
-    await w.observe({ historyStartBlock })
+    await w.scan({ historyStartBlock })
     expect(await w.get(sipa.address)).toMatchObject({ observedFrom: w.l1.head.toString() })
     expect(await w.cursor()).toBe(w.l1.head)
 
-    await w.observe({ historyStartBlock })
+    await w.scan({ historyStartBlock })
 
     expect(ranges(w)).toEqual([
       [START, w.l1.head],
@@ -62,7 +62,7 @@ describe("observation windows", () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
 
-    await w.observe({
+    await w.scan({
       historyStartBlock: async () => {
         throw new Error("rpc down")
       },
@@ -83,8 +83,8 @@ describe("observation windows", () => {
     // The riding window's reads fail; the fresh SIPA's backfill window answers.
     w.l1.failing = (c) => c.method === "eth_getLogs" && c.range![0] === w.l1.head - 1n - OVERLAP
 
-    const { observed: result, claimed } = await w.pass({
-      observe: { historyStartBlock: async () => START },
+    const { scanned: result, claimed } = await w.pass({
+      scan: { historyStartBlock: async () => START },
     })
 
     expect(result.failed).toBe(1)
@@ -107,7 +107,7 @@ describe("observation windows", () => {
 
     const first = await w.pass()
 
-    expect(first.observed.failed).toBe(2)
+    expect(first.scanned.failed).toBe(2)
     expect(first.claimed.claimed).toBe(0)
     expect(w.l1.count({ method: "eth_call", fn: "balanceOf" })).toBe(0)
     expect(w.l1.count({ method: "eth_getBalance" })).toBe(0)
@@ -127,7 +127,7 @@ describe("observation windows", () => {
     w.pay(sipa.address, ONE, undefined, w.l1.head - 300_010n)
     w.sweep(sipa, 7n, { block: w.l1.head - 300_000n })
 
-    await w.pass({ observe: { historyStartBlock: async () => START } })
+    await w.pass({ scan: { historyStartBlock: async () => START } })
 
     expect(w.l2.claims).toHaveLength(1)
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", amount: "0.9" })
@@ -139,7 +139,7 @@ describe("observation windows", () => {
     await observed(w, 2, { phase: "claimed", endTime: 1, amount: "1" })
     await w.announced(1)
 
-    await w.observe({ historyStartBlock: async () => START })
+    await w.scan({ historyStartBlock: async () => START })
 
     expect(ranges(w)).toEqual(
       expect.arrayContaining([
@@ -183,13 +183,13 @@ describe("observation windows", () => {
       heldBalance: "0",
     })
     // The first pass backfills what discovery derives; the next has nothing to write.
-    await w.observe()
+    await w.scan()
     const before = await w.get(sipa.address)
     const writes: string[] = []
     w.db.onCommit((ops) => writes.push(...ops.map(([key]) => key)))
     w.l1.head += 1n
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toEqual(before)
     expect(writes).toEqual([sipaCursorKey(PORTAL, RECIPIENT.toString())])
@@ -200,7 +200,7 @@ describe("observation windows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE, undefined, w.l1.head - 5_010n)
     const { key, tx } = w.sweep(sipa, 7n, { block: w.l1.head - 5_000n })
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "pendingClaim",
       pendingSweeps: [
@@ -214,7 +214,7 @@ describe("observation windows", () => {
       ],
     })
     w.l1.head += 10_000n
-    await w.observe()
+    await w.scan()
 
     w.l2.settle(key)
     await w.claim()
@@ -233,11 +233,11 @@ describe("observation windows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
     const { key } = w.sweep(sipa, 7n)
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim", fee: FEE.toString() })
     w.l1.row(DAI_ROW.token.address, 1, { portal: PORTAL, sweepTip: 2n * FEE })
     w.l1.head += 1n
-    await w.observe()
+    await w.scan()
 
     w.l2.settle(key)
     await w.claim()
@@ -254,7 +254,7 @@ describe("observation windows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
-    await w.observe()
+    await w.scan()
     w.l1.head += 1n
 
     await w.pass()
@@ -282,7 +282,7 @@ describe("observation windows", () => {
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1, { rescanFrom: (w.l1.head - 600n).toString() })
 
-    await w.observe()
+    await w.scan()
 
     // The saved bound already holds the overlap.
     expect(ranges(w)).toEqual([[w.l1.head - 600n, w.l1.head]])
@@ -297,7 +297,7 @@ describe("observation windows", () => {
     w.l1.failing = (c) =>
       c.fn === "aggregate3" || c.fn === "balanceOf" || c.method === "eth_getBalance"
 
-    expect(await w.observe()).toMatchObject({ failed: 1 })
+    expect(await w.scan()).toMatchObject({ failed: 1 })
     expect(await w.get(sipa.address)).toMatchObject({
       rescanFrom: (w.l1.head - 1n - OVERLAP).toString(),
     })
@@ -315,7 +315,7 @@ describe("observation windows", () => {
     })
     w.l1.implementations.delete(2)
 
-    expect(await w.observe()).toMatchObject({ failed: 1 })
+    expect(await w.scan()).toMatchObject({ failed: 1 })
     expect(await w.get(sipa.address)).toMatchObject({
       rescanFrom: (w.l1.head - 1n - OVERLAP).toString(),
     })
@@ -328,7 +328,7 @@ describe("observation windows", () => {
     await observed(w, 2)
     await w.announced(1)
 
-    await w.observe({
+    await w.scan({
       historyStartBlock: async () => {
         throw new Error("rpc down")
       },
@@ -380,12 +380,12 @@ describe("observation windows", () => {
       portal: PORTAL,
       block: w.l1.head - 5_000n,
     })
-    await w.observe()
+    await w.scan()
     expect((await w.get(sipa.address))?.pendingSweeps).toEqual([
       expect.objectContaining({ grossAmount: "5000000", fundingToken: USDC }),
     ])
     w.l1.head += 10_000n
-    await w.observe()
+    await w.scan()
 
     w.l2.settle(key)
     await w.claim()
@@ -409,12 +409,12 @@ describe("observation windows", () => {
       throw new Error("quota exceeded")
     }
 
-    expect(await w.observe()).toMatchObject({ complete: false })
+    expect(await w.scan()).toMatchObject({ complete: false })
     w.db.write = write
     expect(await w.records()).toEqual([])
     expect(await w.cursor()).toBeUndefined()
 
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim" })
     expect(await w.cursor()).toBe(w.l1.head)
   })

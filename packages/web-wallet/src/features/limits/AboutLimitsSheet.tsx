@@ -145,7 +145,7 @@ export function PendingLimitsLink({
 }) {
   const capacity = sourceFromSipaKey(
     capacityKey,
-    () => void session().sipaObserver?.retry(sipaAddress),
+    () => void session().sipaProcessingObserver?.retry(sipaAddress),
   )
   return (
     <LimitsInfoButton

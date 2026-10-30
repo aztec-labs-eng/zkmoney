@@ -161,7 +161,9 @@ export interface SessionDeps {
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
-  sipaObserver?(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver | undefined
+  sipaProcessingObserver?(
+    deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+  ): SipaProcessingObserver | undefined
   broadcasts: BroadcastDeps
   /** The unlocked master secret, or null while locked. */
   secretKey(): Promise<Fr | null | undefined>
@@ -251,7 +253,8 @@ export function openSession(deps: SessionDeps) {
     },
   })
   let observer: SipaProcessingObserver | undefined
-  const sipaObserver = () => (observer ??= deps.sipaObserver?.(sipaDeposits.view))
+  const sipaProcessingObserver = () =>
+    (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
   const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -277,7 +280,7 @@ export function openSession(deps: SessionDeps) {
       db,
       { activity, withdrawals, sipaDeposits },
       notifications,
-      sipaObserver()?.states ?? NOTHING_WAITS,
+      sipaProcessingObserver()?.states ?? NOTHING_WAITS,
       milestones,
     )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
@@ -424,8 +427,8 @@ export function openSession(deps: SessionDeps) {
     }),
     transferScan: work?.scan.task ?? null,
     sipaBroadcasts: broadcasts.task,
-    sipaWatch: pipeline?.watchTask ?? null,
-    sipaObserve: pipeline?.observe ?? null,
+    sipaCheck: pipeline?.check ?? null,
+    sipaScan: pipeline?.scan ?? null,
     sipaClaim: pipeline?.claim ?? null,
   }
   const { operations } = deps
@@ -434,7 +437,7 @@ export function openSession(deps: SessionDeps) {
     [
       tasks.withdrawalTracker,
       tasks.sipaBroadcasts,
-      ...(pipeline ? [pipeline.watchTask, pipeline.observe, pipeline.claim] : []),
+      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
       reorg({
         wallet,
@@ -502,8 +505,8 @@ export function openSession(deps: SessionDeps) {
       })
     },
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
-    get sipaObserver() {
-      return sipaObserver()
+    get sipaProcessingObserver() {
+      return sipaProcessingObserver()
     },
     notifications,
     milestones,

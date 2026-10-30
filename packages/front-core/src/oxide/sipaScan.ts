@@ -1,5 +1,5 @@
 /**
- * The observe half of the SIPA pipeline: what the chain says about each of a recipient's SIPAs, saved
+ * The scan half of the SIPA pipeline: what the chain says about each of a recipient's SIPAs, saved
  * as record events in one write with the cursor that covers them. The claim half (`sipaClaim.ts`)
  * claims the sweeps this one leaves pending, with no L1 read of its own.
  *
@@ -83,7 +83,7 @@ import {
   sweptFunding,
   type SipaFundingToken,
 } from "./sipaFunding"
-import { observeSipas, type ObservedSweep, type SipaObserved } from "./sipaObservation"
+import { observeSipas, type ObservedSweep, type ObservedSipa } from "./sipaObservation"
 import { resolverPaymentFields, type ResolverCandidate } from "./resolverPayments"
 import {
   computeStealthRecipientHash,
@@ -159,7 +159,7 @@ export interface SipaFundingWalletDetected {
  */
 export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
 
-export interface SipaObserveDeps {
+export interface SipaScanDeps {
   publicClient: PublicClient
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
@@ -237,7 +237,7 @@ export function stopIfAborted(signal: AbortSignal | undefined, label: string): v
   if (signal?.aborted) throw new WalletError("aborted", `${label} aborted`)
 }
 
-export interface SipaObserveResult {
+export interface SipaScanResult {
   /** Distinct SIPAs discovered from `SIPA` events this run. */
   discovered: number
   /**
@@ -267,9 +267,9 @@ export interface SipaObserveResult {
   chainTime?: number
 }
 
-export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<SipaObserveResult> {
+export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaScanResult> {
   const recipient = callerDeps.recipient.toString()
-  const live = () => stopIfAborted(callerDeps.signal, "sipaObserve")
+  const live = () => stopIfAborted(callerDeps.signal, "sipaScan")
   live()
   const startRecords = await callerDeps.store.byRecipient(recipient)
   const deps: PassDeps = {
@@ -283,7 +283,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
     throw new WalletError("config.invalid", "the manifest lacks the SIPA factory or table rows")
   }
 
-  const result: SipaObserveResult = {
+  const result: SipaScanResult = {
     discovered: 0,
     active: 0,
     pendingSettlement: 0,
@@ -374,7 +374,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
   const historyStart = () =>
     (startRead ??= (deps.historyStartBlock?.(head) ?? Promise.resolve(undefined)).catch((err) => {
       historyFailed = true
-      logger.warn("[sipaObserve] history start read failed, using the default look-back:", err)
+      logger.warn("[sipaScan] history start read failed, using the default look-back:", err)
       return undefined
     }))
   // Cleared by any step that leaves work to a later pass.
@@ -450,7 +450,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
       return await step()
     } catch (err) {
       result.failed += 1
-      logger.warn(`[sipaObserve] ${label} failed (will retry next pass):`, err)
+      logger.warn(`[sipaScan] ${label} failed (will retry next pass):`, err)
       return undefined
     }
   }
@@ -582,7 +582,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
       } catch (err) {
         result.failed += 1
         run.record(markForRescan(deps, scan.sipaAddress, scan.fromBlock))
-        logger.warn(`[sipaObserve] ${scan.sipaAddress} failed (will retry next pass):`, err)
+        logger.warn(`[sipaScan] ${scan.sipaAddress} failed (will retry next pass):`, err)
       }
     }
     await markSpent(deps, run.pending)
@@ -601,7 +601,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
     } catch (err) {
       live()
       result.failed += 1
-      logger.warn("[sipaObserve] the pass did not save (reconciled next pass):", err)
+      logger.warn("[sipaScan] the pass did not save (reconciled next pass):", err)
     }
   }
 
@@ -729,10 +729,10 @@ function workingSet(records: readonly SipaDeposit[]): WorkingSet {
 }
 
 /** The pass's deps: its store is the working set. */
-type PassDeps = Omit<SipaObserveDeps, "store"> & {
+type PassDeps = Omit<SipaScanDeps, "store"> & {
   store: WorkingSet
   /** The saved records: another account's, and where the pass commits. */
-  saved: SipaObserveDeps["store"]
+  saved: SipaScanDeps["store"]
 }
 
 /** The record at `address`, this recipient's or another account's. */
@@ -788,7 +788,7 @@ async function adoptStrays(
           const intent = await run.cloneIntent(sipa)
           if (intent === null) continue
           logger.info(
-            `[sipaObserve] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
+            `[sipaScan] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
           )
           deps.store.apply(sipa, {
             type: "discovered",
@@ -816,7 +816,7 @@ async function adoptStrays(
         // The commitment's SIPA re-reads from the deposit, so a later pass meets the stray again.
         run.incomplete()
         rereadFrom(run, plan.addresses[0]!, deposit.blockNumber)
-        logger.warn(`[sipaObserve] could not track the SIPA behind deposit ${deposit.index}:`, err)
+        logger.warn(`[sipaScan] could not track the SIPA behind deposit ${deposit.index}:`, err)
       }
     }),
   )
@@ -1167,7 +1167,7 @@ async function planEvent(
     const blessed = await run.userOpImplementations().catch((err: unknown) => {
       candidatesKnown = false
       run.incomplete()
-      logger.warn("[sipaObserve] blessed user-op implementations unread this pass:", err)
+      logger.warn("[sipaScan] blessed user-op implementations unread this pass:", err)
       return [] as EthAddress[]
     })
     for (const impl of blessed) {
@@ -1216,9 +1216,9 @@ type SweptClone = UserOpCandidate & { intent: "user-op" }
 /** Writes what discovery learned about one event and hands each swept clone's observation to the scan. */
 async function finishEvent(
   plan: PlannedEvent,
-  observed: Map<string, SipaObserved>,
+  observed: Map<string, ObservedSipa>,
   window: { fromBlock: bigint; backfilled: boolean; complete: boolean },
-  result: SipaObserveResult,
+  result: SipaScanResult,
   run: SyncRunContext,
 ) {
   const { deps, sipaEvent, depositImplementation, local, sharedSecretSalt, recipientCommitment } =
@@ -1402,7 +1402,7 @@ async function scanOne(due: DueScan): Promise<void> {
       ? undefined
       : await attributeFunding(deps, sipaAddress, run, observed.inflows).catch((err) => {
           run.incomplete()
-          logger.warn("[sipaObserve] funding attribution failed (will retry next sync):", err)
+          logger.warn("[sipaScan] funding attribution failed (will retry next sync):", err)
           return undefined
         })
   const sweeps = sweepsOf(due)
@@ -1469,7 +1469,7 @@ async function scanOne(due: DueScan): Promise<void> {
     // been claimed off this SIPA an empty window is just the steady state.
     if (!record?.claimedInboxIndexes?.length) {
       logger.log(
-        `[sipaObserve] event → ${sipaAddress.slice(
+        `[sipaScan] event → ${sipaAddress.slice(
           0,
           10,
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
@@ -1581,7 +1581,7 @@ async function scanOne(due: DueScan): Promise<void> {
         await deps.onSweptAddressFunded?.(sipaAddress)
       } catch (err) {
         run.incomplete()
-        logger.warn(`[sipaObserve] ${sipaAddress} republish failed, retrying next scan:`, err)
+        logger.warn(`[sipaScan] ${sipaAddress} republish failed, retrying next scan:`, err)
         return
       }
       // The record now tracks the new payment: the stuck clock starts now, with no sweep yet.
@@ -1740,7 +1740,7 @@ async function markSpent(
           if (spent) sweeps[i]!.spent = true
         })
       } catch (err) {
-        logger.warn("[sipaObserve] spent-deposit lookup failed; the claim run claims each:", err)
+        logger.warn("[sipaScan] spent-deposit lookup failed; the claim run claims each:", err)
       }
     }),
   )
@@ -1841,10 +1841,10 @@ async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Add
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
   try {
     if (await deps.onSweepOverdue(sipa))
-      logger.info(`[sipaObserve] ${sipa} is overdue for its sweep: published again`)
+      logger.info(`[sipaScan] ${sipa} is overdue for its sweep: published again`)
   } catch (err) {
     run.incomplete()
-    logger.warn(`[sipaObserve] ${sipa} republish failed, asking again in a day:`, err)
+    logger.warn(`[sipaScan] ${sipa} republish failed, asking again in a day:`, err)
   }
 }
 

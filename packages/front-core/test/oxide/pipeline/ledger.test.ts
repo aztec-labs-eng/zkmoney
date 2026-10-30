@@ -23,7 +23,7 @@ describe("the claim ledger", () => {
       endTime: 1,
     })
 
-    await w.pass({ observe: { historyStartBlock: async () => start } })
+    await w.pass({ scan: { historyStartBlock: async () => start } })
 
     expect(w.l1.calls.some((c) => c.range?.[0] === start)).toBe(true)
     expect(w.l2.claims).toEqual([])
@@ -50,7 +50,7 @@ describe("the claim ledger", () => {
     // Ledgered: the next pass rides the cursor.
     w.l1.head += 10n
     const calls = w.l1.calls.length
-    await w.observe({ historyStartBlock: async () => start })
+    await w.scan({ historyStartBlock: async () => start })
     expect(w.l1.calls.slice(calls).every((c) => !c.range || c.range[0] > start)).toBe(true)
   })
 
@@ -73,7 +73,7 @@ describe("the claim ledger", () => {
 
     w.l1.head += 10n
     const reads = w.l1.count({ fn: "rowFor" })
-    await w.observe()
+    await w.scan()
     expect(w.l1.count({ fn: "rowFor" })).toBe(reads)
   })
 
@@ -92,7 +92,7 @@ describe("the claim ledger", () => {
 
     // The cursor sits past the sweep: only the per-pass backfill can land the fee.
     w.l1.head += 2_000n
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", fee: FEE.toString() })
   })
 })

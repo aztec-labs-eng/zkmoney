@@ -87,7 +87,7 @@ import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
 import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../src/oxide/sipaClaim"
-import { observeSipaDeposits, type SipaObserveDeps } from "../../src/oxide/sipaObserve"
+import { scanSipaDeposits, type SipaScanDeps } from "../../src/oxide/sipaScan"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import { openDatabase } from "../../src/engine/database"
@@ -191,15 +191,15 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
   }
 }
 
-/** What the device's observe and claim tasks read, for one recipient. */
-type SyncDeps = Omit<SipaObserveDeps, "discover" | "store"> &
+/** What the device's scan and claim tasks read, for one recipient. */
+type SyncDeps = Omit<SipaScanDeps, "discover" | "store"> &
   Pick<SipaClaimDeps, "node" | "tokenServiceFor"> & {
-    store: SipaObserveDeps["store"] & SipaClaimDeps["store"]
+    store: SipaScanDeps["store"] & SipaClaimDeps["store"]
   }
 
-/** The observe task's pass, then the claim task's. */
+/** The scan task's pass, then the claim task's. */
 async function syncSipaDeposits(deps: SyncDeps) {
-  await observeSipaDeposits({ ...deps, discover: true })
+  await scanSipaDeposits({ ...deps, discover: true })
   await claimSipaDeposits(deps)
 }
 

@@ -6,7 +6,7 @@ import { pipelineWorld } from "./world"
 const ONE = 10n ** 18n
 
 describe("an aborted pass", () => {
-  it("observes: it saves no record and no cursor", async () => {
+  it("scans: it saves no record and no cursor", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
@@ -14,7 +14,7 @@ describe("an aborted pass", () => {
     const stop = new AbortController()
 
     await expect(
-      w.observe({
+      w.scan({
         signal: stop.signal,
         historyStartBlock: async () => {
           stop.abort()
@@ -25,7 +25,7 @@ describe("an aborted pass", () => {
 
     expect(await w.records()).toEqual([])
     expect(await w.cursor()).toBeUndefined()
-    expect(await w.observe()).toMatchObject({ complete: true })
+    expect(await w.scan()).toMatchObject({ complete: true })
     expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim" })
   })
 
@@ -36,7 +36,7 @@ describe("an aborted pass", () => {
     const first = w.sweep(sipa, 7n, { block: w.l1.head - 60n })
     w.pay(sipa.address, ONE, undefined, w.l1.head - 55n)
     const second = w.sweep(sipa, 9n)
-    await w.observe()
+    await w.scan()
     for (const { key } of [first, second]) w.l2.settle(key)
     const stop = new AbortController()
     w.l2.claimError = () => {

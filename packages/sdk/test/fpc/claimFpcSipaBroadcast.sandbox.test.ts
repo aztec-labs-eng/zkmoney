@@ -416,7 +416,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     async () => {
       // Nothing keeps a nullifier, so a re-publish of an already-published address succeeds (this
       // is what un-wedges a client whose publish landed but whose cache stamp didn't). The cost is
-      // the sender's own subscription use; downstream, the observe pass dedups events by shared
+      // the sender's own subscription use; downstream, the scan dedups events by shared
       // secret and the deposit store is keyed by address.
       await sendBroadcast(await sponsoredBroadcast())
 

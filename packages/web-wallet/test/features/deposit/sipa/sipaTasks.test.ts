@@ -56,7 +56,7 @@ function start() {
     refreshBalance: async () => {},
     republish: async () => false,
   })
-  const runtime = startRuntime([pipeline.watchTask, pipeline.observe], { db, milestones, visible })
+  const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
   stops.push(
     () => runtime.stop(),
     () => milestones.stop(),
@@ -71,36 +71,36 @@ describe("sipaPipeline tasks", () => {
   it("backs off a failing full pass after the first balance, and no run between clears it", async () => {
     const h = start()
     await advance(60_000)
-    expect(h.failures("sipaObserve")).toBe(0)
+    expect(h.failures("sipaScan")).toBe(0)
     h.milestones.mark("firstBalance")
     await advance(0)
-    expect(h.failures("sipaObserve")).toBe(1)
+    expect(h.failures("sipaScan")).toBe(1)
     await advance(BACKOFF_MS - 1)
-    expect(h.failures("sipaObserve")).toBe(1)
+    expect(h.failures("sipaScan")).toBe(1)
     await advance(1)
-    expect(h.failures("sipaObserve")).toBe(2)
+    expect(h.failures("sipaScan")).toBe(2)
     await advance(2 * BACKOFF_MS - 1)
-    expect(h.failures("sipaObserve")).toBe(2)
+    expect(h.failures("sipaScan")).toBe(2)
     await advance(1)
-    expect(h.failures("sipaObserve")).toBe(3)
+    expect(h.failures("sipaScan")).toBe(3)
   })
 
   it("reads L1 only while a screen watches an address or signup holds funds", async () => {
     const h = start()
     await advance(60_000)
-    expect(h.failures("sipaWatch")).toBe(0)
+    expect(h.failures("sipaCheck")).toBe(0)
     const release = h.pipeline.watch()
     await advance(0)
-    expect(h.failures("sipaWatch")).toBe(1)
+    expect(h.failures("sipaCheck")).toBe(1)
     release()
     await advance(10 * BACKOFF_MS)
-    expect(h.failures("sipaWatch")).toBe(1)
+    expect(h.failures("sipaCheck")).toBe(1)
     h.custody.set("0xaccount")
     await advance(0)
-    expect(h.failures("sipaWatch")).toBe(2)
+    expect(h.failures("sipaCheck")).toBe(2)
     h.custody.set(null)
     await advance(10 * BACKOFF_MS)
-    expect(h.failures("sipaWatch")).toBe(2)
+    expect(h.failures("sipaCheck")).toBe(2)
   })
 
   it("reads within 30 s for a watch that starts during a long run of failed reads", async () => {
@@ -109,13 +109,13 @@ describe("sipaPipeline tasks", () => {
     await advance(0)
     // Backoffs of 12, 24 and then 30 s: uncapped, the next would be 96 s.
     for (const ms of [12_000, 24_000, 30_000]) await advance(ms)
-    expect(h.failures("sipaWatch")).toBe(4)
+    expect(h.failures("sipaCheck")).toBe(4)
     release()
     await advance(1_000)
     h.pipeline.watch()
     await advance(29_000 - 1)
-    expect(h.failures("sipaWatch")).toBe(4)
+    expect(h.failures("sipaCheck")).toBe(4)
     await advance(1)
-    expect(h.failures("sipaWatch")).toBe(5)
+    expect(h.failures("sipaCheck")).toBe(5)
   })
 })

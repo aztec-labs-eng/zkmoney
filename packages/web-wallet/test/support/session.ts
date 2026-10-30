@@ -9,7 +9,7 @@ export interface SessionValues {
   teeSigner?: unknown
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
-  sipaObserver?: unknown
+  sipaProcessingObserver?: unknown
   sipaAddresses?: unknown
   fundDeposit?: unknown
   sipaKeys?: unknown
@@ -18,7 +18,13 @@ export interface SessionValues {
 }
 
 /** Values the session holds as they are, not as resources. */
-const PLAIN = new Set(["balances", "sipaObserver", "sipaAddresses", "fundDeposit", "sipaPipeline"])
+const PLAIN = new Set([
+  "balances",
+  "sipaProcessingObserver",
+  "sipaAddresses",
+  "fundDeposit",
+  "sipaPipeline",
+])
 
 /**
  * Makes the committed namespace's real session current, with each given value in place of its

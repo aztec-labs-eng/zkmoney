@@ -5,7 +5,7 @@
  * `(day, nonce)`: an ECDH salt between the resolver's key and the account's registered stealth key,
  * where `day` is the L1 block's UTC day and the nonce counts up from 0 per account and day, one per
  * resolve. The ECDH is symmetric, so the wallet derives the same addresses from its own key. The
- * observe pass reads the ones the resolver could have handed out and records a funded one as an
+ * scan reads the ones the resolver could have handed out and records a funded one as an
  * incoming deposit straight away, instead of waiting for the resolver's L2 broadcast to reach discovery.
  *
  * The record carries the salt and the full origin, so the pipeline claims it like any other, and
@@ -206,7 +206,7 @@ export async function deriveResolverCandidate(
  * The addresses the resolver could have handed out for today and yesterday (it watches an unpaid one
  * into the next day). Per deployment and day, the window is every nonce up to
  * {@link RESOLVER_NONCE_LOOKAHEAD} past the highest one with a record: a nonce below that was handed
- * out and may still be paid. A recorded address is the observe pass's to follow, so it is left out.
+ * out and may still be paid. A recorded address is the scan's to follow, so it is left out.
  * Derivations are kept for the days the window still covers.
  */
 export function createResolverWindow(): (

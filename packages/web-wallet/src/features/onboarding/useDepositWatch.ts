@@ -26,14 +26,14 @@ export function useSipaRecord(address: string | null): SipaDeposit | undefined {
 }
 
 /**
- * The deposit address's balance as its rail record holds it. While watched, the deposit loop
- * observes L1 on the watch cadence, so the screen says "received" within a few seconds of the block.
+ * The deposit address's balance as its rail record holds it. While watched, `sipaCheck` reads L1
+ * every few seconds, so the screen says "received" within a few seconds of the block.
  */
 export function useDepositWatch(address: Address | null): DepositWatch {
   const record = useSipaRecord(address)
   const { sipaPipeline, tasks, wake } = useSession()
   const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
-  const read = tasks.sipaWatch
+  const read = tasks.sipaCheck
   useEffect(
     () => (address && sipaPipeline ? sipaPipeline.watch() : undefined),
     [address, sipaPipeline],

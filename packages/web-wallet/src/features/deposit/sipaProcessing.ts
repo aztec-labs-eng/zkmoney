@@ -21,7 +21,7 @@ export function useSipaProcessing(sipaAddress: string | undefined): {
   shown?: SipaProcessingState
   capacityKey?: SipaCapacityKey
 } {
-  const { sipaDeposits, sipaObserver: observer } = useSession()
+  const { sipaDeposits, sipaProcessingObserver: observer } = useSession()
   // Watching the states runs the observer's reads; a portal lookup also changes them.
   useStore(observer?.states ?? NOTHING_WAITS)
   const id = sipaAddress?.toLowerCase()

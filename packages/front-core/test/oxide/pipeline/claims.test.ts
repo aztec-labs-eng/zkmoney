@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The claim half: the pending sweeps the observe half left, claimed with no L1 read of its own. */
+/** The claim half: the pending sweeps the scan half left, claimed with no L1 read of its own. */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/activityFeed"
@@ -16,7 +16,7 @@ async function twoSweeps(settle = true) {
   const first = w.sweep(sipa, 7n, { block: w.l1.head - 60n })
   w.pay(sipa.address, ONE, undefined, w.l1.head - 55n)
   const second = w.sweep(sipa, 9n)
-  await w.observe()
+  await w.scan()
   if (settle) for (const { key } of [first, second]) w.l2.settle(key)
   return { w, sipa, first, second }
 }
@@ -35,7 +35,7 @@ describe("claims", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
-    await w.observe()
+    await w.scan()
 
     expect(await w.claim()).toMatchObject({ claimed: 0, pendingSettlement: 1 })
     expect(w.l2.claims).toEqual([])
@@ -140,7 +140,7 @@ describe("the balance refresh", () => {
       w.pay(sipa.address, ONE)
       keys.push(w.sweep(sipa, BigInt(6 + n)).key)
     }
-    await w.observe()
+    await w.scan()
     for (const key of keys) w.l2.settle(key)
     let land: () => void = () => {}
     const refreshBalance = vi.fn(() => new Promise<void>((resolve) => (land = resolve)))
@@ -221,10 +221,10 @@ describe("spent sweeps", () => {
     return { w, sipa, first, second }
   }
 
-  it("marks a spent sweep on observe, in one lookup, and the claim run settles it unclaimed", async () => {
+  it("marks a spent sweep on scan, in one lookup, and the claim run settles it unclaimed", async () => {
     const { w, sipa, first, second } = await spentFirst()
     const lookups = vi.spyOn(w.l2, "readConsumed")
-    await w.observe()
+    await w.scan()
     expect(lookups).toHaveBeenCalledOnce()
     for (const { key } of [first, second]) w.l2.settle(key)
     const readiness = vi.spyOn(w.l2.node, "getL1ToL2MessageIndex")
@@ -242,7 +242,7 @@ describe("spent sweeps", () => {
   it("reads no balance for a run that settles only spent sweeps", async () => {
     const { w, second } = await spentFirst()
     w.l2.spend(L2_TOKEN, second.key)
-    await w.observe()
+    await w.scan()
     const refreshBalance = vi.fn(async () => {})
 
     expect(await w.claim({ refreshBalance })).toMatchObject({ reconciled: 2, claimed: 0 })
@@ -255,7 +255,7 @@ describe("spent sweeps", () => {
     w.pay(sipa.address, ONE)
     const sweep = w.sweep(sipa, 7n)
     w.l2.spend(L2_TOKEN, sweep.key)
-    await w.observe()
+    await w.scan()
 
     const records = await w.records()
     expect(records[0]).toMatchObject({ phase: "pendingClaim" })
@@ -267,7 +267,7 @@ describe("spent sweeps", () => {
     w.l2.readConsumed = async () => {
       throw new Error("node down")
     }
-    await w.observe()
+    await w.scan()
     for (const { key } of [first, second]) w.l2.settle(key)
 
     expect(await w.claim()).toMatchObject({ claimed: 2, failed: 0 })

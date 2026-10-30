@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** Addresses the resolver handed out: recorded by the observe pass that sees them funded. */
+/** Addresses the resolver handed out: recorded by the scan that sees them funded. */
 import { describe, expect, it } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -34,7 +34,7 @@ const deployment: ResolverDeployment = {
   tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
 }
 
-/** The resolver's addresses for the chain's day, as the observe task reads them. */
+/** The resolver's addresses for the chain's day, as the scan task reads them. */
 async function candidates(w: PipelineWorld) {
   return createResolverWindow()(
     { stealthScalar: w.stealth.scalar, recipient: RECIPIENT },
@@ -51,7 +51,7 @@ describe("resolver payments", () => {
     const paid = window[10]!
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
 
-    const result = await w.observe({ resolverCandidates: window })
+    const result = await w.scan({ resolverCandidates: window })
 
     expect(result.resolverFunded).toBe(1)
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
@@ -75,7 +75,7 @@ describe("resolver payments", () => {
     const window = await candidates(w)
     w.l1.setBalance(window[3]!.sipaAddress, zeroAddress, ONE / 10n)
 
-    await w.observe({ resolverCandidates: window })
+    await w.scan({ resolverCandidates: window })
 
     expect(await w.get(window[3]!.sipaAddress)).toMatchObject({
       amount: "0.1",
@@ -108,7 +108,7 @@ describe("resolver payments", () => {
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
 
     // The window was read before the record was saved: the pass still opens no second record.
-    expect(await w.observe({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
     expect(await w.records()).toHaveLength(1)
   })
 
@@ -117,7 +117,7 @@ describe("resolver payments", () => {
     const window = await candidates(w)
     const paid = window[11]!
     w.l1.setBalance(paid.sipaAddress, DAI, 5n * ONE)
-    await w.observe({ resolverCandidates: window })
+    await w.scan({ resolverCandidates: window })
     const event = {
       salt: Fr.fromHexString(paid.messageSecret),
       intentHash: paid.origin.intentHash,
@@ -125,7 +125,7 @@ describe("resolver payments", () => {
     w.l2.emit(TUPLE.l2Token, RECIPIENT, event)
 
     w.l1.head += 1n
-    await w.observe()
+    await w.scan()
 
     expect(await w.records()).toHaveLength(1)
     const record = (await w.get(paid.sipaAddress))!
@@ -137,7 +137,7 @@ describe("resolver payments", () => {
     // Discovery alone, on a device that never read the window, lands on the same address.
     const fresh = await pipelineWorld()
     fresh.l2.emit(TUPLE.l2Token, RECIPIENT, event)
-    await fresh.observe()
+    await fresh.scan()
     expect((await fresh.records()).map((r) => r.sipaAddress.toLowerCase())).toEqual([
       paid.sipaAddress.toLowerCase(),
     ])

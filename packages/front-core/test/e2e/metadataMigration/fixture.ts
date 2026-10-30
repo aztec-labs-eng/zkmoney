@@ -33,7 +33,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { claimSipaDeposits } from "../../../src/oxide/sipaClaim"
-import { observeSipaDeposits } from "../../../src/oxide/sipaObserve"
+import { scanSipaDeposits } from "../../../src/oxide/sipaScan"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
@@ -438,7 +438,7 @@ export function sandboxDepositRail(
   ] as SipaRow[]
   // The two tasks' passes, one after the other.
   const pass = async () => {
-    await observeSipaDeposits({
+    await scanSipaDeposits({
       publicClient: publicClient as never,
       wallet: o.wallet as never,
       node: o.wallet.node as never,

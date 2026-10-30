@@ -45,7 +45,7 @@ export interface ObservedSweep {
   txHash: Hex
 }
 
-export interface SipaObserved {
+export interface ObservedSipa {
   sweeps: ObservedSweep[]
   /** Every transfer out of the SIPA: sweep legs and recoveries. */
   outflows: TokenTransfer[]
@@ -74,7 +74,7 @@ export async function observeSipas(
     holdings?: readonly Address[]
   },
 ): Promise<{
-  observed: Map<string, SipaObserved>
+  observed: Map<string, ObservedSipa>
   /** Deposits to a tracked commitment that no tracked SIPA sent: their SIPAs are not tracked yet. */
   strays: PortalDeposit[]
   /** What each of `holdings` holds, keyed like `balances`; empty when the read failed. */
@@ -135,7 +135,7 @@ export async function observeSipas(
     logger.warn(`[sipaObservation] window from ${[...windows.keys()][i]} failed:`, read.reason)
     return []
   })
-  const out = new Map<string, SipaObserved>()
+  const out = new Map<string, ObservedSipa>()
   // SIPAs whose holdings or Sweep logs did not read: unobserved this pass, once their deposits are
   // told apart.
   const unread = new Set<string>()
@@ -239,7 +239,7 @@ async function readHoldings(
 function sendersOf(
   deposit: PortalDeposit,
   candidates: readonly SipaSubject[],
-  observed: Map<string, SipaObserved>,
+  observed: Map<string, ObservedSipa>,
 ): string[] {
   const tx = deposit.txHash.toLowerCase()
   const senders = candidates

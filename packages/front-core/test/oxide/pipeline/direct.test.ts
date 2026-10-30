@@ -69,7 +69,7 @@ describe("a direct migration deposit", () => {
     const w = await pipelineWorld()
     const { key } = await batch(w, ONE)
 
-    await w.observe()
+    await w.scan()
 
     expect(w.l1.calls.filter((c) => c.range).map((c) => c.range![0])).toEqual([w.l1.head - 5_000n])
     expect(w.l1.count({ fn: "aggregate3" })).toBe(0)
@@ -91,7 +91,7 @@ describe("a direct migration deposit", () => {
       block: w.l1.head - 4_000n,
     })
 
-    await w.observe()
+    await w.scan()
     expect(await w.get(key)).toMatchObject({
       phase: "pendingClaim",
       inboxIndex: "7",
@@ -109,7 +109,7 @@ describe("a direct migration deposit", () => {
 
     w.l1.head += 10n
     const reads = w.l1.count({ method: "eth_getLogs" })
-    await w.observe()
+    await w.scan()
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(reads)
   })
 
@@ -135,7 +135,7 @@ describe("a direct migration deposit", () => {
 
     w.l1.head += 10n
     const reads = w.l1.count({ method: "eth_getLogs" })
-    await w.observe()
+    await w.scan()
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(reads)
   })
 
@@ -148,7 +148,7 @@ describe("a direct migration deposit", () => {
       fields: { inboxIndex: "7" },
     })
 
-    await w.observe()
+    await w.scan()
 
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(1)
   })
@@ -186,7 +186,7 @@ describe("a direct deposit's announcement", () => {
     const w = await pipelineWorld()
     const { key, commitment } = await announce(w)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.records()).toHaveLength(1)
     const record = (await w.get(key))!
@@ -208,7 +208,7 @@ describe("a direct deposit's announcement", () => {
     const w = await pipelineWorld([DAI_ROW, SAVINGS_ROW])
     const { key, commitment } = await announce(w, SAVINGS_L2_TOKEN)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(key)).toMatchObject({
       tokenAddress: SUSDS,
@@ -226,7 +226,7 @@ describe("a direct deposit's announcement", () => {
       throw new Error("quota exceeded")
     }
 
-    expect(await w.observe()).toMatchObject({ complete: false })
+    expect(await w.scan()).toMatchObject({ complete: false })
     w.db.write = write
     expect(await w.get(key)).toBeUndefined()
   })
@@ -236,7 +236,7 @@ describe("a direct deposit's announcement", () => {
     const { key } = await batch(w)
     await announce(w)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.records()).toHaveLength(1)
     const record = (await w.get(key))!
@@ -260,7 +260,7 @@ describe("a direct deposit's announcement", () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(directDepositKey(sipa.commitment))).toBeUndefined()
     const record = (await w.get(sipa.address))!
@@ -292,7 +292,7 @@ describe("passes over two recipients of one key", () => {
       const passes = [{}, { recipient: OTHER }]
 
       for (const recipient of twoKeyFirst ? passes : passes.reverse())
-        expect((await w.pass({ observe: recipient, claim: recipient })).observed.failed).toBe(0)
+        expect((await w.pass({ scan: recipient, claim: recipient })).scanned.failed).toBe(0)
 
       expect(w.l2.claims).toHaveLength(1)
       expect(await w.get(theirs.address)).toMatchObject({
@@ -315,7 +315,7 @@ describe("passes over two recipients of one key", () => {
     const passes = [{}, { recipient: OTHER }]
 
     for (const recipient of recordedFirst ? passes : passes.reverse())
-      expect(await w.observe(recipient)).toMatchObject({ failed: 0 })
+      expect(await w.scan(recipient)).toMatchObject({ failed: 0 })
 
     expect(await w.records()).toHaveLength(2)
     expect(await w.get(mine.address)).toMatchObject({
@@ -342,7 +342,7 @@ describe("passes over two recipients of one key", () => {
     }
     const both = async () => {
       await w.pass()
-      await w.pass({ observe: { recipient: OTHER }, claim: { recipient: OTHER } })
+      await w.pass({ scan: { recipient: OTHER }, claim: { recipient: OTHER } })
     }
 
     await both()

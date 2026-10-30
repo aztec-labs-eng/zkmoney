@@ -62,7 +62,7 @@ describe("across two rows", () => {
     )
     const historyStartBlock = vi.fn(async () => 5n)
 
-    await w.observe({ historyStartBlock })
+    await w.scan({ historyStartBlock })
 
     expect(historyStartBlock).toHaveBeenCalled()
     expect(await w.cursor(PORTAL)).toBe(w.l1.head)
@@ -77,7 +77,7 @@ describe("across two rows", () => {
       tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(w.l1.head - 10n)),
     )
 
-    await w.observe({
+    await w.scan({
       historyStartBlock: async () => {
         throw new Error("rpc down")
       },
@@ -86,7 +86,7 @@ describe("across two rows", () => {
     expect(await w.cursor(SAVINGS_PORTAL)).toBeUndefined()
 
     const historyStartBlock = vi.fn(async () => 5n)
-    await w.observe({ historyStartBlock })
+    await w.scan({ historyStartBlock })
     expect(historyStartBlock).toHaveBeenCalled()
     expect(await w.cursor(SAVINGS_PORTAL)).toBe(w.l1.head)
   })
@@ -95,9 +95,9 @@ describe("across two rows", () => {
     const w = await twoRows()
     const { sipa } = await bothSwept(w)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed).toMatchObject({ discovered: 1, failed: 0 })
+    expect(scanned).toMatchObject({ discovered: 1, failed: 0 })
     expect(claimed).toMatchObject({ claimed: 2, failed: 0 })
     expect(w.l2.claims.map((c) => [c.l2Token, c.inboxIndex, c.amount])).toEqual([
       [DAI_ROW.l2Token, 7n, ONE - FEE],
@@ -140,10 +140,10 @@ describe("across two rows", () => {
     // A resolver broadcast notifies each row's L2 token, so both carry the one event.
     w.l2.emit(SAVINGS_L2_TOKEN, RECIPIENT, { salt: sipa.salt, intentHash: sipa.intentHash })
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
     expect(w.l2.eventReads).toBe(2)
-    expect(observed.discovered).toBe(1)
+    expect(scanned.discovered).toBe(1)
     expect(claimed.claimed).toBe(2)
     expect((await w.get(sipa.address))!.sweeps!.map((s) => s.tokenSymbol)).toEqual(["DAI", "sUSDS"])
   })
@@ -154,7 +154,7 @@ describe("across two rows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "sweeping",
@@ -178,7 +178,7 @@ describe("across two rows", () => {
     })
     w.pay(sipa.address, 2n * ONE, SUSDS)
 
-    await w.observe()
+    await w.scan()
 
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({ tokenSymbol: "sUSDS", tokenDecimals: 18 })
@@ -208,7 +208,7 @@ describe("across two rows", () => {
     await w.saved(sipa, { phase: "broadcast", intent: "registration" })
     w.pay(sipa.address, ONE)
 
-    const result = await w.observe()
+    const result = await w.scan()
 
     expect(result.failed).toBe(0)
     const record = (await w.get(sipa.address))!
@@ -221,7 +221,7 @@ describe("across two rows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, 5_000_000n, USDC)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({ tokenAddress: USDC, rowToken: DAI })
   })
@@ -232,7 +232,7 @@ describe("across two rows", () => {
     await w.saved(sipa, { phase: "broadcast", intent: "registration" })
     w.pay(sipa.address, 2n * ONE, SUSDS)
 
-    await w.observe()
+    await w.scan()
 
     expect((await w.get(sipa.address))?.heldBalance).toBe("0")
   })
@@ -246,7 +246,7 @@ describe("across two rows", () => {
     const sipa = await w.announced(1)
     // Pass 1: only the first token has arrived; the probe prices it on its row.
     w.pay(sipa.address, ONE, first)
-    await w.observe()
+    await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({
       tokenAddress: first,
       fee: (first === SUSDS ? SAVINGS_FEE : FEE).toString(),
@@ -275,7 +275,7 @@ describe("across two rows", () => {
     const sipa = await w.announced(1)
     w.pay(sipa.address, 2n * ONE, SUSDS)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "sweeping",

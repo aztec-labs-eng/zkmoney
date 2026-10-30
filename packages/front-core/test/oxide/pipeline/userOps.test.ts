@@ -81,7 +81,7 @@ describe("user-op SIPAs", () => {
     const w = await pipelineWorld()
     const { clone } = await userOp(w)
     swept(w, clone)
-    await w.observe({ historyStartBlock: async () => 600_000n })
+    await w.scan({ historyStartBlock: async () => 600_000n })
     const factoryReads = () => w.l1.calls.filter((c) => c.method === "eth_getLogs").length
     // Deposits, outflows, fundings, and the factory's blesses.
     expect(factoryReads()).toBe(4)
@@ -96,7 +96,7 @@ describe("user-op SIPAs", () => {
   it("reads a user-op event as a registration until its clone is swept, then moves it", async () => {
     const w = await pipelineWorld()
     const { registration, clone } = await userOp(w)
-    await w.observe()
+    await w.scan()
     expect(await w.get(registration.address)).toMatchObject({
       intent: "registration",
       replayed: true,
@@ -144,7 +144,7 @@ describe("user-op SIPAs", () => {
     })
     blessedListDown(w)
 
-    expect(await w.observe()).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
     // One whole-history read, then its chunks: one list read.
     const reads = w.l1.calls.filter((c) => c.method === "eth_getLogs" && c.range?.[0] === 0n)
     expect(reads).toHaveLength(1)
@@ -162,9 +162,9 @@ describe("user-op SIPAs", () => {
     const plain = await w.announced(2)
     swept(w, plain, 6n)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
-    expect(observed.failed).toBe(1)
+    expect(scanned.failed).toBe(1)
     expect(claimed.claimed).toBe(1)
     expect((await w.get(earlier.address))?.origin).toBeUndefined()
     expect(await w.get(plain.address)).toMatchObject({ phase: "claimed" })
@@ -220,10 +220,10 @@ describe("user-op SIPAs", () => {
     swept(w, clone)
     swept(w, earlier, 6n)
 
-    const { observed, claimed } = await w.pass()
+    const { scanned, claimed } = await w.pass()
 
     // The event's clone is new and the recorded one was sweeping: both were in flight.
-    expect(observed.active).toBe(2)
+    expect(scanned.active).toBe(2)
     expect(claimed).toMatchObject({ claimed: 2, failed: 0 })
     expect(await w.get(earlier.address)).toMatchObject({
       intent: "user-op",
@@ -288,7 +288,7 @@ describe("user-op SIPAs", () => {
     expect((await w.get(clone.address))?.observedFrom).toBeUndefined()
 
     w.l1.head += 10n
-    await w.observe()
+    await w.scan()
     expect(w.l1.calls.some((c) => c.range?.[0] === w.l1.head - 100_000n)).toBe(true)
     expect(await w.get(clone.address)).toMatchObject({ observedFrom: w.l1.head.toString() })
   })
@@ -406,7 +406,7 @@ describe("strays", () => {
     const { earlier } = await stray(w)
     w.l1.intentOf.set(earlier.address.toLowerCase(), 3)
 
-    expect(await w.observe()).toMatchObject({ failed: 0, complete: false })
+    expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
     expect(await w.get(earlier.address)).toMatchObject({
       intent: "user-op",
       messageSecret: salt(1).toString(),
@@ -421,10 +421,10 @@ describe("strays", () => {
     let failures = 1
     w.l1.failing = (c) => c.fn === "sipaIntentOf" && failures-- > 0
 
-    expect(await w.observe()).toMatchObject({ failed: 0 })
+    expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(earlier.address)).toBeUndefined()
     w.l1.head += 1n
-    expect(await w.observe()).toMatchObject({ failed: 0 })
+    expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(earlier.address)).toMatchObject({ intent: "user-op" })
   })
 
@@ -433,7 +433,7 @@ describe("strays", () => {
     const { earlier } = await stray(w, { forger: true })
     w.l1.intentOf.set(earlier.address.toLowerCase(), 3)
 
-    expect(await w.observe()).toMatchObject({ failed: 0 })
+    expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(FORGER)).toBeUndefined()
     expect(await w.get(earlier.address)).toMatchObject({
       intent: "user-op",
@@ -479,7 +479,7 @@ describe("strays", () => {
     const { earlier } = await userOp(w, true)
     await w.saved(earlier, { phase: "broadcast", intent: "user-op", amount: "0" })
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(earlier.address)).toMatchObject({
       intent: "user-op",

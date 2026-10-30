@@ -58,7 +58,7 @@ export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "w
 /**
  * Funding hashes whose record discovery has not created yet, kept for the session. Only the
  * pipeline's discovery creates a record, since the event fields recovery needs are not in hand
- * here; the funding receipt can beat it, so an unmatched hash waits for the next observe pass. An
+ * here; the funding receipt can beat it, so an unmatched hash waits for the next scan. An
  * app close before then costs a display row.
  */
 export function createFundingStamps(store: Pick<SipaDeposits, "apply">) {

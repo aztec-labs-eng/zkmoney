@@ -17,7 +17,7 @@ describe("funding attribution", () => {
     const tx = w.pay(sipa.address, ONE)
     const onFundingWalletDetected = vi.fn(async () => undefined)
 
-    await w.observe({ onFundingWalletDetected })
+    await w.scan({ onFundingWalletDetected })
 
     expect(await w.get(sipa.address)).toMatchObject({
       fundingTxHash: tx,
@@ -38,7 +38,7 @@ describe("funding attribution", () => {
     const block = w.l1.head - 70n
     w.pay(sipa.address, ONE, DAI, block)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       startTime: Number(w.l1.timeOf(block)) * 1000,
@@ -54,7 +54,7 @@ describe("funding attribution", () => {
       fundingTxHash: `0x${"cd".repeat(32)}`,
     })
 
-    await w.observe()
+    await w.scan()
 
     // Deposits and outflows only.
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(2)
@@ -74,7 +74,7 @@ describe("funding attribution", () => {
     w.pay(b.address, ONE)
     const onFundingWalletDetected = vi.fn(async () => undefined)
 
-    await w.observe({ onFundingWalletDetected })
+    await w.scan({ onFundingWalletDetected })
 
     // Divergence: both kept, the session identity not overwritten.
     expect(await w.get(a.address)).toMatchObject({
@@ -95,7 +95,7 @@ describe("funding attribution", () => {
     w.sweep(sipa, 7n)
 
     const { claimed } = await w.pass({
-      observe: {
+      scan: {
         onFundingWalletDetected: async () => {
           throw new Error("contacts down")
         },
@@ -135,7 +135,7 @@ describe("funding attribution", () => {
     w.pay(sipa.address, 1n, DAI, w.l1.head - 50n)
     const usdc = w.pay(sipa.address, 5_000_000n, USDC, w.l1.head - 60n)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       fundingTxHash: usdc,
@@ -151,7 +151,7 @@ describe("funding attribution", () => {
     w.pay(sipa.address, 5_000_000n, USDC, block)
     const dai = w.pay(sipa.address, ONE, DAI, block)
 
-    await w.observe()
+    await w.scan()
 
     expect(await w.get(sipa.address)).toMatchObject({
       fundingTxHash: dai,
@@ -166,7 +166,7 @@ describe("derivation", () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
 
-    await w.observe()
+    await w.scan()
 
     expect((await w.get(sipa.address))?.origin).toMatchObject({
       protocol: "account",
@@ -179,7 +179,7 @@ describe("derivation", () => {
     await w.announced(1)
     const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
 
-    expect(await w.observe({ tuple })).toMatchObject({ failed: 1, discovered: 0 })
+    expect(await w.scan({ tuple })).toMatchObject({ failed: 1, discovered: 0 })
     expect(await w.records()).toEqual([])
   })
 
@@ -189,9 +189,9 @@ describe("derivation", () => {
     let failures = 1
     w.l1.failing = (c) => c.fn === "implementationFor" && failures-- > 0
 
-    await expect(w.observe()).rejects.toThrow()
-    await expect(w.observe()).resolves.toMatchObject({ discovered: 1 })
-    await w.observe()
+    await expect(w.scan()).rejects.toThrow()
+    await expect(w.scan()).resolves.toMatchObject({ discovered: 1 })
+    await w.scan()
 
     expect(w.l1.count({ fn: "implementationFor" })).toBe(3)
   })
@@ -205,11 +205,11 @@ describe("a second payment to a claimed address", () => {
     w.pay(sipa.address, ONE, DAI, w.l1.head - 1_010n)
     const first = w.sweep(sipa, 7n, { block: w.l1.head - 1_000n })
     const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
-    await w.pass({ observe: { onSweptAddressFunded } })
+    await w.pass({ scan: { onSweptAddressFunded } })
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", sweepTxHash: first.tx })
     w.l1.head += 10n
     w.l1.setBalance(sipa.address, DAI, ONE / 2n)
-    await w.observe({ onSweptAddressFunded })
+    await w.scan({ onSweptAddressFunded })
     return { w, sipa, first, onSweptAddressFunded }
   }
 
@@ -224,7 +224,7 @@ describe("a second payment to a claimed address", () => {
     expect(record.startTime).toBeGreaterThanOrEqual(before)
     expect(onSweptAddressFunded.mock.calls).toEqual([[sipa.address]])
     w.l1.head += 1n
-    await w.observe({ onSweptAddressFunded })
+    await w.scan({ onSweptAddressFunded })
     expect(onSweptAddressFunded).toHaveBeenCalledOnce()
   })
 
@@ -239,10 +239,10 @@ describe("a second payment to a claimed address", () => {
     const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
     onSweptAddressFunded.mockRejectedValueOnce(new Error("node down"))
 
-    expect(await w.observe({ onSweptAddressFunded })).toMatchObject({ complete: false })
+    expect(await w.scan({ onSweptAddressFunded })).toMatchObject({ complete: false })
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", sweepTxHash: first.tx })
     w.l1.head += 1n
-    await w.observe({ onSweptAddressFunded })
+    await w.scan({ onSweptAddressFunded })
     expect(await w.get(sipa.address)).toMatchObject({ phase: "sweeping" })
     expect(onSweptAddressFunded).toHaveBeenCalledTimes(2)
   })
@@ -268,7 +268,7 @@ describe("a second payment to a claimed address", () => {
     w.l1.setBalance(sipa.address, DAI, ONE / 2n)
     const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
 
-    await w.observe({ onSweptAddressFunded })
+    await w.scan({ onSweptAddressFunded })
 
     const record = (await w.get(sipa.address))!
     expect(record.sweepTxHash).toBeUndefined()
@@ -311,7 +311,7 @@ describe("SIPAs of one commitment swept in one transaction", () => {
 
     // Without the logs, neither sender is observed this pass: their window is read again.
     w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
-    expect(await w.observe()).toMatchObject({ complete: false })
+    expect(await w.scan()).toMatchObject({ complete: false })
     for (const sipa of [b, c])
       expect(await w.get(sipa.address)).toMatchObject({ phase: "broadcast" })
     w.l1.failing = () => false

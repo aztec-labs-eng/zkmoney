@@ -35,8 +35,8 @@ describe("the overdue republish", () => {
     w.pay(sipa.address, ONE)
     const onSweepOverdue = vi.fn(async () => true)
 
-    await w.observe({ onSweepOverdue })
-    await w.observe({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
 
     expect(onSweepOverdue).toHaveBeenCalledOnce()
     expect(onSweepOverdue).toHaveBeenCalledWith(sipa.address)
@@ -50,8 +50,8 @@ describe("the overdue republish", () => {
     w.pay(sipa.address, ONE)
     const onSweepOverdue = vi.fn(async () => false)
 
-    await w.observe({ onSweepOverdue })
-    await w.observe({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
 
     expect(onSweepOverdue).toHaveBeenCalledOnce()
   })
@@ -64,7 +64,7 @@ describe("the overdue republish", () => {
     w.l1.setBalance(sipa.address, DAI, ONE)
     const onSweepOverdue = vi.fn(async () => true)
 
-    await w.observe({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
 
     expect(onSweepOverdue).not.toHaveBeenCalled()
   })
@@ -77,7 +77,7 @@ describe("the held balance", () => {
     const sipa = await observed(w, 1)
     w.pay(sipa.address, ONE)
 
-    await w.observe()
+    await w.scan()
 
     expect((await w.get(sipa.address))?.heldBalance).toBe(ONE.toString())
   })
@@ -89,7 +89,7 @@ describe("the held balance", () => {
     w.pay(sipa.address, ONE)
     const { tx } = w.sweep(sipa, 7n, { block: w.l1.head - 5n })
 
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
 
     expect(await w.get(sipa.address)).toMatchObject({ heldBalance: "0", sweepTxHash: tx })
   })
@@ -103,7 +103,7 @@ describe("an L1-only pass", () => {
     w.pay(sipa.address, ONE)
     const { tx } = w.sweep(sipa, 7n, { block: w.l1.head - 5n })
 
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
 
     expect(w.l2.eventReads).toBe(0)
     expect(await w.get(sipa.address)).toMatchObject({
@@ -119,7 +119,7 @@ describe("an L1-only pass", () => {
     const sipa = await observed(w, 1, { phase: "resolved", startTime: 1 })
     w.l1.setBalance(sipa.address, DAI, ONE)
 
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
 
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({ heldBalance: ONE.toString(), tokenAddress: DAI })
@@ -134,7 +134,7 @@ describe("an L1-only pass", () => {
     const sipa = await observed(w, 1, { phase: "resolved", startTime: 1 })
     w.pay(sipa.address, ONE, DAI, w.l1.head - 20n)
 
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
 
     expect((await w.get(sipa.address))?.startTime).toBe(Number(w.l1.timeOf(w.l1.head - 20n)) * 1000)
   })
@@ -144,15 +144,15 @@ describe("an L1-only pass", () => {
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1)
     w.pay(sipa.address, ONE)
-    expect(await w.observe({ discover: false })).toMatchObject({ found: 1 })
+    expect(await w.scan({ discover: false })).toMatchObject({ found: 1 })
     w.l1.head += 1n
-    expect(await w.observe({ discover: false })).toMatchObject({ found: 0 })
+    expect(await w.scan({ discover: false })).toMatchObject({ found: 0 })
 
     w.l1.head += 1n
     w.sweep(sipa, 7n, { block: w.l1.head - 5n })
-    expect(await w.observe({ discover: false })).toMatchObject({ found: 1 })
+    expect(await w.scan({ discover: false })).toMatchObject({ found: 1 })
     w.l1.head += 1n
-    expect(await w.observe({ discover: false })).toMatchObject({ found: 0 })
+    expect(await w.scan({ discover: false })).toMatchObject({ found: 0 })
 
     expect((await w.pass()).claimed).toMatchObject({ claimed: 1 })
     expect((await w.get(sipa.address))?.phase).toBe("claimed")
@@ -163,14 +163,14 @@ describe("an L1-only pass", () => {
     await setCursor(w, w.l1.head)
     const sipa = await observed(w, 1)
 
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
     expect(w.l1.calls.map((c) => c.method)).toEqual(["eth_call", "eth_blockNumber"])
 
     await w.store.apply(sipa.address, {
       type: "observed",
       fields: { rescanFrom: (w.l1.head - 50n).toString() },
     })
-    await w.observe({ discover: false })
+    await w.scan({ discover: false })
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
   })
 })
@@ -182,7 +182,7 @@ describe("the in-flight count", () => {
     await w.saved(sipa, { phase: "sweeping", startTime: 1, amount: "1" })
     w.pay(sipa.address, ONE)
 
-    expect(await w.observe()).toMatchObject({ active: 1 })
+    expect(await w.scan()).toMatchObject({ active: 1 })
   })
 
   it.each([
@@ -194,15 +194,15 @@ describe("the in-flight count", () => {
     const sipa = await w.announced(1)
     await w.saved(sipa, { phase: "broadcast", amount: "0", ...fields })
 
-    expect(await w.observe()).toMatchObject({ active })
+    expect(await w.scan()).toMatchObject({ active })
   })
 
   it("reports a pass that finds events with no record here as replaying, and only that one", async () => {
     const w = await pipelineWorld()
     await w.announced(1)
-    expect(await w.observe()).toMatchObject({ replaying: true })
+    expect(await w.scan()).toMatchObject({ replaying: true })
     w.l1.head += 1n
-    expect(await w.observe()).toMatchObject({ replaying: false })
+    expect(await w.scan()).toMatchObject({ replaying: false })
   })
 })
 
@@ -211,7 +211,7 @@ describe("the request budget", () => {
     const w = await pipelineWorld()
     for (const n of [1, 2, 3]) w.pay((await w.announced(n)).address, ONE)
 
-    await w.observe()
+    await w.scan()
 
     expect(w.l1.count({ method: "eth_blockNumber" })).toBe(1)
     expect(w.l1.count({ fn: "rowFor" })).toBe(1)
@@ -249,7 +249,7 @@ describe("the request budget", () => {
     const w = await pipelineWorld()
     w.pay((await w.announced(1)).address, ONE)
 
-    const result = await w.observe()
+    const result = await w.scan()
 
     expect(result.chainTime).toBe(Number(w.l1.timeOf(w.l1.head)) * 1000)
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)

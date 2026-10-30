@@ -12,7 +12,7 @@ export default migrated({
     "src/core/services/paylink/paylinkRescan.ts",
     "src/core/services/bridge/withdrawalPhases.ts",
     "src/oxide/sipaClaim.ts",
-    "src/oxide/sipaObserve.ts",
+    "src/oxide/sipaScan.ts",
     "src/oxide/sipaRows.ts",
   ],
   react: [
