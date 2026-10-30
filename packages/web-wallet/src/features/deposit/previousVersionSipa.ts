@@ -44,6 +44,7 @@ async function fromSourceGeneration(
     getOtherManifestSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
+  const handle = loadWalletIdentity()?.handle
   for (const tuple of sources) {
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
@@ -55,6 +56,7 @@ async function fromSourceGeneration(
       publicClient,
       scanHead,
       sipa,
+      handle,
     })
     if (registration) return registration
     const db = await readSourceHistory({
@@ -63,7 +65,7 @@ async function fromSourceGeneration(
       publicClient,
       masterSecret,
       scanHead,
-      handle: loadWalletIdentity()?.handle,
+      handle,
       deployments: sources.filter((t) => t.rollupVersion === tuple.rollupVersion),
     })
     const record = retiredSipaDeposit(db, sipa)
@@ -79,9 +81,9 @@ async function registrationDeposit(o: {
   publicClient: PublicClient
   scanHead: bigint
   sipa: Address
+  handle: string | undefined
 }): Promise<ReturnType<typeof retiredSipaDeposit>> {
-  const { tuple } = o
-  const handle = loadWalletIdentity()?.handle
+  const { tuple, handle } = o
   if (!handle || !tuple.registrationSIPAImplementation || !tuple.accountMetadataRegistry)
     return null
   const resolvers = await sourceResolverKeys(o)

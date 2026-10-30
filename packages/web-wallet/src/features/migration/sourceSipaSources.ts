@@ -82,10 +82,6 @@ export async function sourceSipaScanParams(
   }
 }
 
-/**
- * The account's registration addresses, by the commitment their sweeps deposit to. An address the
- * wallet never announced has no `SIPA` event, but its funds wait in the portal all the same.
- */
 /** Every resolver operator and key the registry published on `tuple`'s deployment. */
 export async function sourceResolverKeys(
   o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
@@ -99,6 +95,10 @@ export async function sourceResolverKeys(
   )
 }
 
+/**
+ * The account's registration addresses, by the commitment their sweeps deposit to. An address the
+ * wallet never announced has no `SIPA` event, but its funds wait in the portal all the same.
+ */
 async function registrationSources(
   o: Omit<SourceSipaSearch, "chain">,
   recipient: string,
