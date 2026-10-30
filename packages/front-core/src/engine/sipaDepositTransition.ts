@@ -50,7 +50,8 @@ export type SipaDepositEvent =
   | { type: "sweepRowsStamped"; networkId: string; pinned: SipaSweepRow }
   /** A sweep's claim landed in the PXE; the record reads `claimed` once the balance holds it. */
   | { type: "claimLanded"; inboxIndex: string; at: number }
-  | { type: "claimed"; sweep: SIPASweep; fields: SipaObservation }
+  /** A sweep's claim settled; `endTime` dates a replayed deposit at its sweep. */
+  | { type: "claimed"; sweep: SIPASweep; endTime?: number }
   /** The address was handed out now: an unfunded record's clock restarts. */
   | { type: "shown"; at: number }
   /** This device's funding transfer confirmed. */
@@ -183,24 +184,34 @@ function unclaimed(record: SipaDeposit, pending: SipaDeposit["pendingSweeps"]) {
 }
 
 /**
+ * The record fields that read as `sweep`, in the units of the token it credited. A funding token
+ * the sweep does not name leaves the record's.
+ */
+export function sipaSweepFields(sweep: SIPASweep): SipaObservation {
+  return {
+    inboxIndex: sweep.inboxIndex,
+    netAmount: sweep.netAmount,
+    ...(sweep.tokenDecimals === undefined
+      ? {}
+      : { amount: formatUnits(BigInt(sweep.netAmount), sweep.tokenDecimals) }),
+    tokenAddress: sweep.tokenAddress,
+    rowToken: undefined,
+    tokenSymbol: sweep.tokenSymbol,
+    tokenDecimals: sweep.tokenDecimals,
+    sweepTxHash: sweep.sweepTxHash,
+    ...(sweep.fundingTokenSymbol ? { fundingTokenSymbol: sweep.fundingTokenSymbol } : {}),
+    fee: sweep.fee,
+  }
+}
+
+/**
  * A pass dropped the record's last pending sweep as reorged away: nothing is left to claim, so it
  * reads as what the SIPA holds now.
  */
 function sweepReorged(record: SipaDeposit): SipaDeposit {
   // The record reads as its latest sweep: the last one the ledger holds.
   const last = record.sweeps?.at(-1)
-  const kept: SipaDeposit = last
-    ? {
-        ...record,
-        inboxIndex: last.inboxIndex,
-        netAmount: last.netAmount,
-        amount:
-          last.tokenDecimals === undefined
-            ? record.amount
-            : formatUnits(BigInt(last.netAmount), last.tokenDecimals),
-        sweepTxHash: last.sweepTxHash,
-      }
-    : record
+  const kept: SipaDeposit = last ? { ...record, ...sipaSweepFields(last) } : record
   if (/[1-9]/.test(record.heldBalance ?? "")) return { ...kept, phase: "sweeping" }
   if (record.claimedInboxIndexes?.length) return { ...kept, phase: "claimed" }
   return {
@@ -448,7 +459,12 @@ export function sipaDepositTransition(
       const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
       const next: SipaDeposit = newer
         ? ledgered
-        : { ...ledgered, ...event.fields, phase: "claimed" }
+        : {
+            ...ledgered,
+            ...sipaSweepFields(event.sweep),
+            ...(event.endTime === undefined ? {} : { endTime: event.endTime }),
+            phase: "claimed",
+          }
       next.pendingSweeps = unclaimed(next, record.pendingSweeps)
       return newer ? next : stampTerminal(next, now)
     }

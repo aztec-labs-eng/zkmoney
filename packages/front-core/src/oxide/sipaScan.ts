@@ -99,6 +99,7 @@ import {
   sipaCursorKey,
   sipaDepositId,
   sipaDepositTransition,
+  sipaSweepFields,
   type SipaDepositEvent,
   type SipaDepositFields,
   type SipaDeposit,
@@ -1706,7 +1707,10 @@ async function scanOne(due: DueScan): Promise<void> {
     pending.push(left)
     run.pending.push({ sweep: left, l2Token: row.l2Token })
     run.record(() =>
-      observe(deps, sipaAddress, { phase: "pendingClaim", ...sipaClaimFields(row, left) }),
+      observe(deps, sipaAddress, {
+        phase: "pendingClaim",
+        ...sipaSweepFields(sipaLedgerEntry(row, left)),
+      }),
     )
     result.pendingSettlement += 1
   }
@@ -1783,25 +1787,7 @@ function fundingTokenOf(row: SipaRow, sweep: SIPAPendingSweep): SipaFundingToken
   return [row.token, ...row.swapped].find((t) => t.address.toLowerCase() === token)
 }
 
-/** What the record reads once `sweep` settled on `row`: its amounts are in the row token's units. */
-export function sipaClaimFields(row: SipaRow, sweep: SIPAPendingSweep): SipaObservation {
-  const funding = fundingTokenOf(row, sweep)
-  return {
-    inboxIndex: sweep.inboxIndex,
-    netAmount: sweep.amount,
-    amount: formatUnits(BigInt(sweep.amount), row.token.decimals),
-    tokenAddress: row.token.address,
-    rowToken: undefined,
-    tokenSymbol: row.token.symbol,
-    tokenDecimals: row.token.decimals,
-    sweepTxHash: sweep.sweepTxHash,
-    // The token the funder sent, when the row swapped it.
-    ...(funding ? { fundingTokenSymbol: funding.symbol } : {}),
-    fee: sweep.fee,
-  }
-}
-
-/** A claimed sweep's ledger entry. */
+/** `sweep`'s ledger entry once settled on `row`: its amounts are in the row token's units. */
 export function sipaLedgerEntry(row: SipaRow, sweep: SIPAPendingSweep): SIPASweep {
   const funding = fundingTokenOf(row, sweep)
   return {
@@ -1812,13 +1798,10 @@ export function sipaLedgerEntry(row: SipaRow, sweep: SIPAPendingSweep): SIPASwee
     ...sipaRowCredit(row),
     ...(sweep.fee === undefined ? {} : { fee: sweep.fee }),
     ...(sweep.sweptAt === undefined ? {} : { settledAt: sweep.sweptAt }),
-    ...(sweep.grossAmount === undefined || !funding
-      ? {}
-      : {
-          grossAmount: sweep.grossAmount,
-          fundingTokenSymbol: funding.symbol,
-          fundingTokenDecimals: funding.decimals,
-        }),
+    ...(funding
+      ? { fundingTokenSymbol: funding.symbol, fundingTokenDecimals: funding.decimals }
+      : {}),
+    ...(sweep.grossAmount === undefined || !funding ? {} : { grossAmount: sweep.grossAmount }),
   }
 }
 

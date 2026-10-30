@@ -103,7 +103,7 @@ const TABLE: [
     () => undefined,
   ],
   ["claimLanded", { type: "claimLanded", inboxIndex: "7", at: NOW }, (from) => from],
-  ["claimed", { type: "claimed", sweep: sweep("7"), fields: { inboxIndex: "7" } }, () => "claimed"],
+  ["claimed", { type: "claimed", sweep: sweep("7") }, () => "claimed"],
   [
     "shown",
     { type: "shown", at: NOW },
@@ -193,7 +193,7 @@ describe("sipaDepositTransition", () => {
       { inboxIndex: "8", amount: "5", messageKey: HASH, blockNumber: "1", sweepTxHash: HASH },
     ]
     const observed = { type: "observed", fields: { pendingSweeps: pending } } as const
-    const claimed = { type: "claimed", sweep: sweep("7"), fields: {} } as const
+    const claimed = { type: "claimed", sweep: sweep("7") } as const
     const start = record({ phase: "pendingClaim" })
     const a = sipaDepositTransition(sipaDepositTransition(start, observed, NOW)!, claimed, NOW)!
     const b = sipaDepositTransition(sipaDepositTransition(start, claimed, NOW)!, observed, NOW)!
@@ -216,7 +216,6 @@ describe("sipaDepositTransition", () => {
     const older = {
       type: "claimed",
       sweep: sweep("7"),
-      fields: { inboxIndex: "7" },
     } as const
 
     const next = sipaDepositTransition(start, older, NOW)!
@@ -230,7 +229,6 @@ describe("sipaDepositTransition", () => {
     const newer = {
       type: "claimed",
       sweep: sweep("8"),
-      fields: { inboxIndex: "8" },
     } as const
     expect(sipaDepositTransition(next, newer, NOW)).toMatchObject({
       phase: "claimed",
@@ -239,17 +237,9 @@ describe("sipaDepositTransition", () => {
   })
 
   it("stamps the terminal time once", () => {
-    const done = sipaDepositTransition(
-      record(),
-      { type: "claimed", sweep: sweep("7"), fields: {} },
-      NOW,
-    )!
+    const done = sipaDepositTransition(record(), { type: "claimed", sweep: sweep("7") }, NOW)!
     expect(done.endTime).toBe(NOW)
-    const again = sipaDepositTransition(
-      done,
-      { type: "claimed", sweep: sweep("8"), fields: {} },
-      NOW + 5,
-    )!
+    const again = sipaDepositTransition(done, { type: "claimed", sweep: sweep("8") }, NOW + 5)!
     expect(again.endTime).toBe(NOW)
     expect(again.claimedInboxIndexes).toEqual(["7", "8"])
   })

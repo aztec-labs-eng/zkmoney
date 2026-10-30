@@ -1,7 +1,8 @@
 // @vitest-environment node
 /** A table of two rows: each sweep settles, prices and claims on its own row. */
 import { describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
+import { formatUnits, type Address } from "viem"
+import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { sipaCursorKey } from "../../../src/engine/sipaDeposits"
 import {
   DAI,
@@ -132,6 +133,35 @@ describe("across two rows", () => {
       tokenSymbol: "sUSDS",
       fee: SAVINGS_FEE.toString(),
     })
+  })
+
+  it("reads as its claimed DAI sweep when a reorg drops a pending sUSDS sweep", async () => {
+    const w = await twoRows()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 70n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 60n })
+    await w.pass()
+    w.pay(sipa.address, 5n * ONE, SUSDS)
+    const { tx } = w.sweep(sipa, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: 5n * ONE - SAVINGS_FEE })
+    await w.scan()
+    expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim", tokenAddress: SUSDS })
+
+    w.l1.reorg(tx)
+    await w.scan()
+
+    const record = (await w.get(sipa.address))!
+    expect(record).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "7",
+      tokenAddress: DAI,
+      tokenSymbol: "DAI",
+      netAmount: (ONE - FEE).toString(),
+      amount: formatUnits(ONE - FEE, 18),
+      fee: FEE.toString(),
+    })
+    expect(sipaCredits(record).map((c) => [c.record.tokenAddress, c.record.inboxIndex])).toEqual([
+      [DAI, "7"],
+    ])
   })
 
   it("rebuilds both credited deposits on a fresh device from the event on either row's token", async () => {

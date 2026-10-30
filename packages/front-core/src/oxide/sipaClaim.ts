@@ -18,7 +18,7 @@ import type {
   SIPAPendingSweep,
 } from "../engine/sipaDeposits"
 import { logger } from "../utils/logger"
-import { sipaClaimFields, sipaLedgerEntry, stopIfAborted } from "./sipaScan"
+import { sipaLedgerEntry, stopIfAborted } from "./sipaScan"
 import { sipaSweepRow, type SipaRow } from "./sipaRows"
 
 /** Node surface for the readiness check (`isL1ToL2MessageReady`). */
@@ -101,16 +101,12 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
   }
   const events: (readonly [string, SipaDepositEvent])[] = []
   const settle = ({ record, sweep, row }: Due) => {
-    const fields = {
-      ...(sweep.settledAt === undefined ? {} : { endTime: sweep.settledAt }),
-      ...sipaClaimFields(row, sweep),
-    }
     events.push([
       record.sipaAddress,
       {
         type: "claimed",
         sweep: sipaLedgerEntry(row, sweep),
-        fields,
+        ...(sweep.settledAt === undefined ? {} : { endTime: sweep.settledAt }),
       },
     ])
   }

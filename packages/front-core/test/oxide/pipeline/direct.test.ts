@@ -145,7 +145,6 @@ describe("a direct migration deposit", () => {
     await w.store.apply(key, {
       type: "claimed",
       sweep: { inboxIndex: "7", sweepTxHash: `0x${"5e".repeat(32)}`, netAmount: "990000" },
-      fields: { inboxIndex: "7" },
     })
 
     await w.scan()
