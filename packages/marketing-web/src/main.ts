@@ -43,10 +43,98 @@ if (reduceMotion) {
   revealInView()
 }
 
-// Solid nav once the hero scrolls under it.
+// Solid nav capsule once the hero scrolls under it.
 const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 24)
 onScroll()
 window.addEventListener("scroll", onScroll, { passive: true })
+
+// The nav link for the section in view lights up.
+const navLinks = new Map<string, HTMLAnchorElement>()
+nav?.querySelectorAll<HTMLAnchorElement>('.nav__links a[href^="#"]').forEach((a) => {
+  navLinks.set(a.getAttribute("href")!.slice(1), a)
+})
+const spyTargets = Array.from(navLinks.keys())
+  .map((id) => document.getElementById(id))
+  .filter((el): el is HTMLElement => el !== null)
+function spy() {
+  const line = window.innerHeight * 0.35
+  let current: string | undefined
+  for (const el of spyTargets) if (el.getBoundingClientRect().top <= line) current = el.id
+  navLinks.forEach((a, id) => a.classList.toggle("is-active", id === current))
+}
+window.addEventListener("scroll", spy, { passive: true })
+spy()
+
+// The coin ring drifts against the scroll.
+const coins = document.querySelector<HTMLElement>(".hero__coins")
+if (coins && !reduceMotion) {
+  let queued = false
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        queued = false
+        const y = Math.min(window.scrollY, 900)
+        coins.style.transform = `translate3d(0, ${y * 0.18}px, 0) rotate(${y * 0.01}deg)`
+      })
+    },
+    { passive: true },
+  )
+}
+
+// The tag in the first illustration types itself once it is on screen.
+const tagCard = document.querySelector<HTMLElement>(".glass--tag")
+const tagValue = tagCard?.querySelector<HTMLElement>(".ui-field__value")
+if (tagCard && tagValue) {
+  const full = tagValue.textContent ?? ""
+  if (reduceMotion) {
+    tagCard.classList.add("is-typed")
+  } else {
+    tagValue.textContent = ""
+    tagValue.dataset.type = "typing"
+    let started = false
+    const type = () => {
+      if (started || tagCard.getBoundingClientRect().top > window.innerHeight * 0.8) return
+      started = true
+      let i = 0
+      const step = () => {
+        tagValue.textContent = full.slice(0, ++i)
+        if (i < full.length) setTimeout(step, 70 + Math.random() * 60)
+        else {
+          tagValue.dataset.type = "done"
+          setTimeout(() => tagCard.classList.add("is-typed"), 200)
+        }
+      }
+      setTimeout(step, 500)
+    }
+    window.addEventListener("scroll", type, { passive: true })
+    type()
+  }
+}
+
+// Clips carry no autoplay attribute: they play only while on screen, and with reduced motion they
+// wait for a tap.
+const clips = Array.from(document.querySelectorAll<HTMLVideoElement>("[data-clip]"))
+if (reduceMotion) {
+  for (const v of clips) {
+    v.pause()
+    v.controls = true
+  }
+} else if ("IntersectionObserver" in window) {
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const v = target as HTMLVideoElement
+        if (isIntersecting) v.play().catch(() => {})
+        else v.pause()
+      }
+    },
+    { threshold: 0.15 },
+  )
+  clips.forEach((v) => io.observe(v))
+}
 
 // The film with sound, in a dialog.
 const dialog = document.querySelector<HTMLDialogElement>("[data-film-dialog]")
@@ -68,40 +156,3 @@ dialog?.addEventListener("close", () => filmVideo?.pause())
 dialog?.addEventListener("click", (e) => {
   if (e.target === dialog) closeFilm()
 })
-
-// The Savings balance counts up once it is in view, then keeps ticking, as the wallet's own does.
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 4,
-  maximumFractionDigits: 4,
-})
-for (const el of document.querySelectorAll<HTMLElement>("[data-tick]")) {
-  const target = Number(el.dataset.tick)
-  if (reduceMotion) {
-    el.textContent = money.format(target)
-    continue
-  }
-  let started = false
-  const run = () => {
-    if (started || el.getBoundingClientRect().top > window.innerHeight * 0.9) return
-    started = true
-    const t0 = performance.now()
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / 1800)
-      const eased = 1 - Math.pow(1 - p, 3)
-      el.textContent = money.format(target * eased)
-      if (p < 1) requestAnimationFrame(tick)
-      else {
-        let value = target
-        setInterval(() => {
-          value += 0.0001
-          el.textContent = money.format(value)
-        }, 600)
-      }
-    }
-    requestAnimationFrame(tick)
-  }
-  window.addEventListener("scroll", run, { passive: true })
-  run()
-}
