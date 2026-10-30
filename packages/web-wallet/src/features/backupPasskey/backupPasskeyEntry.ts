@@ -16,8 +16,6 @@ export interface EntryConditions {
   withdrawalInFlight: boolean
   /** A paylink the account made still holds escrow only the account can take back. */
   openLink: boolean
-  /** Savings holds shares worth moving out. The add moves Main Account's balance alone. */
-  savingsHeld: boolean
   historicBalance: boolean
   balance: bigint
   fundingAmount: bigint
@@ -46,11 +44,6 @@ export function entryBlock(
     return {
       line: "Finish your open paylinks first. Once a backup is added, links you made before can't be cancelled or reclaimed.",
       action: "activity",
-    }
-  if (c.savingsHeld)
-    return {
-      line: "Move your Savings to Main Account first. A backup moves only your Main Account balance.",
-      action: "savings",
     }
   if (c.historicBalance) return { line: "Finish your migration first", action: "migration" }
   if (c.balance < c.fundingAmount)

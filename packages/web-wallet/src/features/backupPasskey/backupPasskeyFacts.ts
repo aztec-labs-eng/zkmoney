@@ -3,9 +3,7 @@ import {
   fundingFits,
   isOpenCreatorLink,
   isSavingsMoveSettled,
-  memoryStore,
   planMove,
-  SavingsFeeError,
   unreadDeposits,
   useAfter,
   useCachedRecords,
@@ -14,9 +12,7 @@ import {
   type After,
   type ChunkFit,
   type PaylinkTransaction,
-  type ResourceState,
   type SavingsMoveRecord,
-  type SavingsSource,
   type WithdrawalRecord,
   useResource,
 } from "@obsidion/front-core"
@@ -30,7 +26,6 @@ import {
   type ObsidionWallet,
   type SpendShape,
 } from "@obsidion/sdk"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
@@ -41,10 +36,9 @@ import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
-import { getSavingsTuple } from "../savings/savingsGateway"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
-import { currentTxAmountCap } from "../token/oxideToken"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { backupMoveTokens, type MoveToken } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -52,28 +46,31 @@ export interface ChainFacts {
   balance: bigint
   fundingAmount: bigint
   chunk: ChunkFit
-  /** A move plan exists over the balance. */
+  /** A move plan exists over every balance the add moves. */
   plan: boolean
-  /** How many sponsored sends the move takes, at most. */
+  /** How many sponsored sends the move takes, at most, Savings' shares included. */
   moves: number
-  savingsHeld: boolean
 }
 
 // The deposit set is read by the move itself; here a balance held in deposits makes the plan an
 // upper bound.
 export function chainFacts(input: {
   funding: FundingAmount | undefined
+  /** Main Account's, which pays the funding. */
   shape: SpendShape
   cap: bigint
-  savingsHeld?: boolean
+  /** The other balances the add moves: Savings' shares. */
+  others?: readonly { shape: SpendShape; cap: bigint }[]
 }): ChainFacts {
-  const { funding, shape, cap, savingsHeld = false } = input
+  const { funding, shape, cap, others = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   let moves = 0
   let plan = false
   try {
     moves = planMove(shape, cap, deposits).m
+    for (const other of others)
+      moves += planMove(other.shape, other.cap, unreadDeposits(other.shape)).m
     plan = true
   } catch {
     // No plan over this balance and cap; the entry says so.
@@ -85,71 +82,41 @@ export function chainFacts(input: {
     chunk: fundingFits(amount, cap, shape, deposits),
     plan,
     moves,
-    savingsHeld,
   }
 }
 
-/**
- * Whether `shares` are worth moving out of Savings. Shares whose move would not cover its fees can
- * never leave Savings, so they never block the add.
- */
-export async function savingsWorthMoving(
-  shares: bigint,
-  quoteOut: (shares: bigint) => Promise<unknown>,
-): Promise<boolean> {
-  if (shares === 0n) return false
-  return quoteOut(shares).then(
-    () => true,
-    (err: unknown) => {
-      if (err instanceof SavingsFeeError) return false
-      throw err
-    },
-  )
-}
-
-async function readSavingsHeld(
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  savings: SavingsSource,
-  owner: AztecAddress,
-): Promise<boolean> {
-  const tuple = await getSavingsTuple(getConfig())
-  if (!tuple) return false
-  const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-  const { balance } = await readSpendShape(wallet, token, owner)
-  return savingsWorthMoving(balance, (shares) => savings.quote("out", shares))
-}
-
-/** `savings` is the session's Savings, null where the deployment has none. */
 export async function readChainFacts(
   wallet: ObsidionWallet,
   contractService: ContractService,
-  savings: SavingsSource | null,
 ): Promise<ChainFacts> {
   const keys = await unlockedSessionKeys(wallet)
   if (!keys) throw new Error("wallet locked")
   const config = getConfig()
   const client = l1PublicClient(config)
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const [tuple, token] = await Promise.all([
-    readBridgeDestination(client, envTuple),
-    getWebOxideToken(wallet, contractService, requireTupleField(envTuple, "l2Token")),
-  ])
   const owner = keys.account.getAddress()
-  const [funding, shape, cap, savingsHeld] = await Promise.all([
-    fundingAmount(client, {
-      tuple,
-      plainWithdrawalExecutor: requireTupleField(envTuple, "plainWithdrawalExecutor") as Address,
-      proverTip: 0n,
-    }).catch((err: unknown) => {
-      if (err instanceof RotationRouteNotLiveError) return undefined
-      throw err
-    }),
-    readSpendShape(wallet, token, owner),
-    currentTxAmountCap(),
-    savings ? readSavingsHeld(wallet, contractService, savings, owner) : false,
+  const balance = async ({ token, cap }: MoveToken) => ({
+    shape: await readSpendShape(
+      wallet,
+      await getWebOxideToken(wallet, contractService, token),
+      owner,
+    ),
+    cap,
+  })
+  const [funding, [main, ...others]] = await Promise.all([
+    readBridgeDestination(client, envTuple).then((tuple) =>
+      fundingAmount(client, {
+        tuple,
+        plainWithdrawalExecutor: requireTupleField(envTuple, "plainWithdrawalExecutor") as Address,
+        proverTip: 0n,
+      }).catch((err: unknown) => {
+        if (err instanceof RotationRouteNotLiveError) return undefined
+        throw err
+      }),
+    ),
+    backupMoveTokens().then((tokens) => Promise.all(tokens.map(balance))),
   ])
-  return chainFacts({ funding, shape, cap, savingsHeld })
+  return chainFacts({ funding, ...main!, others })
 }
 
 /**
@@ -193,12 +160,6 @@ export type EntryFacts = ChainFacts & {
   historicBalance: boolean
 }
 
-/** A session with no wallet has no Savings to read. */
-const NO_SAVINGS = memoryStore<ResourceState<SavingsSource | null>>({
-  status: "ready",
-  value: null,
-}).readonly
-
 /** A fresh device stores a Savings move it has no record of only once the replay adopts it. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
@@ -219,16 +180,13 @@ export function useBackupEntryFacts(
   const identity = loadWalletIdentity()?.address
   const upgrade = useUpgradeLock(identity).state
   const openLink = useOpenLink(identity)
-  const { savings: savingsResource, milestones } = useSession()
-  const synced = useAfter(milestones, READ_AFTER)
-  const savings = useStore(savingsResource ?? NO_SAVINGS)
-  const source = savings.status === "ready" ? savings.value : undefined
+  const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
   useEffect(() => {
-    if (!active || !wallet || !contractService || !synced || source === undefined) return
+    if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainFacts(wallet, contractService, source).then(
+    readChainFacts(wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -240,19 +198,15 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, synced, source, run])
+  }, [active, wallet, contractService, synced, run])
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     rescanPaylinks()
-    if (savingsResource?.get().status === "failed") savingsResource.retry()
-  }, [savingsResource])
-  if (savings.status === "failed") return { facts: "unreadable", refresh }
-  // The last read is stale while Savings rebuilds.
-  if (!synced || source === undefined) return { facts: "checking", refresh }
+  }, [])
   if (typeof chain === "string") return { facts: chain, refresh }
   if (openLink === "unreadable") return { facts: "unreadable", refresh }
-  if (!withdrawals.hydrated || holdings.pending || openLink === undefined || !savingsMoves.hydrated)
-    return { facts: "checking", refresh }
+  const loaded = withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated
+  if (!synced || !loaded || openLink === undefined) return { facts: "checking", refresh }
   return {
     facts: {
       ...chain,

@@ -491,7 +491,6 @@ const UNREGISTERED_FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 0,
-  savingsHeld: false,
   savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,

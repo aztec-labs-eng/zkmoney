@@ -1,9 +1,5 @@
 // @vitest-environment node
-import {
-  SavingsFeeError,
-  type SavingsMoveRecord,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 
@@ -16,14 +12,15 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 }))
 vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
 vi.mock("../../../src/features/onboarding/registrationResume", () => ({ unlockedSessionKeys: () => {} }))
-vi.mock("../../../src/features/token/oxideToken", () => ({ currentTxAmountCap: () => {} }))
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: () => {} }))
 vi.mock("../../../src/config/oxideTuple", () => ({}))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({ getSavingsTuple: () => {} }))
+vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
+  backupMoveTokens: () => {},
+}))
 vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => {} }))
 
-const { chainFacts, savingsMoving, savingsWorthMoving, withdrawalInFlight } = await import(
+const { chainFacts, savingsMoving, withdrawalInFlight } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
 )
 
@@ -46,6 +43,29 @@ describe("chainFacts", () => {
     const facts = chainFacts({ funding: funding(DAI), shape: shape([3n * DAI]), cap: 0n })
     expect(facts).toMatchObject({ plan: false, moves: 0 })
   })
+
+  const main = { funding: funding(DAI), shape: shape([3n * DAI]), cap: 2n * DAI }
+
+  it("counts the Savings shares' sends beside Main Account's, each cut to its own cap", () => {
+    const facts = chainFacts({ ...main, others: [{ shape: shape([5n * DAI]), cap: 4n * DAI }] })
+    expect(facts).toMatchObject({ plan: true, moves: 4, balance: 3n * DAI })
+  })
+
+  it("counts Savings shares alone when Main Account holds nothing", () => {
+    const savings = { shape: shape([DAI]), cap: 4n * DAI }
+    const facts = chainFacts({ ...main, shape: shape([]), others: [savings] })
+    expect(facts).toMatchObject({ plan: true, moves: 1, balance: 0n })
+  })
+
+  it("moves dust shares in one send rather than leaving them behind", () => {
+    const facts = chainFacts({ ...main, others: [{ shape: shape([1n]), cap: 4n * DAI }] })
+    expect(facts).toMatchObject({ plan: true, moves: 3 })
+  })
+
+  it("has no plan when a Savings cap is nothing", () => {
+    const facts = chainFacts({ ...main, others: [{ shape: shape([DAI]), cap: 0n }] })
+    expect(facts.plan).toBe(false)
+  })
 })
 
 describe("withdrawalInFlight", () => {
@@ -55,26 +75,6 @@ describe("withdrawalInFlight", () => {
     ).toBe(false)
     expect(withdrawalInFlight([{ phase: "done" }, { phase: "finalizing_l1" }])).toBe(true)
     expect(withdrawalInFlight([])).toBe(false)
-  })
-})
-
-describe("savingsWorthMoving", () => {
-  it("leaves out no shares, and shares a move out would not pay for", async () => {
-    const quote = vi.fn()
-    expect(await savingsWorthMoving(0n, quote)).toBe(false)
-    expect(quote).not.toHaveBeenCalled()
-    const short = async () => {
-      throw new SavingsFeeError(2n * DAI)
-    }
-    expect(await savingsWorthMoving(DAI, short)).toBe(false)
-  })
-
-  it("counts shares a move out pays for, and passes any other failure on", async () => {
-    expect(await savingsWorthMoving(DAI, async () => ({}))).toBe(true)
-    const rpc = async () => {
-      throw new Error("rpc")
-    }
-    await expect(savingsWorthMoving(DAI, rpc)).rejects.toThrow("rpc")
   })
 })
 

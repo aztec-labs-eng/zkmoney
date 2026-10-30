@@ -10,7 +10,10 @@ import {
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import {
+  DepositReadError,
+  EmptyDepositError,
+} from "../../../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -53,6 +56,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getFeeTokenBridgeTuple: async () => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
+    portal: `0x${"b0".repeat(20)}`,
   }),
   l1PublicClient: () => fakes.client,
   oxideEnvFor: async () => ({
@@ -92,8 +96,12 @@ vi.mock("../../../src/features/onboarding/registrationResume", async (importOrig
 })
 vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  currentTxAmountCap: async () => 2n * 10n ** 18n,
+  txAmountCap: async () => 2n * 10n ** 18n,
   teeSignerOfToken: async () => ({}),
+}))
+vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
+  getSavingsTuple: async () => undefined,
 }))
 vi.mock("../../../src/features/token/l2TokenService", () => ({
   l2TokenService: () => fakes.tokenService,

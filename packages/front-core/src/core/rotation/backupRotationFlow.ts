@@ -151,7 +151,8 @@ export interface MoveDeps {
   /** The one-key account's shape on `token`, read while no chunk is in flight. */
   shape(token: string): Promise<SpendShape>
   deposits(token: string, shape: SpendShape): Promise<MoveDeposits>
-  cap: bigint
+  /** The most one transfer of `token` moves: its own portal caps its notes. */
+  cap(token: string): Promise<bigint>
   usesLeft(): Promise<boolean>
   /**
    * One sponsored transfer of `amount` to the two-key account; the root key signs it. Once `signal`
@@ -729,7 +730,7 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
   const shape = await deps.move.shape(token)
   const deposits = await deps.move.deposits(token, shape)
   const balance = owed < shape.balance ? owed : shape.balance
-  return planMove({ ...shape, balance }, deps.move.cap, deposits)
+  return planMove({ ...shape, balance }, await deps.move.cap(token), deposits)
 }
 
 /**
@@ -806,7 +807,8 @@ export async function moveRotation(
     let depositBound = false
     for (const token of await deps.move.tokens()) {
       const shape = await deps.move.shape(token)
-      const plan = planMove(shape, deps.move.cap, await deps.move.deposits(token, shape))
+      const deposits = await deps.move.deposits(token, shape)
+      const plan = planMove(shape, await deps.move.cap(token), deposits)
       depositBound ||= plan.bound === "upper"
       fresh.push(
         ...plan.chunks.map((c) => ({

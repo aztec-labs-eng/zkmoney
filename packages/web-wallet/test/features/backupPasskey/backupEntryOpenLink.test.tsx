@@ -1,17 +1,12 @@
 /**
  * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
  * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
- * rows land. It also waits for the device to sync, and for the session's Savings.
+ * rows land. It also waits for the device to sync, and counts Savings' shares in the move.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  memoryStore,
-  type PaylinkTransaction,
-  type ResourceState,
-  type SavingsSource,
-} from "@obsidion/front-core"
+import type { PaylinkTransaction } from "@obsidion/front-core"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -50,9 +45,10 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
   requireTupleField: () => "0x",
 }))
-vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
-  getSavingsTuple: async () => ({}),
+/** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
+let moving = [{ token: "0xmain", cap: 5n * DAI }]
+vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
+  backupMoveTokens: async () => moving,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -64,18 +60,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fundingAmount: async () => ({ amount: 2n * DAI, credited: DAI, breakdown: {} }),
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
 }))
-
-/** The session's Savings, as each test sets it. */
-const savings = memoryStore<ResourceState<SavingsSource | null>>({ status: "ready", value: null })
-const retrySavings = vi.fn()
-vi.mock("../../../src/platform/session", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../../src/platform/session")>()
-  const resource = { ...savings.readonly, retry: retrySavings }
-  return {
-    ...real,
-    useSession: () => Object.create(real.useSession(), { savings: { value: resource } }),
-  }
-})
 
 const { useBackupEntryFacts } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
@@ -134,8 +118,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   closeSession()
-  savings.set({ status: "ready", value: null })
-  retrySavings.mockClear()
+  moving = [{ token: "0xmain", cap: 5n * DAI }]
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
@@ -189,9 +172,7 @@ describe("the backup entry's open paylink on a fresh device", () => {
   })
 })
 
-describe("the backup entry's waits", () => {
-  const source = (quote = vi.fn(async () => ({}))) => ({ quote } as unknown as SavingsSource)
-
+describe("the backup entry's chain read", () => {
   it("stays on checking until the device has synced", async () => {
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
@@ -202,30 +183,12 @@ describe("the backup entry's waits", () => {
     expect(openLink()).toBe(false)
   })
 
-  it("reads the shares through the session's Savings, and checks again while it rebuilds", async () => {
+  it("counts the sends that move Savings' shares beside Main Account's", async () => {
+    moving = [...moving, { token: "0xsavings", cap: 2n * DAI }]
     await sync()
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
-    const quote = vi.fn(async () => ({}))
-    await act(async () => savings.set({ status: "ready", value: source(quote) }))
     await settle()
-    expect(quote).toHaveBeenCalledWith("out", 3n * DAI)
-    expect(typeof facts === "object" && facts.savingsHeld).toBe(true)
-
-    await act(async () => savings.set({ status: "pending" }))
-    expect(facts).toBe("checking")
-
-    await act(async () => savings.set({ status: "ready", value: source() }))
-    await settle()
-    expect(typeof facts === "object" && facts.savingsHeld).toBe(true)
-  })
-
-  it("reads unreadable while Savings failed to open, and its retry opens it again", async () => {
-    await sync()
-    await act(async () => markPaylinksRescanned(ONE_KEY, true))
-    await act(async () => savings.set({ status: "failed", error: new Error("node down") }))
-    expect(facts).toBe("unreadable")
-
-    await act(async () => entry!.refresh())
-    expect(retrySavings).toHaveBeenCalledOnce()
+    // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
+    expect(typeof facts === "object" && facts.moves).toBe(3)
   })
 })

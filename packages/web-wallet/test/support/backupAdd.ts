@@ -289,7 +289,7 @@ export function makeFlowDeps(
       tokens: vi.fn(async () => ["tok"]),
       shape: vi.fn(async () => world.shape),
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
-      cap: 2n * DAI,
+      cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
       // The one-key balance leaves with each chunk, as one note.
       send: vi.fn(async (_token: string, amount: bigint, onTxHash) => {

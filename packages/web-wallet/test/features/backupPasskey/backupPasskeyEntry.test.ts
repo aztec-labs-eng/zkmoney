@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { entryBlock, type EntryConditions } from "../../../src/features/backupPasskey/backupPasskeyEntry"
+import {
+  entryBlock,
+  type EntryConditions,
+} from "../../../src/features/backupPasskey/backupPasskeyEntry"
 
 const DAI = 10n ** 18n
 const amount = (atomic: bigint) => `${atomic / DAI} DAI`
@@ -12,7 +15,6 @@ const ready: EntryConditions = {
   savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,
-  savingsHeld: false,
   historicBalance: false,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
@@ -43,10 +45,6 @@ describe("the add entry's conditions", () => {
     expect(block({ openLink: true })).toEqual({
       line: "Finish your open paylinks first. Once a backup is added, links you made before can't be cancelled or reclaimed.",
       action: "activity",
-    })
-    expect(block({ savingsHeld: true })).toEqual({
-      line: "Move your Savings to Main Account first. A backup moves only your Main Account balance.",
-      action: "savings",
     })
     expect(block({ historicBalance: true })).toEqual({
       line: "Finish your migration first",
