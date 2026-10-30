@@ -1,6 +1,4 @@
-/** Proposed copy, pending review. */
 export default {
-  published: "Address published",
   waiting: "Publishing your address shortly",
   proving: "Publishing your address…",
   stage: {

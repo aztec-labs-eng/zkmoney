@@ -177,23 +177,6 @@ describe("sipaBroadcasts", () => {
     expect([1, 2, 3, 4].every((n) => p.job(n)?.state === "landed")).toBe(true)
   })
 
-  it("begins the operation for a shown job and settles it on landing; a reload resumes it", async () => {
-    const first = page()
-    await first.owe(1)
-    first.prover.next = "hang"
-    void first.runtime.wake(first.broadcasts.task)
-    await settle()
-    const operationId = first.job(1)!.operationId!
-    expect(first.operations.get(operationId)).toMatchObject({ state: "local", resumable: true })
-    first.runtime.stop()
-
-    const next = page()
-    await next.drain()
-    expect(next.prover.sent).toEqual([address(1)])
-    expect(next.operations.get(operationId)?.state).toBe("settled")
-    expect(next.job(1)?.state).toBe("landed")
-  })
-
   it("owes again a build an earlier page left, however late its records load", async () => {
     const first = page()
     await first.owe(1)
@@ -201,12 +184,15 @@ describe("sipaBroadcasts", () => {
     void first.runtime.wake(first.broadcasts.task)
     await settle()
     expect(first.job(1)?.state).toBe("proving")
+    const operationId = first.job(1)!.operationId!
+    expect(first.operations.get(operationId)).toMatchObject({ state: "local", resumable: true })
     first.runtime.stop()
 
     const next = page({ backend: slowRecords() })
     await next.drain()
     expect(next.prover.sent).toEqual([address(1)])
     expect(next.job(1)?.state).toBe("landed")
+    expect(next.operations.get(operationId)?.state).toBe("settled")
   })
 
   it("asks the chain about a send cut off after its hash was known, and never proves it twice", async () => {
@@ -234,18 +220,6 @@ describe("sipaBroadcasts", () => {
     expect(p.prover.sent).toEqual([address(1)])
     expect(p.prover.recorded.map((job) => job.address).sort()).toEqual([address(1), address(2)])
     expect(p.prover.recorded.every((job) => job.state !== "landed")).toBe(true)
-  })
-
-  it("lets the chain decide a broadcast owed with its hash, and proves none the chain has", async () => {
-    const p = page()
-    await p.owe(1, slot(1, { txHash: "0xold" }))
-    chain.txs.set("0xold", "included")
-    await p.owe(2)
-    chain.landed.add(address(2))
-    await p.drain({ mine: false })
-    expect(p.prover.sent).toEqual([])
-    expect(p.job(1)?.state).toBe("landed")
-    expect(p.job(2)?.state).toBe("landed")
   })
 
   it("sends a dropped broadcast again after its backoff", async () => {

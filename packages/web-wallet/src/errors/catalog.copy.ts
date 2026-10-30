@@ -24,4 +24,5 @@ export default {
   "deposit.broadcastDropped": "The network dropped the broadcast",
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
+  "deposit.addressRetired": "This address is no longer in use",
 } as const satisfies Partial<Record<ErrorCode, string>>
