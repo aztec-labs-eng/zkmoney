@@ -1,23 +1,23 @@
 // This will handle bringing FeeJuice from L1 to L2
 
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { createLogger, Logger } from "@aztec-labs/foundation/log"
+import { createLogger, type Logger } from "@aztec-labs/foundation/log"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { createEthereumChain } from "@aztec-labs/ethereum/chain"
-import { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
+import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { retryUntil } from "@aztec-labs/foundation/retry"
-import { Account } from "@aztec-labs/aztec.js/account"
-import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { Account } from "@aztec-labs/aztec.js/account"
+import { FeeJuicePaymentMethodWithClaim, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -63,8 +63,8 @@ export class FeeJuiceBridgeHandler {
   constructor(
     private wallet: ObsidionWalletBackend,
     private l1Client: ExtendedViemWalletClient,
-    private l1RpcUrl: string,
-    private chainId: number,
+    _l1RpcUrl: string,
+    _chainId: number,
   ) {
     this.logger = createLogger("FeeJuiceBridgeHandler")
   }

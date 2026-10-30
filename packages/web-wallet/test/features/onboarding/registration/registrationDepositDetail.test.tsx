@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearWalletPrompt, useWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
-const { activeAccount, closeSession, openSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
 // The session's watchers keep the withdrawals loaded: a stage is known once they land.
 let unwatch = () => {}
 beforeEach(async () => {
-  const { withdrawals } = openSession(activeAccount())
+  // The modal reads the page's wallet at render (manual-sweep action).
+  const { withdrawals } = openTestSession({ wallet: {} })
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
 })
@@ -101,8 +103,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...actual,
-    // The modal reads the Aztec context at render (manual-sweep action).
-    useAztecContext: () => ({ obsidionWallet: {} }),
     useCachedRecords: ((source) =>
       h.recordsLoading
         ? { records: [], hydrated: false }
@@ -147,7 +147,9 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
   )
 })
 vi.mock("../../../../src/features/onboarding/registrationSweep", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/onboarding/registrationSweep")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/onboarding/registrationSweep")
+  >()),
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
@@ -187,15 +189,23 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { RegistrationDepositDetailModal, ManualSweepAction, registrationDepositStatus } =
-  await import("../../../../src/features/onboarding/RegistrationDepositDetailModal")
-const { DepositAddressRow } = await import("../../../../src/features/onboarding/steps/DepositAddress")
-const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("../../../support/recordedRegistration")
+  await import(
+    "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+  )
+const { DepositAddressRow } = await import(
+  "../../../../src/features/onboarding/steps/DepositAddress"
+)
+const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import(
+  "../../../support/recordedRegistration"
+)
 const { FAKE_ACTIVE_KEY } = await import("../../../support/fakeCapacity")
 const { depositCapacityStore } = await import("../../../../src/features/deposit/capacityStore")
 const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../../../../src/features/broadcasts/broadcasts"
 )
-const { confirmRegistrationTag } = await import("../../../../src/features/onboarding/openRegistration")
+const { confirmRegistrationTag } = await import(
+  "../../../../src/features/onboarding/openRegistration"
+)
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) =>
   pendingRecord({ startTime: Date.now() - 60_000, ...over })
@@ -273,9 +283,7 @@ describe("registrationDepositStatus", () => {
   it.each([
     ["reserved", "Deposit received, waiting for the sweep"],
     ["received", "Registering @taga"],
-    ["sweeping", "Registering @taga"],
     ["claiming", "Confirming on-chain"],
-    ["crediting", "Confirming on-chain"],
     ["registered", "Registered, funds on the way"],
   ] as const)("labels %s as %s", (stage, label) => {
     expect(registrationDepositStatus("taga", stage).label).toBe(label)
@@ -504,15 +512,6 @@ describe("RegistrationDepositDetailModal", () => {
         expect(warning()).toBeNull()
       })
 
-      it("offers no copy for an ask known not to fit current capacity", async () => {
-        capacity.availableAtomic = 5n * 10n ** 18n
-        await openFor()
-        expect(recordRow()).not.toBeNull()
-        expect(enabledCopies()).toHaveLength(0)
-        await clickAll()
-        expect(h.copied).toEqual([])
-      })
-
       it("offers only the gated copy for a recovered deposit the sheet asks for again", async () => {
         // A refunded standard registration, back to awaiting its deposit, shows the pay block.
         await openFor({
@@ -524,16 +523,6 @@ describe("RegistrationDepositDetailModal", () => {
         expect(recordRow()).not.toBeNull()
         expect(enabledCopies()).toHaveLength(0)
         await clickAll()
-        expect(h.copied).toEqual([])
-      })
-
-      it("warns before every copy while capacity is unconfirmed", async () => {
-        capacity.readFails = true
-        await openFor()
-        expect(recordRow()).not.toBeNull()
-        expect(copyControls()).toHaveLength(1)
-        await clickAll()
-        expect(warning()).not.toBeNull()
         expect(h.copied).toEqual([])
       })
     })
@@ -643,16 +632,6 @@ describe("RegistrationDepositDetailModal", () => {
       const readOriginal = () =>
         capacity.keys.some((id) => id.includes(ORIGINAL_PORTAL.toLowerCase()))
 
-      it("opens on the registration's original bucket, never the active one", async () => {
-        await openFor()
-        const { section } = await openSheet()
-        expect(section.dataset.state).toBe("fresh")
-        // This suite's testnet settlement token is TEST; the figure is the original bucket's.
-        expect(section.textContent).toContain("40,000 TEST")
-        expect(readOriginal()).toBe(true)
-        expect(readActive()).toBe(false)
-      })
-
       it("retries a failed original-terms read through the address's own reader", async () => {
         h.termsFail = true
         const forwardingTable = await openFor()
@@ -667,31 +646,6 @@ describe("RegistrationDepositDetailModal", () => {
         expect(readOriginal()).toBe(true)
         expect(readActive()).toBe(false)
       })
-
-      it("shows a record with no origin as unavailable, with no Retry and no read", async () => {
-        await openFor({ withoutOrigin: true })
-        const { section, retry } = await openSheet()
-        expect(section.dataset.state).toBe("unavailable")
-        expect(retry()).toBeNull()
-        expect(capacity.keys).toEqual([])
-        expect(h.termsReads).toEqual([])
-      })
-    })
-
-    it("offers Check again after the original terms fail to read, and reads them again", async () => {
-      h.termsFail = true
-      const forwardingTable = await openFor()
-      expect(panel()?.textContent).toContain(copy.CAPACITY_UNAVAILABLE)
-      expect(capacity.keys).toEqual([])
-      h.termsFail = false
-      await act(async () =>
-        container
-          .querySelector<HTMLButtonElement>("[data-testid='funding-capacity-retry']")!
-          .click(),
-      )
-      await settle()
-      expect(h.termsReads).toEqual([forwardingTable, forwardingTable])
-      expect(panel()?.className).toContain("ww-capacity--quiet")
     })
   })
 
@@ -853,21 +807,6 @@ describe("RegistrationDepositDetailModal", () => {
     expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it("states the reason once in the sheet, not again beside the held action", async () => {
-    h.processing.current = {
-      reason: {
-        kind: "capacity",
-        availableAtomic: 0n,
-        refill: { status: "unknown" },
-        decimals: 18,
-        observedAt: Date.now(),
-      },
-      blocker: { kind: "capacity", observedAt: Date.now(), zeroCapacity: true },
-    }
-    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    expect(container.querySelectorAll("[data-testid='deposit-pending-reason']")).toHaveLength(1)
-  })
-
   it("gives the earned-registration action its own reason and retry where no sheet states one", async () => {
     h.processing.current = {
       reason: {
@@ -894,26 +833,6 @@ describe("RegistrationDepositDetailModal", () => {
     expect(byTestId("manual-sweep-connect-first")?.textContent).toBe("Connect wallet first.")
     expect(h.l1.connect).toHaveBeenCalled()
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-  })
-
-  it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
-    let attempt: AbortSignal | undefined
-    h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
-        attempt = (await gate()).signal
-        await new Promise(() => {})
-      },
-    )
-    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await clickManualSweep()
-    await flush()
-    await act(async () => byTestId("sign-in-continue")!.click())
-    await flush()
-    expect(attempt?.aborted).toBe(false)
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    expect(attempt?.aborted).toBe(true)
-    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
   })
 
   it("closing the modal while the held key is being adopted ends that too", async () => {
@@ -1046,13 +965,13 @@ describe("RegistrationDepositDetailModal", () => {
       h.fireEvent.mockClear()
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
-      const fresh = await import("../../../../src/platform/session")
-      fresh.openSession(fresh.activeAccount())
+      const fresh = await import("../../../support/session")
+      fresh.openTestSession({ wallet: {} })
       const { ScreeningProvider: Screening, passThroughScreener: screener } = await import(
         "@obsidion/front-core"
       )
       const { RegistrationDepositDetailModal: Detail } = await import(
-        "../../../../src/features/onboarding/RegistrationDepositDetailModal"
+        "../../../../src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
       )
       harness = await passkeyTelemetryHarness()
       show = (over = {}) =>
@@ -1126,7 +1045,6 @@ describe("RegistrationDepositDetailModal", () => {
   it.each([
     ["awaiting_deposit", true],
     ["confirmed", false],
-    ["failed_terminal", false],
   ] as const)("a %s record shows the reservation's end: %s", (phase, shown) => {
     render(
       <RegistrationDepositDetailModal

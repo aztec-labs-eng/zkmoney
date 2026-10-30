@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
-import { activeAccount, closeSession, openSession, session } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession, session } from "../../src/platform/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -9,7 +9,7 @@ import { fixtureState, operation } from "../../scripts/ui-capture/fixtures/contr
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
-import type { SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
+import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
 import { getSipaDepositGateway } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
@@ -74,7 +74,9 @@ describe("capture service boundary contracts", () => {
     ContactStorage.get(adapter)
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
-    openSession(activeAccount())
+    // No document here: the page is always visible.
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} })
+    switchSession(activeNamespace())
   })
 
   afterEach(() => {
@@ -160,7 +162,7 @@ describe("capture service boundary contracts", () => {
 
   it("a later capture send failure updates only its own operation id", async () => {
     await session().activity.insertPending({
-      id: "unrelated-send", operationId: "unrelated-send", action: "send",
+      id: "unrelated-send", operationId: "unrelated-send", networkId: "0xnet", action: "send",
       token: { address: "unrelated", name: "DAI", symbol: "DAI", decimals: 18, amount: 7, price: 1, logo: "" },
       amountAtomic: 7n, timestamp: Date.now(), status: "pending", txHash: "", to: "other",
     })
@@ -278,7 +280,7 @@ describe("capture service boundary contracts", () => {
   })
 
   it("refuses an email link before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow("Email-locked payment links aren't supported")
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow(EmailPaylinkUnsupportedError)
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })

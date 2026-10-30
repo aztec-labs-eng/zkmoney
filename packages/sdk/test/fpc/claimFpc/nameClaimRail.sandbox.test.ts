@@ -8,14 +8,18 @@
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FunctionCall, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { ExecutionPayload, type TxHash } from "@aztec-labs/stdlib/tx"
-import { type Hex } from "viem"
-import { TestTokenContract, ClaimFPCContract, claimFpcOverheadGas } from "@obsidion/contracts"
+import type { Hex } from "viem"
+import {
+  type TestTokenContract,
+  type ClaimFPCContract,
+  claimFpcOverheadGas,
+} from "@obsidion/contracts"
 import {
   SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
   type ClaimFpcMeasuredTx,
@@ -26,8 +30,8 @@ import {
   claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, mintTokensToPrivate } from "../../utils/index.js"
 import {

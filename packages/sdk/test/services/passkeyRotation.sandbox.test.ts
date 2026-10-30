@@ -280,7 +280,6 @@ async function namedAccount(): Promise<NamedAccount> {
     truth: {
       derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? oneKey : twoKey),
       publicKey: record.publicKey,
-      resolverOperator: record.resolverOperator,
     },
   }
 }

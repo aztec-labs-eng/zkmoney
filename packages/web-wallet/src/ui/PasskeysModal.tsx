@@ -18,10 +18,9 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
-  useAccountContext,
-  useAztecContext,
   useContractServiceContext,
   type ParsedKeyMetadata,
+  useResource,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -72,6 +71,7 @@ import { getAuthService } from "../platform/auth/useAuthenticator"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
+import { handOffAccount, useSession } from "../platform/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
@@ -505,8 +505,7 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { obsidionWallet } = useAztecContext()
-  const { setObsidionAccount } = useAccountContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const [names, setNames] = useState(readPasskeyNames)
   const [reads, setReads] = useState(0)
@@ -555,7 +554,7 @@ export function PasskeysModal({
     buildBackupFlowDeps({
       wallet: obsidionWallet,
       owner: record.owner as Address,
-      switchAccount: setObsidionAccount,
+      switchAccount: handOffAccount,
     }).then(
       (built) => {
         if (stale) return

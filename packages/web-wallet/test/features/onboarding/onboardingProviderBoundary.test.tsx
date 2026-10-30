@@ -1,40 +1,23 @@
 /**
- * Where the signup wizard renders, and what it may read there. Ordinary onboarding (/claim and the
- * /request pane) runs outside the wallet's asset layer, so the wizard itself must never read that
- * context; the paylink services a ticket-funded signup claims with reach it from a host mounted
- * inside the layer. The paylink hooks and front-core's asset provider are real here — the wizard's
- * own context read only ever passed with them mocked. Only the provider's PXE work is stubbed.
+ * Where the signup wizard renders, and what it starts there. Ordinary onboarding (/claim and the
+ * /request pane) never starts the session's token or co-signer, whose PXE work would starve the
+ * account setup; the paylink services a ticket-funded signup claims with come from a host that
+ * starts them. The paylink hooks and the session are real here; only the co-signer's connect is
+ * stubbed.
  */
 import { act, Component, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AssetProvider, PendingRegistrationStore } from "@obsidion/front-core"
+import { PendingRegistrationStore } from "@obsidion/front-core"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
-  /** What the asset layer holds once its PXE work is done. */
-  asset: { tokenService: { token: true }, teeSigner: { tee: true } } as Record<string, unknown>,
-  useAsset: vi.fn(),
   fireEvent: vi.fn(),
 }))
 
-// The provider's own hook does the PXE work (token registration, balance sync, enclave connect);
-// the provider and the context read around it stay real.
-vi.mock("../../../../front-core/dist/hooks/useAsset", () => ({
-  useAsset: (...args: unknown[]) => {
-    h.useAsset(...args)
-    return h.asset
-  },
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({
-    createAccount: vi.fn(),
-    setObsidionAccount: vi.fn(),
-    obsidionAccount: undefined,
-  }),
-  useAztecContext: () => ({ obsidionWallet: { wallet: true }, rollupAddress: "0xrollup" }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: true, setValue: vi.fn() }),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
@@ -119,7 +102,6 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
@@ -172,8 +154,16 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 let container: HTMLDivElement
 let root: Root
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+/** The session's token and co-signer were started. */
+let started: ReturnType<typeof vi.fn>
+beforeEach(() => {
+  // The page's wallet is up; the token and co-signer start only when a host asks.
+  const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" } })
+  started = vi.fn()
+  session.teeSigner.demand = started
+})
 afterEach(closeSession)
 
 beforeEach(async () => {
@@ -207,83 +197,63 @@ const render = (path: string, element: ReactNode) =>
 /** The tag field, or the tag-less landing a fresh visitor gets. */
 const wizardShown = () =>
   container.querySelector("input[placeholder]") !== null ||
-  (container.textContent ?? "").includes("Open account")
+  (container.textContent ?? "").includes("Create Account")
 const crash = () => container.querySelector('[data-testid="crash"]')?.textContent ?? null
 
-describe("the signup wizard outside the asset layer", () => {
-  it("/claim renders the ordinary wizard with no asset context", async () => {
+describe("the signup wizard that starts no token", () => {
+  it("/claim renders the ordinary wizard and starts no token", async () => {
     await render(
       "/claim",
       <Boundary>
-        <ClaimRoute assetOptions={undefined} />
+        <ClaimRoute />
       </Boundary>,
     )
     expect(crash()).toBeNull()
     expect(wizardShown()).toBe(true)
-    expect(h.useAsset).not.toHaveBeenCalled()
+    expect(started).not.toHaveBeenCalled()
   })
+})
 
-  it("the /request pane's embedded wizard renders with no asset context", async () => {
-    await render(
-      "/request",
-      <Boundary>
-        <OnboardingScreen embedded />
-      </Boundary>,
-    )
-    expect(crash()).toBeNull()
-    expect(wizardShown()).toBe(true)
-    expect(h.useAsset).not.toHaveBeenCalled()
-  })
-
-  it("the paylink host is what reads the asset context, so it cannot mount outside the layer", async () => {
+describe("the signup wizard with the token started", () => {
+  it("the paylink host renders the wizard over the session's token and co-signer", async () => {
+    openTestSession({
+      wallet: { wallet: true, networkId: "0xrollup" },
+      token: { token: true },
+      teeSigner: { tee: true },
+    })
     await render(
       "/link",
       <Boundary>
         <PaylinkOnboardingScreen embedded ticketSignup />
       </Boundary>,
     )
-    expect(crash()).toContain("useAssetContext must be used within an AssetProvider")
-  })
-})
-
-describe("the signup wizard inside the asset layer", () => {
-  it("the paylink host renders the wizard under the real provider", async () => {
-    await render(
-      "/link",
-      <Boundary>
-        <AssetProvider>
-          <PaylinkOnboardingScreen embedded ticketSignup />
-        </AssetProvider>
-      </Boundary>,
-    )
     expect(crash()).toBeNull()
     expect(wizardShown()).toBe(true)
-    expect(h.useAsset).toHaveBeenCalled()
   })
 
-  it("/claim mounts the layer only to resume a registration a payment link funds", async () => {
+  it("/claim starts the token only to resume a registration a payment link funds", async () => {
     await seedPending("paylink")
     await render(
       "/claim/taga",
       <Boundary>
-        <ClaimRoute assetOptions={undefined} />
+        <ClaimRoute />
       </Boundary>,
     )
     expect(crash()).toBeNull()
     expect(container.textContent).toContain("@taga")
-    expect(h.useAsset).toHaveBeenCalled()
+    expect(started).toHaveBeenCalled()
   })
 
-  it("/claim resumes an externally funded registration without the layer", async () => {
+  it("/claim resumes an externally funded registration without the token", async () => {
     await seedPending("external")
     await render(
       "/claim/taga",
       <Boundary>
-        <ClaimRoute assetOptions={undefined} />
+        <ClaimRoute />
       </Boundary>,
     )
     expect(crash()).toBeNull()
     expect(container.textContent).toContain("@taga")
-    expect(h.useAsset).not.toHaveBeenCalled()
+    expect(started).not.toHaveBeenCalled()
   })
 })

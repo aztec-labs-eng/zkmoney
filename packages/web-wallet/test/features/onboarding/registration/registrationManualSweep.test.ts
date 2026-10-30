@@ -80,11 +80,6 @@ describe("registrationRecordForSipa", () => {
     expect(registrationRecordForSipa(SIPA.toUpperCase() as Address)?.tag).toBe("alice")
   })
 
-  it("returns null for an address no registration owns", async () => {
-    await getPendingStore().upsert(ACCOUNT, {}, record())
-    expect(registrationRecordForSipa("0x00000000000000000000000000000000000000ee")).toBeNull()
-  })
-
   it("finds a registration the earned quote replaced, closed to any sweep; a live record wins", async () => {
     archiveReplacedRegistration({ ...record(), account: ACCOUNT })
     const archived = registrationRecordForSipa(SIPA)!

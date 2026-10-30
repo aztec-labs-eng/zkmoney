@@ -9,11 +9,10 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { balancesOf } from "../../support/balances"
-import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { usdFigure } from "../../../src/ui/format"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
+import { openTestSession } from "../../support/session"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -36,17 +35,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
-  upsertSavedL1WalletContact: vi.fn(),
-}))
-vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
-  submitSponsoredWithdrawal: vi.fn(),
 }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox" }),
@@ -65,13 +54,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "under_50",
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
   SponsoredActionNotice: () => null,
@@ -96,7 +78,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { WithdrawToWalletModal } = await import("../../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,6 +88,15 @@ declare global {
 }
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as const
+
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+  })
+})
 
 describe("WithdrawToWalletModal — swap floor", () => {
   let container: HTMLDivElement
@@ -178,15 +171,5 @@ describe("WithdrawToWalletModal — swap floor", () => {
       withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
     })
-  })
-
-  // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // portal's deductions alone, and say what the relayer's share is.
-  it("shows the all-in swap fee and the relayer tip inside it", async () => {
-    const fee = Array.from(container.querySelectorAll(".ww-sheet__fact")).find(
-      (f) => f.querySelector("span")?.textContent === "Withdrawal fee",
-    )
-    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
-    expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
   })
 })

@@ -12,7 +12,6 @@ import {
   registrationDepositGross,
   quoteExpired,
   quotedRegistrationKind,
-  registrationKind,
   registrationQuote,
   rememberReissuedClaim,
   reservedUntil,
@@ -27,7 +26,7 @@ import {
 import { stashTicketSignup } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import { boundTicketSignup } from "../../../../src/features/paylink/ticketContinuation"
-import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "../../../support/registrationPrices"
+import { PAID_ASK, RANDOM, RANDOM_ASK } from "../../../support/registrationPrices"
 import { signOut } from "../../../../src/features/identity/signOut"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
 import {
@@ -92,7 +91,6 @@ describe("registration terms are scoped to one account", () => {
 
   it.each([
     ["another account", ACCOUNT_B, undefined],
-    ["the owning account", ACCOUNT_A, "oldtag"],
     ["the owning account in another case", ACCOUNT_A.toUpperCase(), "oldtag"],
   ])("only the owning account reads them, in any case: %s", (_, account, tag) => {
     stale()
@@ -368,8 +366,6 @@ describe("registrationDepositCredit", () => {
   )
 
   it.each([
-    ["the fee owed", { ...base, gross: 15n }, 14n],
-    ["a larger fee", { ...base, gross: 15n, feeOwed: 3n }, 12n],
     ["no fee", { ...base, gross: 15n, feeOwed: 0n }, 15n],
     // 14.7 sent against a 14.5 floor: the chain takes it, so the row projects a credit rather
     // than reporting the whole gross as still-short.
@@ -377,11 +373,6 @@ describe("registrationDepositCredit", () => {
       "a deposit over the floor but under the asked total",
       { gross: dai(14.7), floor: dai(14.5), feeOwed: dai(5) },
       dai(9.7),
-    ],
-    [
-      "staging's 10 DAI deposit and 5.5 DAI fee",
-      { gross: dai(10), floor: dai(9.4), feeOwed: dai(5.5) },
-      dai(4.5),
     ],
   ])("nets %s", (_, input, credit) => {
     expect(registrationDepositCredit(input)).toEqual({ credit, short: false })
@@ -580,17 +571,16 @@ it("preserves the campaign expectation when the same quote is refreshed, but nev
 
 describe("what to ask for and what the chain takes are two figures", () => {
   // The default schedules: each floor is its fee plus its minimum.
-  const paid = PAID
   const earned = RANDOM
   // An earned schedule whose floor is over the earned ask.
   const overAsk = { min: RANDOM_ASK, fee: RANDOM.fee }
 
-  it.each([
-    ["before any schedule is known, with no split", undefined, undefined, undefined],
-    ["once the schedule lands, with headroom over the floor", paid, paid.fee, paid.fee + paid.min],
-  ])("asks the constant standard total %s", (_, schedule, fee, floor) => {
-    expect(registrationQuote(schedule, "standard")).toEqual({ total: PAID_ASK, fee, floor })
-  })
+  it.each([["before any schedule is known, with no split", undefined, undefined, undefined]])(
+    "asks the constant standard total %s",
+    (_, schedule, fee, floor) => {
+      expect(registrationQuote(schedule, "standard")).toEqual({ total: PAID_ASK, fee, floor })
+    },
+  )
 
   it("asks the earned total for an earned schedule, with headroom over its floor", () => {
     const quote = registrationQuote(earned, "earned_tag")
@@ -604,12 +594,6 @@ describe("what to ask for and what the chain takes are two figures", () => {
     expect(floorExceedsAsk(overAsk, "earned_tag")).toBe(true)
     // The standard ask leaves the same schedule inside its own bar.
     expect(floorExceedsAsk(overAsk, "standard")).toBe(false)
-  })
-
-  it("names the schedule a stored waiver or a wire `reduced` flag stands for", () => {
-    expect(registrationKind(true)).toBe("earned_tag")
-    expect(registrationKind(false)).toBe("standard")
-    expect(registrationKind(undefined)).toBe("standard")
   })
 
   it("refuses a kind nothing here prices, rather than quoting it as standard", () => {

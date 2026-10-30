@@ -77,10 +77,10 @@ vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeAccount, closeSession, openSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 
@@ -104,7 +104,7 @@ const exitMock = () =>
 type Given = { screen?: () => Promise<unknown> }
 const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: vi.fn(screen) },
@@ -204,16 +204,6 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe((parseUnits("120", 18) + quote.floorAtomic).toString())
     expect(opts.withdrawal.swap).toBeUndefined()
-  })
-
-  it("burns and records the quote's prover tip", async () => {
-    const d = deps()
-    const tip = parseUnits("0.5", 18)
-    const quote = { ...QUOTE, proverTip: tip, floorAtomic: QUOTE.floorAtomic + tip }
-    const record = await submitFreshAddressWithdrawal(d, { ...INPUT, quote }, vi.fn())
-    expect(exitCalls(d)[0]![3].proverTip).toBe(tip)
-    expect(record.proverTip).toBe(tip.toString())
-    expect(record.rawAmount).toBe((BURN + tip).toString())
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })

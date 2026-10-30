@@ -17,7 +17,7 @@ import type {
   ConfigProfile,
   ConfigVersion,
 } from "@obsidion/config-client"
-import { Network } from "@obsidion/core/constants"
+import type { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { PlainWithdrawalExecutorAbi } from "@oxide/l1-contracts"
 import { type Address, parseAbi } from "viem"

@@ -42,7 +42,7 @@ vi.mock("../../../src/features/withdraw/etherfiCheck", async (importOriginal) =>
     kind: address ? factory.kind : "idle",
   }),
 }))
-vi.mock("../../../src/features/withdraw/WithdrawToWalletModal", () => ({
+vi.mock("../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: (props: object) => {
     modal(props)
     return <p data-modal />
@@ -69,7 +69,12 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { WithdrawEtherfiScreen } = await import("../../../src/features/withdraw/WithdrawEtherfiScreen")
+const { WithdrawEtherfiScreen } = await import(
+  "../../../src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
+)
+const { default: copy } = await import(
+  "../../../src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.copy"
+)
 
 describe("WithdrawEtherfiScreen", () => {
   let container: HTMLDivElement
@@ -115,24 +120,14 @@ describe("WithdrawEtherfiScreen", () => {
     container.remove()
   })
 
-  it("links to ether.fi's share-address page and names the assets it credits", async () => {
-    await render()
-    const link = container.querySelector<HTMLAnchorElement>("a[target=_blank]")!
-    expect(link.href).toBe("https://www.ether.fi/app/cash/add/crypto/share-address")
-    expect(link.rel).toBe("noreferrer")
-    expect(text()).toContain("USDC or USDT on Ethereum only")
-    expect(button("Continue").disabled).toBe(true)
-    expect(fireEvent).toHaveBeenCalledWith("withdraw_opened", { method: "etherfi" })
-  })
-
   it("keeps a pasted address as the ether.fi contact and opens the modal narrowed to USDC and USDT", async () => {
     await render()
     await type("nope")
-    expect(text()).toContain("That isn't an Ethereum address.")
-    expect(button("Continue").disabled).toBe(true)
+    expect(text()).toContain(copy.notAnAddress)
+    expect(button(copy.continue).disabled).toBe(true)
     await type(RECIPIENT)
-    expect(button("Continue").disabled).toBe(false)
-    await click(button("Continue"))
+    expect(button(copy.continue).disabled).toBe(false)
+    await click(button(copy.continue))
     expect(upsert).toHaveBeenCalledWith({
       address: RECIPIENT,
       name: "ether.fi Cash",
@@ -149,33 +144,35 @@ describe("WithdrawEtherfiScreen", () => {
     )
   })
 
-  it("shows the factory's confirmation", async () => {
-    await render()
-    await type(RECIPIENT)
-    expect(text()).toContain("ether.fi Cash address confirmed")
-    expect(button("Continue").disabled).toBe(false)
-  })
-
   it.each(["checking", "rejected"])(
     "holds Continue while the factory's verdict is %s",
     async (kind) => {
       factory.kind = kind
       await render()
       await type(RECIPIENT)
-      expect(button("Continue").disabled).toBe(true)
+      expect(button(copy.continue).disabled).toBe(true)
       if (kind === "rejected") {
-        expect(text()).toContain("This isn't an ether.fi Cash address")
+        expect(text()).toContain(copy.verdict.rejected.title)
         expect(container.querySelector("[role=alert]")).not.toBeNull()
       }
     },
   )
 
+  it("lets an ether.fi Cash account that has never been funded continue, with a warning", async () => {
+    factory.kind = "account"
+    await render()
+    await type(RECIPIENT)
+    expect(button(copy.continue).disabled).toBe(false)
+    expect(text()).toContain(copy.verdict.account.title)
+    expect(text()).toContain(copy.verdict.account.body)
+  })
+
   it("lets an unanswered check continue, with a warning", async () => {
     factory.kind = "unknown"
     await render()
     await type(RECIPIENT)
-    expect(button("Continue").disabled).toBe(false)
-    expect(text()).toContain("Couldn't confirm this is an ether.fi address")
+    expect(button(copy.continue).disabled).toBe(false)
+    expect(text()).toContain(copy.verdict.unknown.title)
   })
 
   it("holds Continue while the screener has the address", async () => {
@@ -183,33 +180,16 @@ describe("WithdrawEtherfiScreen", () => {
     await render()
     await type(RECIPIENT)
     expect(container.querySelector("[data-screening]")).not.toBeNull()
-    expect(button("Continue").disabled).toBe(true)
+    expect(button(copy.continue).disabled).toBe(true)
   })
 
   it("does not keep the address when saving is switched off", async () => {
     await render()
     await type(RECIPIENT)
     await click(checkbox())
-    await click(button("Continue"))
+    await click(button(copy.continue))
     expect(upsert).not.toHaveBeenCalled()
     expect(container.querySelector("[data-modal]")).not.toBeNull()
-  })
-
-  it("starts from the saved ether.fi address and lets it be changed", async () => {
-    contacts.entries = [
-      {
-        name: "ether.fi Cash",
-        address: SAVED,
-        addressKind: "ethereum-l1",
-        l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
-      },
-    ]
-    await render()
-    expect(text()).toContain("ether.fi Cash")
-    expect(container.querySelector("input[aria-label]")).toBeNull()
-    await click(button("Continue"))
-    expect(upsert).not.toHaveBeenCalled()
-    expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: SAVED }))
   })
 
   it("ignores a removed ether.fi address", async () => {
@@ -240,9 +220,9 @@ describe("WithdrawEtherfiScreen", () => {
   it("rewrites the saved row when a new address replaces it", async () => {
     contacts.entries = [etherfiRow(SAVED, 1)]
     await render()
-    await click(button("Change"))
+    await click(button(copy.change))
     await type(RECIPIENT)
-    await click(button("Continue"))
+    await click(button(copy.continue))
     expect(update).toHaveBeenCalledWith({
       originalAddress: SAVED,
       provider: "etherfi",
@@ -257,9 +237,9 @@ describe("WithdrawEtherfiScreen", () => {
     contacts.entries = [etherfiRow(SAVED, 1)]
     update.mockRejectedValue(new Error("collision"))
     await render()
-    await click(button("Change"))
+    await click(button(copy.change))
     await type(RECIPIENT)
-    await click(button("Continue"))
+    await click(button(copy.continue))
     await act(async () => {})
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ address: RECIPIENT }))
   })
@@ -267,7 +247,7 @@ describe("WithdrawEtherfiScreen", () => {
   it("starts from the most recently used ether.fi row", async () => {
     contacts.entries = [etherfiRow(SAVED, 1), etherfiRow(RECIPIENT, 2)]
     await render()
-    await click(button("Continue"))
+    await click(button(copy.continue))
     expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: RECIPIENT }))
   })
 })

@@ -6,7 +6,6 @@ const m = vi.hoisted(() => ({
   /** The refund nullifier each L1 transaction ran. */
   ran: new Map<string, string>(),
 }))
-vi.mock("@oxide/l1-contracts", () => ({ OxidePortalAbi: [] }))
 vi.mock("@obsidion/front-core", () => ({
   OldVersionWithdrawalStorage: class {
     load = async () => {}
@@ -130,11 +129,6 @@ describe("processing an old-version withdrawal manually", () => {
     expect(oldVersionRefundOffer(ran as never, sent.refunds[1].sentAt + WAIT)).toMatchObject({
       l2TxHash: "0x02",
     })
-  })
-
-  it("times a refund saved without its send time from the withdrawal's start", () => {
-    expect(oldVersionRefundOffer(record as never, late - 1)).toBeUndefined()
-    expect(oldVersionRefundOffer(record as never, late)).toMatchObject({ l2TxHash: "0x01" })
   })
 
   it("offers nothing on a withdrawal that ended, or whose refunds ran or were dropped", () => {

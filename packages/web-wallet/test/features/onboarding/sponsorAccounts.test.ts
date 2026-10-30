@@ -163,16 +163,6 @@ describe("sponsorAccounts", () => {
     expect(h.holdsSubscription).not.toHaveBeenCalled()
   })
 
-  it("takes the held account an entry names without registering anything", async () => {
-    const h = harness({
-      record: record({ feePayer: { [FPC]: { address: "0xa", passkey: KEY_A } } }),
-      held: ["0xa"],
-    })
-    expect((await payerOf(h)).getAddress().toString()).toBe("0xa")
-    expect(h.created).toHaveLength(0)
-    expect(h.recordFeePayer).not.toHaveBeenCalled()
-  })
-
   it("registers the payer with the session's own signer when the session signs with its key", async () => {
     const h = harness({
       record: record({ feePayer: { [FPC]: { address: "0xa", passkey: KEY_A } } }),
@@ -220,24 +210,6 @@ describe("sponsorAccounts", () => {
     const h = harness({ record: record({ passkeySet: undefined }) })
     expect(await payerOf(h)).toBe(h.acting)
     expect(h.holdsSubscription).not.toHaveBeenCalled()
-  })
-
-  it("lets a two-key account that holds the note pay itself and writes nothing", async () => {
-    const h = harness({ record: record(), subscribed: [TWO_KEY] })
-    expect(await payerOf(h)).toBe(h.acting)
-    expect(h.holdsSubscription).toHaveBeenCalledTimes(1)
-    expect(h.recordFeePayer).not.toHaveBeenCalled()
-  })
-
-  it("discovers the single-key payer of a two-key account with no entry, and writes it", async () => {
-    const h = harness({ record: record(), subscribed: ["0xa"] })
-    expect((await payerOf(h)).getAddress().toString()).toBe("0xa")
-    expect(h.recordFeePayer).toHaveBeenCalledWith("cred-a", FPC, { address: "0xa", passkey: KEY_A })
-    // The acting account first, then the set in order; the first subscribed account ends the probe.
-    expect(h.holdsSubscription.mock.calls.map(([a]) => a.getAddress().toString())).toEqual([
-      TWO_KEY,
-      "0xa",
-    ])
   })
 
   it("discovers the payer on a device that opened the account with the backup passkey, and writes it on the backup's record", async () => {

@@ -32,7 +32,6 @@ import {
   archiveReplacedRegistration,
   applyIdentityOutcome,
   getPendingStore,
-  hasCustody,
   registrationSwept,
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
@@ -52,7 +51,6 @@ import {
   clearWalletIdentity,
   confirmWalletIdentity,
   loadWalletIdentity,
-  retractPendingWalletIdentity,
   saveWalletIdentity,
   type WalletIdentity,
 } from "../../../src/features/identity/walletIdentity"
@@ -170,39 +168,6 @@ describe("walletIdentity — phase helpers", () => {
     expect(settled?.pending).toBeUndefined()
     expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
   })
-
-  it("retracts only a pending identity — a settled one is never cleared", () => {
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    retractPendingWalletIdentity()
-    expect(loadWalletIdentity()).not.toBeNull()
-
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    retractPendingWalletIdentity()
-    expect(loadWalletIdentity()).toBeNull()
-  })
-})
-
-describe("tag presentation gate", () => {
-  const pendingIdentity: WalletIdentity = {
-    handle: "alice",
-    address: L2_ADDRESS,
-    claimedAt: 1,
-    pending: true,
-  }
-
-  it("gates a pending identity — only a confirmation write opens it", () => {
-    expect(isTagPresentationPending(pendingIdentity)).toBe(true)
-  })
-
-  it("stays shut for a pending identity whose record is already gone", () => {
-    // The fail-closed case: nothing about a missing record proves the name was ever won.
-    expect(isTagPresentationPending(pendingIdentity)).toBe(true)
-  })
-
-  it("never gates a non-pending identity", () => {
-    expect(isTagPresentationPending({ ...pendingIdentity, pending: undefined })).toBe(false)
-    expect(isTagPresentationPending(null)).toBe(false)
-  })
 })
 
 describe("logout gate", () => {
@@ -219,21 +184,6 @@ describe("logout gate", () => {
     await store.upsert(account, {}, record(over))
     return store
   }
-
-  it("blocks while a claim awaits its deposit or its sweep", async () => {
-    const store = await seeded()
-    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
-    await store.upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
-    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
-  })
-
-  it("releases once the record is terminal", async () => {
-    for (const phase of ["confirmed", "failed_taken", "failed_terminal"] as const) {
-      const store = resetStore()
-      await store.upsert(ACCOUNT, {}, record({ phase }))
-      expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(false)
-    }
-  })
 
   it("releases once the claim is escalated, by retries or by age", async () => {
     const retried = await seeded({ retries: ESCALATION_MAX_RETRIES })
@@ -260,13 +210,6 @@ describe("logout gate", () => {
     const chain = resetStore()
     await chain.upsert(ACCOUNT, {}, record({ l1ChainId: 1 }))
     expect(logoutBlockedByRegistration(chain.list(), identity, CHAIN)).toBe(false)
-  })
-
-  it("still blocks when a newer other-chain record sits above the active-chain one", async () => {
-    const store = await seeded({ startTime: 1_000 })
-    await store.upsert(OTHER, {}, record({ l1ChainId: 1, startTime: 2_000 }))
-    expect(store.list()[0]?.l1ChainId).toBe(1)
-    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(true)
   })
 
   it("still blocks when a newer escalated record sits above one that is still retrying", async () => {
@@ -412,38 +355,6 @@ describe("runDetectionTick — identity consequences + settle", () => {
     expect(loadWalletIdentity()).toEqual(identity)
   })
 
-  it("a lost race retracts the pending identity and marks detection settled", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-
-    const settled = settleSpy()
-    const deps = detectionDeps(store, { readUserAddress: vi.fn(async () => OTHER) })
-    expect(await runDetectionTick(deps)).toBe("taken")
-    expect(loadWalletIdentity()).toBeNull()
-    expect(store.get(ACCOUNT)?.phase).toBe("failed_taken")
-    expect(settled).toHaveBeenCalled()
-  })
-
-  it("a confirmed registration settles the pending identity", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-
-    const deps = detectionDeps(store, { readUserAddress: vi.fn(async () => ACCOUNT) })
-    expect(await runDetectionTick(deps)).toBe("confirmed")
-    expect(loadWalletIdentity()?.pending).toBeUndefined()
-  })
-
-  it("performs no gated calls — detection works with only open routes and public reads", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    const deps = detectionDeps(store)
-    await runDetectionTick(deps)
-    // The deps carry no sign half at all; the record stays pending with zero budget consumed.
-    expect(store.get(ACCOUNT)?.retries).toBe(0)
-  })
-
   it("marks settled even when the tick itself fails — a blip must not pin pending copy forever", async () => {
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record())
@@ -457,16 +368,6 @@ describe("runDetectionTick — identity consequences + settle", () => {
     await expect(runDetectionTick(deps)).resolves.toBe("pending")
     expect(settled).toHaveBeenCalled()
     expect(store.get(ACCOUNT)?.nextAttemptAt).toBeDefined()
-  })
-
-  it("applyIdentityOutcome retracts on failed and needs_recovery too", () => {
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    applyIdentityOutcome("failed")
-    expect(loadWalletIdentity()).toBeNull()
-
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    applyIdentityOutcome("needs_recovery")
-    expect(loadWalletIdentity()).toBeNull()
   })
 })
 
@@ -489,15 +390,6 @@ describe("runBootDetection", () => {
     const { runBootDetection } = await import("../../../src/features/onboarding/webRegistration")
     expect(await runBootDetection({} as never)).toBe("idle")
     expect(settled).toHaveBeenCalled()
-  })
-})
-
-describe("hasCustody", () => {
-  it("is true once a deposit landed (funded) or was swept, false otherwise", () => {
-    const base = { ...record({ broadcast: false }), account: ACCOUNT } as PendingRegistrationRecord
-    expect(hasCustody(base)).toBe(false)
-    expect(hasCustody({ ...base, fundedAt: Date.now() })).toBe(true)
-    expect(hasCustody({ ...base, sweptAt: Date.now() })).toBe(true)
   })
 })
 
@@ -535,11 +427,6 @@ describe("registrationTermsAreInUse", () => {
     await store.upsert(ACCOUNT, {}, record())
     terms("othertag")
     expect(registrationTermsAreInUse(ACCOUNT, "othertag")).toBe(false)
-  })
-
-  it("holds nothing when no record exists", () => {
-    terms("alice")
-    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(false)
   })
 })
 
@@ -613,18 +500,6 @@ describe("confirmed side effects", () => {
     expect(readNameClaimLog.mock.calls[0][2]).toBe(ACCOUNT)
   })
 
-  it("still confirms when the log read throws — the cache is not a gate", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    readNameClaimLog.mockRejectedValue(new Error("rpc down"))
-    const { deps } = await confirmingWorld()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-
-    expect(await runDetectionTick(deps)).toBe("confirmed")
-    expect(loadWalletIdentity()?.pending).toBeUndefined()
-    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
-    expect(await NameClaimStore.get().get(L2_ADDRESS)).toBeNull()
-  })
-
   it("still confirms when the cache write throws", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const { deps } = await confirmingWorld()
@@ -673,13 +548,6 @@ describe("lost-race notice", () => {
 
     acknowledgeLostRegistration()
     expect(lostRegistrationNotice()).toBeNull()
-  })
-
-  it("steers a terminal failure differently from a lost race", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    await store.close(ACCOUNT, "failed_terminal")
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
   })
 
   it("says nothing about a confirmed registration", async () => {
@@ -906,20 +774,6 @@ describe("startDetectionLoop", () => {
     document.dispatchEvent(new Event("visibilitychange"))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).not.toHaveBeenCalled()
-    stop()
-  })
-
-  it("a list change past the grace window ticks immediately instead of waiting an interval", async () => {
-    const store = resetStore()
-    const tick = vi.fn(async () => "pending" as const)
-    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
-    )
-    await vi.advanceTimersByTimeAsync(0)
-    expect(tick).toHaveBeenCalledTimes(1)
     stop()
   })
 

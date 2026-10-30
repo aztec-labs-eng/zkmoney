@@ -145,6 +145,8 @@ COPY patches patches
 COPY vendor vendor
 
 # Dependency sources precede service sources so service edits reuse the compiled closure.
+# lint-config holds the tsconfig base every package extends.
+COPY packages/lint-config packages/lint-config
 COPY packages/core packages/core
 COPY packages/oxide-build packages/oxide-build
 COPY packages/config-client packages/config-client

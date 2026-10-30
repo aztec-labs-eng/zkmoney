@@ -15,7 +15,7 @@
  * deployed SIPA.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"

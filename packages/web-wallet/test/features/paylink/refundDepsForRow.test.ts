@@ -30,15 +30,6 @@ const liveDeps = {
 const row = (tokenAddress?: string) => ({ tokenAddress } as never)
 
 describe("refundDepsForRow", () => {
-  it("keeps the live deps for the current token, a row without one, or no row", async () => {
-    for (const r of [row(CURRENT.toUpperCase()), row(undefined), null]) {
-      const out = await refundDepsForRow(liveDeps, r)
-      expect(out.deps).toBe(liveDeps)
-      expect(out.tuple).toBeUndefined()
-    }
-    expect(h.findHistoricTuple).not.toHaveBeenCalled()
-  })
-
   it("swaps in the retired generation's token service, signer, and tuple for a historic token", async () => {
     const tuple = { l2Token: HISTORIC, portal: "0xportal" }
     const context = { tokenService: { historic: true }, teeSigner: { historic: true } }

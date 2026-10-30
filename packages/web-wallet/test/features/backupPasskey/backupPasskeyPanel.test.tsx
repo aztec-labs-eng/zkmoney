@@ -2,7 +2,7 @@ import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
-  BackupRotationStore,
+  type BackupRotationStore,
   fundingLocalId,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -42,7 +42,7 @@ vi.mock("../../../src/ui/detailRows", async (importOriginal) => ({
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
-vi.mock("../../../src/features/deposit/DepositExitModal", () => ({
+vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () => ({
   DepositExitModal: ({
     stranded,
     onRecovered,

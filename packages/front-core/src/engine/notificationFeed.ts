@@ -94,8 +94,8 @@ export interface NotificationSources extends BridgeSources {
    */
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
   /**
-   * Every source above has loaded, so an entry missing from the list is gone, and the boot's history
-   * replay is in (`BOOT_ORDER.notifications`), so an entry listed later is new.
+   * Every source above has loaded, so an entry missing from the list is gone, and the history replay
+   * is in, so an entry listed later is new.
    */
   loaded: boolean
 }
@@ -429,10 +429,9 @@ export function reorgEvent(
   const { txHash } = outcome
   switch (outcome.type) {
     case "failed":
-      // A withdrawal's failure is its record's to report.
-      if (outcome.source === "withdrawal") return null
-    // falls through
     case "grace-expired":
+      // A withdrawal's failure is its record's to report.
+      if (outcome.type === "failed" && outcome.source === "withdrawal") return null
       return {
         id: reorgFailedId(hash, outcome.reorgEpoch),
         at,

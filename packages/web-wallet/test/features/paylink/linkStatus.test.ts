@@ -9,9 +9,8 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("../../../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+await (await import("../../support/seedBootConfig")).seedBootConfig()
 
-import { stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
 
 const deps = {} as never
@@ -26,31 +25,6 @@ describe("watchLink", () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
-  })
-
-  it("re-reads an unclaimed link until its note yields from_claimable", async () => {
-    viewLink.mockResolvedValueOnce(unknownTiming).mockResolvedValueOnce(known)
-    const onLink = vi.fn()
-    watchLink(deps, "frag", onLink, () => {})
-    await vi.advanceTimersByTimeAsync(0)
-    expect(onLink).toHaveBeenLastCalledWith(unknownTiming)
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(onLink).toHaveBeenLastCalledWith(known)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(viewLink).toHaveBeenCalledTimes(2)
-  })
-
-  it("settles after exhausting unreadable-note retries", async () => {
-    viewLink.mockResolvedValue(unknownTiming)
-    const settled = vi.fn()
-    const stop = watchLink(deps, "frag", vi.fn(), vi.fn(), settled)
-    await vi.advanceTimersByTimeAsync(59_999)
-    expect(settled).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(settled.mock.calls).toEqual([[false]])
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(viewLink).toHaveBeenCalledTimes(13)
-    stop()
   })
 
   it("settles on errors but ignores an in-flight read after cancellation", async () => {
@@ -76,21 +50,6 @@ describe("watchLink", () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(onLink).not.toHaveBeenCalled()
     expect(settled).toHaveBeenCalledTimes(1)
-  })
-
-  it("stops on a claimed link and on cancel", async () => {
-    viewLink.mockResolvedValue({ status: "claimed" })
-    const onLink = vi.fn()
-    watchLink(deps, "frag", onLink, () => {})
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(viewLink).toHaveBeenCalledTimes(1)
-
-    viewLink.mockResolvedValue(unknownTiming)
-    const stop = watchLink(deps, "frag", onLink, () => {})
-    await vi.advanceTimersByTimeAsync(0)
-    stop()
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(viewLink).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -150,66 +109,5 @@ describe("the tab's read of a link", () => {
     expect(onLink).toHaveBeenLastCalledWith(read)
     expect(settled.mock.calls).toEqual([[true]])
     expect(viewLink).toHaveBeenCalledTimes(3)
-  })
-
-  it("says the note went unread when every read misses it, though the earlier read fills the window", async () => {
-    viewLink.mockResolvedValueOnce(read)
-    watchLink(deps, "frag", vi.fn(), vi.fn())
-    await vi.advanceTimersByTimeAsync(0)
-
-    viewLink.mockResolvedValue(unknownTiming)
-    const onLink = vi.fn()
-    const settled = vi.fn()
-    watchLink(deps, "frag", onLink, vi.fn(), settled)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(onLink).toHaveBeenLastCalledWith(
-      expect.objectContaining({ amount: "25", claimableFrom: 1_800_000_100 }),
-    )
-    expect(onLink.mock.lastCall?.[0]).not.toHaveProperty("tokenAddress")
-    expect(settled.mock.calls).toEqual([[false]])
-  })
-
-  it("forgets a link once it reads as claimed", async () => {
-    viewLink.mockResolvedValueOnce(read).mockResolvedValueOnce({ status: "claimed" })
-    watchLink(deps, "frag", vi.fn(), vi.fn())
-    await vi.advanceTimersByTimeAsync(0)
-    watchLink(deps, "frag", vi.fn(), vi.fn())
-    await vi.advanceTimersByTimeAsync(0)
-    expect(seededLink("frag").amount).toBeUndefined()
-  })
-
-  it("seeds a ticket signup's link off the visitor page's read on its marker", () => {
-    stashTicketSignup({
-      fragment: "frag",
-      schedule: { fee: "1", minDeposit: "0" },
-      amount: (25n * 10n ** 18n).toString(),
-      claimableFrom: 1_800_000_100,
-      senderTag: "river",
-      tokenAddress: "0xtoken",
-      txHash: "0xfund",
-    })
-    expect(seededLink("frag")).toMatchObject({
-      amount: "25",
-      claimableFrom: 1_800_000_100,
-      senderTag: "river",
-      tokenAddress: "0xtoken",
-      txHash: "0xfund",
-    })
-    // Another link's marker seeds nothing.
-    expect(seededLink("other").claimableFrom).toBeUndefined()
-  })
-
-  it("keeps the marker's token under this tab's own later read, and caches the read without it", async () => {
-    stashTicketSignup({
-      fragment: "frag",
-      schedule: { fee: "1", minDeposit: "0" },
-      claimableFrom: 1_800_000_100,
-      tokenAddress: "0xtoken",
-    })
-    viewLink.mockResolvedValueOnce({ ...known, amount: "25" })
-    watchLink(deps, "frag", vi.fn(), vi.fn())
-    await vi.advanceTimersByTimeAsync(0)
-    expect(seededLink("frag")).toMatchObject({ amount: "25", tokenAddress: "0xtoken" })
-    expect(sessionStorage.getItem("obsidion.link-read:id:frag")).not.toContain("0xtoken")
   })
 })

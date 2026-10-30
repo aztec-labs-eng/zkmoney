@@ -1,6 +1,6 @@
-import { balanceScope, type BalanceRecord } from "src/core/storages/BalanceStorage"
-import type { BalanceSync } from "src/core/services/transactions/bootPriority"
-import { isWalletTokenSymbol } from "src/utils/tokenIdentity"
+import { balanceScope, type BalanceRecord } from "../core/storages/BalanceStorage"
+import type { BalanceSync } from "./milestones"
+import { isWalletTokenSymbol } from "../utils/tokenIdentity"
 import type { Sourced } from "./legacyStore"
 import { memoryStore, derived, type ReadonlyStore } from "./store"
 
@@ -15,15 +15,13 @@ export interface BalanceEntry {
 }
 
 /**
- * Which records are Main's: the live scope, the token rows, its address once known. The active
- * address names its row whatever the row's symbol; before it resolves, the symbol picks candidates.
+ * Which records are Main's: the live scope and the token's address once the token is built. Before
+ * that, the stored rows with the wallet token's symbol are the candidates.
  */
 export interface WalletTokens {
   scope: string
-  tokens: readonly { address: string; decimals: number }[]
+  tokens: readonly string[]
   active: string | null
-  /** The active token row's decimals are not yet checked against its immutables. */
-  decimalsPending: boolean
 }
 
 export interface BalanceRecords {
@@ -37,7 +35,7 @@ export interface BalanceView {
    * Main's balance, or null when none above zero can be told apart. Before the token address
    * resolves only a lone candidate counts: guessing could pin a stale balance on screen.
    */
-  main: { atomic: bigint; decimals: number } | null
+  main: { atomic: bigint } | null
   /** A read from this session landed. Spend checks trust only this, never the cache. */
   live: boolean
   /**
@@ -61,7 +59,7 @@ export interface BalanceSource {
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 type AccountRow = { completeAddress: string } | undefined
-type TokenRows = readonly { address: string; symbol: string; decimals: number }[]
+type TokenRows = readonly { address: string; symbol: string }[]
 
 /** What names Main's records. */
 export interface WalletSources {
@@ -69,10 +67,8 @@ export interface WalletSources {
   network: string | null
   account: ReadonlyStore<Sourced<AccountRow>>
   tokens: ReadonlyStore<Sourced<TokenRows>>
-  /** The live token address, or null before it resolves. */
+  /** The token's address, or null before the token is built. */
   activeToken: ReadonlyStore<string | null>
-  /** False while the token service's row awaits its check against the token's immutables. */
-  decimalsChecked: ReadonlyStore<boolean>
 }
 
 export interface Balances {
@@ -106,22 +102,20 @@ export function selectEntry(
   return records.entries.find((e) => e.scope === scope && e.token === token)
 }
 
-/** Main's records, once the account and the token rows are read. */
+/** Main's records, once the account and the token, or its stored rows, are read. */
 export function selectWallet(
   network: string | null,
   account: Sourced<AccountRow>,
   tokens: Sourced<TokenRows>,
   active: string | null,
-  decimalsPending: boolean,
 ): WalletTokens | null {
-  if (!network || !account.value || !tokens.loaded) return null
+  if (!network || !account.value || (!active && !tokens.loaded)) return null
   return {
     scope: balanceScope(network, account.value.completeAddress),
-    tokens: tokens.value
-      .filter((t) => (!!active && sameAddress(t.address, active)) || isWalletTokenSymbol(t.symbol))
-      .map(({ address, decimals }) => ({ address, decimals })),
+    tokens: active
+      ? [active]
+      : tokens.value.filter((t) => isWalletTokenSymbol(t.symbol)).map((t) => t.address),
     active,
-    decimalsPending,
   }
 }
 
@@ -134,9 +128,9 @@ export function selectBalanceView(
 ): BalanceView {
   const scoped =
     wallet && records.hydrated ? records.entries.filter((e) => e.scope === wallet.scope) : []
-  const held = (wallet?.tokens ?? []).flatMap((t) => {
-    const atomic = scoped.find((e) => e.token === t.address)?.atomic ?? 0n
-    return atomic > 0n ? [{ address: t.address, atomic, decimals: t.decimals }] : []
+  const held = (wallet?.tokens ?? []).flatMap((address) => {
+    const atomic = scoped.find((e) => sameAddress(e.token, address))?.atomic ?? 0n
+    return atomic > 0n ? [{ address, atomic }] : []
   })
   const active = wallet?.active
   const pick = active
@@ -144,11 +138,8 @@ export function selectBalanceView(
     : held.length === 1
     ? held[0]
     : undefined
-  const main = pick ? { atomic: pick.atomic, decimals: pick.decimals } : null
-  const live =
-    !!wallet?.tokens.length &&
-    !wallet.decimalsPending &&
-    scoped.some((e) => (e.updatedAt ?? 0) >= sessionStart)
+  const main = pick ? { atomic: pick.atomic } : null
+  const live = !!wallet?.tokens.length && scoped.some((e) => (e.updatedAt ?? 0) >= sessionStart)
   return {
     main,
     live,
@@ -189,15 +180,11 @@ const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
     !!b &&
     a.scope === b.scope &&
     a.active === b.active &&
-    a.decimalsPending === b.decimalsPending &&
     a.tokens.length === b.tokens.length &&
-    a.tokens.every(
-      (t, i) => t.address === b.tokens[i].address && t.decimals === b.tokens[i].decimals,
-    ))
+    a.tokens.every((t, i) => t === b.tokens[i]))
 
 const sameView = (a: BalanceView, b: BalanceView) =>
   a.main?.atomic === b.main?.atomic &&
-  a.main?.decimals === b.main?.decimals &&
   a.live === b.live &&
   a.known === b.known &&
   a.syncing === b.syncing &&
@@ -217,9 +204,8 @@ export function createBalances(
     entries: source.list().flatMap(toEntry),
   })
   const main = derived(
-    [wallet.account, wallet.tokens, wallet.activeToken, wallet.decimalsChecked],
-    (account, tokens, active, checked) =>
-      selectWallet(wallet.network, account, tokens, active, !checked),
+    [wallet.account, wallet.tokens, wallet.activeToken],
+    (account, tokens, active) => selectWallet(wallet.network, account, tokens, active),
     sameWallet,
   )
   const mirror = (list: readonly BalanceRecord[], hydrated = store.get().hydrated) =>

@@ -206,6 +206,13 @@ describe("selectFeed", () => {
     expect(kinds(feedOf({ requests }).items)).toEqual(["paidLink:link"])
   })
 
+  it("names the contact a send to a retired address carries by tag", () => {
+    const feed = feedOf({
+      rows: [tx({ action: "send", to: "0xold", toTag: "ada", txHash: "0xs" })],
+    })
+    expect(feed.items[0]).toMatchObject({ kind: "tx", contact: ada })
+  })
+
   it("shows only open requests a contact made, unexpired and never listed codes", () => {
     const items = feedOf({
       requests: [
@@ -404,7 +411,10 @@ describe("selectFeed", () => {
     const feed = feedOf({ deposits: [twice] })
     const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
     const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
-    expect(opened.map((r) => `${r?.tokenSymbol} ${r?.amount}`).sort()).toEqual(["DAI 5", "sUSDS 2"])
+    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
+      ["DAI", "5"],
+      ["sUSDS", "2"],
+    ])
 
     const daiId = depositDetailId(rows.find((r) => r.credit)!)
     const later = deposit({
@@ -417,7 +427,7 @@ describe("selectFeed", () => {
       sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
     } as never)
     const reopened = depositDetailItem(feedOf({ deposits: [later] }).bridge, daiId)?.record
-    expect(`${reopened?.tokenSymbol} ${reopened?.amount}`).toBe("DAI 3")
+    expect([reopened?.tokenSymbol, reopened?.amount]).toEqual(["DAI", "3"])
   })
 
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {

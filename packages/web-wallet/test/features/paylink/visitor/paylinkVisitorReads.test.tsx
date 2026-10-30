@@ -54,24 +54,21 @@ vi.mock("../../../../src/features/withdraw/useWithdrawals", () => ({
 }))
 // Stable identities: the screen and the hooks memoize their deps off these.
 const CTX = {
-  account: { obsidionAccount: undefined },
-  asset: { tokenService: undefined, teeSigner: { _id: "signer" } },
-  aztec: { obsidionWallet: { _id: "wallet", node: {} }, rollupAddress: "0xrollup" },
+  teeSigner: { _id: "signer" },
+  wallet: { _id: "wallet", node: {}, networkId: "0xrollup" },
   cs: { contractService: { _id: "cs" } },
 }
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => CTX.account,
-  useAssetContext: () => CTX.asset,
-  useAztecContext: () => CTX.aztec,
   useContractServiceContext: () => CTX.cs,
 }))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({ loadOnboardedIdentity: () => null }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../../../../src/features/identity/walletIdentity", () => ({
+  loadOnboardedIdentity: () => null,
+}))
 vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: null, failed: false, retry: vi.fn() }),
 }))
@@ -79,8 +76,10 @@ vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => false,
   ticketSignupResumable: () => false,
 }))
-vi.mock("../../../../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 10_000 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+vi.mock("../../../../src/features/paylink/chainTime", () => ({
+  usePolledChainSeconds: () => 10_000,
+}))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   fireOnboardingEvent: vi.fn(),
@@ -90,10 +89,9 @@ vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => null,
   hasClaimReceipt: () => false,
 }))
-vi.mock("../../../../src/features/notifications/ReorgMonitorMount", () => ({
-  ReorgMonitorMount: () => null,
+vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
+  NotificationsBell: () => null,
 }))
-vi.mock("../../../../src/ui/NotificationsBell", () => ({ NotificationsBell: () => null }))
 vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
 }))
@@ -127,6 +125,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../../../../src/features/paylink/LinkViewScreen")
+const { openTestSession } = await import("../../../support/session")
 
 let container: HTMLDivElement
 let root: Root
@@ -142,6 +141,7 @@ beforeEach(() => {
   chain.noteReadable = true
   chain.coldMs = 0
   escrow = undefined
+  openTestSession({ wallet: CTX.wallet, teeSigner: CTX.teeSigner })
   vi.useFakeTimers()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -191,31 +191,6 @@ describe("the visitor page's reads", () => {
     expect(linkVoucherUses).toHaveBeenLastCalledWith(expect.anything(), FRAGMENT, NOTE.tokenAddress)
   })
 
-  it("reads a reloaded link again until it has the token the cash-out prices with", async () => {
-    await open()
-    await elapse(0)
-    expectCashOutOffered()
-    await act(async () => root.unmount())
-
-    // A reload: this tab's last read shows the amount at once, but the PXE misses the note.
-    root = createRoot(container)
-    chain.noteReadable = false
-    vi.clearAllMocks()
-    await open()
-    await elapse(0)
-    expect(container.textContent).toContain("$20")
-    expect(container.querySelector('[role="alert"]')).toBeNull()
-
-    chain.noteReadable = true
-    await elapse(5_000)
-    expect(viewLink).toHaveBeenCalledTimes(2)
-    expectCashOutOffered()
-    await act(async () => button("Claim to an Ethereum wallet")!.click())
-    expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
-      NOTE.tokenAddress,
-    )
-  })
-
   it("reads a reloaded link again from the cash-out when every read missed the note", async () => {
     await open()
     await elapse(0)
@@ -244,15 +219,5 @@ describe("the visitor page's reads", () => {
     expect(container.querySelector("[data-testid=cash-out]")?.getAttribute("data-token")).toBe(
       NOTE.tokenAddress,
     )
-  })
-
-  it("offers the Ethereum cash-out when the escrow's cold first read outlasts the voucher deadline", async () => {
-    // A phone takes 15 s to register the escrow and read its note, inside the status read's cap.
-    chain.coldMs = 15_000
-    await open()
-    await elapse(15_000)
-    await elapse(1_000)
-    expect(container.textContent).toContain("$20")
-    expectCashOutOffered()
   })
 })

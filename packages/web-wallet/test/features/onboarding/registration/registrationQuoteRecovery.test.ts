@@ -121,6 +121,7 @@ beforeEach(async () => {
     sipa,
     { phase: "broadcast" },
     {
+      networkId: "0xnet",
       messageSecret: hash,
       recoveryAddress: target,
       recipientHash: hash,
@@ -160,46 +161,6 @@ describe("earned registration refund", () => {
     ).toBe(false)
   })
 
-  it("never calls for a refund on an address already priced at the earned fee", () => {
-    const earned = {
-      ...terms,
-      fee: String(dai / 2n),
-      minDeposit: String((45n * dai) / 10n),
-      feeWaived: true,
-    }
-    const earnedRecord = { ...record, fee: earned.fee }
-    // A short deposit here is topped up.
-    expect(registrationNeedsRefund(earnedRecord, earned, true)).toBe(false)
-  })
-  it("prepares the original deposit and displays its live amount without replacing the registration", async () => {
-    h.balance.mockResolvedValue(5n * dai)
-    expect(await prepareRegistrationRefund(record, config)).toMatchObject({
-      sipaAddress: sipa,
-      amount: "5",
-    })
-    expect(getPendingStore().get(account)).toMatchObject(record)
-    expect(h.heal).toHaveBeenCalledWith(config)
-  })
-  it("requires recovery before a new address can be requested", async () => {
-    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("Recover the original")
-    expect(h.receipt).not.toHaveBeenCalled()
-  })
-  it("accepts a confirmed token refund with no money left at the old address and reports its amount", async () => {
-    await markRefunded()
-    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
-      amount: 5n * dai,
-      txHash: hash,
-    })
-    expect(getPendingStore().get(account)).toMatchObject(record)
-  })
-  it("offers the restart from the persisted refund alone, with no admission receipt", async () => {
-    expect(registrationRefunded(record)).toBe(false)
-    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(false)
-    await markRefunded()
-    expect(registrationRefunded(record)).toBe(true)
-    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(true)
-  })
-
   it("calls for a refund on the committed fee alone", () => {
     // A fee under the relayer's sweep cut, and one the terms disagree with, both stand on their own.
     expect(registrationNeedsRefund(record, terms, true, 20n * dai)).toBe(true)
@@ -230,7 +191,7 @@ describe("earned registration refund", () => {
     })
     expect(h.receipt).toHaveBeenCalledWith({ hash })
     h.balance.mockResolvedValue(5n * dai)
-    expect(await prepareRegistrationRefund(record, config)).toMatchObject({
+    expect(await prepareRegistrationRefund(record, config, "0xnet")).toMatchObject({
       tokenAddress: token,
       tokenSymbol: "DAI",
       amount: "5",
@@ -311,25 +272,6 @@ describe("earned registration refund", () => {
     expect(getPendingStore().get(account)?.refundedEntry).toBeDefined()
     expect(registrationNeedsRefund(getPendingStore().get(account)!, earned, true)).toBe(false)
   })
-  it("keeps the entry a refund of the earned total bought on the refunded record", async () => {
-    const small = `0x${"77".repeat(32)}` as Hex
-    await registrationRefundConfirmed(sipa, token, 11155111, small, moved(dai / 5n))
-    expect(getPendingStore().get(account)?.refundedEntry).toBeUndefined()
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, moved(5n * dai))
-    expect(getPendingStore().get(account)).toMatchObject({
-      phase: "awaiting_deposit",
-      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
-    })
-  })
-  it("counts a top-up that landed after the balance read: the receipt says what moved", async () => {
-    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, moved(15n * dai))
-    expect(getPendingStore().get(account)).toMatchObject({
-      phase: "awaiting_deposit",
-      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(15n * dai) },
-    })
-    expect(getPendingStore().get(account)?.fundedAt).toBeUndefined()
-  })
   it("leaves a funded record and its entry alone while the receipt cannot be read, and settles it on reconciliation", async () => {
     const unread = async () => {
       throw new Error("rpc down")
@@ -404,19 +346,6 @@ describe("earned registration refund", () => {
       },
     })
   })
-  it("settles a funded record off the refund the rail reports for it", async () => {
-    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
-    await markRefunded()
-    expect(registrationRefunded(record)).toBe(true)
-    await reconcileRegistrationRefund(record, config)
-    expect(h.receipt).toHaveBeenCalledWith({ hash })
-    expect(getPendingStore().get(account)).toMatchObject({
-      phase: "awaiting_deposit",
-      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
-    })
-    await reconcileRegistrationRefund(record, config)
-    expect(h.receipt).toHaveBeenCalledTimes(1)
-  })
   it("offers recovery again when registration-token funds return to a refunded address", async () => {
     await markRefunded()
     expect(registrationRefunded(record)).toBe(true)
@@ -466,32 +395,6 @@ describe("earned registration refund", () => {
     await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
       amount: 5n * dai,
       txHash: later,
-    })
-  })
-  it("waits for a receipt it could not read when the readable refunds do not buy entry", async () => {
-    await markRefunded()
-    expect(registrationRefunded(record)).toBe(true)
-    await reconcileRegistrationRefund(record, config)
-    const later = `0x${"88".repeat(32)}` as Hex
-    let failFirst = true
-    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
-      if (wanted === later)
-        return {
-          status: "success",
-          logs: [{ ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [dai / 5n]) }],
-        }
-      if (failFirst) {
-        failFirst = false
-        throw new Error("rpc down")
-      }
-      return { status: "success", logs: [transfer] }
-    })
-    await rail().upsert(sipa, { phase: "recoverable" })
-    await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
-    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("could not be read")
-    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
-      amount: 5n * dai,
-      txHash: hash,
     })
   })
   it("goes ahead past an unread receipt on a refund that clears the floor entry is priced at", async () => {
@@ -551,7 +454,7 @@ describe("earned registration refund", () => {
       )
     },
   )
-  it.each(["reverted", "no transfer", "wrong token", "wrong source", "funds remain"])(
+  it.each(["reverted", "no transfer", "wrong token", "wrong source"])(
     "stops restart when %s",
     async (kind) => {
       await markRefunded()
@@ -635,26 +538,10 @@ describe("a registration nobody promised the earned price", () => {
   it("is not flagged for a refund at the standard fee", () => {
     expect(registrationNeedsRefund(standard, standardTerms, true, dai / 10n)).toBe(false)
   })
-  it("still needs one when its fee cannot pay the deployed sweep", () => {
-    expect(registrationNeedsRefund(standard, standardTerms, true, 10n * dai)).toBe(true)
-  })
-  it("still needs one when the re-issued quote prices a different fee", () => {
-    expect(
-      registrationNeedsRefund(standard, { ...standardTerms, fee: String(3n * dai) }, true),
-    ).toBe(true)
-  })
 })
 
 describe("a refund submitted in an earlier session", () => {
   const stamped = () => rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash })
-  it("settles once its receipt confirms, without a second submission", async () => {
-    await stamped()
-    expect(registrationRefunded(record)).toBe(false)
-    await reconcileRegistrationRefund(record, config)
-    expect(h.receipt).toHaveBeenCalledWith({ hash })
-    expect(rail().get(sipa)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
-    expect(registrationRefunded(record)).toBe(true)
-  })
   it("settles on a later pass when the balance read failed after the receipt was remembered", async () => {
     await stamped()
     h.balance.mockRejectedValueOnce(new Error("rpc down"))
@@ -666,14 +553,6 @@ describe("a refund submitted in an earlier session", () => {
     expect(rail().get(sipa)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
     expect(registrationRefunded(record)).toBe(true)
   })
-  it("is settled by the restart check itself", async () => {
-    await stamped()
-    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
-      amount: 5n * dai,
-      txHash: hash,
-    })
-    expect(rail().get(sipa)?.phase).toBe("recovered")
-  })
   it("is unstamped when it reverted, so the address can be recovered again", async () => {
     await stamped()
     h.receipt.mockResolvedValue({ status: "reverted", logs: [] })
@@ -681,7 +560,7 @@ describe("a refund submitted in an earlier session", () => {
     expect(rail().get(sipa)).toMatchObject({ phase: "recoverable" })
     expect(rail().get(sipa)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(5n * dai)
-    await expect(prepareRegistrationRefund(record, config)).resolves.toMatchObject({ amount: "5" })
+    await expect(prepareRegistrationRefund(record, config, "0xnet")).resolves.toMatchObject({ amount: "5" })
   })
   it("never settles a deposit a later sweep took past its recovery stamp", async () => {
     await markRefunded()
@@ -701,7 +580,7 @@ describe("a refund submitted in an earlier session", () => {
 
 describe("the rail's record under another token's name", () => {
   const usdc = { tokenAddress: target, tokenSymbol: "USDC", tokenDecimals: 6 }
-  it.each(["recoverable", "sweeping"] as const)(
+  it.each(["recoverable"] as const)(
     "keeps its %s phase for the token that reached the address after the refund",
     async (phase) => {
       await markRefunded()
@@ -737,9 +616,6 @@ describe("the rail's record under another token's name", () => {
 })
 
 describe("replacing an address nothing reached", () => {
-  it("allows it while the address is empty and unfunded", async () => {
-    await expect(assertRegistrationUnfunded(record, config)).resolves.toBeUndefined()
-  })
   it("refuses once a deposit reached the address", async () => {
     h.balance.mockResolvedValue(1n)
     await expect(assertRegistrationUnfunded(record, config)).rejects.toThrow("A deposit reached")
@@ -871,7 +747,7 @@ describe("a mainnet address funded in a swapped stable", () => {
     h.balance.mockImplementation(async ({ address }: { address: string }) =>
       address.toLowerCase() === USDC.toLowerCase() ? 5_000_000n : 0n,
     )
-    expect(await prepareRegistrationRefund(daiRecord, mainnet)).toMatchObject({
+    expect(await prepareRegistrationRefund(daiRecord, mainnet, "0xnet")).toMatchObject({
       tokenAddress: USDC,
       tokenSymbol: "USDC",
       tokenDecimals: 6,

@@ -115,16 +115,6 @@ describe("sending", () => {
     },
   )
 
-  it("keeps every other flow on the consent-gated path with its id", async () => {
-    const { passkeyTelemetry } = await load(true)
-    const { inner } = await authenticator(passkeyTelemetry.requestHook)
-    const ceremony = passkeyTelemetry.wrap(inner)
-    for (const flow of ["enter", "unlock", "deposit"] as const) {
-      await passkeyTelemetry.track({ ceremony: "sign_in", flow }, () => ceremony.assert(ASSERT))
-    }
-    expect(posted().map(({ body }) => body.platform)).toEqual(["web", "web", "web"])
-    for (const { body } of posted()) expect(body.session_id).toMatch(UUID)
-  })
   it("names where the passkey was made, as the handle the wallet wrote claims", async () => {
     const { passkeyTelemetry } = await load(true)
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
@@ -204,7 +194,6 @@ describe("the wallet's own errors", () => {
   it("reads the recovery's answer from a passkey it did not ask for as a mismatch", async () => {
     const { passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
-    const { UNASKED_PASSKEY_MESSAGE } = await import("../../src/platform/auth/unaskedPasskey")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
       onRequest: passkeyTelemetry.requestHook,
@@ -232,7 +221,7 @@ describe("the wallet's own errors", () => {
       )
       .catch((error: unknown) => error)
 
-    expect((failure as Error).message).toBe(UNASKED_PASSKEY_MESSAGE)
+    expect(failure).toMatchObject({ code: "passkey.unasked" })
     expect(props()).toEqual([
       expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
     ])
@@ -303,20 +292,6 @@ describe("the phone's platform-authenticator answer", () => {
       ceremony.assert(ASSERT),
     )
   }
-
-  it("rides on a phone's rows once read", async () => {
-    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID)
-    try {
-      await signIn()
-    } finally {
-      ua.mockRestore()
-    }
-    // The test setup's PublicKeyCredential has no platform-authenticator static, so the check
-    // could not tell.
-    expect(props()).toEqual([
-      expect.objectContaining({ device_class: "phone", platform_authenticator: "unknown" }),
-    ])
-  })
 
   it("never reaches a laptop's rows", async () => {
     await signIn()

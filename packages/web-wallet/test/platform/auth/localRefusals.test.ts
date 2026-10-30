@@ -9,7 +9,6 @@ import {
 import {
   LOCAL_REFUSAL_LIMIT,
   clearLocalRefusals,
-  countingLocalRefusals,
   countsAsLocalRefusal,
   localRefusalCount,
   localRefusalsOverLimit,
@@ -17,19 +16,12 @@ import {
 } from "../../../src/platform/auth/localRefusals"
 import { DEVICE_KEYS } from "../../../src/platform/storage/rollupStorage"
 
-/** Whether a script answers the page's passkey creation, as a password manager's extension does. */
-const extension = (answers: boolean) =>
-  Object.defineProperty(navigator, "credentials", {
-    value: { get: Reflect.get, create: answers ? async () => null : Object.create },
-    configurable: true,
-  })
 const unsupported = () =>
   new UnsupportedProviderError("manager", { providerName: "Bitwarden", localManagers: ["gpm"] })
 
 afterEach(() => {
-  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   clearLocalRefusals()
-  delete (navigator as { credentials?: unknown }).credentials
 })
 
 describe("which refusals count", () => {
@@ -85,41 +77,10 @@ describe("the count", () => {
     const refuse = () => {
       throw new DOMException("denied", "SecurityError")
     }
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse)
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse)
-    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(refuse)
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse, removeItem: refuse })
     expect(() => noteLocalRefusal()).not.toThrow()
     expect(() => clearLocalRefusals()).not.toThrow()
     expect(localRefusalCount()).toBe(0)
     expect(localRefusalsOverLimit(true)).toBe(false)
-  })
-})
-
-describe("counting a creation on this computer", () => {
-  it("adds one for a counted refusal while an extension answers, and rethrows it", async () => {
-    extension(true)
-    const err = unsupported()
-    await expect(countingLocalRefusals(Promise.reject(err))).rejects.toBe(err)
-    expect(localRefusalCount()).toBe(1)
-  })
-
-  it("adds nothing with no extension, or for a refusal that does not count", async () => {
-    extension(false)
-    await expect(countingLocalRefusals(Promise.reject(unsupported()))).rejects.toThrow()
-    extension(true)
-    await expect(countingLocalRefusals(Promise.reject(new NoPrfError()))).rejects.toThrow()
-    await expect(
-      countingLocalRefusals(Promise.reject(new DOMException("closed", "NotAllowedError"))),
-    ).rejects.toThrow()
-    expect(localRefusalCount()).toBe(0)
-  })
-
-  it("clears the count once the creation is accepted", async () => {
-    extension(true)
-    noteLocalRefusal()
-    noteLocalRefusal()
-    noteLocalRefusal()
-    await expect(countingLocalRefusals(Promise.resolve("made"))).resolves.toBe("made")
-    expect(localRefusalCount()).toBe(0)
   })
 })

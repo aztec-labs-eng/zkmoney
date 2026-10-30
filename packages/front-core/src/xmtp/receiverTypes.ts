@@ -57,8 +57,8 @@ export type NewIncomingTokenTx = {
   /** Mined block of the emitting tx; the reorg watch anchor. */
   blockNumber?: number
   requestId?: string
-  /** Network the event was scanned on; defaults to the active network at write time. */
-  networkId?: string
+  /** Network the event was scanned on. */
+  networkId: string
   /** Raw amount in base units, from the decoded on-chain `Transfer` event. */
   amountAtomic: bigint
 }

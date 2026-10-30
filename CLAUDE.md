@@ -5,6 +5,8 @@ version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The n
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
+What the wallet trusts rather than defends against is in [trust assumptions](./docs/conventions/trust-assumptions.md). A bug or security report that needs one to fail is out of scope; cite its ID when triaging.
+
 ## Workflow rule: keep CloudFront Functions small
 
 CloudFront Functions (`iac/**/function/`) are lightweight edge functions with a strict size limit. Keep them to request routing and headers; business logic belongs elsewhere.
@@ -141,7 +143,7 @@ cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
-> **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them; they assume declared dependency outputs already exist.
+> **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them. `build` assumes declared dependency outputs already exist. `typecheck`, `test` and the dev server read workspace libraries from source through the `source` export condition, so they need no dependency build except `@obsidion/contracts`, which exports only `dist` ([source resolution](./docs/conventions/package-graph.md#source-resolution)).
 >
 > **TYPECHECK RULE**: Run `pnpm build:backend` from the repository root if you modified more than 3 files across backend server services. This typechecks the full declared closure and every backend workspace package.
 
@@ -204,7 +206,7 @@ packages/
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
-  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor. Dev dependency of each package with migrated code.
+  lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests; the sandbox capability owners depend on it.
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
@@ -231,7 +233,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -258,8 +260,8 @@ stores only what the user did, its payment read from the chain by `resolveReques
 only through `requestTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
-inputs. Background work is a runtime task with a boot stage, a cadence and persisted backoff, never
-a `*Mount` component; web starts the runtime on unlock (`useWalletRuntime`). The React contexts,
+inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
+never a `*Mount` component; web's `openSession` starts each session's tasks. The React contexts,
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
@@ -353,9 +355,9 @@ never the reverse.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
-  (node RPC plus an injected sdk finalization reader), writing transition events to the session's
-  withdrawal store. Node RPC, not contract interaction — it stays in front-core.
+- `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
+  watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
+  the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
 - `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
   moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
   over records, node-tested.
@@ -400,7 +402,10 @@ never the reverse.
 
 - **Prettier**: double quotes, no semicolons, trailing commas (all), 2-space indent, 100 char width,
   LF line endings
-- **TypeScript**: strict mode, ES2022 target, ESNext modules, bundler resolution
+- **TypeScript**: strict mode, ES2022 target, ESNext modules, bundler resolution. Every package
+  extends `@obsidion/lint-config/tsconfig.strict.json` and may not turn its checks off. Import types
+  with `import type { A }`, never `import { type A }`, which keeps a side-effect import under
+  `verbatimModuleSyntax`.
 - React and React-DOM pinned to 19.1.0 via pnpm overrides
 
 ## Key Concepts

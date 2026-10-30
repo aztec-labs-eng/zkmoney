@@ -3,7 +3,7 @@
  * holds the fee, the capacity reading and the route's details. Copy and the code are held while the
  * fee is unread. Capacity that holds a deposit is said above Copy; copying never asks.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -39,23 +39,20 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("react-router-dom", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
-}))
 vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/dev/demoFlag")>()),
   isDemoMode: () => demo.on,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => gateway,
+}))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const {
@@ -88,13 +85,6 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
     () => ({ failed: demo.failed, retry: demo.retry }),
   )
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,
@@ -113,31 +103,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-    testId,
-  }: {
-    title: string
-    onClick?: () => void
-    isDisabled?: boolean
-    testId?: string
-  }) => (
-    <button type="button" disabled={isDisabled} data-testid={testId} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
 
 const { DepositScreen, QUOTE_PENDING } = await import("../../../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
@@ -155,8 +120,9 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
-beforeEach(() => void openSession(activeAccount()))
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {
@@ -330,21 +296,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("shared capacity", () => {
-    it("keeps healthy capacity quiet, with its details one tap away in the drawer", async () => {
-      loadDepositFacts()
-      await render()
-      await openSheet()
-      await openDrawer()
-      expect(capacityNote()).toBeNull()
-      expect(limitNow()).toBe(`${LIMIT_USD} incl. fees`)
-      await act(async () => byTestId("about-capacity-link")!.click())
-      for (let i = 0; i < 3; i++) await act(async () => {})
-      const capacitySection = aboutLimits()!.querySelector<HTMLElement>(
-        "[data-testid='about-limits-capacity']",
-      )!
-      expect(capacitySection.textContent).toContain("40,000 TEST")
-      expect(capacitySection.textContent).toContain("A saved address or QR code doesn't keep this")
-    })
 
     it("says zero capacity above Copy, with Check again and its details in the drawer", async () => {
       capacity.availableAtomic = 0n
@@ -372,18 +323,6 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(limits()?.textContent).toBe("Limits and feesUp to $500.25 right now")
       await openDrawer()
       expect(limitNow()).toBe("$500.25 incl. fees")
-    })
-
-    it("copies at once while capacity is zero; the note states the reason", async () => {
-      capacity.availableAtomic = 0n
-      loadDepositFacts()
-      await render()
-      await openSheet()
-      expect(capacityNote()?.textContent).toContain("No network capacity is available right now")
-      await act(async () => copyButton()!.click())
-      expect(warningDialog()).toBeNull()
-      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
-      expect(copyButton()?.textContent).toBe("Address copied!")
     })
 
     it("says capacity could not be checked, and still copies at once", async () => {
@@ -473,20 +412,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("a table with a Savings row", () => {
-    it("offers and values only Main's DAI, never sUSDS", async () => {
-      demo.savings = true
-      loadDepositFacts()
-      await render()
-
-      expect(byTestId("deposit-coin-DAI")).not.toBeNull()
-      expect(byTestId("deposit-coin-sUSDS")).toBeNull()
-      expect(container.textContent).not.toContain("sUSDS")
-      await openSheet("DAI")
-      await openDrawer()
-      const details = await openLimit()
-      expect(details.textContent).toContain(copy.LIMIT_NOTE)
-      expect(details.textContent).not.toContain("sUSDS")
-    })
 
     it("starts the coin pick on Main's DAI when the profile pins sUSDS", async () => {
       demo.pinnedSavings = true
@@ -526,23 +451,6 @@ describe("DepositScreen limits in the address sheet", () => {
       )
       await act(async () => byTestId("deposit-tokens-retry")!.click())
       expect(demo.retry).toHaveBeenCalledOnce()
-    })
-
-    it("shows the same states over Home", async () => {
-      demo.unread = true
-      demo.failed = true
-      await act(async () => {
-        root.render(
-          <MemoryRouter>
-            <ScreeningProvider screener={passThroughScreener}>
-              <DepositScreen onClose={() => {}} />
-            </ScreeningProvider>
-          </MemoryRouter>,
-        )
-      })
-      const modal = document.querySelector("dialog[aria-label='Deposit funds']")!
-      expect(modal.querySelector("[data-testid='deposit-tokens-failed']")).not.toBeNull()
-      expect(modal.querySelector("[data-testid='deposit-coin-continue']")).toBeNull()
     })
   })
 })

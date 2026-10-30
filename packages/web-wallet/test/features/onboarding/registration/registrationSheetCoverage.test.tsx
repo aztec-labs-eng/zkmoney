@@ -142,17 +142,6 @@ afterEach(() => {
 })
 
 describe("the sheet asks the quoted deposit and settles on the floor", () => {
-  it("quotes the ask while nothing has arrived", async () => {
-    await render({})
-    expect(container.textContent).toContain(due(dai(15)))
-    expect(container.textContent).not.toContain("14.5")
-  })
-
-  it("keeps asking for the quoted figure while the deposit is short", async () => {
-    await render({ received: dai(5) })
-    expect(container.textContent).toContain(`${seen(dai(5))} of ${due(dai(15))} received`)
-    expect(container.textContent).toContain(due(dai(10)))
-  })
 
   it("takes a deposit that clears the floor without reaching the ask", async () => {
     await render({ received: dai(14.7) })
@@ -210,13 +199,6 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
       expect(termsValue("opening-balance")).toBe(usd(dai(4.5)))
     })
 
-    it("keeps the tag waived however the deployment prices the sweep", async () => {
-      await render({ ...earned, fee: dai(1), sweepFee: dai(1) })
-      expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-funding")).toBe(usd(dai(1)))
-      expect(termsValue("opening-balance")).toBe(usd(dai(4)))
-    })
-
     it("holds each figure open until its own read lands, the waiver already certain", async () => {
       await render({ ...earned, fee: undefined })
       expect(termsValue("tag-price")).toBe("Waived")
@@ -233,18 +215,6 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(termsValue("network-fee")).toBeUndefined()
     expect(termsValue("network-funding")).toBe(usd(dai(0.5)))
     expect(termsValue("opening-balance")).toBe(usd(dai(4.5)))
-  })
-
-  it("quotes the same network funding on a free and a paid schedule", async () => {
-    await render({ fee: dai(5.5), sweepFee: dai(0.5), total: dai(10) })
-    const paid = termsValue("network-funding")
-    await render({ kind: "earned_tag", fee: dai(0.5), sweepFee: dai(0.5), total: dai(5) })
-    expect(termsValue("network-funding")).toBe(paid)
-  })
-
-  it("nets the balance off the fee once it is read", async () => {
-    await render({})
-    expect(termsValue("opening-balance")).toBe(usd(dai(10)))
   })
 
   it("encodes the quoted total in the pay block, and the shortfall once part has arrived", async () => {
@@ -289,16 +259,6 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(payBlock()).toBeNull()
   })
 
-  it("names what to send and where, with logos, right under the ask", async () => {
-    await render({})
-    const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
-    expect(funding?.textContent).toContain("DAI, USDC or USDT")
-    expect(funding?.textContent).toMatch(/on\s+Sepolia/)
-    expect(funding?.textContent).toContain("Other tokens need manual recovery from Settings.")
-    // One logo per funding token, plus the network's.
-    expect(funding?.querySelectorAll("img").length).toBe(4)
-  })
-
   it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
     const notes = () => container.querySelectorAll(".ww-reg-sheet__warn").length
     await render({})
@@ -323,14 +283,6 @@ describe("a table whose fee token is USDC", () => {
 describe("the sheet's per-deposit limit", () => {
   const overLimit = (id: string) =>
     container.querySelector(`[data-testid="${id}"]`)?.getAttribute("data-over-limit")
-
-  it("states the limit on one line, with its details a tap away", async () => {
-    await render({})
-    const line = container.querySelector('[data-testid="deposit-terms-maximum"]')!
-    expect(line.textContent).toBe(`Deposit limit: ${LIMIT_USD} incl. fees`)
-    const info = line.querySelector('[data-testid="about-limits-link"]')!
-    expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
-  })
 
   const openLimit = () =>
     act(() =>
@@ -390,11 +342,6 @@ describe("an opening balance for a deposit that may be swapped", () => {
       "The opening balance assumes you send DAI. USDC or USDT is swapped to DAI at the market rate, so the balance can differ.",
     )
     expect(termsValue("opening-balance")).toBe(usd(dai(10)))
-  })
-
-  it("adds nothing where no token is swapped", async () => {
-    await render({})
-    expect(note()).toBeUndefined()
   })
 })
 

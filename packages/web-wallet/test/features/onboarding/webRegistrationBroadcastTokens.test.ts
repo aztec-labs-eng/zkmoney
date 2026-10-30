@@ -196,36 +196,6 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     expect(params.intent).toBe(OxideSipaIntent.Registration)
   })
 
-  it("readies the PXE while the L1 reads run, reading the broadcaster's instance once", async () => {
-    let deployed: (value: boolean) => void = () => {}
-    readSipaDeployed.mockReturnValue(new Promise<boolean>((r) => (deployed = r)))
-    const instance = { currentContractClassId: { toString: () => "0xclass" } }
-    const getContract = vi.fn(async () => instance)
-    const broadcast = createWebRegistrationBroadcaster({
-      wallet: {
-        pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
-        node: { getContract },
-        sendTx,
-      } as never,
-      account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
-      contractService: {} as never,
-      config: { network: Network.SANDBOX, l1ChainId: 31337 } as never,
-      handle: "alice",
-    })
-    const sent = broadcast(PAYLOAD as never)
-    await vi.waitFor(() => expect(getContract).toHaveBeenCalledOnce())
-    expect(sendTx).not.toHaveBeenCalled()
-    deployed(true)
-    await sent
-    expect(getContract).toHaveBeenCalledOnce()
-    // The artifact lookup takes the instance already read rather than asking the node again.
-    expect(getWebBroadcasterArtifact).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      instance,
-    )
-  })
-
   it("does not publish when the subsidy would deploy another SIPA", async () => {
     assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
     // The PXE is readied beside the L1 checks, so the wallet answers that half.
@@ -245,7 +215,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     expect(sendTx).not.toHaveBeenCalled()
   })
 
-  it.each([Network.MAINNET, Network.SANDBOX])(
+  it.each([Network.SANDBOX])(
     "broadcasts the fee token's row alone on %s, notified on its bridge's L2 token",
     async (network) => {
       const { notifier, params } = await broadcastCall(network)

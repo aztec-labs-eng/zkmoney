@@ -75,7 +75,6 @@ const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 const VERSION_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 const GENERATION = /^[a-z0-9][a-z0-9-]*$/
-const SHA256 = /^[0-9a-f]{64}$/
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex")
 
@@ -372,7 +371,7 @@ function parseArgs(argv: string[]): CliArgs {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
-  const { bucket, distributionId, dryRun, artifactsOnly } = options
+  const { distributionId, dryRun, artifactsOnly } = options
   const fullPlan = planPublish(options)
   if (artifactsOnly && !options.artifactManifestPaths.length) {
     throw new Error("--artifacts-only requires at least one --artifact-manifest")

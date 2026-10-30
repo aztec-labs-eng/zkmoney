@@ -8,7 +8,7 @@ vi.mock("@obsidion/web-ds", () => ({
   avatarColors: () => ["#000", "#fff"],
 }))
 
-const { ChatBubble } = await import("../../../src/features/contacts/ChatBubble")
+const { ChatBubble } = await import("../../../src/features/contacts/ChatBubble/ChatBubble")
 
 declare global {
   // eslint-disable-next-line no-var

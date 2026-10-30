@@ -13,6 +13,7 @@ import { encodeRecord, loadRecords, timeKey } from "../../src/engine/persistentS
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import { payoutRow, scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import type { NewIncomingTokenTx } from "../../src/xmtp/receiverTypes"
+import type { OnNetwork } from "../../src/types/networkStamp"
 import type {
   PaylinkTransaction,
   TokenTransaction,
@@ -29,8 +30,9 @@ const token = {
   price: 1,
 }
 
-const pendingSend = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
+const pendingSend = (over: Partial<TokenTransaction> = {}): OnNetwork<TokenTransaction> => ({
   id: "op-1",
+  networkId: "net",
   operationId: "op-1",
   action: "send",
   token,
@@ -50,11 +52,16 @@ const scanned = (over: Partial<NewIncomingTokenTx> = {}) =>
     token,
     amountAtomic: 1_500_000n,
     timestamp: 2_000,
+    networkId: "net",
     ...over,
   })
 
-const link = (txHash: string, over: Partial<PaylinkTransaction> = {}): PaylinkTransaction => ({
+const link = (
+  txHash: string,
+  over: Partial<PaylinkTransaction> = {},
+): OnNetwork<PaylinkTransaction> => ({
   id: txHash,
+  networkId: "net",
   action: PaylinkActionEnum.PAY,
   emailPaymentAction: PaylinkActionEnum.PAY,
   status: "success",
@@ -93,7 +100,7 @@ function gated(inner: MemoryBackend = memoryBackend()) {
 }
 
 function open(backend: DatabaseBackend = memoryBackend()): Activity {
-  return createActivity({ db: openDatabase(backend), networkId: () => "net" })
+  return createActivity({ db: openDatabase(backend) })
 }
 
 async function isSettled(p: Promise<unknown>): Promise<boolean> {
@@ -111,7 +118,7 @@ describe("activity: the submit boundary", () => {
     const activity = open(disk.backend)
     await activity.ready
     disk.hold()
-    const insert = activity.insertPending(pendingSend())
+    const insert = activity.insertPending(pendingSend({ networkId: "NET" }))
     expect(await isSettled(insert)).toBe(false)
     expect(await activity.get("op-1")).toBeUndefined()
     disk.land()
@@ -186,7 +193,10 @@ describe("activity: rows by hash", () => {
     await activity.record(scanned({ action: "send", txHash: "0x01" }))
     await activity.record(scanned({ txHash: "0x02" }))
     const created = await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })
-    expect(created).toMatchObject({ inserted: true, tx: { id: "0x01", action: "Pay To Email" } })
+    expect(created).toMatchObject({
+      inserted: true,
+      tx: { id: "0x01", action: PaylinkActionEnum.PAY },
+    })
     expect((await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })).inserted).toBe(
       false,
     )
@@ -385,7 +395,7 @@ describe("activity: lifecycle", () => {
   it("commits writes that share a transaction together, or not at all", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const activity = createActivity({ db, networkId: () => "net" })
+    const activity = createActivity({ db })
     await activity.insertPending(pendingSend())
     await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
     backend.failing.commits = true

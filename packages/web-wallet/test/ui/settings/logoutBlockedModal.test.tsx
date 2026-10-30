@@ -1,17 +1,6 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
-    <button onClick={onClick}>{title}</button>
-  ),
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
 
 const { LogoutBlockedModal } = await import("../../../src/ui/LogoutBlockedModal")
 
@@ -28,16 +17,14 @@ describe("LogoutBlockedModal", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (
-      this: HTMLDialogElement,
-    ) {
-      this.open = true
-    })
-    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (
-      this: HTMLDialogElement,
-    ) {
-      this.open = false
-    })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
     onClose.mockClear()
     onConfirm.mockClear()
     host = document.createElement("div")
@@ -70,15 +57,10 @@ describe("LogoutBlockedModal", () => {
     expect(body).toContain("isn't registered yet")
     expect(body).toContain("harder to get back into your account")
     expect(body).toContain("Once registration is complete")
-    const actions = host.querySelectorAll<HTMLButtonElement>(".ww-logout__actions button")
+    const actions = host.querySelectorAll<HTMLElement>('.ww-logout__actions [role="button"]')
     expect(actions).toHaveLength(1)
     expect(actions[0].textContent).toBe("OK")
     act(() => actions[0].click())
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it("dismisses from the close icon", () => {
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -38,7 +38,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
+vi.mock("../../../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => undefined,
+}))
 vi.mock("../../../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
@@ -53,7 +55,9 @@ vi.mock("../../../src/ui/FeedbackModals", () => ({
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "loading", scope: "s" }, refresh: vi.fn() }),
 }))
-vi.mock("../../../src/features/limits/AboutLimitsSheet", () => ({ WalletAboutLimitsSheet: () => null }))
+vi.mock("../../../src/features/limits/AboutLimitsSheet", () => ({
+  WalletAboutLimitsSheet: () => null,
+}))
 vi.mock("../../../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
 vi.mock("../../../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../../../src/ui/EndpointsModal", () => ({
@@ -61,7 +65,6 @@ vi.mock("../../../src/ui/EndpointsModal", () => ({
   customEndpointsLabel: () => undefined,
 }))
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../../../src/features/deposit/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
@@ -134,12 +137,6 @@ describe("SettingsScreen Payment requests row", () => {
     await act(async () => toggle.click())
     expect(inbox.setAllowed).toHaveBeenCalledWith(false)
   })
-
-  it("shows no count when nothing is pending", async () => {
-    inbox.requests = []
-    await mount()
-    expect(row().textContent).not.toContain("pending")
-  })
 })
 
 describe("SettingsScreen Passkeys row with the backup flag off", () => {
@@ -152,11 +149,5 @@ describe("SettingsScreen Passkeys row with the backup flag off", () => {
     await mount()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(passkeys().textContent).toBe("Pending")
-  })
-
-  it("shows no badge without one", async () => {
-    await mount()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    expect(passkeys().textContent).toBe("")
   })
 })

@@ -13,7 +13,7 @@ describe("request status", () => {
   it("reports a decline only once it is saved, and the retry that lands reports it once", async () => {
     const path = join(dir, "store.json")
     const { db } = new FileStorageAdapter(path)
-    const bot = botRequests(db, createActivity({ db, networkId: () => undefined }))
+    const bot = botRequests(db, createActivity({ db }))
     const { requests } = bot
     await requests.add({
       id: "r1",
