@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { SavingsFeeError, type SavingsMoveRecord } from "@obsidion/front-core"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 
@@ -15,8 +16,10 @@ vi.mock("../../../src/features/token/oxideToken", () => ({ currentTxAmountCap: (
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: () => {} }))
 vi.mock("../../../src/config/oxideTuple", () => ({}))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
+vi.mock("../../../src/features/savings/savingsGateway", () => ({ getSavingsTuple: () => {} }))
+vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => {} }))
 
-const { chainFacts, withdrawalInFlight } = await import(
+const { chainFacts, savingsMoving, savingsWorthMoving, withdrawalInFlight } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
 )
 
@@ -48,5 +51,52 @@ describe("withdrawalInFlight", () => {
     ).toBe(false)
     expect(withdrawalInFlight([{ phase: "done" }, { phase: "finalizing_l1" }])).toBe(true)
     expect(withdrawalInFlight([])).toBe(false)
+  })
+})
+
+describe("savingsWorthMoving", () => {
+  it("leaves out no shares, and shares a move out would not pay for", async () => {
+    const quote = vi.fn()
+    expect(await savingsWorthMoving(0n, quote)).toBe(false)
+    expect(quote).not.toHaveBeenCalled()
+    const short = async () => {
+      throw new SavingsFeeError(2n * DAI)
+    }
+    expect(await savingsWorthMoving(DAI, short)).toBe(false)
+  })
+
+  it("counts shares a move out pays for, and passes any other failure on", async () => {
+    expect(await savingsWorthMoving(DAI, async () => ({}))).toBe(true)
+    const rpc = async () => {
+      throw new Error("rpc")
+    }
+    await expect(savingsWorthMoving(DAI, rpc)).rejects.toThrow("rpc")
+  })
+})
+
+describe("savingsMoving", () => {
+  const move = (over: Partial<SavingsMoveRecord> = {}) =>
+    ({
+      direction: "in",
+      withdrawalLocalId: "w1",
+      escrow: "0x01",
+      nonce: "0x02",
+      recipientCommitment: "0x03",
+      amount: "1",
+      startTime: 0,
+      ...over,
+    } as SavingsMoveRecord)
+
+  it("counts a move until its deposit is claimed or its escrow recovered", () => {
+    expect(savingsMoving([move()], [])).toBe(true)
+    const claimed = { inboxIndex: "1", amount: "1", claimed: true }
+    expect(savingsMoving([move({ deposit: claimed })], [])).toBe(false)
+    expect(savingsMoving([move({ recovered: { to: "0x04", txHashes: [] } })], [])).toBe(false)
+  })
+
+  it("leaves out a move whose burn failed, and a retired one", () => {
+    expect(savingsMoving([move()], [{ localId: "w1", phase: "failed" }])).toBe(false)
+    expect(savingsMoving([move()], [{ localId: "w1", phase: "done" }])).toBe(true)
+    expect(savingsMoving([move({ retired: true })], [])).toBe(false)
   })
 })

@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   fundingFits,
   isOpenCreatorLink,
+  isSavingsMovePending,
+  memoryStore,
   planMove,
+  SavingsFeeError,
   unreadDeposits,
+  useCachedRecords,
   useStore,
   WITHDRAWAL_TERMINAL_PHASES,
   type ChunkFit,
   type PaylinkTransaction,
+  type ResourceState,
+  type SavingsMoveRecord,
+  type SavingsSource,
   type WithdrawalRecord,
   useResource,
 } from "@obsidion/front-core"
@@ -21,6 +28,7 @@ import {
   type ObsidionWallet,
   type SpendShape,
 } from "@obsidion/sdk"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
@@ -31,6 +39,8 @@ import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
+import { getSavingsTuple } from "../savings/savingsGateway"
+import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { currentTxAmountCap } from "../token/oxideToken"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 
@@ -44,6 +54,7 @@ export interface ChainFacts {
   plan: boolean
   /** How many sponsored sends the move takes, at most. */
   moves: number
+  savingsHeld: boolean
 }
 
 // The deposit set is read by the move itself; here a balance held in deposits makes the plan an
@@ -52,8 +63,9 @@ export function chainFacts(input: {
   funding: FundingAmount | undefined
   shape: SpendShape
   cap: bigint
+  savingsHeld?: boolean
 }): ChainFacts {
-  const { funding, shape, cap } = input
+  const { funding, shape, cap, savingsHeld = false } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   let moves = 0
@@ -71,12 +83,46 @@ export function chainFacts(input: {
     chunk: fundingFits(amount, cap, shape, deposits),
     plan,
     moves,
+    savingsHeld,
   }
 }
 
+/**
+ * Whether `shares` are worth moving out of Savings. Shares whose move would not cover its fees can
+ * never leave Savings, so they never block the add.
+ */
+export async function savingsWorthMoving(
+  shares: bigint,
+  quoteOut: (shares: bigint) => Promise<unknown>,
+): Promise<boolean> {
+  if (shares === 0n) return false
+  return quoteOut(shares).then(
+    () => true,
+    (err: unknown) => {
+      if (err instanceof SavingsFeeError) return false
+      throw err
+    },
+  )
+}
+
+async function readSavingsHeld(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  savings: SavingsSource,
+  owner: AztecAddress,
+): Promise<boolean> {
+  const tuple = await getSavingsTuple(getConfig())
+  if (!tuple) return false
+  const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
+  const { balance } = await readSpendShape(wallet, token, owner)
+  return savingsWorthMoving(balance, (shares) => savings.quote("out", shares))
+}
+
+/** `savings` is the session's Savings, null where the deployment has none. */
 export async function readChainFacts(
   wallet: ObsidionWallet,
   contractService: ContractService,
+  savings: SavingsSource | null,
 ): Promise<ChainFacts> {
   const keys = await unlockedSessionKeys(wallet)
   if (!keys) throw new Error("wallet locked")
@@ -87,7 +133,8 @@ export async function readChainFacts(
     readBridgeDestination(client, envTuple),
     getWebOxideToken(wallet, contractService, requireTupleField(envTuple, "l2Token")),
   ])
-  const [funding, shape, cap] = await Promise.all([
+  const owner = keys.account.getAddress()
+  const [funding, shape, cap, savingsHeld] = await Promise.all([
     fundingAmount(client, {
       tuple,
       plainWithdrawalExecutor: requireTupleField(envTuple, "plainWithdrawalExecutor") as Address,
@@ -96,10 +143,11 @@ export async function readChainFacts(
       if (err instanceof RotationRouteNotLiveError) return undefined
       throw err
     }),
-    readSpendShape(wallet, token, keys.account.getAddress()),
+    readSpendShape(wallet, token, owner),
     currentTxAmountCap(),
+    savings ? readSavingsHeld(wallet, contractService, savings, owner) : false,
   ])
-  return chainFacts({ funding, shape, cap })
+  return chainFacts({ funding, shape, cap, savingsHeld })
 }
 
 /**
@@ -123,12 +171,33 @@ function useOpenLink(account: string | undefined): boolean | "unreadable" | unde
 export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "phase">[]) =>
   records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
 
+/**
+ * Whether a Savings move has yet to land. A failed burn funded nothing, and a retired move sits on
+ * an old version, which the migration condition covers.
+ */
+export function savingsMoving(
+  moves: readonly SavingsMoveRecord[],
+  burns: readonly Pick<WithdrawalRecord, "localId" | "phase">[],
+): boolean {
+  const failed = new Set(burns.filter((b) => b.phase === "failed").map((b) => b.localId))
+  return moves.some(
+    (move) => !move.retired && !failed.has(move.withdrawalLocalId) && isSavingsMovePending(move),
+  )
+}
+
 export type EntryFacts = ChainFacts & {
+  savingsMoving: boolean
   withdrawalInFlight: boolean
   openLink: boolean
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
 }
+
+/** A session with no wallet has no Savings to read. */
+const NO_SAVINGS = memoryStore<ResourceState<SavingsSource | null>>({
+  status: "ready",
+  value: null,
+}).readonly
 
 /**
  * The entry's facts for the signed-in account: the chain's read once per mount and again on
@@ -147,11 +216,15 @@ export function useBackupEntryFacts(
   const identity = loadWalletIdentity()?.address
   const upgrade = useUpgradeLock(identity).state
   const openLink = useOpenLink(identity)
+  const savingsResource = useSession().savings
+  const savings = useStore(savingsResource ?? NO_SAVINGS)
+  const source = savings.status === "ready" ? savings.value : undefined
+  const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
   useEffect(() => {
-    if (!active || !wallet || !contractService) return
+    if (!active || !wallet || !contractService || source === undefined) return
     let stale = false
     setChain("checking")
-    readChainFacts(wallet, contractService).then(
+    readChainFacts(wallet, contractService, source).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -163,20 +236,22 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, run])
+  }, [active, wallet, contractService, source, run])
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     rescanPaylinks()
-  }, [])
+    if (savingsResource?.get().status === "failed") savingsResource.retry()
+  }, [savingsResource])
+  if (savings.status === "failed") return { facts: "unreadable", refresh }
   if (typeof chain === "string") return { facts: chain, refresh }
   if (openLink === "unreadable") return { facts: "unreadable", refresh }
-  if (!withdrawals.hydrated || holdings.pending || openLink === undefined) {
+  if (!withdrawals.hydrated || holdings.pending || openLink === undefined || !savingsMoves.hydrated)
     return { facts: "checking", refresh }
-  }
   return {
     facts: {
       ...chain,
       openLink,
+      savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",
     },

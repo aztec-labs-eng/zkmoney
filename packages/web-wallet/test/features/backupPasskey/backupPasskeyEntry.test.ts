@@ -9,8 +9,10 @@ const ready: EntryConditions = {
   verified: true,
   routeLive: true,
   registered: true,
+  savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,
+  savingsHeld: false,
   historicBalance: false,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
@@ -30,6 +32,10 @@ describe("the add entry's conditions", () => {
       line: "Sponsored transactions are not set up",
       action: "sponsorship",
     })
+    expect(block({ savingsMoving: true })).toEqual({
+      line: "Finish your Savings move first",
+      action: "savings",
+    })
     expect(block({ withdrawalInFlight: true })).toEqual({
       line: "Finish your withdrawal first",
       action: "activity",
@@ -37,6 +43,10 @@ describe("the add entry's conditions", () => {
     expect(block({ openLink: true })).toEqual({
       line: "Finish your open paylinks first. Once a backup is added, links you made before can't be cancelled or reclaimed.",
       action: "activity",
+    })
+    expect(block({ savingsHeld: true })).toEqual({
+      line: "Move your Savings to Main Account first. A backup moves only your Main Account balance.",
+      action: "savings",
     })
     expect(block({ historicBalance: true })).toEqual({
       line: "Finish your migration first",
@@ -51,6 +61,12 @@ describe("the add entry's conditions", () => {
     )
     expect(block({ usesLeft: false })?.line).toBe(
       "Not enough sponsored transactions left this period",
+    )
+  })
+
+  it("names a Savings move's burn as the move, not as a withdrawal", () => {
+    expect(block({ savingsMoving: true, withdrawalInFlight: true })?.line).toBe(
+      "Finish your Savings move first",
     )
   })
 

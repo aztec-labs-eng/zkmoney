@@ -159,6 +159,7 @@ const actionLabel: Record<EntryAction, string> = {
   sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
+  savings: "Savings",
 }
 
 type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
@@ -490,6 +491,8 @@ const UNREGISTERED_FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 0,
+  savingsHeld: false,
+  savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,
   historicBalance: false,
