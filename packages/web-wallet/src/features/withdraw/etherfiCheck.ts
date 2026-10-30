@@ -124,25 +124,27 @@ export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): EtherfiAddressVerdict {
-  const [verdict, setVerdict] = useState<EtherfiAddressVerdict>({ kind: "idle" })
+  const [result, setResult] = useState<{ address: Address; verdict: EtherfiAddressVerdict }>()
 
   useEffect(() => {
-    if (!address) {
-      setVerdict({ kind: "idle" })
-      return
-    }
+    if (!address) return
     let active = true
-    setVerdict({ kind: "checking" })
     const timer = setTimeout(() => {
       checkEtherfiAddress(address, liveDeps())
         .catch((): EtherfiAddressVerdict => ({ kind: "unknown" }))
-        .then((result) => {
-          if (active) setVerdict(result)
+        .then((verdict) => {
+          if (active) setResult({ address, verdict })
         })
     }, DEBOUNCE_MS)
     const cap =
       waitMs &&
-      setTimeout(() => setVerdict((v) => (v.kind === "checking" ? { kind: "unknown" } : v)), waitMs)
+      setTimeout(
+        () =>
+          setResult((r) =>
+            r?.address === address ? r : { address, verdict: { kind: "unknown" } },
+          ),
+        waitMs,
+      )
     return () => {
       active = false
       clearTimeout(timer)
@@ -150,5 +152,7 @@ export function useEtherfiAddressVerdict(
     }
   }, [address, waitMs])
 
-  return verdict
+  // Keyed by address, so the render that brings a new address never carries the last one's verdict.
+  if (!address) return { kind: "idle" }
+  return result?.address === address ? result.verdict : { kind: "checking" }
 }

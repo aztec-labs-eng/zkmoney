@@ -108,9 +108,13 @@ describe("confirmNotEtherfi", () => {
 describe("useEtherfiAddressVerdict", () => {
   let container: HTMLDivElement
   let root: Root
+  let renders: string[]
   const kind = () => container.textContent
-  const Probe = ({ address, waitMs }: { address: typeof TARGET | null; waitMs?: number }) =>
-    createElement("span", null, useEtherfiAddressVerdict(address, waitMs).kind)
+  const Probe = ({ address, waitMs }: { address: typeof TARGET | null; waitMs?: number }) => {
+    const verdict = useEtherfiAddressVerdict(address, waitMs).kind
+    renders.push(verdict)
+    return createElement("span", null, verdict)
+  }
   const render = (address: typeof TARGET | null, waitMs?: number) =>
     act(async () => root.render(createElement(Probe, { address, waitMs })))
   const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
@@ -121,6 +125,7 @@ describe("useEtherfiAddressVerdict", () => {
     h.readContract.mockReset()
     h.publicRead.mockReset()
     h.optimismRead.mockReset().mockResolvedValue(false)
+    renders = []
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -141,6 +146,16 @@ describe("useEtherfiAddressVerdict", () => {
     expect(h.readContract).not.toHaveBeenCalled()
     await pass(300)
     expect(kind()).toBe("confirmed")
+  })
+
+  it("never shows a new address the last one's verdict", async () => {
+    h.readContract.mockResolvedValue(false)
+    await render(TARGET)
+    await pass(300)
+    expect(kind()).toBe("rejected")
+    renders = []
+    await render(getAddress(`0x${"ee".repeat(20)}`))
+    expect(renders[0]).toBe("checking")
   })
 
   it("reads unknown when the factory does not answer", async () => {
