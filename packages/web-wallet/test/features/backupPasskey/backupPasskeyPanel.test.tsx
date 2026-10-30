@@ -202,6 +202,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
 const text = () => container.textContent ?? ""
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent)
 const click = async (label: string) => {
   const b = button(label)
   if (!b) throw new Error(`no button ${label}`)
@@ -209,6 +210,7 @@ const click = async (label: string) => {
   await flush()
 }
 const current = () => container.querySelector('[aria-current="step"]')?.textContent
+const detail = () => container.querySelector(".ww-backup__detail")?.textContent
 const steps = () =>
   [...container.querySelectorAll(".ww-backup__step")].map((li) =>
     li.className.includes("--done")
@@ -591,26 +593,31 @@ describe("BackupPasskeyPanel", () => {
     expect(errorText()).toBe("Could not check, try again")
   })
 
-  it("offers only Cancel when the account changed on another device before the approval", async () => {
-    for (const changed of [
-      new AccountRecordMismatchError({ l2Address: "0x01", rollupVersion: 1n }, undefined),
-      new BackupSetConflictError("the keys are not the root key alone", [], []),
-    ]) {
-      const made = await mount(createdRecord())
-      ;(made.deps.prepare as ReturnType<typeof vi.fn>).mockRejectedValueOnce(changed)
-      await click("Approve with your current passkey")
-      expect(errorText()).toBe(
-        "Your account changed on another device, so this backup can't be added. Cancel it, then check your passkeys.",
-      )
-      expect(button("Approve with your current passkey")).toBeUndefined()
-      await click("Cancel")
-      expect(onCancelled).toHaveBeenCalledOnce()
-      onCancelled.mockClear()
-      getRotationDriver().stop()
-      await act(async () => root.unmount())
-      container.remove()
-    }
-    await mount(createdRecord())
+  it.each([
+    ["record", new AccountRecordMismatchError({ l2Address: "0x01", rollupVersion: 1n }, undefined)],
+    ["keys", new BackupSetConflictError("the keys are not the root key alone", [], [])],
+  ])("offers only Cancel when the account's %s changed on another device", async (_, changed) => {
+    const made = await mount(createdRecord())
+    ;(made.deps.prepare as ReturnType<typeof vi.fn>).mockRejectedValueOnce(changed)
+    expect(detail()).toContain("Use the passkey you signed in with")
+    await click("Approve with your current passkey")
+    expect(errorText()).toBe(
+      "Your account changed on another device, so this backup can't be added. Cancel it, then check your passkeys.",
+    )
+    expect(detail()).toBeUndefined()
+    expect(buttons()).toEqual(["Cancel"])
+
+    let removed!: () => void
+    const removeIf = made.store.removeIf.bind(made.store)
+    vi.spyOn(made.store, "removeIf").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (removed = resolve))
+      return removeIf(...args)
+    })
+    await click("Cancel")
+    expect(buttons()).toEqual(["Cancel"])
+    removed()
+    await flush()
+    expect(onCancelled).toHaveBeenCalledOnce()
   })
 
   it("asks a backup-passkey session for the first passkey, with no retry", async () => {

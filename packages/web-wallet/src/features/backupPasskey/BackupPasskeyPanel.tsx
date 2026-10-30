@@ -126,18 +126,22 @@ function Steps({
 }: {
   record: BackupRotationRecord
   approver?: string
-  /** The line for a step that waits on the user, in place of the step's own. */
-  waiting?: string
+  /**
+   * The line for a step that waits on the user, in place of the step's own; `null` when the step
+   * has nothing left for the user to do.
+   */
+  waiting?: string | null
 }) {
   const current =
     record.phase === "attention" || record.phase === "conflict" ? -1 : stepIndex(record)
   const detail =
-    waiting ??
-    (record.phase === "created" ? (
+    waiting !== undefined ? (
+      waiting
+    ) : record.phase === "created" ? (
       <Named line={approveCopy.detail(approver)} />
     ) : (
       stepDetail(record)
-    ))
+    )
   return (
     <ol className="ww-backup__steps" aria-label="Backup passkey steps">
       {rotationSteps.map((label, i) => {
@@ -414,6 +418,10 @@ export function BackupPasskeyPanel({
   const [recovering, setRecovering] = useState<StrandedToken>()
   // The recovery the address was found empty under, so the note clears once another is sent.
   const [emptyUnder, setEmptyUnder] = useState<string>()
+  // The attempt another device's change blocked. Kept apart from the step error, which Cancel
+  // clears while it runs, so Approve stays hidden.
+  const [blockedFor, setBlockedFor] = useState<string>()
+  const blocked = blockedFor === record.attemptId
   const drive = useRotationDrive(record.owner)
   // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
   const open = useRef<AbortController>(undefined)
@@ -432,6 +440,7 @@ export function BackupPasskeyPanel({
       if (recordMoved(err)) return
       warnFailure("step failed", err)
       setStepError({ error: err, approving })
+      if (changedElsewhere(err)) setBlockedFor(record.attemptId)
     } finally {
       setBusy(false)
     }
@@ -514,7 +523,7 @@ export function BackupPasskeyPanel({
   } else if (record.phase === "created") {
     body = (
       <div className="ww-backup__actions">
-        {!changedElsewhere(failure) && (
+        {!blocked && (
           <PrimaryGradientButton
             title={busy ? panelCopy.approving : approveCopy.button(approver)}
             isLoading={busy}
@@ -679,7 +688,11 @@ export function BackupPasskeyPanel({
           record={record}
           approver={approver}
           waiting={
-            wait === "approval" || declinedMove ? moveCopy.line(moveProgress(record)) : undefined
+            blocked
+              ? null
+              : wait === "approval" || declinedMove
+              ? moveCopy.line(moveProgress(record))
+              : undefined
           }
         />
       )}
