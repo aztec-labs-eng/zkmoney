@@ -23,6 +23,7 @@ import {
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
+  type LocalManager,
   LaptopPasskeyRefusedError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -306,6 +307,8 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
+  /** Managers this build takes off every laptop row, as a release gate would. */
+  withdrawnManagers?: readonly LocalManager[]
   /**
    * Hears each saved change of the session pointers: a commit, and a rejected cache's removal. A
    * commit returns once what it returns settles.
@@ -351,6 +354,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
+  private readonly withdrawnManagers: readonly LocalManager[]
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
   private heldCreation?: { creation: LaptopCreation; choice?: SignUpChoice }
   /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
@@ -394,6 +398,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
+    this.withdrawnManagers = options.withdrawnManagers ?? []
     this.onSessionSaved = options.onSessionSaved ?? (async () => {})
   }
 
@@ -749,8 +754,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
+    const gone: readonly LocalManager[] = this.appleRefused
+      ? [...this.withdrawnManagers, "apple"]
+      : this.withdrawnManagers
     const creation = this.laptopCreation().then((c) =>
-      this.appleRefused ? withoutManager(c, "apple") : c,
+      gone.reduce((row, manager) => withoutManager(row, manager), c),
     )
     return answeredInTime(creation, { local: false, chromeTip: false })
   }
@@ -1669,9 +1677,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
         opened: { backup: record.backup, backupFacts: opened.backupFacts },
       })
     }
+    const { osFamily } = await this.userAgent()
     let candidates: RecoverPasskeyResult["candidates"]
     try {
-      candidates = toFrCandidates(candidatesFrom(assertion))
+      candidates = toFrCandidates(candidatesFrom(assertion, osFamily))
     } catch (err) {
       // The observation rides the error so the screen can diagnose the miss.
       throw this.withObservation(err, assertion, steered, record)
@@ -1794,9 +1803,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const passkeys = recorded && strictlyContains(recorded, listed) ? recorded : listed
     const staleSet = recorded && strictlyContains(listed, recorded) ? recorded : undefined
     if (answer.by === "raw" || answer.key.parsed.kind !== "envelope-prefixed") {
+      const { osFamily } = await this.userAgent()
       let candidates: RecoverPasskeyResult["candidates"]
       try {
-        candidates = toFrCandidates(candidatesFrom(assertion))
+        candidates = toFrCandidates(candidatesFrom(assertion, osFamily))
       } catch (err) {
         throw this.withObservation(err, assertion, steered, record)
       }
