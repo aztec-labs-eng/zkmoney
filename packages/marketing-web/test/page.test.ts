@@ -68,6 +68,18 @@ describe("assets", () => {
     for (const img of document.querySelectorAll("img")) expect(img.hasAttribute("alt")).toBe(true)
   })
 
+  it("keeps every looping clip muted, inline and labelled, with a poster for the no-video case", () => {
+    const clips = document.querySelectorAll<HTMLVideoElement>("video[data-clip]")
+    expect(clips.length).toBeGreaterThan(0)
+    for (const v of clips) {
+      expect(v.hasAttribute("autoplay"), "playback is the script's call, so reduced motion can refuse it").toBe(false)
+      expect(v.hasAttribute("muted")).toBe(true)
+      expect(v.hasAttribute("playsinline")).toBe(true)
+      expect(v.hasAttribute("poster")).toBe(true)
+      expect(v.getAttribute("aria-label")).toBeTruthy()
+    }
+  })
+
   it("plays the film with sound only from the dialog, never on autoplay", () => {
     const film = document.querySelector<HTMLVideoElement>("[data-film-video]")!
     expect(film.hasAttribute("autoplay")).toBe(false)

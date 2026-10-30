@@ -77,13 +77,13 @@
               <a class="btn btn--primary btn--lg" href="https://wallet.zk.money">Open wallet</a>
               <a class="btn btn--ghost btn--lg" href="https://docs.zk.money/docs/get-started">Get started guide</a>
             </div>
-            <ul class="trust" aria-label="At a glance">
-              <li>No seed phrase</li>
-              <li>No network fees inside</li>
-              <li>Self-custodial</li>
-              <li>Open source</li>
-            </ul>
           </div>
+          <ul class="trust" aria-label="At a glance">
+            <li><img src="/icons/key.svg" alt="" width="16" height="16" />No seed phrase</li>
+            <li><img src="/icons/flashlight.svg" alt="" width="16" height="16" />No network fees inside</li>
+            <li><img src="/icons/shield-user.svg" alt="" width="16" height="16" />Self-custodial</li>
+            <li><img src="/icons/code.svg" alt="" width="16" height="16" />Open source</li>
+          </ul>
           <div class="hero__coins" aria-hidden="true">
             <img src="/hero/coins.png" alt="" width="1100" height="1100" fetchpriority="high" />
           </div>
@@ -91,19 +91,15 @@
       </section>
 
       <section class="panel reveal">
-        <figure class="film">
-          <img
-            class="film__img"
-            src="/screens/home.jpg"
-            alt="The zk.money Home screen: Main Account balance, Deposit, Send, Receive and Withdraw, and two payment requests"
-            width="1600"
-            height="1000"
-          />
+        <div class="film">
+          <video class="film__video" muted loop playsinline preload="metadata" poster="/media/hero-loop.jpg" aria-label="The zk.money wallet: Home, Savings, Send, Receive and Deposit screens in one floating window" data-clip>
+            <source src="/media/hero-loop.mp4" type="video/mp4" />
+          </video>
           <button class="film__play" type="button" data-open-film>
             <span class="film__play-icon" aria-hidden="true"></span>
-            Watch the film
+            Watch with sound
           </button>
-        </figure>
+        </div>
         <p class="caption">Screens show demo data.</p>
       </section>
 
@@ -114,7 +110,7 @@
       <section class="panel reveal">
         <article class="beat">
           <div class="beat__text">
-            <p class="beat__step"><span>01</span><span class="beat__step-line"></span><span>05</span></p>
+            <p class="beat__step"><span>01</span><span class="beat__step-line"></span><span>04</span></p>
             <h3 class="beat__title">Pay a name,<br />not an address.</h3>
             <p>
               Claim a tag like <strong>@ada</strong> and pay your contacts by name. Nothing about a payment
@@ -127,56 +123,57 @@
             </ul>
           </div>
           <div class="beat__art">
-            <img src="/illustrations/envelope.png" alt="" width="390" height="312" loading="lazy" />
-          </div>
-        </article>
-      </section>
-
-      <section class="panel reveal">
-        <article class="beat">
-          <div class="beat__text">
-            <p class="beat__step"><span>02</span><span class="beat__step-line"></span><span>05</span></p>
-            <h3 class="beat__title">Get paid with one link.</h3>
-            <p>
-              Share a request link and anyone can pay it, with or without a zk.money account. Someone without one
-              pays from any Ethereum wallet, and the funds arrive privately in yours.
-            </p>
-            <ul class="checks">
-              <li>Each request gets a fresh deposit address, so payments into your wallet can't be linked to each other</li>
-              <li>A live QR code for paying in person, and a printable card for your counter</li>
-              <li>Requests from people outside your contacts go to a separate inbox, which you can turn off</li>
-            </ul>
-          </div>
-          <div class="beat__art">
-            <img src="/illustrations/envelope.png" alt="" width="390" height="312" loading="lazy" />
+            <div class="glass glass--tag" aria-hidden="true">
+              <span class="glass__badge glass__badge--brand"><img src="/icons/user-search.svg" alt="" width="32" height="32" /></span>
+              <p class="glass__title">Choose your zk.money @tag</p>
+              <div class="ui-field">
+                <span class="ui-field__label">Your tag</span>
+                <span class="ui-field__box">
+                  <span class="ui-field__value">ada</span>
+                  <span class="ui-field__ok"><img src="/icons/check-small.svg" alt="" width="16" height="16" /></span>
+                  <span class="ui-field__suffix">.zk.money</span>
+                </span>
+                <span class="ui-field__hint">Tag available</span>
+              </div>
+              <span class="ui-cta">Open wallet</span>
+            </div>
           </div>
         </article>
       </section>
 
       <section class="panel reveal" id="paylinks">
-        <article class="beat">
+        <article class="beat beat--flip">
           <div class="beat__text">
-            <p class="beat__step"><span>03</span><span class="beat__step-line"></span><span>05</span></p>
-            <h3 class="beat__title">One link, two ways out.</h3>
+            <p class="beat__step"><span>02</span><span class="beat__step-line"></span><span>04</span></p>
+            <h3 class="beat__title">Pay or get paid with paylinks,<br />no need to ask for addresses</h3>
             <p>
-              Send funds to someone who has never used zk.money. Create a payment link from your balance and share
-              it. Whoever opens it chooses how to take the funds, so treat it like cash.
+              Share a link, a QR code or your @tag. Anyone can pay you, with or without a zk.money account, and
+              the funds arrive privately.
             </p>
             <ul class="checks">
-              <li>They can claim into a zk.money wallet with a new passkey</li>
-              <li>Or send it straight to any Ethereum address, as DAI, USDC, USDT or ETH</li>
-              <li>You see when it's claimed, and you can take the funds back until it is</li>
+              <li>Each request gets a fresh deposit address, so payments can't be linked</li>
+              <li>A live QR code for paying in person, and a printable card</li>
+              <li>Send a payment link to anyone. They claim it into zk.money or to any Ethereum address</li>
             </ul>
           </div>
           <div class="beat__art">
-            <div class="scene anim-split" aria-hidden="true">
-              <div class="ui-card ui-card--link"><span>Payment link</span><b>$40.00</b></div>
-              <svg class="ui-split-lines" viewBox="0 0 100 56" preserveAspectRatio="none">
-                <path d="M50 24 C 50 36, 24 30, 24 42" />
-                <path d="M50 24 C 50 36, 76 30, 76 42" />
-              </svg>
-              <div class="ui-route ui-route--a"><span class="ui-route__icon"></span>New zk.money wallet</div>
-              <div class="ui-route ui-route--b"><span class="ui-route__icon ui-route__icon--eth"></span>0x3f…9c1 on Ethereum</div>
+            <div class="glass glass--qr" aria-hidden="true">
+              <div class="glass__head">
+                <span class="glass__eyebrow">Paylinks</span>
+                <p class="glass__title glass__title--sm">Pay or get paid</p>
+                <p class="glass__text">A link, a QR code or your @tag. Anyone can pay you without ever seeing an address.</p>
+              </div>
+              <div class="qr-card">
+                <div class="qr">
+                  <img class="qr__code" src="/qr/river.svg" alt="" width="216" height="217" />
+                  <span class="qr__badge">
+                    <img class="qr__glow" src="/qr/badge-glow.svg" alt="" width="106" height="56" />
+                    <span class="qr__badge-text">zk.<br />money</span>
+                  </span>
+                </div>
+                <span class="qr-card__tag">@river.zk.money</span>
+                <span class="qr-card__link">wallet.zk.money/pay/river <img src="/icons/file-copy.svg" alt="" width="12" height="12" /></span>
+              </div>
             </div>
           </div>
         </article>
@@ -185,7 +182,7 @@
       <section class="panel reveal" id="savings">
         <article class="beat">
           <div class="beat__text">
-            <p class="beat__step"><span>04</span><span class="beat__step-line"></span><span>05</span></p>
+            <p class="beat__step"><span>03</span><span class="beat__step-line"></span><span>04</span></p>
             <h3 class="beat__title">Earn on it. Privately.</h3>
             <p>
               Move funds from your Main Account into Savings and earn the Sky Savings Rate, with your balance
@@ -200,15 +197,32 @@
             <a class="link-arrow" href="https://docs.zk.money/docs/savings">How Savings works</a>
           </div>
           <div class="beat__art">
-            <img src="/illustrations/envelope.png" alt="" width="390" height="312" loading="lazy" />
+            <div class="glass glass--chart" aria-hidden="true">
+              <div class="glass__head">
+                <span class="glass__eyebrow">Savings up to</span>
+                <p class="glass__title glass__title--sm">4.5% APY</p>
+                <p class="glass__text">Rewards tick into your balance every day. Move funds back to Main any time.</p>
+              </div>
+              <div class="bars">
+                <span class="bars__bar" style="--h: 34px; --g: 2px"></span>
+                <span class="bars__bar" style="--h: 52px; --g: 4px"></span>
+                <span class="bars__bar" style="--h: 71px; --g: 6px"></span>
+                <span class="bars__bar" style="--h: 89px; --g: 10px"></span>
+                <span class="bars__bar" style="--h: 108px; --g: 14px"></span>
+                <span class="bars__bar" style="--h: 126px; --g: 21px"></span>
+                <span class="bars__bar" style="--h: 145px; --g: 28px"></span>
+                <span class="bars__bar" style="--h: 163px; --g: 36px"></span>
+              </div>
+              <div class="bars__axis"><span>Today</span><span>8 years</span></div>
+            </div>
           </div>
         </article>
       </section>
 
       <section class="panel reveal" id="deposit">
-        <article class="beat">
+        <article class="beat beat--flip">
           <div class="beat__text">
-            <p class="beat__step"><span>05</span><span class="beat__step-line"></span><span>05</span></p>
+            <p class="beat__step"><span>04</span><span class="beat__step-line"></span><span>04</span></p>
             <h3 class="beat__title">In from Ethereum.<br />Back out to it.</h3>
             <p>
               Deposit DAI, USDC or USDT from Ethereum, to a one-time deposit address or straight from a connected
@@ -221,55 +235,47 @@
             </ul>
           </div>
           <div class="beat__art">
-            <div class="scene anim-flow" aria-hidden="true">
-              <div class="ui-node ui-node--l">Ethereum</div>
-              <div class="ui-node ui-node--c"><img src="/earn-coin.webp" alt="" width="40" height="40" />zk.money</div>
-              <div class="ui-node ui-node--r">Fresh address</div>
-              <div class="ui-track ui-track--l"><span>deposit</span></div>
-              <div class="ui-track ui-track--r"><span>withdraw</span></div>
-              <div class="ui-dot"></div>
+            <div class="glass glass--scene" aria-hidden="true">
+              <div class="scene anim-flow">
+                <div class="ui-node ui-node--l">Ethereum</div>
+                <div class="ui-node ui-node--c"><img src="/earn-coin.webp" alt="" width="40" height="40" />zk.money</div>
+                <div class="ui-node ui-node--r">Fresh address</div>
+                <div class="ui-track ui-track--l"><span>deposit</span></div>
+                <div class="ui-track ui-track--r"><span>withdraw</span></div>
+                <div class="ui-dot"></div>
+              </div>
             </div>
           </div>
         </article>
       </section>
 
-      <section class="block" id="private">
+      <section class="band" id="private">
         <div class="container container--wide">
           <div class="section-head section-head--inline">
-            <h2 class="section__title">Private inside. Public only at the edges.</h2>
+            <h2 class="section__title section__title--xl">Private inside. Public only at the edges.</h2>
             <p class="section__lede">
               On a public chain, your balance, every payment and everyone you pay are there for anyone to read.
               Inside zk.money they are not.
             </p>
           </div>
-          <div class="privacy reveal">
-            <div class="compare">
-              <div class="card compare__col compare__col--public">
-                <h3>On a public chain</h3>
-                <ul>
-                  <li>Your balance is public</li>
-                  <li>Every amount is public</li>
-                  <li>Everyone you pay is public</li>
-                  <li>Your whole history, forever</li>
-                </ul>
-              </div>
-              <div class="card compare__col compare__col--private">
-                <h3>Inside zk.money</h3>
-                <ul>
-                  <li>Only you can see your balance</li>
-                  <li>Amounts are private</li>
-                  <li>Who you pay is private</li>
-                  <li>Your history is encrypted, and only your wallet can read it</li>
-                </ul>
-              </div>
+          <div class="compare reveal">
+            <div class="compare__col compare__col--public">
+              <h3>On a public chain</h3>
+              <ul>
+                <li>Your balance is public</li>
+                <li>Every amount is public</li>
+                <li>Everyone you pay is public</li>
+                <li>Your whole history, forever</li>
+              </ul>
             </div>
-            <div class="scene anim-eye" aria-hidden="true">
-              <div class="ui-card ui-card--balance">
-                <span class="ui-card__label">Balance<i class="ui-eye"></i></span>
-                <span class="ui-amount">$1,960.00</span>
-                <span class="ui-dots">••••••</span>
-                <span class="ui-received">+$120.00</span>
-              </div>
+            <div class="compare__col compare__col--private">
+              <h3>Inside zk.money</h3>
+              <ul>
+                <li>Only you can see your balance</li>
+                <li>Amounts are private</li>
+                <li>Who you pay is private</li>
+                <li>Your history is encrypted, and only your wallet can read it</li>
+              </ul>
             </div>
           </div>
           <p class="fineprint fineprint--center">
@@ -280,52 +286,44 @@
         </div>
       </section>
 
-      <section class="panel reveal" id="passkeys">
-        <article class="beat">
-          <div class="beat__text">
-            <h2 class="beat__title">Your key is you.</h2>
-            <p>
+      <section class="band" id="passkeys">
+        <div class="container container--wide">
+          <div class="section-head section-head--inline">
+            <h2 class="section__title section__title--xl">Your key is you.</h2>
+            <p class="section__lede">
               No seed phrase. You open your wallet with your face, your fingerprint or a security key. The passkey
               signs every payment, works only on the real zk.money, and opens the same wallet on a new device.
             </p>
-            <ul class="checks">
-              <li>Keep it in iCloud Keychain, Google Password Manager or 1Password, or on a YubiKey 5, Trezor or Ledger</li>
-              <li>A lookalike site gets nothing, because a passkey is bound to the real domain</li>
-              <li>Your passkey stays with your device or password manager. zk.money keeps no copy.</li>
-            </ul>
-            <p class="fineprint">
-              Your passkey is your account. A passkey that syncs across your devices is your backup; a security
-              key holds the only copy. Lose every copy and you lose the wallet.
-              <a href="https://docs.zk.money/docs/passkeys">About passkeys</a>
-            </p>
           </div>
-          <div class="beat__art">
-            <div class="scene anim-key" aria-hidden="true">
-              <div class="ui-ring">
-                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                  <path d="M24 10a14 14 0 0 1 14 14v4" /><path d="M10 26v-2a14 14 0 0 1 6-11.5" /><path d="M16 38v-14a8 8 0 0 1 16 0v4" /><path d="M24 40v-16" /><path d="M32 40v-6" />
-                </svg>
+          <div class="keys reveal">
+            <div class="keys__main">
+              <span class="glass__badge"><img src="/icons/key-large.svg" alt="" width="32" height="32" /></span>
+              <div>
+                <h3 class="keys__title">Passkeys instead of seed phrases</h3>
+                <p class="keys__text">
+                  Your passkey is your account. A passkey that syncs across your devices is your backup; a security
+                  key holds the only copy. Lose every copy and you lose the wallet.
+                </p>
               </div>
-              <div class="ui-lock">
-                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-                  <path class="ui-lock__shackle" d="M16 22v-6a8 8 0 0 1 16 0v6" /><rect x="12" y="22" width="24" height="18" rx="4" fill="currentColor" stroke="none" />
-                </svg>
-              </div>
-              <div class="ui-check ui-check--key"></div>
-              <div class="ui-caption">No seed phrase. Just you.</div>
+              <a class="pill-link" href="https://docs.zk.money/docs/passkeys">About passkeys <img src="/icons/external-link.svg" alt="" width="16" height="16" /></a>
             </div>
+            <ul class="keys__rows">
+              <li><span class="glass__badge"><img src="/icons/qr-code.svg" alt="" width="32" height="32" /></span>Keep it in iCloud Keychain, Google Password Manager or 1Password, or on a YubiKey 5, Trezor or Ledger</li>
+              <li><span class="glass__badge"><img src="/icons/lock.svg" alt="" width="32" height="32" /></span>A lookalike site gets nothing, because a passkey is bound to the real domain</li>
+              <li><span class="glass__badge"><img src="/icons/fingerprint.svg" alt="" width="32" height="32" /></span>Your passkey stays with your device or password manager. zk.money keeps no copy.</li>
+            </ul>
           </div>
-        </article>
+        </div>
       </section>
 
-      <section class="block" id="how">
+      <section class="band" id="how">
         <div class="container container--wide">
           <div class="section-head section-head--inline">
             <h2 class="section__title section__title--xl">Built to be checked, not trusted.</h2>
           </div>
           <div class="cards reveal">
             <article class="card card--raised">
-              <img class="card__icon" src="/icons/device.svg" alt="" width="30" height="30" />
+              <span class="glass__badge"><img src="/icons/aztec.svg" alt="" width="32" height="32" /></span>
               <h3>Aztec Network</h3>
               <p>
                 Your funds are private notes on Aztec, a privacy network built on Ethereum. Your device proves each
@@ -334,7 +332,7 @@
               </p>
             </article>
             <article class="card card--raised">
-              <img class="card__icon" src="/icons/device.svg" alt="" width="30" height="30" />
+              <span class="glass__badge"><img src="/icons/lock-bag.svg" alt="" width="32" height="32" /></span>
               <h3>Oxide</h3>
               <p>
                 A second, independent check alongside Aztec. A sealed enclave co-signs every token operation. It
@@ -343,7 +341,7 @@
               </p>
             </article>
             <article class="card card--raised">
-              <img class="card__icon" src="/icons/device.svg" alt="" width="30" height="30" />
+              <span class="glass__badge"><img src="/icons/user-lock.svg" alt="" width="32" height="32" /></span>
               <h3>No admin keys</h3>
               <p>
                 The contracts on Ethereum cannot be upgraded, and no function lets anyone take funds out of them.
@@ -363,35 +361,15 @@
       <section class="block" id="facts">
         <div class="container container--wide">
           <div class="section-head section-head--inline">
-            <p class="eyebrow">Plain facts</p>
+            <p class="eyebrow eyebrow--muted">Information</p>
             <h2 class="section__title">Good to know before you start.</h2>
           </div>
           <dl class="facts reveal">
             <div class="facts__item facts__item--tl">
               <div class="facts__icons">
-                <span class="facts__icon"><img src="/icons/loop-right.svg" alt="" width="24" height="24" /></span>
-              </div>
-              <dt>Limits</dt>
-              <dd>
-                Each deposit, payment and withdrawal must stay below $5,000 at launch. You can hold more than that.
-              </dd>
-            </div>
-            <div class="facts__item facts__item--tr">
-              <div class="facts__icons">
-                <span class="facts__icon"><img src="/icons/terminal.svg" alt="" width="24" height="24" /></span>
-                <span class="facts__icon"><img src="/icons/computer.svg" alt="" width="24" height="24" /></span>
-              </div>
-              <dt>Fees</dt>
-              <dd>
-                No network fees inside zk.money today, for up to 100 transactions a day. A deposit costs $0.35 and a
-                withdrawal $0.20. A tag costs $5, plus $0.60 in fees.
-              </dd>
-            </div>
-            <div class="facts__item facts__item--bl">
-              <div class="facts__icons">
-                <span class="facts__icon"><img src="/icons/usdc.svg" alt="" width="26" height="26" /></span>
-                <span class="facts__icon"><img src="/icons/usdt.svg" alt="" width="42" height="42" /></span>
-                <span class="facts__icon"><img src="/icons/dai.svg" alt="" width="26" height="26" /></span>
+                <span class="facts__icon"><img src="/icons/usdc.svg" alt="" width="33" height="33" /></span>
+                <span class="facts__icon"><img src="/icons/usdt.svg" alt="" width="54" height="54" /></span>
+                <span class="facts__icon"><img src="/icons/dai.svg" alt="" width="33" height="33" /></span>
               </div>
               <dt>Assets</dt>
               <dd>
@@ -399,10 +377,9 @@
                 USDT are swapped to DAI at the market price.
               </dd>
             </div>
-            <div class="facts__item facts__item--br">
+            <div class="facts__item facts__item--tr">
               <div class="facts__icons">
-                <span class="facts__icon"><img src="/icons/terminal.svg" alt="" width="24" height="24" /></span>
-                <span class="facts__icon"><img src="/icons/computer.svg" alt="" width="24" height="24" /></span>
+                <span class="facts__icon"><img src="/icons/terminal.svg" alt="" width="31" height="31" /></span>
               </div>
               <dt>Devices</dt>
               <dd>
@@ -410,8 +387,27 @@
                 with the same passkey.
               </dd>
             </div>
+            <div class="facts__item facts__item--bl">
+              <div class="facts__icons">
+                <span class="facts__icon"><img src="/icons/loop-right.svg" alt="" width="31" height="31" /></span>
+              </div>
+              <dt>Limits</dt>
+              <dd>
+                Each deposit, payment and withdrawal must stay below $5,000 at launch. You can hold more than that.
+              </dd>
+            </div>
+            <div class="facts__item facts__item--br">
+              <div class="facts__icons">
+                <span class="facts__icon"><img src="/icons/arrow-left-right.svg" alt="" width="31" height="31" /></span>
+              </div>
+              <dt>Fees</dt>
+              <dd>
+                No network fees inside zk.money today, for up to 100 transactions a day. A deposit costs $0.35 and a
+                withdrawal $0.20. A tag costs $5, plus $0.60 in fees.
+              </dd>
+            </div>
             <div class="facts__coin" aria-hidden="true">
-              <img src="/earn-coin.webp" alt="" width="135" height="135" loading="lazy" />
+              <img src="/earn-coin.webp" alt="" width="173" height="173" loading="lazy" />
             </div>
           </dl>
           <div class="links-row links-row--center">
@@ -423,7 +419,8 @@
 
       <section class="block" id="faq">
         <div class="container container--narrow">
-          <div class="section-head section-head--inline">
+          <div class="section-head section-head--inline section-head--left">
+            <p class="eyebrow eyebrow--muted">FAQs</p>
             <h2 class="section__title">Questions, answered.</h2>
           </div>
           <div class="faq reveal">
