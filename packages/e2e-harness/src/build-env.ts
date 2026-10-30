@@ -18,6 +18,9 @@
  *
  * The prove-tx perf flag prints each transaction's `[Perf][ProveTx]` line, which the specs forward
  * to the run log beside the ticket prover's laps.
+ *
+ * The Savings settle pass runs every 2s, the specs' block pace, so a claim refused for arriving
+ * early is retried a block later instead of 30s later.
  */
 export const e2eBuildEnv = {
   VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
@@ -27,6 +30,7 @@ export const e2eBuildEnv = {
   VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
   VITE_E2E_WALLET_HOOK: "true",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
+  VITE_E2E_SAVINGS_SETTLE_MS: "2000",
   VITE_DESKTOP_BUILD: "true",
   VITE_PROVE_TX_PERF_LOGS: "true",
   // The sandbox launcher pins account-service to 5060; the proxy default is 8060.

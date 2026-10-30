@@ -193,11 +193,14 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 #
 # l1-operations is the only mode the sandbox needs; it requires a registered enclave.
 MODES="${OXIDE_RELAYER_MODES:-l1-operations}"
+# A withdrawal takes three poll cycles (discover, release, run the escrow); upstream's 10s default
+# spends most of a sandbox withdrawal waiting between them.
 ARGS=(run
   --deployment-env-manifest "$ENV_REGISTRY_URL" --portal "$PORTAL"
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
+  --l1-operations-poll-interval-ms "${OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS:-1000}"
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}")
 # {portal} is resolved per deployment by the relayer: one manifest can serve several (a roll
 # appends the new portal beside the retired ones), and it refuses to let them share a database.

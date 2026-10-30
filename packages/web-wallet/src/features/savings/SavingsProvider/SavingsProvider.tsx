@@ -12,8 +12,10 @@ import {
 import { getSavingsMoveStore } from "../savingsMoveStore"
 import { useSession } from "../../../platform/session"
 
+/** E2e-only: the settle interval in ms. */
+const SETTLE_INTERVAL_OVERRIDE = import.meta.env.VITE_E2E_SAVINGS_SETTLE_MS as string | undefined
 /** How often a pending move's deposit is looked for. */
-const SAVINGS_SETTLE_INTERVAL_MS = 30_000
+const SAVINGS_SETTLE_INTERVAL_MS = Number(SETTLE_INTERVAL_OVERRIDE || 30_000)
 
 /** The Savings token and its position. */
 const LOOKUP_AFTER: After = { firstBalance: true }
