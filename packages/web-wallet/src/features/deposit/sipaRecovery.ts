@@ -71,7 +71,7 @@ import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sip
 import { predictSipaCandidate } from "./sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
-import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
+import { findFrozenDeposit, type ActiveSession, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "./loadDepositFacts"
 import copy from "./sipaRecovery.copy"
 
@@ -521,7 +521,7 @@ export interface StrandedFrozenDeposit {
 
 interface StrandedLookup {
   /** Also look on the previous Aztec generation, as this account. */
-  previousVersion?: Parameters<typeof findPreviousVersionDeposit>[1]
+  previousVersion?: ActiveSession
 }
 
 export async function readStrandedToken(

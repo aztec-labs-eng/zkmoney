@@ -383,7 +383,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const refundSheet = strandedPage.getByRole("dialog", { name: "Refund a v5 deposit" })
     await expect(refundSheet).toContainText(formatUnits(strandedAmount, 18), { timeout: 600_000 })
     await refundSheet.getByLabel("Send to").fill(PASTED_RECIPIENT)
-    const connect = refundSheet.getByRole("button", { name: "Connect wallet to pay gas" })
+    const connect = refundSheet.getByRole("button", { name: "Connect your wallet" })
     if (await connect.isVisible().catch(() => false)) {
       await connect.click()
       await strandedPage.getByRole("button", { name: "Rabby Wallet" }).first().click()

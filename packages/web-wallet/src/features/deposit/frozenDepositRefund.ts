@@ -3,21 +3,19 @@
  * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
  * picks. The user's L1 wallet submits it and pays the gas.
  */
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { erc20Abi, toHex, type Address, type Hex } from "viem"
+import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   scanSweptDeposits,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import {
+import type {
   ContractService,
+  FrozenRefundCandidate,
+  ObsidionAccount,
+  ObsidionWallet,
   TokenService,
-  type FrozenRefundCandidate,
-  type ObsidionAccount,
-  type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
@@ -28,9 +26,20 @@ import {
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { portalContract } from "../token/oxideToken"
+import {
+  runFrozenExit,
+  type FrozenExitProgress,
+  type FrozenExitRuntime,
+} from "../withdraw/frozenExitRun"
 import type { L1ExitChannel } from "./sipaRecovery"
 
-type Active = { wallet: ObsidionWallet; account: ObsidionAccount }
+/** The session's account and services on the pinned deployment. */
+export interface ActiveSession {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  contractService: ContractService
+  tokenService: TokenService
+}
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
@@ -48,11 +57,12 @@ export interface FrozenDeposit {
  */
 export async function findFrozenDeposit(
   record: SIPADepositRecord,
-  active: Active,
+  active: ActiveSession,
 ): Promise<FrozenDeposit | null> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
-  const [sources, head] = await Promise.all([
+  const [current, sources, head] = await Promise.all([
+    getOxideTuple(config),
     getRetiredRollupSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
@@ -87,7 +97,18 @@ export async function findFrozenDeposit(
     return {
       source: {
         source: tuple,
-        open: (tipRecipient) => withdrawalSession(active, tuple, descriptors, tipRecipient),
+        open: (tipRecipient) =>
+          createWebMetadataMigration({
+            wallet: active.wallet,
+            account: active.account,
+            contractService: active.contractService,
+            toTokenService: active.tokenService,
+            historic: tuple,
+            current,
+            withdrawal: true,
+            tipRecipient,
+            extraDeposits: descriptors,
+          }),
       },
       leafIndexes: descriptors.map((d) => d.messageLeafIndex),
       amount: descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n),
@@ -96,30 +117,6 @@ export async function findFrozenDeposit(
     }
   }
   return null
-}
-
-/** `historic`'s withdrawal session into the pinned deployment, as the migration check opens one. */
-async function withdrawalSession(
-  active: Active,
-  historic: OxideEnvTuple,
-  extraDeposits: FrozenDepositDescriptor[],
-  tipRecipient?: Address,
-) {
-  const current = await getOxideTuple(getConfig())
-  return createWebMetadataMigration({
-    ...active,
-    contractService: ContractService.getInstance(),
-    toTokenService: await TokenService.create(
-      active.wallet,
-      active.account,
-      AztecAddress.fromStringUnsafe(current.l2Token),
-    ),
-    historic,
-    current,
-    withdrawal: true,
-    tipRecipient,
-    extraDeposits,
-  })
 }
 
 /** The deposit refunds among `candidates` that name one of `leafIndexes`. */
@@ -134,38 +131,39 @@ export const pickFrozenDeposits = (
       leafIndexes.includes(c.leafIndex),
   )
 
-/** Refunds `found` to `recipient`, one deposit per transaction. Resolves to the L1 tx hashes. */
+/** Refunds `found` to `recipient` in a frozen exit's batches. The submitter pays the gas. */
 export async function refundFrozenDeposit(
   found: FrozenDeposit,
   recipient: Address,
   channel: L1ExitChannel,
-): Promise<Hex[]> {
+  onBatch?: (progress: FrozenExitProgress) => void,
+) {
   const exit = await openOldVersionExit(found.source, channel.target)
-  const hashes: Hex[] = []
+  const runtime: FrozenExitRuntime = {
+    build: (...args) => exit.runtime.build(...args),
+    candidates: async (opts) => {
+      const read = await exit.runtime.candidates(opts)
+      return { ...read, candidates: pickFrozenDeposits(read.candidates, found.leafIndexes) }
+    },
+  }
+  let moved = false
   try {
-    return await exit.lock(async () => {
-      const { candidates } = await exit.runtime.candidates({ fresh: true })
-      const picked = pickFrozenDeposits(candidates, found.leafIndexes)
-      if (!picked.length)
-        throw new Error("This deposit has nothing left to refund. It may already be refunded.")
-      for (const deposit of picked) {
-        const { operation } = await exit.runtime.build(
-          { kind: deposit.kind, ids: [deposit.id] },
-          recipient,
-          0n,
-        )
-        const hash = await channel.sendTransaction(
-          operation.target.toString() as Address,
-          toHex(operation.calldata),
-        )
-        if (!(await channel.waitForReceipt(hash)))
-          throw new Error(`Refund transaction ${hash} reverted, so it moved nothing. Try again.`)
-        hashes.push(hash)
-      }
-      return hashes
-    })
+    const result = await exit.lock(() =>
+      runFrozenExit(
+        runtime,
+        channel,
+        (progress) => {
+          moved = true
+          onBatch?.(progress)
+        },
+        recipient,
+      ),
+    )
+    if (!result.hashes.length)
+      throw new Error("This deposit has nothing left to refund. It may already be refunded.")
+    return result
   } finally {
     // The old version holds less now: Home and Withdraw read it again.
-    if (hashes.length) noteOldVersionWithdrawn()
+    if (moved) noteOldVersionWithdrawn()
   }
 }

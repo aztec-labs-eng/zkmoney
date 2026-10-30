@@ -1,7 +1,13 @@
 import { useState } from "react"
 import { isAddress, type Address } from "viem"
-import { GradientText, GradientToggle, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import { useResource } from "@obsidion/front-core"
+import {
+  GradientText,
+  GradientToggle,
+  PrimaryGradientButton,
+  SettingsRow,
+  TextField,
+} from "@obsidion/web-ds"
+import { useContractServiceContext, useResource } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
 import { DepositExitModal } from "./DepositExitModal/DepositExitModal"
@@ -16,6 +22,8 @@ import copy from "./StrandedRecoveryModal.copy"
 export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
+  const tokenService = useResource(useSession().token)
+  const { contractService } = useContractServiceContext()
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")
   const [previousVersion, setPreviousVersion] = useState(false)
@@ -39,8 +47,8 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   }
 
   const active =
-    obsidionWallet && obsidionAccount
-      ? { wallet: obsidionWallet, account: obsidionAccount }
+    obsidionWallet && obsidionAccount && tokenService && contractService
+      ? { wallet: obsidionWallet, account: obsidionAccount, tokenService, contractService }
       : undefined
   const valid = isAddress(sipa) && isAddress(token) && !!networkId && (!previousVersion || active)
   const check = async () => {
@@ -82,10 +90,10 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           onChange={setToken}
           error={invalid(token)}
         />
-        <label className="ww-pay__protect">
-          <span>{copy.previousVersion}</span>
-          <GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />
-        </label>
+        <SettingsRow
+          label={copy.previousVersion}
+          trailing={<GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />}
+        />
         {error && (
           <p className="ww-feedback__error" role="alert" data-testid="stranded-error">
             {error}

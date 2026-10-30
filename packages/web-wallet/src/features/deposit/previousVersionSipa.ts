@@ -3,6 +3,7 @@
  * generation's bundle is loaded only when this browser's own retired databases lack the address.
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
+import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
@@ -46,6 +47,8 @@ async function fromSourceGeneration(
   ])
   const handle = loadWalletIdentity()?.handle
   for (const tuple of sources) {
+    // Only a source the refund also reads, so a found address can be refunded.
+    if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     const chain = await sourceChain(active, current, tuple)

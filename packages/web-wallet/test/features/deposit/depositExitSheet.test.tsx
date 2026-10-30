@@ -120,6 +120,10 @@ vi.mock("../../../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useContractServiceContext: () => ({ contractService: null }),
+}))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
@@ -151,6 +155,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  SettingsRow: ({ label }: { label: string }) => <div>{label}</div>,
   Spinner: () => null,
   TextField: ({
     label,
