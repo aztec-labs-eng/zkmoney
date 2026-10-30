@@ -1,4 +1,4 @@
-import { leavePage } from "../../platform/storage/walletStorage"
+import { leavePage } from "../../../platform/storage/walletStorage"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
@@ -12,11 +12,11 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
-import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
-import { firstInTab } from "../../lib/trafficSource"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { getConfig } from "../../../config/env"
+import { getOxideTuple } from "../../../config/oxideTuple"
+import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../../lib/analytics"
+import { firstInTab } from "../../../lib/trafficSource"
+import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   PHONE_STEPS_COPY,
@@ -30,16 +30,16 @@ import {
   type PasskeyAttemptHandle,
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
-import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { handOffAccount, servesAnotherAccount, useSession } from "../../session/session"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
-import { EndpointsModal } from "../../ui/EndpointsModal"
-import { useHoldEndpoints } from "../../ui/endpointsHold"
-import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
-import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
-import { walletInAppUpFront } from "../identity/inAppUpFront"
-import { IosFloorNotice } from "../identity/IosFloorNotice"
+import { peekAuthService } from "../../../platform/auth/useAuthenticator"
+import { handOffAccount, servesAnotherAccount, useSession } from "../../../session/session"
+import { getActiveStorageId } from "../../../platform/storage/activeStorage"
+import { EndpointsModal } from "../../../ui/EndpointsModal"
+import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
+import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../../identity/inAppUpFront"
+import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import {
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
@@ -57,15 +57,15 @@ import {
   STORED_ADDRESS_MISMATCH,
   promptCauses,
   type RouteRefusal,
-} from "../identity/PasskeyRefusal"
-import { GateStep } from "../identity/PhoneSteps"
-import { collectOnboardingKeys, saveWalletIdentity } from "../../session/account"
+} from "../../identity/PasskeyRefusal"
+import { GateStep } from "../../identity/PhoneSteps"
+import { collectOnboardingKeys, saveWalletIdentity } from "../../../session/account"
 import {
   mismatchVerdictOf,
   observedOf,
   type Observation,
-} from "../../platform/auth/WebAlphaAuthService"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
+} from "../../../platform/auth/WebAlphaAuthService"
+import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import {
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
@@ -73,12 +73,12 @@ import {
   usertagFor,
   walletKeysFor,
   type RememberedAccount,
-} from "../../platform/auth/WebPasskeyIdentityMap"
-import { resolveSignInTag } from "../contacts/registryResolution"
-import { peekClaimStash } from "../paylink/claimStash"
-import { linkIdentity } from "../paylink/linkIdentity"
-import { isTicketSignupCreating, loadTicketSignupAttempt } from "../paylink/ticketSignupAccount"
-import { hasConnectStash } from "../contacts/connectReceive"
+} from "../../../platform/auth/WebPasskeyIdentityMap"
+import { resolveSignInTag } from "../../contacts/registryResolution"
+import { peekClaimStash } from "../../paylink/claimStash"
+import { linkIdentity } from "../../paylink/linkIdentity"
+import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
+import { hasConnectStash } from "../../contacts/connectReceive"
 import {
   BY_TAG_FAILURE_CODES,
   diagnoseMiss,
@@ -86,7 +86,7 @@ import {
   lookupPasskeyByTag,
   type MissDiagnosis,
   type UnknownDiagnosis,
-} from "./findPasskeyByTag"
+} from "../findPasskeyByTag"
 import {
   PasskeyMismatchError,
   PasskeySetUnreadError,
@@ -99,17 +99,17 @@ import {
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
-} from "./oxideOnboarding"
-import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
-import { confirmRegistrationTag } from "../registration/openRegistration"
-import { getPendingStore } from "../registration/webRegistration"
-import { probeNameAvailability } from "./nameAvailability"
-import { saveRegistrationTerms } from "../registration/registrationTerms"
-import { InvitationChrome } from "./InvitationChrome"
-import { OnboardingSpinnerBody } from "./OnboardingCard"
-import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "./rowKeys"
-import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
-import { CreateWalletStep } from "./steps/CreateWalletStep"
+} from "../oxideOnboarding"
+import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
+import { confirmRegistrationTag } from "../../registration/openRegistration"
+import { getPendingStore } from "../../registration/webRegistration"
+import { probeNameAvailability } from "../nameAvailability"
+import { saveRegistrationTerms } from "../../registration/registrationTerms"
+import { InvitationChrome } from "../InvitationChrome"
+import { OnboardingSpinnerBody } from "../OnboardingCard"
+import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "../rowKeys"
+import { ConfirmTagModal, type ByTagNotice } from "../steps/ConfirmTagModal"
+import { CreateWalletStep } from "../steps/CreateWalletStep"
 
 // How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
 const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const

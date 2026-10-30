@@ -106,7 +106,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: () => <div data-testid="fund-sheet" />,
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")

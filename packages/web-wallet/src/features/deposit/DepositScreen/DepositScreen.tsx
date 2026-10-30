@@ -15,39 +15,39 @@ import {
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import paylinkCoins from "../../assets/home/paylink-coins.webp"
-import { getConfig } from "../../config/env"
-import { useUserFlowActive } from "../provingGate"
-import { showReportableError } from "../../errors/errorModal"
-import { errorCopy } from "../../errors/catalog"
+import paylinkCoins from "../../../assets/home/paylink-coins.webp"
+import { getConfig } from "../../../config/env"
+import { useUserFlowActive } from "../../provingGate"
+import { showReportableError } from "../../../errors/errorModal"
+import { errorCopy } from "../../../errors/catalog"
 import {
   amountBucket,
   failureCode,
   fireEvent,
   fireOnboardingEvent,
   lapTimer,
-} from "../../lib/analytics"
-import { useCopy } from "../../ui/hooks"
-import { shortL1Addr, tokenFigure } from "../../ui/format"
-import { loadWalletIdentity } from "../../session/account"
-import { useRegistrationEscalated, useTagPresentationPending } from "../registration/webRegistration"
-import { RegistrationPendingError } from "../registration/registrationRail"
-import { useOwedRegistration } from "../onboarding/owedRegistration"
-import { useRegistrationDepositTarget } from "../onboarding/registrationDepositTarget"
-import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
-import { formatDepositDue } from "../onboarding/steps/DepositTermsRows"
-import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
+} from "../../../lib/analytics"
+import { useCopy } from "../../../ui/hooks"
+import { shortL1Addr, tokenFigure } from "../../../ui/format"
+import { loadWalletIdentity } from "../../../session/account"
+import { useRegistrationEscalated, useTagPresentationPending } from "../../registration/webRegistration"
+import { RegistrationPendingError } from "../../registration/registrationRail"
+import { useOwedRegistration } from "../../onboarding/owedRegistration"
+import { useRegistrationDepositTarget } from "../../onboarding/registrationDepositTarget"
+import { OweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
+import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine"
+import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
+import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../registration/openRegistration"
-import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
-import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
-import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
-import { isDemoMode } from "../../dev/demoFlag"
-import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
+} from "../../registration/openRegistration"
+import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
+import { DepositFromWalletModal, type SentDeposit } from "../DepositFromWalletModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import { isDemoMode } from "../../../dev/demoFlag"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
   depositCreditNote,
   loadDepositDisplayFacts,
@@ -56,46 +56,46 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
-} from "../sipa/loadDepositFacts"
-import { sentDepositRecord } from "./sentDepositRecord"
-import { AddressLimitsDetail } from "./AddressLimits"
-import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../limits/limitsCopy"
-import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { InfoButton } from "../limits/InfoButton"
-import { formatPublicLimit, usdFigureGrouped } from "../limits/publicLimit"
-import { sourceFromTarget } from "../limits/capacitySources"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
-import { targetEligibility, useTargetCapacity } from "./targetCapacity"
-import { fundingCapacityView } from "./fundingCapacity"
-import { useL1Wallet } from "../../session/l1Wallet"
-import { useDepositWatch } from "../sipa/useDepositWatch"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
+} from "../../sipa/loadDepositFacts"
+import { sentDepositRecord } from "../sentDepositRecord"
+import { AddressLimitsDetail } from "../AddressLimits"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
+import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { InfoButton } from "../../limits/InfoButton"
+import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
+import { sourceFromTarget } from "../../limits/capacitySources"
+import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import { targetEligibility, useTargetCapacity } from "../targetCapacity"
+import { fundingCapacityView } from "../fundingCapacity"
+import { useL1Wallet } from "../../../session/l1Wallet"
+import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import {
   DepositPrivacyDisclaimer,
   isDepositPrivacyDisclaimerHidden,
-} from "./DepositPrivacyDisclaimer"
+} from "../DepositPrivacyDisclaimer"
 import {
   CoinIcon,
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "./DepositAddressSheet"
-import { CheckAgainPill } from "./WaitingBlock"
-import type { DepositStage } from "./sipaAddresses"
-import type { ShownAddress } from "../sipa/depositTarget"
-import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+} from "../DepositAddressSheet"
+import { CheckAgainPill } from "../WaitingBlock"
+import type { DepositStage } from "../sipaAddresses"
+import type { ShownAddress } from "../../sipa/depositTarget"
+import { AddressesPublishingError, addressesPublishing } from "../addressesPublishing"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
   readUnresolvedSend,
   UnresolvedSendHeldError,
   type UnresolvedSendState,
-} from "./unresolvedSend"
-import { depositValuation } from "./depositValuation"
-import { useDepositArrivalMinutes } from "./depositArrival"
-import { useSession } from "../../session/session"
+} from "../unresolvedSend"
+import { depositValuation } from "../depositValuation"
+import { useDepositArrivalMinutes } from "../depositArrival"
+import { useSession } from "../../../session/session"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -346,7 +346,7 @@ function DepositScreenBody({
   useEffect(() => {
     if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
     let stale = false
-    void import("../../dev/demoDeposit")
+    void import("../../../dev/demoDeposit")
       .then(({ demoDepositAddress }) => {
         if (!stale) setDeposit(demoDepositAddress(handle))
       })

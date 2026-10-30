@@ -37,7 +37,7 @@ import {
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
-import { DepositScreen } from "../deposit/DepositScreen"
+import { DepositScreen } from "../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../session/session"
 
 // A drawn tag is free, so its deposit is the earned-tag total.

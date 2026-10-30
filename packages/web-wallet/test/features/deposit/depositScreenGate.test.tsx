@@ -114,7 +114,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => l1,
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../../../src/features/registration/webRegistration"

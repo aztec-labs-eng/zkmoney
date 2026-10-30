@@ -46,7 +46,7 @@ const l1 = vi.hoisted(() => ({
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
-  "../../../src/features/deposit/DepositScreen"
+  "../../../src/features/deposit/DepositScreen/DepositScreen"
 )
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { tokenFigure } = await import("../../../src/ui/format")

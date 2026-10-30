@@ -101,7 +101,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
 }))
 
-const { DepositScreen, QUOTE_PENDING } = await import("../../../src/features/deposit/DepositScreen")
+const { DepositScreen, QUOTE_PENDING } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")

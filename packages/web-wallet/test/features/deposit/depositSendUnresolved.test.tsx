@@ -160,7 +160,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
   }),
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
