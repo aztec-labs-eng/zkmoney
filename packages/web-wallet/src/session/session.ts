@@ -229,20 +229,7 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
-    /** This page sends the address's broadcast itself: the task leaves it until released. */
-    holdBroadcast: features.holdBroadcast,
-    /** Owes a registration's broadcast, or keeps its payload for the ticket claim that publishes it. */
-    oweRegistrationBroadcast: features.oweRegistrationBroadcast,
-    /** The account's SIPA keys; null for a visitor. */
-    sipaKeys: features.sipaKeys,
-    /** The PXE's SIPA discovery setup, built on first demand. */
-    sipaDiscovery: features.sipaDiscovery,
-    /** The account's own deposit addresses; null for a visitor. */
-    sipaAddresses: features.sipaAddresses,
-    /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
-    sipaPipeline: features.sipaPipeline,
-    /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
-    fundDeposit: features.fundDeposit,
+    ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return sipaProcessingObserver()
@@ -259,8 +246,6 @@ export function openSession(deps: SessionDeps) {
     /** Null for a visitor; built once a route that needs assets demands it. */
     token,
     teeSigner,
-    /** Null for a visitor; its value is null without a sUSDS deployment. */
-    savings: features.savings,
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(

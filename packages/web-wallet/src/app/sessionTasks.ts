@@ -321,40 +321,49 @@ export function sessionTasks(core: SessionCore) {
       stops.push(onIdle(() => void wake(broadcasts.task)))
     },
     views: open,
-    holdBroadcast(address: string) {
-      const release = broadcasts.hold(address)
-      return () => {
-        release()
-        void wake(broadcasts.task)
-      }
+    services: {
+      /** This page sends the address's broadcast itself: the task leaves it until released. */
+      holdBroadcast(address: string) {
+        const release = broadcasts.hold(address)
+        return () => {
+          release()
+          void wake(broadcasts.task)
+        }
+      },
+      /**
+       * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
+       * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
+       */
+      oweRegistrationBroadcast: (async (record, owed) => {
+        if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
+        if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
+      }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
+      /** The account's SIPA keys; null for a visitor. */
+      sipaKeys,
+      /** The PXE's SIPA discovery setup, built on first demand. */
+      sipaDiscovery,
+      /** The account's own deposit addresses; null for a visitor. */
+      sipaAddresses,
+      /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
+      sipaPipeline: pipeline,
+      /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
+      fundDeposit(params: FundDepositParams) {
+        const config = getConfig()
+        return fundDeposit(params, {
+          fundingStamps,
+          wakeBroadcasts,
+          tuple: () => getOxideTuple(config),
+          publicClient: l1PublicClient(config),
+          tokenMetadata: (token) => tokenMetadata(config, token),
+          displayFacts: loadDepositDisplayFacts,
+          balance: readL1DepositTokenBalance,
+          l1Clients: getL1Clients,
+          desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
+        })
+      },
+      /** Null for a visitor; its value is null without a sUSDS deployment. */
+      savings: work?.savings ?? null,
     },
-    /**
-     * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on this
-     * tab publishes the address itself, so it only keeps the fresh payload for that claim.
-     */
-    oweRegistrationBroadcast: (async (record, owed) => {
-      if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
-      if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
-    }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
-    sipaKeys,
-    sipaDiscovery,
-    sipaAddresses,
-    sipaPipeline: pipeline,
-    fundDeposit(params: FundDepositParams) {
-      const config = getConfig()
-      return fundDeposit(params, {
-        fundingStamps,
-        wakeBroadcasts,
-        tuple: () => getOxideTuple(config),
-        publicClient: l1PublicClient(config),
-        tokenMetadata: (token) => tokenMetadata(config, token),
-        displayFacts: loadDepositDisplayFacts,
-        balance: readL1DepositTokenBalance,
-        l1Clients: getL1Clients,
-        desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
-      })
-    },
-    savings: work?.savings ?? null,
     close() {
       for (const stop of stops) stop()
       work?.scan.dispose()
