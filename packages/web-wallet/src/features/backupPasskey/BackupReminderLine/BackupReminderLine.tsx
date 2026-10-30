@@ -3,7 +3,11 @@ import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { backupRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
 import { PasskeysModal } from "../../../ui/PasskeysModal"
-import { backupReminderApplies, backupReminderDismissed } from "../backupReminder"
+import {
+  backupReminderApplies,
+  backupReminderDismissed,
+  backupSeenOnChain,
+} from "../backupReminder"
 import { useBackupRotation } from "../backupRotationStore"
 import copy from "./BackupReminderLine.copy"
 import styles from "./BackupReminderLine.module.css"
@@ -15,12 +19,14 @@ export function BackupReminderLine() {
     backupReminderDismissed.subscribe,
     backupReminderDismissed.get,
   )
+  const backupOnChain = useSyncExternalStore(backupSeenOnChain.subscribe, backupSeenOnChain.get)
   const [sheet, setSheet] = useState(false)
   const credentialId = getActiveCredentialId()
   const show = backupReminderApplies({
     enabled: backupPasskeySettingsEnabled,
     record: credentialId ? backupRecordFor(credentialId) : undefined,
     noAddSaved: saved === null,
+    backupOnChain,
     dismissed,
   })
   return (

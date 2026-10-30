@@ -10,3 +10,8 @@
 .later {
   opacity: 0.6;
 }
+
+.later:hover,
+.later:focus-visible {
+  opacity: 1;
+}

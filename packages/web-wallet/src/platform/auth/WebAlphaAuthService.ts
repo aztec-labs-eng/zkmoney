@@ -492,7 +492,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * Offer the backup flag a prompt reported to a record that has none, which is how an account
-   * created before the flag was recorded, or on another browser, gets one.
+   * created before the flag was recorded, or on another browser, gets one. The session copy is set
+   * before the write, so the record a sign-in writes next carries it however slow the write is.
    */
   private async learnBackupFlag(
     evidence: { credentialId: string; backupEligible?: boolean },
@@ -500,11 +501,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     const { credentialId, backupEligible } = evidence
     if (backupEligible === undefined || (owns && !owns())) return
+    const kept = !this.backupFlags.has(credentialId)
+    if (kept) this.backupFlags.set(credentialId, backupEligible)
     await this.identityMap
       .setBackupEligible(credentialId, backupEligible, owns)
       .catch((err) => console.warn("passkey backup flag not recorded", err))
-    if (owns && !owns()) return
-    if (!this.backupFlags.has(credentialId)) this.backupFlags.set(credentialId, backupEligible)
+    if (kept && owns && !owns()) this.backupFlags.delete(credentialId)
   }
 
   /**
@@ -521,8 +523,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     },
     owns?: () => boolean,
   ): Promise<void> {
+    // Started first: its session copy is set before anything here awaits.
+    const flag = this.learnBackupFlag(evidence, owns)
     await this.learnAnswer(evidence, owns)
-    await this.learnBackupFlag(evidence, owns)
+    await flag
     const transports = impliedKeyTransports(evidence)
     if (!transports) return
     if (owns && !owns()) return

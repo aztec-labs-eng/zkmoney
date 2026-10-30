@@ -21,15 +21,23 @@ export type BackupReminderFacts = {
   record: BackupRecord | undefined
   /** A read of this device's saved backup adds found none; one in progress has its own lines. */
   noAddSaved: boolean
+  /** The chain lists a second key, as after a backup added on a browser other than this one. */
+  backupOnChain: boolean
   dismissed: boolean
 }
 
 /** Whether Home reminds a one-device account to add a backup passkey. */
 export function backupReminderApplies(facts: BackupReminderFacts): boolean {
-  const { enabled, record, noAddSaved, dismissed } = facts
-  if (!enabled || dismissed || !noAddSaved || !record) return false
+  const { enabled, record, noAddSaved, backupOnChain, dismissed } = facts
+  if (!enabled || dismissed || backupOnChain || !noAddSaved || !record) return false
   return deviceBound(record) && !hasBackup(record)
 }
 
 /** "Not now" hides the reminder until the page loads again, the next session. */
 export const backupReminderDismissed = createExternalState(false)
+
+/**
+ * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
+ * serves one account; the next sign-in here writes the chain's key set to the record.
+ */
+export const backupSeenOnChain = createExternalState(false)
