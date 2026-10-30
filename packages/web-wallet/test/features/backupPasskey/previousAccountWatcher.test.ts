@@ -49,8 +49,6 @@ const h = vi.hoisted(() => {
     record: undefined as unknown,
     boot: Promise.resolve() as Promise<void>,
     gateway: { syncRecipient: vi.fn() },
-    /** The open session's deposit records. */
-    deposits: [] as { recipientL2Address: string }[],
     balance: 0n,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
@@ -72,9 +70,11 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/platform/session", async () => {
+vi.mock("../../../src/platform/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/platform/session")>()
   const { fixed } = await import("@obsidion/front-core")
   return {
+    ...actual,
     // The page's wallet, as the mount reads it.
     useSession: () => ({ wallet: fixed("wallet", h.wallet) }),
     openedSession: {
@@ -89,12 +89,7 @@ vi.mock("../../../src/platform/session", async () => {
                   subscribe: () => () => {},
                 }),
               },
-              sipaDeposits: {
-                byRecipient: async (recipient: string) =>
-                  h.deposits.filter(
-                    (d) => d.recipientL2Address.toLowerCase() === recipient.toLowerCase(),
-                  ),
-              },
+              sipaDeposits: actual.session().sipaDeposits,
             },
       subscribe: () => () => {},
     },
@@ -163,6 +158,8 @@ const { getPreviousAccountWatcher, PREVIOUS_PASS_MS, resetPreviousAccountWatcher
 const { PreviousAccountWatchMount } = await import(
   "../../../src/features/backupPasskey/PreviousAccountWatchMount"
 )
+const { openTestSession } = await import("../../support/session")
+const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 
 const ROOT = "aa".repeat(64)
 const BACKUP = "bb".repeat(64)
@@ -323,7 +320,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.gateway.syncRecipient.mockReset().mockResolvedValue({ completed: true })
-  h.deposits = []
+  openTestSession()
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -570,20 +567,28 @@ describe("the previous account's passes", () => {
 
   it("holds the watch for a deposit to the previous account still holding money, and not for another account's", async () => {
     await seed({ watchUntilMs: T0 - 1 })
-    const deposit = (recipient: string) => ({
-      sipaAddress: "0x00000000000000000000000000000000000000e1",
+    const sipaAddress = "0x00000000000000000000000000000000000000e1"
+    await seedSipaDeposit({
+      sipaAddress,
       phase: "pendingClaim",
-      recipientL2Address: recipient,
+      recipientL2Address: PREVIOUS_KEY,
       tokenAddress: FEE_TOKEN,
+      messageSecret: "0x01",
+      recipientHash: "0x02",
+      recoveryAddress: "",
+      l1ChainId: 31337,
+      networkId: "0xnet",
+      amount: "5",
+      tokenSymbol: "DAI",
+      startTime: T0,
     })
-    h.deposits = [deposit(PREVIOUS_KEY)]
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
     watcher.start(pxe.wallet)
     await vi.waitFor(async () => expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS))
 
-    h.deposits = [deposit(SESSION.toString())]
+    await patchSipaDeposit(sipaAddress, { recipientL2Address: SESSION.toString() })
     h.now = T0 + WATCH_WINDOW_MS + PREVIOUS_PASS_MS
     await watcher.tick()
     expect((await watchOf())?.closed).toBe(true)

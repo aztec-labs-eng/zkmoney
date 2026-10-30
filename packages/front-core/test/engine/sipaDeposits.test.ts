@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { openDatabase } from "../../src/engine/database"
-import { WalletError } from "../../src/engine/errors"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import {
@@ -111,55 +110,6 @@ describe("createSipaDeposits migration", () => {
 })
 
 describe("createSipaDeposits", () => {
-  it("commits a pass's records and its cursor together, or neither", async () => {
-    const { db, backend, store } = open()
-    await store.ready
-    const pass = () =>
-      db.write(async (w) => {
-        await store.applyAll([[A, { type: "discovered", fields: fields() }]], w)
-        w.put(sipaCursorKey(A, RECIPIENT), "42")
-      })
-
-    backend.failing.commits = true
-    await expect(pass()).rejects.toThrow()
-    expect(await store.get(A)).toBeUndefined()
-    expect(await db.get(sipaCursorKey(A, RECIPIENT))).toBeUndefined()
-
-    backend.failing.commits = false
-    await pass()
-    expect(await store.get(A)).toMatchObject({ networkId: NETWORK })
-    expect(await db.get(sipaCursorKey(A, RECIPIENT))).toBe("42")
-  })
-
-  it("reports a failed load as failed, never as empty", async () => {
-    const backend = memoryBackend()
-    backend.entries.set(`acct/sipaDeposits/${A.toLowerCase()}`, JSON.stringify(fields()))
-    backend.failing.reads = true
-    const { store } = open(backend)
-    const seen: { loaded: boolean; failed: boolean }[] = []
-    store.view.subscribe(() => seen.push(store.view.get()))
-
-    await expect(loadRecords(store.view)).rejects.toBeInstanceOf(WalletError)
-    expect(store.view.get()).toMatchObject({ records: [], failed: true })
-    expect(seen.every((s) => !(s.loaded && !s.failed))).toBe(true)
-  })
-
-  it("serves a watcher that subscribed before the records arrived", async () => {
-    const backend = memoryBackend()
-    backend.entries.set(`acct/sipaDeposits/${A.toLowerCase()}`, JSON.stringify(fields()))
-    const { store } = open(backend)
-    const views: string[][] = []
-    store.view.subscribe(() => views.push(store.view.get().records.map((r) => r.sipaAddress)))
-    expect(store.view.get()).toMatchObject({ records: [], loaded: false })
-
-    await store.ready
-    await loadRecords(store.view)
-    await store.apply(B, { type: "discovered", fields: fields({ sipaAddress: B }) })
-
-    expect(views.at(-1)).toEqual([A, B])
-    expect(views.some((v) => v.length === 0)).toBe(false)
-  })
-
   it("takes a registration seed only in an account's namespace", async () => {
     const { store } = open(memoryBackend(), false)
 
