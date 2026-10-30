@@ -110,6 +110,9 @@ import { OnboardingSpinnerBody } from "../OnboardingCard"
 import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "../rowKeys"
 import { ConfirmTagModal, type ByTagNotice } from "../steps/ConfirmTagModal"
 import { CreateWalletStep } from "../steps/CreateWalletStep"
+import { fmt } from "../../../lib/fmt"
+import copy from "./EnterAppScreen.copy"
+import styles from "./EnterAppScreen.module.css"
 
 // How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
 const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const
@@ -213,22 +216,22 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
     case "REGISTRY_UNANCHORED":
       return {
         name: REGISTRY_UNANCHORED,
-        message: `This passkey is on @${tag}'s account, but its record couldn't be confirmed yet. Try again.`,
+        message: fmt(copy.diagnosis.unanchored, { tag }),
       }
     case "NOT_REPRODUCED_HERE":
       return {
         name: NOT_REPRODUCED_HERE,
-        message: `This passkey is listed for @${tag}, but this attempt didn't open its wallet. Go back, then choose Show passkeys to use your phone or a security key.`,
+        message: fmt(copy.diagnosis.notReproducedHere, { tag }),
       }
     case "DIFFERENT_PASSKEY":
       return {
         name: DIFFERENT_PASSKEY,
-        message: `This isn't a passkey on @${tag}'s account. Go back and check the tag, or choose Show passkeys to pick one of @${tag}'s passkeys.`,
+        message: fmt(copy.diagnosis.differentPasskey, { tag }),
       }
     case "INCONCLUSIVE":
       return {
         name: INCONCLUSIVE,
-        message: `Couldn't confirm which passkey this is — @${tag}'s account has more keys than we can read. Go back, then choose Show passkeys to use your phone or a security key.`,
+        message: fmt(copy.diagnosis.inconclusive, { tag }),
       }
     // notFound / staleRollup / noKeyInstalled / unreadable: the screen's inline notices handle these.
     default:
@@ -252,12 +255,10 @@ const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, 
   PASSKEY_KEY_MISMATCH,
 }
 
-const NETWORK_MESSAGE = "Couldn't check this passkey against the network. Try again."
-
 /** The card a matched reservation shows before the signup picks it back up. */
 const reservedCard = (tag: string): Refusal => ({
   name: RESERVED_REGISTRATION,
-  message: `@${tag} is reserved for this passkey, but the signup that claims it never finished, so there is no wallet to open yet. Pick it back up to finish.`,
+  message: fmt(copy.reserved, { tag }),
   resumeTag: tag,
 })
 
@@ -639,7 +640,7 @@ export function EnterAppScreen() {
       if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
       lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address } }
-      setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
+      setRefusal({ name: "error", message: copy.network, committed: true })
       throw e
     }
     if (!live()) return true
@@ -927,8 +928,8 @@ export function EnterAppScreen() {
           name: DIAGNOSIS_ROWS[diagnosis],
           message:
             diagnosis === "REGISTRY_UNANCHORED"
-              ? `Your passkey reproduces @${entry.tag}'s account, but its record couldn't be confirmed. Try again.`
-              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys and pick your phone (scan the QR code with it) or your security key in the browser's prompt.`,
+              ? fmt(copy.unanchored, { tag: entry.tag })
+              : fmt(copy.keyMismatch, { tag: entry.tag }),
           ...(diagnosis === "PASSKEY_KEY_MISMATCH" ? macHelpFor(result.observed) : {}),
         })
         return
@@ -939,7 +940,7 @@ export function EnterAppScreen() {
       // An incomplete catalog proves no account absent: a retry, never "no wallet".
       if (result.catalogIncomplete) {
         failEntry({ action: entry.action, code: "unknown" })
-        setRefusal({ name: "error", message: NETWORK_MESSAGE })
+        setRefusal({ name: "error", message: copy.network })
         return
       }
       refuse(new NoWalletForPasskeyError(), entry.action, macHelpFor(result.observed, true))
@@ -963,7 +964,7 @@ export function EnterAppScreen() {
             entry: { tag: entry.tag, action: entry.action },
           }
           failEntry({ action: entry.action, code: failureCode(e) })
-          setRefusal({ name: "error", message: NETWORK_MESSAGE })
+          setRefusal({ name: "error", message: copy.network })
           return
         }
         if (!live()) return
@@ -973,7 +974,7 @@ export function EnterAppScreen() {
         }
         setRefusal({
           name: DIFFERENT_PASSKEY,
-          message: `This passkey cannot continue @${entry.tag}'s grant. Go back and choose the passkey used to begin signup.`,
+          message: fmt(copy.grantMismatch, { tag: entry.tag }),
         })
         return
       }
@@ -1025,7 +1026,7 @@ export function EnterAppScreen() {
           return
         }
         if (isCommittedFailure(e)) {
-          setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+          setRefusal({ name: "error", message: copy.network, probeCommitted: true })
           throw e
         }
         failEntry({ action: "enter", code: failureCode(e) })
@@ -1084,7 +1085,7 @@ export function EnterAppScreen() {
               ? { ...unusable, cause: e }
               : {
                   name: PASSKEY_NOT_OFFERED,
-                  message: "The prompt closed without a passkey for zk.money.",
+                  message: copy.notOffered,
                 },
           )
           return
@@ -1109,7 +1110,7 @@ export function EnterAppScreen() {
         // Committed, then a write failed: Retry re-probes the committed key, with no prompt.
         if (isCommittedFailure(e)) {
           lastAction.current = { kind: "probe" }
-          setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+          setRefusal({ name: "error", message: copy.network, probeCommitted: true })
           throw e
         }
         if (unusable) {
@@ -1118,7 +1119,7 @@ export function EnterAppScreen() {
           return
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
-        setRefusal({ name: "error", message: NETWORK_MESSAGE })
+        setRefusal({ name: "error", message: copy.network })
         throw e
       }
       await settle(result, { op, tag, action: "enter" })
@@ -1166,7 +1167,7 @@ export function EnterAppScreen() {
                 ? { ...unusable, cause: e }
                 : {
                     name: PASSKEY_NOT_ON_DEVICE,
-                    message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
+                    message: fmt(copy.notOnDevice, { tag: target.tag }),
                   },
             )
             return
@@ -1188,7 +1189,7 @@ export function EnterAppScreen() {
           }
           if (isCommittedFailure(e)) {
             lastAction.current = { kind: "probe" }
-            setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+            setRefusal({ name: "error", message: copy.network, probeCommitted: true })
             throw e
           }
           if (unusable) {
@@ -1196,7 +1197,7 @@ export function EnterAppScreen() {
             setRefusal({ ...unusable, cause: e })
             return
           }
-          setRefusal({ name: "error", message: NETWORK_MESSAGE })
+          setRefusal({ name: "error", message: copy.network })
           throw e
         }
         await settle(result, {
@@ -1330,7 +1331,7 @@ export function EnterAppScreen() {
     if (reserved) {
       const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
       if (!matched) {
-        setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+        setError(fmt(copy.tagNotReserved, { tag: typedTag }))
         return
       }
       const { result, action } = reserved
@@ -1344,13 +1345,17 @@ export function EnterAppScreen() {
     try {
       entered = confirmTag(claimRef.current!, typedTag)
     } catch (e) {
-      setError(`Couldn't match that tag${e instanceof Error ? ` — ${e.message}` : ""}. Try again.`)
+      setError(
+        fmt(copy.tagUnmatched, {
+          detail: e instanceof Error ? fmt(copy.tagUnmatchedDetail, { message: e.message }) : "",
+        }),
+      )
       return
     }
     const op = opRef.current
     const adopted = accountRef.current!
     void finish(adopted.account, entered, () => !op?.signal.aborted && adopted.held()).catch(() =>
-      setError("Couldn't finish signing in. Try again."),
+      setError(copy.finishFailed),
     )
   }
 
@@ -1429,7 +1434,7 @@ export function EnterAppScreen() {
       refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name) || phoneOffered
     return (
       <InvitationChrome landing>
-        <div className="ww-passkey-sheet">
+        <div className={styles.sheet}>
           <IosFloorNotice />
           <PasskeyRefusal
             error={refusal}
@@ -1442,13 +1447,13 @@ export function EnterAppScreen() {
               refusal.macPhone
                 ? { title: PHONE_STEPS_COPY.noPhone.back, onClick: usePhone, testId: "enter-phone" }
                 : wrongKey
-                ? { title: "Show passkeys", onClick: showPasskeys, testId: "enter-show-passkeys" }
+                ? { title: copy.showPasskeys, onClick: showPasskeys, testId: "enter-show-passkeys" }
                 : refusal.name === SET_UNREAD
                 ? // Back to the screen, where the tag field takes focus; no prompt opens.
-                  { title: "Type your @tag", onClick: back, testId: "enter-type-tag" }
+                  { title: copy.typeTag, onClick: back, testId: "enter-type-tag" }
                 : resumeTag
                 ? {
-                    title: "Continue signing up",
+                    title: copy.continueSignup,
                     onClick: () => claimRoute(`/${resumeTag}?resume=1`),
                     testId: "enter-continue",
                   }
@@ -1458,26 +1463,26 @@ export function EnterAppScreen() {
             retryTestId="enter-retry"
             exits={
               resumeTag ? (
-                pill("Back", "enter-back", back)
+                pill(copy.back, "enter-back", back)
               ) : resuming ? (
                 // A passkey picked by mistake, such as another signup's, needs a way to a different one.
                 <>
-                  {pill("Continue signing up", "enter-continue", () => claimRoute("?resume=1"))}
-                  {pill("Show passkeys", "enter-show-passkeys", showPasskeys)}
-                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                  {pill(copy.continueSignup, "enter-continue", () => claimRoute("?resume=1"))}
+                  {pill(copy.showPasskeys, "enter-show-passkeys", showPasskeys)}
+                  {pill(copy.cancel, "enter-cancel", cancelSignIn)}
                 </>
               ) : refusal.committed ? (
                 <>
-                  {pill("Continue signing up", "enter-continue", continueSignup)}
-                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                  {pill(copy.continueSignup, "enter-continue", continueSignup)}
+                  {pill(copy.cancel, "enter-cancel", cancelSignIn)}
                 </>
               ) : refusal.probeCommitted ? (
-                pill("Cancel sign-in", "enter-cancel", cancelSignIn)
+                pill(copy.cancel, "enter-cancel", cancelSignIn)
               ) : (
                 <>
-                  {refusal.macPhone && pill("Show passkeys", "enter-show-passkeys", showPasskeys)}
-                  {pill("Back", "enter-back", back)}
-                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                  {refusal.macPhone && pill(copy.showPasskeys, "enter-show-passkeys", showPasskeys)}
+                  {pill(copy.back, "enter-back", back)}
+                  {pill(copy.cancel, "enter-cancel", cancelSignIn)}
                 </>
               )
             }
@@ -1500,8 +1505,8 @@ export function EnterAppScreen() {
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome landing>
-        <div className="ww-passkey-sheet">
-          <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel="Cancel sign-in" />
+        <div className={styles.sheet}>
+          <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel={copy.cancel} />
         </div>
       </InvitationChrome>
     )
@@ -1513,12 +1518,12 @@ export function EnterAppScreen() {
   if (inAppMode) {
     return (
       <InvitationChrome landing>
-        <div className="ww-passkey-sheet">
+        <div className={styles.sheet}>
           <InAppBrowserNotice
             mode={inAppMode}
             reportContext="enter"
             testId="enter-in-app-notice"
-            exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+            exits={pill(copy.cancel, "enter-cancel", cancelSignIn)}
           />
         </div>
       </InvitationChrome>
@@ -1565,20 +1570,14 @@ export function EnterAppScreen() {
   if (!confirming) {
     return (
       <InvitationChrome landing>
-        <div className="ww-passkey-sheet">
+        <div className={styles.sheet}>
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
-            {claimPending && (
-              <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
-            )}
-            {connectPending && (
-              <p className="ww-paylink-summary__caption">
-                Once you're in, you can add the contact someone shared with you.
-              </p>
-            )}
+            {claimPending && <p className="ww-paylink-summary__caption">{copy.paymentWaiting}</p>}
+            {connectPending && <p className="ww-paylink-summary__caption">{copy.connectWaiting}</p>}
             <OnboardingSpinnerBody
-              label={prompted ? "Signing in with passkey…" : "Signing in…"}
-              cancelLabel="Cancel sign-in"
+              label={prompted ? copy.signingInPasskey : copy.signingIn}
+              cancelLabel={copy.cancel}
               onCancel={cancelSignIn}
             />
           </div>
@@ -1593,7 +1592,7 @@ export function EnterAppScreen() {
         <ConfirmTagModal
           key={reserved ? "reserved" : "claimed"}
           initialHandle={reserved ? reserved.tag : selectedTag}
-          submitTitle={reserved ? "Continue signing up" : undefined}
+          submitTitle={reserved ? copy.continueSignup : undefined}
           error={error}
           onConfirm={confirm}
           onBack={() => {

@@ -101,7 +101,8 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
 }))
 
-const { DepositScreen, QUOTE_PENDING } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { default: depositCopy } = await import("../../../src/features/deposit/DepositScreen/DepositScreen.copy")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
@@ -256,8 +257,8 @@ describe("DepositScreen limits in the address sheet", () => {
     await openSheet()
     await openDrawer()
 
-    expect(byTestId("deposit-fee")?.textContent).toBe(QUOTE_PENDING)
-    expect(maxSend(await openLimit())).toBe(QUOTE_PENDING)
+    expect(byTestId("deposit-fee")?.textContent).toBe(depositCopy.quotePending)
+    expect(maxSend(await openLimit())).toBe(depositCopy.quotePending)
   })
 
   it("names no maximum and holds copy and scan while the fee is unavailable", async () => {
