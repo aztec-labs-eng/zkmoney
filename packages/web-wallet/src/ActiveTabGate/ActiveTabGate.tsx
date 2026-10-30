@@ -21,6 +21,7 @@ import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompa
 import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
+import { clearWalletIdentity } from "../session/account"
 import { activeNamespace, switchSession } from "../session/session"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
@@ -162,7 +163,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(config.rpId)
+      await discardIncompatiblePasskeyState(config.rpId, clearWalletIdentity)
       await findRetiredSession(config.rpId)
       bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot))
       switchSession(activeNamespace())

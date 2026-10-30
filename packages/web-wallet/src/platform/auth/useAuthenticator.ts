@@ -16,12 +16,17 @@ import {
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { followSavedSession } from "../../session/session"
 import { walletStorage } from "../storage/walletStorage"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
 
 let singleton: WebAlphaAuthService | undefined
+let sessionSaved = (): void => {}
+
+/** Names what follows each saved change of the session pointers; the page entry sets it. */
+export function onSessionSaved(listener: () => void): void {
+  sessionSaved = listener
+}
 
 /**
  * The e2e build writes each create request's device ask, hints and timeout into the wallet
@@ -75,7 +80,7 @@ export function getAuthService(): WebAlphaAuthService {
       ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,
       laptopHints: virtualAuthenticators ? null : undefined,
       extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
-      onSessionSaved: followSavedSession,
+      onSessionSaved: () => sessionSaved(),
     })
   }
   return singleton

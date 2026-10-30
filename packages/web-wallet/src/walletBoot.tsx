@@ -8,6 +8,8 @@ import { warmBoot } from "./bootWarmup"
 import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
 import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
+import { onSessionSaved } from "./platform/auth/useAuthenticator"
+import { followSavedSession } from "./session/session"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
@@ -17,6 +19,7 @@ import "../../design-system/src/styles/cards-modals.css"
 void warmBoot(location.pathname)
 markInAppBrowser()
 setSponsorAccountsResolver(sessionSponsorAccounts)
+onSessionSaved(followSavedSession)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
