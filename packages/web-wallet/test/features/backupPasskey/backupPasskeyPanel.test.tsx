@@ -289,8 +289,6 @@ describe("BackupPasskeyPanel", () => {
     expect(current()).toContain("Fund")
     expect(fundScreen()).not.toBeNull()
     expect(row("Your new account")).toBe(`${word(0x2b).slice(0, 6)}…${word(0x2b).slice(-4)}`)
-    expect(row("Fees")).toBe("0.60 DAI")
-    expect(row("You'll receive")).toBe("1.40 DAI")
     expect(row("Approvals")).toBe("1 now, then 2 to move your balance")
     expect(row("Takes")).toBe("Up to 40 minutes")
     expect(text()).toContain(

@@ -44,6 +44,7 @@ import {
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
+import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
@@ -198,7 +199,7 @@ function TxRow({ item }: { item: Of<"tx"> }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, exit, registrationTag, delayed } = item
+  const { record, exit, registrationTag, delayed, cost } = item
   const migration = record.intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key.
   const backup = record.intent === "backup"
@@ -230,7 +231,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
           : copy.badge.withdrawal
       }
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
-      amount={`-${usdFigure(record.amount)}`}
+      amount={withdrawalHeroAmount(record, cost)}
       statusLabel={phaseLabel(record.phase)}
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "withdrawal", id: record.localId })}
