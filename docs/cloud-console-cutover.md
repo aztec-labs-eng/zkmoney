@@ -25,13 +25,13 @@ Do not unset a capture key to stop report exports. That also stops usage, passke
 
 Cut over staging and production separately. A ready staging environment does not release production.
 
-- Staging backend deployments are manual. After the forwarding-free commit is on `next`, the next staging backend deployment cuts over staging. Use **CD — Backend APIs** (`deploy-backend.yml`) on `next` with `services: zkmoney-api`. A full staging **Deploy zkMoney** run also deploys it, so merge the commit only after staging is ready, or hold staging backend deployments until then.
-- Production deploys every service from a `v` release tag of `next` through **Deploy Production Release**. The first production release that contains the forwarding-free commit is the production cutover. Do not create that release tag until the production prerequisites below are met.
+- Staging backend deployments are manual. After the forwarding-free commit is on `main`, the next staging backend deployment cuts over staging. Use **CD — Backend APIs** (`deploy-backend.yml`) on `main` with `services: zkmoney-api`. A full staging **Deploy zkMoney** run also deploys it, so merge the commit only after staging is ready, or hold staging backend deployments until then.
+- Production deploys every service from a `v` release tag of `main` through **Deploy Production Release**. The first production release that contains the forwarding-free commit is the production cutover. Do not create that release tag until the production prerequisites below are met.
 
 ## Prerequisites for each environment
 
 - The environment's readiness row (ULT-1107) in the cloud-console repository, `docs/readiness/matrix.md`, has `decision: "ready"` and an explicit `w3Release` with `releasedAt` at or after `decidedAt` and a named `releasedBy`. A ready decision without `w3Release` does not release the cutover. Production also needs a ready staging row that was decided earlier.
-- The forwarding-free commit on `next` has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg`, `pnpm --filter @obsidion/web-wallet test:reports` and `pnpm --filter @obsidion/launch-campaign-web test:reports`. These suites assert zero report exports and continued usage and paylink exports. Record its full commit.
+- The forwarding-free commit on `main` has passed `pnpm --filter @obsidion/zkmoney-api test`, `pnpm --filter @obsidion/zkmoney-api test:pg`, `pnpm --filter @obsidion/web-wallet test:reports` and `pnpm --filter @obsidion/launch-campaign-web test:reports`. These suites assert zero report exports and continued usage and paylink exports. Record its full commit.
 - The backend operations owner approves the cutover for this environment.
 
 ## Deploy and confirm that the workers have stopped

@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 
-const base = process.argv[2] ?? "origin/next"
+const base = process.argv[2] ?? "origin/main"
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)

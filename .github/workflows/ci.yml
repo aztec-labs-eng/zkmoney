@@ -1,6 +1,6 @@
 name: CI
 
-# `ci / gate` below is the only required status check on `next` — every suite reports
+# `ci / gate` below is the only required status check on `main` — every suite reports
 # through it, so no matrix-interpolated job name has to be pinned in branch protection.
 #
 # ci-web-wallet-preview.yml and ci-metrics-export.yml key their workflow_run triggers on this
@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main, alpha, next, v6]
+    branches: [main, alpha, v6]
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]

@@ -3,7 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# Dispatch publishes staging. Production uses Deploy zkMoney from a release tag or code-only next dispatch.
+# Dispatch publishes staging. Production uses Deploy zkMoney from a release tag or code-only main dispatch.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the

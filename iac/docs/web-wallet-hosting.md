@@ -45,7 +45,7 @@ Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scrip
 | From | Command |
 | --- | --- |
 | CI, manual staging publish | Dispatch `CD — Web Wallet` |
-| CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `next`) |
+| CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
 The script:
@@ -58,15 +58,15 @@ The script:
 
 Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
-The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `next` or a regular release to publish the wallet.
+The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 
-To publish only the production web wallet from `next`, dispatch `Deploy zkMoney` with `target: prod`, `infra: false`, `contracts: false`, `backend: false`, and `web_wallet: true`. Code-only dispatches also permit backend-only or combined backend and wallet deployments. Infra and contracts must remain off, and at least one code layer must be selected. `publish-profile` and `finalize` skip, leaving the profile store untouched; backend tasks use the current profile. The selected code must support the current production profile and infrastructure.
+To publish only the production web wallet from `main`, dispatch `Deploy zkMoney` with `target: prod`, `infra: false`, `contracts: false`, `backend: false`, and `web_wallet: true`. Code-only dispatches also permit backend-only or combined backend and wallet deployments. Infra and contracts must remain off, and at least one code layer must be selected. `publish-profile` and `finalize` skip, leaving the profile store untouched; backend tasks use the current profile. The selected code must support the current production profile and infrastructure.
 
 ```shell
-gh workflow run deploy-new-version.yml --ref next -f target=prod -f infra=false -f contracts=false -f backend=false -f web_wallet=true
+gh workflow run deploy-new-version.yml --ref main -f target=prod -f infra=false -f contracts=false -f backend=false -f web_wallet=true
 ```
 
-The production GitHub Environment's deployment branch policy must allow `next`. Required reviewers still gate the credentialed jobs. Manual production dispatches do not create a release tag.
+The production GitHub Environment's deployment branch policy must allow `main`. Required reviewers still gate the credentialed jobs. Manual production dispatches do not create a release tag.
 
 ## Verify a publish
 
@@ -142,7 +142,7 @@ Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong i
 
 ## PR previews
 
-A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `next` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
+A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
 
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |
@@ -152,7 +152,7 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 
 - Previews idle for three days are deleted nightly (`cleanup-previews.yml`) unless the PR is open and labeled `preview-keep`. Buckets expire previews after 14 days regardless; push to the PR to bring it back.
 - Staging previews share the canonical wallet's basic-auth key.
-- A PR whose base is older than the link pages must merge `next` before its preview publishes.
+- A PR whose base is older than the link pages must merge `main` before its preview publishes.
 
 ## Prod-backed preview host
 
@@ -172,7 +172,7 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 1. **Zone.** Apply `iac/accounts/staging`. Note `terraform output preview_zone_name_servers`.
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF, publish role and the `web-wallet/prod-preview/*` facts. Note the outputs `web_wallet_prod_preview_publish_role_arn` and `web_wallet_prod_preview_auth_kvs_arn`.
-4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `next` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
+4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `main` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
 5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.

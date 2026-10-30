@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   gate:
-    # workflow_run fires for skipped builds and for the cache-warming run on next. Keep those
+    # workflow_run fires for skipped builds and for the cache-warming run on main. Keep those
     # completions from allocating a runner; only a successful PR build can have a deployable bundle.
     if: >-
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event ==

@@ -1,8 +1,8 @@
 # Build the backend service images, push to ECR, then register a task-def revision per service
 # and roll it.
 #
-# This layer-specific workflow deploys staging from next and refuses every other ref. Production
-# backend deployments run through Deploy zkMoney from a protected release tag or code-only next
+# This layer-specific workflow deploys staging from main and refuses every other ref. Production
+# backend deployments run through Deploy zkMoney from a protected release tag or code-only main
 # dispatch. Dispatch this alongside a wallet change that moves a route.
 #
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
-      # (gh workflow run --ref next / the UI branch picker), and the guard requires next.
+      # (gh workflow run --ref main / the UI branch picker), and the guard requires main.
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
@@ -48,12 +48,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require next
+      - name: Require main
         env:
           REF: ${{ github.ref }}
         run: |
-          if [ "$REF" != refs/heads/next ]; then
-            echo "::error::$REF deploys nothing — this workflow runs on next for staging only"
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::$REF deploys nothing — this workflow runs on main for staging only"
             exit 1
           fi
 

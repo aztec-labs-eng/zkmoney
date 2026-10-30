@@ -184,9 +184,9 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 - **Self-review against the four recurring shapes** in §11 of the rewrite plan, before you report. They are: engine state fed by React or timing, progress saved apart from what it covers, transitions spread across methods, and holds or waits that outlive an abort. Use the primitive for each (inputs given when a store is built, `db.write`, one `<record>Transition` per record, `within`); never patch the instance. Follow §11's naming rules for anything new. List any instance outside your scope in the report.
 
-- Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
+- Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `main`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
-- Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
+- Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/main` first.
 - Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
