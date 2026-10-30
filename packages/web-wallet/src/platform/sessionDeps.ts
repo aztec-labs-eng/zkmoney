@@ -29,7 +29,7 @@ import { getOperationStore } from "../features/operations/operations"
 import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
-import { registrationInCustody } from "../features/onboarding/openRegistration"
+import { registrationCustody } from "../features/onboarding/openRegistration"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -192,7 +192,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     withdrawalRails: () => withdrawalRails(getConfig()),
     broadcasts: pageBroadcasts,
     secretKey: () => getAuthService().getSecretKey(),
-    custody: registrationInCustody,
+    custody: registrationCustody,
     ...(namespace.id
       ? {
           sipaObserver: sipaProcessingObserver,

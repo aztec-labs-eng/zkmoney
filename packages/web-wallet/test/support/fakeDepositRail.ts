@@ -4,11 +4,11 @@ import { memoryStore, type Task } from "@obsidion/front-core"
 import { session } from "../../src/platform/session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
-/** The observe task's pace while a screen watches an address. */
+/** The watch task's pace while a screen watches an address. */
 const WATCH_MS = 4_000
 
 /**
- * Stands in for the session's observe task: each pass writes what `held` answers, in fee-token
+ * Stands in for the session's watch task: each pass writes what `held` answers, in fee-token
  * units, onto the record of each address `addresses` names. A pass that sees nothing new writes
  * nothing, as the task's does. A watch runs a pass at once, then on the watch pace. Call it once the
  * test session is open.
@@ -45,17 +45,17 @@ export function provideFakeDepositRail(opts: {
     }
     observedAt.set(Date.now())
   })
-  const task = { name: "sipaObserve" } as unknown as Task
+  const task = { name: "sipaWatch" } as unknown as Task
   const wake = open.wake
   const define = (name: string, value: unknown) =>
     Object.defineProperty(open, name, { configurable: true, value })
-  define("tasks", { ...open.tasks, sipaObserve: task })
+  define("tasks", { ...open.tasks, sipaWatch: task })
   define("wake", (target: Task) => (target === task ? observe() : wake(target)))
   define("sipaPipeline", {
     observedAt: observedAt.readonly,
-    watch(wakeObserve: () => void) {
-      wakeObserve()
-      const timer = setInterval(wakeObserve, WATCH_MS)
+    watch() {
+      void observe()
+      const timer = setInterval(() => void observe(), WATCH_MS)
       return () => clearInterval(timer)
     },
   })

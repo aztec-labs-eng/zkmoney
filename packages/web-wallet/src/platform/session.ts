@@ -161,8 +161,11 @@ export interface SessionDeps {
   broadcasts: BroadcastDeps
   /** The unlocked master secret, or null while locked. */
   secretKey(): Promise<Fr | null | undefined>
-  /** The L2 account whose registration holds funds in signup's custody, if any. */
-  custody(): string | null
+  /** The L2 account whose registration holds funds in signup's custody, if any, over its stores. */
+  custody(
+    deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+    withdrawals: Withdrawals["list"],
+  ): ReadonlyStore<string | null>
   /** An account's session only. */
   signIn?: SignInDeps
 }
@@ -373,7 +376,7 @@ export function openSession(deps: SessionDeps) {
           milestones,
           visible: deps.visible,
           catchUp: deps.catchUp,
-          custody: deps.custody,
+          custody: deps.custody(sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {
@@ -415,6 +418,7 @@ export function openSession(deps: SessionDeps) {
     }),
     transferScan: work?.scan.task ?? null,
     sipaBroadcasts: broadcasts.task,
+    sipaWatch: pipeline?.watchTask ?? null,
     sipaObserve: pipeline?.observe ?? null,
     sipaClaim: pipeline?.claim ?? null,
   }
@@ -424,7 +428,7 @@ export function openSession(deps: SessionDeps) {
     [
       tasks.withdrawalTracker,
       tasks.sipaBroadcasts,
-      ...(pipeline ? [pipeline.observe, pipeline.claim] : []),
+      ...(pipeline ? [pipeline.watchTask, pipeline.observe, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
       reorg({
         wallet,

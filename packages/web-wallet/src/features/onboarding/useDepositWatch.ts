@@ -13,7 +13,7 @@ export interface DepositWatch {
   record?: SipaDeposit
   /** When the rail last read the address, unix ms. */
   readAt?: number
-  /** Observes now, ahead of the cadence. Settles once the pass lands or fails. */
+  /** Reads L1 now, ahead of the cadence. Settles once the pass lands or fails. */
   read: () => Promise<void>
 }
 
@@ -33,11 +33,10 @@ export function useDepositWatch(address: Address | null): DepositWatch {
   const record = useSipaRecord(address)
   const { sipaPipeline, tasks, wake } = useSession()
   const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
-  const observe = tasks.sipaObserve
+  const read = tasks.sipaWatch
   useEffect(
-    () =>
-      address && sipaPipeline && observe ? sipaPipeline.watch(() => void wake(observe)) : undefined,
-    [address, sipaPipeline, observe, wake],
+    () => (address && sipaPipeline ? sipaPipeline.watch() : undefined),
+    [address, sipaPipeline],
   )
   const balance = BigInt(record?.heldBalance ?? 0)
   return {
@@ -46,6 +45,6 @@ export function useDepositWatch(address: Address | null): DepositWatch {
     record,
     // A record the rail has not read yet has no time to show.
     readAt: record?.observedFrom ? passAt : undefined,
-    read: () => (observe ? wake(observe) : Promise.resolve()),
+    read: () => (read ? wake(read) : Promise.resolve()),
   }
 }

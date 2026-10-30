@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
 import {
   openRegistration,
-  registrationInCustody,
+  registrationCustody,
 } from "../../../src/features/onboarding/openRegistration"
 import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
 import {
@@ -66,11 +66,16 @@ describe("openRegistration", () => {
   })
 })
 
-describe("registrationInCustody", () => {
+describe("registrationCustody", () => {
   it("names the registration's account from the pending record, before any identity is saved", async () => {
+    const { sipaDeposits, withdrawals } = session()
+    const custody = registrationCustody(sipaDeposits.view, withdrawals.list)
+    const off = custody.subscribe(() => {})
+    expect(custody.get()).toBeNull()
     await getPendingStore().upsert(ACCOUNT, {}, record)
-    expect(registrationInCustody()).toBe(L2_ADDRESS)
+    expect(custody.get()).toBe(L2_ADDRESS)
     await getPendingStore().close(ACCOUNT, "confirmed")
-    expect(registrationInCustody()).toBeNull()
+    expect(custody.get()).toBeNull()
+    off()
   })
 })

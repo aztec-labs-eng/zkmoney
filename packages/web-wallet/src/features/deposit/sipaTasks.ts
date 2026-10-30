@@ -1,8 +1,9 @@
 /**
- * The SIPA pipeline as two session tasks. `sipaObserve` writes what the chain says about the
- * account's SIPAs, with the cursor that covers it; `sipaClaim` claims the sweeps it left pending and
- * marks `depositsReplayed`. Each is the sole writer of its events. A previous account (a backup
- * passkey's rotation) runs through the same two passes on the watcher's own schedule.
+ * The SIPA pipeline as three session tasks. `sipaWatch` reads L1 alone while a screen watches an
+ * address or signup holds funds; `sipaObserve` runs the full pass, PXE events included. Both write
+ * what the chain says about the account's SIPAs, with the cursor that covers it. `sipaClaim` claims
+ * the sweeps they left pending and marks `depositsReplayed`. A previous account (a backup passkey's
+ * rotation) runs through the same observe and claim passes on the watcher's own schedule.
  */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
@@ -11,6 +12,7 @@ import {
   claimSipaDeposits,
   createResolverWindow,
   deploymentScanRange,
+  derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
   observeSipaDeposits,
@@ -29,6 +31,7 @@ import {
   type Milestones,
   type ReadonlyStore,
   type Resource,
+  type ResourceState,
   type ResolverDeployment,
   type SipaClaimResult,
   type SipaDeposit,
@@ -55,9 +58,9 @@ import { txAmountCap } from "../token/oxideToken"
 import type { FundingStamps } from "./fundDeposit"
 import { pinnedToken, railRows, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 
-/** While a screen watches an address, the chain is read this often. */
+/** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
-/** A full pass while anything is in flight, and in signup's custody. */
+/** A full pass while anything is in flight; L1 alone in signup's custody. */
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
@@ -122,7 +125,7 @@ export interface SipaPipelineDeps {
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
   /** The L2 account whose registration holds funds in signup's custody, if any. */
-  custody(): string | null
+  custody: ReadonlyStore<string | null>
   stamps: FundingStamps
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
@@ -144,9 +147,23 @@ async function railInputs(store: SipaDeposits, networkId: string) {
   return { config, tuple, rows }
 }
 
+const WATCHING: ResourceState<number> = { status: "ready", value: WATCH_MS }
+const IN_CUSTODY: ResourceState<number> = { status: "ready", value: ACTIVE_MS }
+const UNWATCHED: ResourceState<number> = { status: "pending" }
+
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
   const watchers = memoryStore(0)
+  /** Ready, with the pace to read L1 at, while a screen watches or signup holds funds. */
+  const watching: Resource<number> = {
+    ...derived([watchers.readonly, deps.custody], (n, custody) =>
+      n > 0 ? WATCHING : custody !== null ? IN_CUSTODY : UNWATCHED,
+    ),
+    name: "sipaWatching",
+    demand() {},
+    retry() {},
+    close() {},
+  }
   const observedAt = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow()
   /**
@@ -154,12 +171,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
    * a clean one replays the deposits.
    */
   const observedFailed = memoryStore<number | undefined>(undefined)
-  // `sipaObserve`'s own pacing and caches, rebuilt on reload: the first pass after one is full.
   let deployments: { at: number; read: Promise<ResolverDeployment[]> } | undefined
-  let lastRead = 0
   /** The head's time at the last balance read, ms epoch. */
   let chainTime: number | undefined
-  let nextFull = 0
   const reportSweeps = createClaimSweepReporter()
   const reportFailures = createSyncFailureReporter()
   /** The tasks' and `passFor`'s passes, one at a time. */
@@ -325,37 +339,58 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
-  const observe: Task = task("sipaObserve", {
-    needs: { wallet: deps.wallet, keys: deps.keys },
+  /** What every pass leaves for the screens and the funding stamps. */
+  const observed = async (result: SipaObserveResult) => {
+    chainTime = result.chainTime ?? chainTime
+    observedAt.set(Date.now())
+    await deps.stamps.drain()
+  }
+
+  const watchTask: Task = task("sipaWatch", {
+    needs: { wallet: deps.wallet, keys: deps.keys, pace: watching },
     every: WATCH_MS,
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
-    async run({ wallet, keys, signal, woken, wake, reached }) {
-      const now = Date.now()
-      // The PXE reads the events once the first balance is in.
-      let discover = reached("firstBalance") && (woken || now >= nextFull)
-      // Before it, L1 alone is read, and only while a screen watches or signup holds funds.
-      const pace = watchers.get() > 0 ? WATCH_MS : deps.custody() !== null ? ACTIVE_MS : undefined
-      if (!discover && (pace === undefined || (!woken && now - lastRead < pace))) return
-      if (discover && deps.discovery.get().status !== "ready") {
-        deps.discovery.demand()
-        discover = false
-      }
+    async run({ wallet, keys, pace, signal }) {
+      const result: SipaObserveResult = await within(
+        oneAtATime("sipaWatch", signal, async () => {
+          const inputs = await railInputs(store, wallet.networkId)
+          return observeSipaDeposits({
+            ...observeDeps(wallet, keys, keys.recipient, inputs),
+            discover: false,
+            signal,
+          })
+        }),
+        "sipaWatch",
+        { signal },
+      )
+      await observed(result)
+      return { nextMs: pace }
+    },
+  })
+
+  const observe: Task = task("sipaObserve", {
+    needs: { wallet: deps.wallet, keys: deps.keys },
+    // The PXE reads the events once the first balance is in.
+    after: { firstBalance: true },
+    every: ACTIVE_MS,
+    whenHidden: ACTIVE_MS,
+    backoff: { baseMs: 12_000, maxMs: 300_000 },
+    async run({ wallet, keys, signal, wake }) {
+      await readyValue(deps.discovery, signal)
       const result: SipaObserveResult = await within(
         oneAtATime("sipaObserve", signal, async () => {
           const inputs = await railInputs(store, wallet.networkId)
-          if (discover)
-            await bestEffort(
-              "scan.incomplete",
-              discoverDirectDeposits(keys, wallet.networkId, inputs),
-            )
-          const candidates =
-            discover && deps.visible.get()
-              ? (await bestEffort("scan.incomplete", resolverCandidates(keys, inputs))) ?? []
-              : []
+          await bestEffort(
+            "scan.incomplete",
+            discoverDirectDeposits(keys, wallet.networkId, inputs),
+          )
+          const candidates = deps.visible.get()
+            ? (await bestEffort("scan.incomplete", resolverCandidates(keys, inputs))) ?? []
+            : []
           return observeSipaDeposits({
             ...observeDeps(wallet, keys, keys.recipient, inputs),
-            discover,
+            discover: true,
             resolverCandidates: candidates,
             signal,
           })
@@ -363,14 +398,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         "sipaObserve",
         { signal },
       )
-      lastRead = now
-      chainTime = result.chainTime ?? chainTime
-      observedAt.set(Date.now())
-      await deps.stamps.drain()
-      if (result.resolverFunded > 0) nextFull = 0
-      if (!discover) return
+      await observed(result)
       observedFailed.set(result.failed)
-      nextFull = result.resolverFunded > 0 ? 0 : now + (result.active === 0 ? IDLE_MS : ACTIVE_MS)
+      if (result.resolverFunded > 0) void wake(observe)
       // History replayed onto this device holds the balance and activity placeholders until its
       // claims refreshed the chain view; otherwise the claim run joins a catch-up in progress.
       const end = result.replaying || deps.catchUp.status.get() ? deps.catchUp.begin() : undefined
@@ -380,18 +410,19 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       } finally {
         end?.()
       }
+      return { nextMs: result.active === 0 ? IDLE_MS : ACTIVE_MS }
     },
   })
 
   return {
+    watchTask,
     observe,
     claim,
     /** When a pass last read the chain, ms epoch: what a watching screen shows as last checked. */
     observedAt: observedAt.readonly,
-    /** The chain is read on the watch cadence while any watch is held. Returns the release. */
-    watch(wakeObserve: () => void): () => void {
+    /** L1 is read at once, then on the watch cadence while any watch is held. Returns the release. */
+    watch(): () => void {
       watchers.set(watchers.get() + 1)
-      if (watchers.get() === 1) wakeObserve()
       let released = false
       return () => {
         if (released) return
