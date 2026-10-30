@@ -175,6 +175,8 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | An address typed into the stranded-recovery screen with no record | No path | Open |
 | A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
+An accepted limitation: if the PXE store is lost while the wallet database survives, the rail does not store claimed deposits again, so the balance under-counts until a full reset. A `stored_deposits` utility in Oxide is the fix.
+
 ## Phase 4: migration and retired deployments
 
 ### What still reads SIPAs on its own
