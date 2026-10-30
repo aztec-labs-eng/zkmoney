@@ -20,7 +20,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import {
@@ -85,6 +85,8 @@ export async function createWebMetadataMigration(params: {
   withdrawal?: boolean
   /** A withdrawal's L1 submitter, which takes the source's subsidy. */
   tipRecipient?: Address
+  /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
+  extraDeposits?: FrozenDepositDescriptor[]
 }) {
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
@@ -128,7 +130,8 @@ export async function createWebMetadataMigration(params: {
         sourceTuples: [params.historic, ...(await getRetiredRollupSources(config))],
       }),
     ])
-    return [...new Map([...sipas.descriptors, ...savings].map((d) => [d.messageKey, d])).values()]
+    const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
+    return [...new Map(all.map((d) => [d.messageKey, d])).values()]
   }
   /**
    * The destination deployment and the source's migration route on it. A feature for the source

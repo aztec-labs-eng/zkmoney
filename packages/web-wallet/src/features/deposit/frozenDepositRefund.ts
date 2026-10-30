@@ -3,27 +3,38 @@
  * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
  * picks. The user's L1 wallet submits it and pays the gas.
  */
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { erc20Abi, toHex, type Address, type Hex } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   scanSweptDeposits,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import type { FrozenRefundCandidate } from "@obsidion/sdk"
+import {
+  ContractService,
+  TokenService,
+  type FrozenRefundCandidate,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { createWebMetadataMigration } from "../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
-  withdrawableSources,
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
+import { portalContract } from "../token/oxideToken"
 import type { L1ExitChannel } from "./sipaRecovery"
+
+type Active = { wallet: ObsidionWallet; account: ObsidionAccount }
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
-  source: WithdrawableSource
+  source: Pick<WithdrawableSource, "source" | "open">
   /** Inbox leaf indexes of the address's sweeps, decimal. */
   leafIndexes: string[]
   amount: bigint
@@ -31,13 +42,24 @@ export interface FrozenDeposit {
   decimals: number
 }
 
-/** `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. */
-export async function findFrozenDeposit(record: SIPADepositRecord): Promise<FrozenDeposit | null> {
-  const publicClient = l1PublicClient(getConfig())
-  const head = await publicClient.getBlockNumber({ cacheTime: 0 })
-  // A Savings source refunds Savings moves, never a deposit address's sweeps.
-  for (const source of withdrawableSources().filter((s) => !s.savings)) {
-    const { source: tuple } = source
+/**
+ * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
+ * migration check may not know the address, so its sweeps go to the refund runtime with it.
+ */
+export async function findFrozenDeposit(
+  record: SIPADepositRecord,
+  active: Active,
+): Promise<FrozenDeposit | null> {
+  const config = getConfig()
+  const publicClient = l1PublicClient(config)
+  const [sources, head] = await Promise.all([
+    getOtherManifestSources(config),
+    publicClient.getBlockNumber({ cacheTime: 0 }),
+  ])
+  for (const tuple of sources) {
+    // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
+    if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
+    if (!(await portalContract(publicClient, tuple.portal as Address).isFrozen())) continue
     const range = await deploymentScanRange(publicClient, tuple, head)
     const { descriptors } = await scanSweptDeposits(
       {
@@ -63,7 +85,10 @@ export async function findFrozenDeposit(record: SIPADepositRecord): Promise<Froz
       publicClient.readContract({ ...token, functionName: "decimals" }),
     ])
     return {
-      source,
+      source: {
+        source: tuple,
+        open: (tipRecipient) => withdrawalSession(active, tuple, descriptors, tipRecipient),
+      },
       leafIndexes: descriptors.map((d) => d.messageLeafIndex),
       amount: descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n),
       symbol,
@@ -71,6 +96,30 @@ export async function findFrozenDeposit(record: SIPADepositRecord): Promise<Froz
     }
   }
   return null
+}
+
+/** `historic`'s withdrawal session into the pinned deployment, as the migration check opens one. */
+async function withdrawalSession(
+  active: Active,
+  historic: OxideEnvTuple,
+  extraDeposits: FrozenDepositDescriptor[],
+  tipRecipient?: Address,
+) {
+  const current = await getOxideTuple(getConfig())
+  return createWebMetadataMigration({
+    ...active,
+    contractService: ContractService.getInstance(),
+    toTokenService: await TokenService.create(
+      active.wallet,
+      active.account,
+      AztecAddress.fromStringUnsafe(current.l2Token),
+    ),
+    historic,
+    current,
+    withdrawal: true,
+    tipRecipient,
+    extraDeposits,
+  })
 }
 
 /** The deposit refunds among `candidates` that name one of `leafIndexes`. */

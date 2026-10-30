@@ -583,7 +583,7 @@ export async function readStrandedToken(
   if (balance === 0n) {
     const frozen =
       opts.previousVersion && record.networkId !== networkId
-        ? await findFrozenDeposit(record)
+        ? await findFrozenDeposit(record, opts.previousVersion)
         : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()

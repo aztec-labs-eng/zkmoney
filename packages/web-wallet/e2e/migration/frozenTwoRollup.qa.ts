@@ -3,7 +3,7 @@
 // and a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`. Run it with
 // `pnpm test:e2e:qa:two-rollup`; `QA_PAUSE=1` runs headed and pauses before teardown, both
 // accounts' browsers still open, for a manual pass.
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { bridgeUnderlying, oxideManifestEntries } from "@obsidion/core/oxide"
 import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -18,6 +18,7 @@ import {
 } from "@playwright/test"
 import {
   createPublicClient,
+  erc20Abi,
   formatUnits,
   http,
   parseAbiItem,
@@ -44,7 +45,7 @@ import {
   signedRegistrationFloor,
 } from "../support/l1"
 import { onboard, pendingRegistrationRecord, storedRegistrationTerms } from "../support/onboarding"
-import { navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import { navigateTo, pollBalance, waitForDepositAddress, walletBalance } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SANDBOX_ENV_DIR = resolve(REPO_ROOT, "packages/tooling/sandbox-env")
@@ -57,6 +58,10 @@ const FUND_AMOUNT = 100n * 10n ** 18n
 const LINK_AMOUNT = 20n * 10n ** 18n
 /** What the unbroadcast registration leaves on A, over its floor. */
 const STUCK_REMAINDER = 10n * 10n ** 18n
+/** The plain deposit no `SIPA` event announces, which Settings refunds. */
+const STRANDED_AMOUNT = 5n * 10n ** 18n
+/** Anvil dev account 8: the pasted address the Settings refund pays. */
+const PASTED_RECIPIENT = "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f"
 const L1_RPC = "http://127.0.0.1:8545"
 const HISTORIC_MANIFEST = resolve(
   REPO_ROOT,
@@ -144,13 +149,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     forwardBrowserProblems(stuckPage, "stuck")
     const stuckAuthenticator = await addVirtualAuthenticator(stuckContext, stuckPage)
     await injectWallet(stuckPage)
-    await stuckContext.route(
-      (url) => url.origin === SOURCE_NODE,
-      (route) =>
-        /"method":"\w*sendTx"/.test(route.request().postData() ?? "")
-          ? route.abort()
-          : route.continue(),
-    )
+    await failSourceSends(stuckContext)
     await onboard(stuckPage, stuckHandle, 2_400_000, {
       broadcast: false,
       fund: async (address) =>
@@ -159,18 +158,37 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
           (await signedRegistrationFloor(await storedRegistrationTerms(stuckPage))) +
             STUCK_REMAINDER,
         ),
-      sweep: (address) => sweepRegistrationByHand(stuckPage, l1, address as Address),
+      sweep: (address) => sweepByHand(stuckPage, l1, address as Address),
     })
     const stuckSipa = (await pendingRegistrationRecord(stuckPage))!
     expect(stuckSipa.broadcast).toBe(false)
-    const [stuckSweep] = await sweeps(l1, stuckSipa.sipaAddress as Address)
-    const [stuckDeposit] = parseEventLogs({
-      abi: [DEPOSIT_EVENT],
-      logs: (await l1.getTransactionReceipt({ hash: stuckSweep!.transactionHash })).logs,
-    })
+    const stuckDeposit = await sweptDeposit(l1, stuckSipa.sipaAddress as Address)
     stamp(
       `@${stuckHandle} swept its unbroadcast registration ${stuckSipa.sipaAddress}: ` +
-        `${formatUnits(stuckDeposit!.args.amount, 18)} at inbox index ${stuckDeposit!.args.index}`,
+        `${formatUnits(stuckDeposit.args.amount, 18)} at inbox index ${stuckDeposit.args.index}`,
+    )
+    // A plain deposit address taken once the account's sends to A fail, then funded and swept by
+    // hand. No `SIPA` event announces it, so only this browser's v5 database knows it.
+    const strandedHandle = `sd${Date.now().toString(36)}`
+    const strandedContext = await browser.newContext({ ...devices["Desktop Chrome"], baseURL })
+    contexts.push(strandedContext)
+    const strandedPage = await strandedContext.newPage()
+    forwardBrowserProblems(strandedPage, "stranded")
+    await addVirtualAuthenticator(strandedContext, strandedPage)
+    await injectWallet(strandedPage)
+    await onboard(strandedPage, strandedHandle, 2_400_000)
+    await pollBalance(strandedPage, 240_000).toBeGreaterThan(0.01)
+    await failSourceSends(strandedContext)
+    await navigateTo(strandedPage, "Deposit")
+    const strandedSipa = (await waitForDepositAddress(strandedPage)) as Address
+    await fundSipaAddress(strandedSipa, STRANDED_AMOUNT)
+    await sweepByHand(strandedPage, l1, strandedSipa)
+    const strandedDeposit = await sweptDeposit(l1, strandedSipa)
+    stamp(
+      `@${strandedHandle} swept its unannounced deposit ${strandedSipa}: ` +
+        `${formatUnits(strandedDeposit.args.amount, 18)} at inbox index ${
+          strandedDeposit.args.index
+        }`,
     )
     // An ordinary SIPA deposit nothing spends before the freeze: it refunds as a frozen deposit.
     run("fund-sipa", `pnpm oxide:sandbox:fund-sipa --tag ${handle} --amount 10`, {
@@ -237,8 +255,8 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const sourceProfile = await sourceResponse.json()
     expect(sourceProfile.versions[sourceProfile.current].nodeUrl).toBe(SOURCE_NODE)
     stamp(`rolled to ${portalB} on rollup 2`)
-    const portalA = oxideManifestEntries(JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")))[0]!
-      .portal as Address
+    const entryA = oxideManifestEntries(JSON.parse(readFileSync(HISTORIC_MANIFEST, "utf8")))[0]!
+    const portalA = entryA.portal as Address
     // Runbook §6c step 5: A's funds move only through B's migration feature for A.
     run("migration-feature", `pnpm oxide:sandbox:migration-feature --source-portal ${portalA}`, {})
     stamp(`deployed B's migration feature for ${portalA}`)
@@ -263,7 +281,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await stuckPage.goto("/")
     const choose = stuckPage.getByTestId("cutover-choose")
     await expect(choose).toBeVisible({ timeout: 600_000 })
-    const stuckAmount = stuckDeposit!.args.amount
+    const stuckAmount = stuckDeposit.args.amount
     const chosenBalance = async () =>
       Number(
         (await choose.locator(".ww-cutover__balance-total").innerText()).replace(/[^0-9.]/g, ""),
@@ -281,19 +299,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     stamp(`@${stuckHandle}'s 1 Choose counts the deposit on A`)
     const stuckFrom = await l1.getBlockNumber()
     const stuckPromptsBefore = await assertionCount(stuckAuthenticator)
-    await moveFunds.getByTestId("cutover-confirm-upgrade").click()
-    await expect
-      .poll(
-        async () => {
-          // The run waits for a tap before each approval.
-          const usePasskey = stuckPage.getByTestId("cutover-use-passkey")
-          if (await usePasskey.isVisible()) await usePasskey.click()
-          const all = await runRecords(stuckPage)
-          return [all[portalB.toLowerCase()]?.phase, all[portalA.toLowerCase()]?.phase]
-        },
-        { timeout: 3_000_000, intervals: [5_000] },
-      )
-      .toEqual(["done", "done"])
+    await confirmUpgrade(stuckPage, [portalB, portalA])
     expect((await assertionCount(stuckAuthenticator)) - stuckPromptsBefore).toBe(2)
     // A frozen-deposit refund names the deposit by a private nullifier, not its inbox index: the
     // one the run selected for this account's only deposit.
@@ -327,6 +333,68 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .poll(() => recordedBalance(stuckPage, entryB.l2Token as string), { timeout: 300_000 })
       .toBe(stuckAmount)
     stamp(`@${stuckHandle}'s deposit refunded whole to B`)
+
+    // The unannounced deposit: the upgrade moves the account's notes and leaves it on A. Settings
+    // refunds it to a pasted address, and the account's L1 wallet pays the gas.
+    stops.push(watchAnalyticsPrompt(strandedPage, analyticsPrompts))
+    await strandedPage.goto("/")
+    const strandedFrom = await l1.getBlockNumber()
+    await strandedPage.getByTestId("cutover-upgrade").click({ timeout: 600_000 })
+    await expect(strandedPage.getByTestId("cutover-move-funds")).toBeVisible({ timeout: 300_000 })
+    await confirmUpgrade(strandedPage, [portalB, portalA])
+    const depositRefunds = (from: bigint) =>
+      l1.getLogs({
+        address: portalA,
+        event: REFUND_EVENT,
+        args: { flow: FROZEN_DEPOSIT_REFUND },
+        fromBlock: from,
+      })
+    expect(await depositRefunds(strandedFrom), "the upgrade found the unannounced deposit").toEqual(
+      [],
+    )
+    await strandedPage.getByTestId("cutover-go-to-wallet").click({ timeout: 600_000 })
+    stamp(`@${strandedHandle} upgraded, its unannounced deposit left on A`)
+    const tokenA = bridgeUnderlying(entryA as { token: string; underlying?: string }) as Address
+    const pastedBalance = () =>
+      l1.readContract({
+        address: tokenA,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [PASTED_RECIPIENT],
+      })
+    const pastedBefore = await pastedBalance()
+    const refundFrom = await l1.getBlockNumber()
+    await navigateTo(strandedPage, "Settings")
+    await strandedPage.getByText("Recover a Deposit", { exact: true }).click()
+    const form = strandedPage.getByRole("dialog", { name: "Recover a deposit token" })
+    await form.getByLabel("Deposit address").fill(strandedSipa)
+    await form.getByLabel("Token address").fill(tokenA)
+    await form.getByRole("switch").click()
+    await form.getByRole("button", { name: "Continue" }).click()
+    const strandedAmount = strandedDeposit.args.amount
+    const refundSheet = strandedPage.getByRole("dialog", { name: "Refund a v5 deposit" })
+    await expect(refundSheet).toContainText(formatUnits(strandedAmount, 18), { timeout: 600_000 })
+    await refundSheet.getByLabel("Send to").fill(PASTED_RECIPIENT)
+    const connect = refundSheet.getByRole("button", { name: "Connect wallet to pay gas" })
+    if (await connect.isVisible().catch(() => false)) {
+      await connect.click()
+      await strandedPage.getByRole("button", { name: "Rabby Wallet" }).first().click()
+    }
+    await refundSheet.getByRole("button", { name: "Refund", exact: true }).click()
+    await expect(strandedPage.getByRole("dialog", { name: "Deposit refunded" })).toBeVisible({
+      timeout: 1_200_000,
+    })
+    expect((await depositRefunds(refundFrom)).map((log) => log.args.executionAmount)).toEqual([
+      strandedAmount,
+    ])
+    expect((await pastedBalance()) - pastedBefore).toBe(strandedAmount)
+    stamp(`@${strandedHandle}'s deposit refunded from Settings to ${PASTED_RECIPIENT}`)
+    // The refunds the side accounts sent, which the main account's checks leave out.
+    const sideRefundTxs = new Set(
+      (await l1.getLogs({ address: portalA, event: REFUND_EVENT, fromBlock: stuckFrom })).map(
+        (log) => log.transactionHash,
+      ),
+    )
 
     // The user comes back to the wallet, which now boots rollup 2 with no session there. OX-2165: it
     // signs in from the session rollup 1's database kept, with no prompt, and the analytics answer
@@ -578,7 +646,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     const refundLogs = async (flow: number) =>
       (
         await l1.getLogs({ address: portalA, event: REFUND_EVENT, args: { flow }, fromBlock: 0n })
-      ).filter((log) => log.transactionHash !== stuckRefundTx)
+      ).filter((log) => !sideRefundTxs.has(log.transactionHash))
     const noteLogs = await refundLogs(FROZEN_NOTES_REFUND)
     const frozenLogs = await refundLogs(FROZEN_DEPOSIT_REFUND)
     const unprocessedLogs = await refundLogs(UNPROCESSED_DEPOSIT_REFUND)
@@ -612,7 +680,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       )
     )
       .flat()
-      .filter((log) => log.transactionHash !== stuckRefundTx)
+      .filter((log) => !sideRefundTxs.has(log.transactionHash))
       .sort(byPosition)
     expect(
       migratedOnB.map((log) => [log.transactionHash, log.args.migrated, log.args.relayerTip]),
@@ -887,15 +955,57 @@ async function waitForSweep(
   throw new Error(`${sipa} was not swept after L1 block ${after}`)
 }
 
+/** Fails the context's sends to A, so its SIPA broadcasts never land. */
+async function failSourceSends(context: BrowserContext) {
+  await context.route(
+    (url) => url.origin === SOURCE_NODE,
+    (route) =>
+      /"method":"\w*sendTx"/.test(route.request().postData() ?? "")
+        ? route.abort()
+        : route.continue(),
+  )
+}
+
+/** The portal `Deposit` of `sipa`'s only sweep. */
+async function sweptDeposit(l1: PublicClient, sipa: Address) {
+  const [sweep] = await sweeps(l1, sipa)
+  const [deposit] = parseEventLogs({
+    abi: [DEPOSIT_EVENT],
+    logs: (await l1.getTransactionReceipt({ hash: sweep!.transactionHash })).logs,
+  })
+  return deposit!
+}
+
+/** Confirms the upgrade on its sheet and taps each passkey prompt until both runs are done. */
+async function confirmUpgrade(page: Page, portals: string[]) {
+  await page.getByTestId("cutover-move-funds").getByTestId("cutover-confirm-upgrade").click()
+  await expect
+    .poll(
+      async () => {
+        // The run waits for a tap before each approval.
+        const usePasskey = page.getByTestId("cutover-use-passkey")
+        if (await usePasskey.isVisible()) await usePasskey.click()
+        const all = await runRecords(page)
+        return portals.map((portal) => all[portal.toLowerCase()]?.phase)
+      },
+      { timeout: 3_000_000, intervals: [5_000] },
+    )
+    .toEqual(portals.map(() => "done"))
+}
+
 /**
- * Sweeps the registration from its Activity row with the injected L1 wallet, as a user does when no
- * relayer picks it up, and waits for the `Sweep`.
+ * Sweeps the newest deposit from its Activity row with the injected L1 wallet, as a user does when
+ * no relayer picks it up, and waits for the `Sweep` of `sipa`.
  */
-async function sweepRegistrationByHand(page: Page, l1: PublicClient, sipa: Address) {
-  // Home holds the deposit sheet open while the tag is still being claimed.
+async function sweepByHand(page: Page, l1: PublicClient, sipa: Address) {
+  // Home or Deposit holds the deposit sheet open while the funds wait.
   await page.keyboard.press("Escape")
   await navigateTo(page, "Activity")
-  await page.getByRole("button", { name: "Open deposit details" }).click({ timeout: 180_000 })
+  // Activity lists the newest row first.
+  await page
+    .getByRole("button", { name: "Open deposit details" })
+    .first()
+    .click({ timeout: 180_000 })
   await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
   const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
   const connect = sheet.getByRole("button", { name: "Connect wallet" })

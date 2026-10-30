@@ -53,9 +53,6 @@ export function withdrawableSourceFor(portal: string): WithdrawableSource | unde
   return published.find((s) => s.source.portal.toLowerCase() === portal.toLowerCase())
 }
 
-/** Every published source, including one Withdraw stopped offering. */
-export const withdrawableSources = (): readonly WithdrawableSource[] => published
-
 export function useWithdrawableSources(): readonly WithdrawableSource[] {
   return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
 }
@@ -83,7 +80,7 @@ export interface OldVersionExit {
 
 /** A source's refund runtime. Without `recipient`, which submits each refund, it only reads. */
 export async function openOldVersionExit(
-  { source, open }: WithdrawableSource,
+  { source, open }: Pick<WithdrawableSource, "source" | "open">,
   recipient?: Address,
 ): Promise<OldVersionExit> {
   const client = l1PublicClient(getConfig())
