@@ -126,18 +126,8 @@ jobs:
       # (Predicate pair, oxide profile, expectedGitSha) are enforced by the build itself.
       - name: Check deploy configuration presence
         env:
-          V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
-          V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
-          missing=""
-          for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
-                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID; do
-            var="${pair%%:*}"; name="${pair##*:}"
-            [ -n "${!var}" ] || missing="$missing $name"
-          done
-          [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
           [ "$V_ADMISSION" = true ] || {
             echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
             exit 1
@@ -183,17 +173,13 @@ jobs:
       - name: Build web wallet
         env:
           REQUIRE_SOURCE_GENERATIONS: "true"
-          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          # The address source. Everything below it is an optional per-field override of what the
-          # served document already carries, so an unset endpoint var is normal, not a gap.
-          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
-          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
+          # The target names the profile. Everything below is an optional per-field override of what
+          # the served document already carries, so an unset endpoint var is normal, not a gap.
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           # The v5 archive node the migration reads anchor blocks from; its key is a separate secret.
           VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
           VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
-          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
           # mainnet loadConfig refuses "true" outright. Never set it on the production environment.
@@ -217,13 +203,7 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Both tiers require campaign admission.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
-        run: |
-          [ "$VITE_ADMISSION_GATE" = true ] || {
-            echo "::error::VITE_ADMISSION_GATE must be true"
-            exit 1
-          }
-          pnpm --filter @obsidion/web-wallet build
-          node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
+        run: .github/scripts/build-target-wallet.sh staging
 
       - name: Assert baked config reached the bundle
         env:

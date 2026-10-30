@@ -55,6 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.target.outputs.environment }}
+      # A tag push has no inputs, so every later job reads the target from here.
+      target: ${{ steps.target.outputs.target }}
     steps:
       - name: Select deployment environment
         id: target
@@ -63,11 +65,12 @@ jobs:
           TAG: ${{ github.ref_name }}
           TARGET: ${{ inputs.target }}
         run: |
-          tier=staging
+          tier=staging target=staging
           if [[ "$EVENT" = push && "${TAG#desktop-v}" != *-* ]] || [[ "$TARGET" = prod ]]; then
-            tier=production
+            tier=production target=prod
           fi
           echo "environment=$tier" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
 
   config:
     needs: gate
@@ -77,10 +80,6 @@ jobs:
       - name: Check deploy config presence
         env:
           PRESENT: |
-            var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
-            var WEB_WALLET_CONFIG_PROFILE_URL ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' }}
-            var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
-            var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
             secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
         run: |
@@ -205,7 +204,7 @@ jobs:
         env:
           SKIP_MONOREPO_BUILD: "1"
           REQUIRE_SOURCE_GENERATIONS: "true"
-          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          TARGET: ${{ needs.gate.outputs.target }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           # `x-api-key` for a gateway-fronted node; unset targets an open node.
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
@@ -213,13 +212,7 @@ jobs:
           VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
           VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
-          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
-          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
-          DESKTOP_PAGE_HOSTNAME:
-            ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' ||
-            'wallet.staging.zk.money' }}
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -231,6 +224,9 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
+          source .github/scripts/wallet-target-env.sh "$TARGET"
+          DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
+          export DESKTOP_PAGE_HOSTNAME="${DESKTOP_PAGE_HOSTNAME#https://}"
           ./packages/web-wallet-desktop/scripts/build-web.sh
           node scripts/passkeys/assert-target.mjs packages/web-wallet-desktop/web "$VITE_PASSKEY_ENVIRONMENT" --live
 
