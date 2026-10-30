@@ -203,7 +203,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
-  fetchHistoricalResolverPublicKeys: async () => [],
+  fetchHistoricalResolverKeys: async () => [],
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: async () => [],
   readSipaDepositsConsumed: async (_node: unknown, _scope: unknown, keys: unknown[]) =>

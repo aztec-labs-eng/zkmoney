@@ -4,17 +4,8 @@
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import {
-  deploymentScanRange,
-  retiredDatabaseOf,
-  retiredSipaDeposit,
-  type SipaDepositFields,
-} from "@obsidion/front-core"
-import {
-  fetchHistoricalResolverKeys,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
@@ -24,6 +15,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { sourceChain } from "../migration/historicTokenContext"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
+import { sourceResolverKeys } from "../migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
@@ -88,15 +80,11 @@ async function registrationDeposit(o: {
   scanHead: bigint
   sipa: Address
 }): Promise<ReturnType<typeof retiredSipaDeposit>> {
-  const { tuple, publicClient } = o
+  const { tuple } = o
   const handle = loadWalletIdentity()?.handle
   if (!handle || !tuple.registrationSIPAImplementation || !tuple.accountMetadataRegistry)
     return null
-  const resolvers = await fetchHistoricalResolverKeys(
-    publicClient,
-    tuple.accountMetadataRegistry as Address,
-    await deploymentScanRange(publicClient, tuple, o.scanHead),
-  )
+  const resolvers = await sourceResolverKeys(o)
   const items = await o.session.registrationDeposit({
     tuple,
     sipa: o.sipa,
