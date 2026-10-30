@@ -286,11 +286,10 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   const check = readSubscription(deps).then((has) => !has)
   subscriptionChecks.set(key, check)
   // Only "subscribed" is worth holding on to. A pending subscribe or a failed read is transient, so
-  // drop that answer and re-read next time rather than pinning the wallet to it.
-  void check.then(
-    (needs) => needs && subscriptionChecks.delete(key),
-    () => subscriptionChecks.delete(key),
-  )
+  // drop that answer and re-read next time rather than pinning the wallet to it. A subscribe noted
+  // while this read ran is newer, so it stays.
+  const drop = () => subscriptionChecks.get(key) === check && subscriptionChecks.delete(key)
+  void check.then((needs) => needs && drop(), drop)
   return check
 }
 

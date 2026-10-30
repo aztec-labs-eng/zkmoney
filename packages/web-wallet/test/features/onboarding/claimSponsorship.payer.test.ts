@@ -37,6 +37,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 import {
   claimSponsorContext,
+  noteSubscribed,
   setSponsorAccountsResolver,
   type SponsorAccounts,
 } from "../../../src/features/onboarding/claimSponsorship"
@@ -134,7 +135,10 @@ describe("the payer of a sponsored batch", () => {
   })
 })
 
-/** After a rotation, a subscribe by the two-key account fails its identity check. */
+/**
+ * After a rotation, a subscribe by the one-key account fails its identity check: the L1 record names
+ * the two-key account.
+ */
 describe("a failed subscription read", () => {
   afterEach(() => vi.useRealTimers())
 
@@ -168,5 +172,25 @@ describe("a failed subscription read", () => {
 
     hasClaimFpcSubscription.mockResolvedValue(true)
     expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
+  })
+
+  it("keeps a subscribe noted while it was being read", async () => {
+    vi.useFakeTimers()
+    const payer = account("0xpayer8")
+    const acting = account("0xacting8")
+    const deps = setup([], { payer, acting })
+    hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
+    const failed = expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toThrow(
+      /could not confirm it is sponsored/,
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    const { fpcAddress } = await loadClaimFpcPolicy.mock.results[0].value
+    noteSubscribed(payer, fpcAddress, RAIL.railId)
+    await vi.runAllTimersAsync()
+    await failed
+
+    hasClaimFpcSubscription.mockClear().mockResolvedValue(false)
+    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer8")
+    expect(askedFor()).toEqual([])
   })
 })
