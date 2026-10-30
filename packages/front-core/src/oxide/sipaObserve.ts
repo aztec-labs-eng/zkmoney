@@ -261,6 +261,8 @@ export interface SipaObserveResult {
   replaying: boolean
   /** Resolver addresses found funded and recorded: the next pass reads them. */
   resolverFunded: number
+  /** SIPAs the saved pass found newly funded or newly swept. */
+  found: number
   /** The head's time, ms epoch, when the pass read balances: the resolver's days follow it. */
   chainTime?: number
 }
@@ -269,10 +271,11 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
   const recipient = callerDeps.recipient.toString()
   const live = () => stopIfAborted(callerDeps.signal, "sipaObserve")
   live()
+  const startRecords = await callerDeps.store.byRecipient(recipient)
   const deps: PassDeps = {
     ...callerDeps,
     publicClient: passClient(callerDeps.publicClient),
-    store: workingSet(await callerDeps.store.byRecipient(recipient)),
+    store: workingSet(startRecords),
     saved: callerDeps.store,
   }
   const { tuple } = deps
@@ -289,6 +292,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
     complete: false,
     replaying: false,
     resolverFunded: 0,
+    found: 0,
   }
 
   // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
@@ -593,6 +597,7 @@ export async function observeSipaDeposits(callerDeps: SipaObserveDeps): Promise<
         live()
         for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
       })
+      result.found = foundCount(startRecords, deps.store.list())
     } catch (err) {
       live()
       result.failed += 1
@@ -677,6 +682,19 @@ function windowStart(owner: SipaDeposit | null, cursor: bigint | undefined): big
   const steady = bigMax(cursor - SCAN_REORG_OVERLAP_BLOCKS, 0n)
   const rescan = owner.rescanFrom ? BigInt(owner.rescanFrom) : undefined
   return rescan !== undefined && rescan < steady ? rescan : steady
+}
+
+/** How many of `after` hold new funds, or a sweep the same record in `before` did not. */
+function foundCount(before: readonly SipaDeposit[], after: readonly SipaDeposit[]): number {
+  const was = new Map(before.map((r) => [sipaDepositId(r.sipaAddress), r]))
+  return after.filter((r) => {
+    const prior = was.get(sipaDepositId(r.sipaAddress))
+    const swept = new Set(prior?.pendingSweeps?.map((s) => s.inboxIndex))
+    return (
+      (r.phase === "sweeping" && prior?.phase !== "sweeping") ||
+      !!r.pendingSweeps?.some((s) => !swept.has(s.inboxIndex))
+    )
+  }).length
 }
 
 /**

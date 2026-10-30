@@ -334,7 +334,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     // Capped near the pace, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
-    async run({ wallet, keys, pace, signal }) {
+    async run({ wallet, keys, pace, signal, wake }) {
       const result: SipaObserveResult = await within(
         oneAtATime("sipaWatch", signal, async () => {
           const inputs = await railInputs(store, wallet.networkId)
@@ -348,6 +348,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         { signal },
       )
       await observed(result)
+      // New funds or a new sweep: the full pass, and the claim it wakes, run now.
+      if (result.found > 0) void wake(observe)
       return { nextMs: pace }
     },
   })

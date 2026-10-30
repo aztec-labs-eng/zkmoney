@@ -139,6 +139,25 @@ describe("an L1-only pass", () => {
     expect((await w.get(sipa.address))?.startTime).toBe(Number(w.l1.timeOf(w.l1.head - 20n)) * 1000)
   })
 
+  it("reports new funds and a new sweep once each, and the full pass then claims", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1)
+    w.pay(sipa.address, ONE)
+    expect(await w.observe({ discover: false })).toMatchObject({ found: 1 })
+    w.l1.head += 1n
+    expect(await w.observe({ discover: false })).toMatchObject({ found: 0 })
+
+    w.l1.head += 1n
+    w.sweep(sipa, 7n, { block: w.l1.head - 5n })
+    expect(await w.observe({ discover: false })).toMatchObject({ found: 1 })
+    w.l1.head += 1n
+    expect(await w.observe({ discover: false })).toMatchObject({ found: 0 })
+
+    expect((await w.pass()).claimed).toMatchObject({ claimed: 1 })
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+  })
+
   it("reads only the head while the head has not passed the cursor", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head)
