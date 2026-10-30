@@ -179,8 +179,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await onboard(strandedPage, strandedHandle, 2_400_000)
     await pollBalance(strandedPage, 240_000).toBeGreaterThan(0.01)
     await failSourceSends(strandedContext)
-    await navigateTo(strandedPage, "Deposit")
-    const strandedSipa = (await waitForDepositAddress(strandedPage)) as Address
+    const strandedSipa = await unannouncedDepositAddress(strandedPage)
     await fundSipaAddress(strandedSipa, STRANDED_AMOUNT)
     await sweepByHand(strandedPage, l1, strandedSipa)
     const strandedDeposit = await sweptDeposit(l1, strandedSipa)
@@ -334,14 +333,23 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
       .toBe(stuckAmount)
     stamp(`@${stuckHandle}'s deposit refunded whole to B`)
 
-    // The unannounced deposit: the upgrade moves the account's notes and leaves it on A. Settings
-    // refunds it to a pasted address, and the account's L1 wallet pays the gas.
+    // The unannounced deposit: the upgrade leaves it on A. Settings refunds it to a pasted address,
+    // and the account's L1 wallet pays the gas.
     stops.push(watchAnalyticsPrompt(strandedPage, analyticsPrompts))
     await strandedPage.goto("/")
     const strandedFrom = await l1.getBlockNumber()
-    await strandedPage.getByTestId("cutover-upgrade").click({ timeout: 600_000 })
+    // Home's banner offers the upgrade once the check leaves the account on Home.
+    await strandedPage.getByTestId("upgrade-banner").click({ timeout: 900_000 })
     await expect(strandedPage.getByTestId("cutover-move-funds")).toBeVisible({ timeout: 300_000 })
-    await confirmUpgrade(strandedPage, [portalB, portalA])
+    await confirmUpgrade(strandedPage, [portalB])
+    // Any run on A finishes too before the refunds are read.
+    await expect
+      .poll(
+        async () =>
+          Object.values(await runRecords(strandedPage)).every((run) => run.phase === "done"),
+        { timeout: 3_000_000, intervals: [5_000] },
+      )
+      .toBe(true)
     const depositRefunds = (from: bigint) =>
       l1.getLogs({
         address: portalA,
@@ -352,7 +360,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     expect(await depositRefunds(strandedFrom), "the upgrade found the unannounced deposit").toEqual(
       [],
     )
-    await strandedPage.getByTestId("cutover-go-to-wallet").click({ timeout: 600_000 })
+    await strandedPage.goto("/")
     stamp(`@${strandedHandle} upgraded, its unannounced deposit left on A`)
     const tokenA = bridgeUnderlying(entryA as { token: string; underlying?: string }) as Address
     const pastedBalance = () =>
@@ -976,6 +984,22 @@ async function sweptDeposit(l1: PublicClient, sipa: Address) {
   return deposit!
 }
 
+/**
+ * A deposit address whose broadcast never lands, with the context's sends to A failing. The pool
+ * holds at most one address broadcast earlier, and the first view takes it, so the second view
+ * derives one.
+ */
+async function unannouncedDepositAddress(page: Page): Promise<Address> {
+  let sipa: Address | undefined
+  for (let view = 0; view < 2; view++) {
+    // The screen keeps its address while mounted.
+    await navigateTo(page, "Home")
+    await navigateTo(page, "Deposit")
+    sipa = (await waitForDepositAddress(page)) as Address
+  }
+  return sipa!
+}
+
 /** Confirms the upgrade on its sheet and taps each passkey prompt until both runs are done. */
 async function confirmUpgrade(page: Page, portals: string[]) {
   await page.getByTestId("cutover-move-funds").getByTestId("cutover-confirm-upgrade").click()
@@ -1001,12 +1025,14 @@ async function sweepByHand(page: Page, l1: PublicClient, sipa: Address) {
   // Home or Deposit holds the deposit sheet open while the funds wait.
   await page.keyboard.press("Escape")
   await navigateTo(page, "Activity")
-  // Activity lists the newest row first.
-  await page
-    .getByRole("button", { name: "Open deposit details" })
-    .first()
-    .click({ timeout: 180_000 })
-  await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
+  // Activity lists the newest row first, once the sync sees the funds.
+  const sweepManually = page.getByRole("button", { name: "Sweep manually" })
+  await expect(async () => {
+    if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: "Open deposit details" }).first().click()
+    await expect(sweepManually).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 300_000, intervals: [5_000] })
+  await sweepManually.click()
   const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
   const connect = sheet.getByRole("button", { name: "Connect wallet" })
   if (await connect.isVisible().catch(() => false)) {

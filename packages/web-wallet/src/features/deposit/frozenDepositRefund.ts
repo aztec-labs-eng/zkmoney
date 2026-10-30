@@ -20,7 +20,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
 import { createWebMetadataMigration } from "../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -53,7 +53,7 @@ export async function findFrozenDeposit(
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const [sources, head] = await Promise.all([
-    getOtherManifestSources(config),
+    getRetiredRollupSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

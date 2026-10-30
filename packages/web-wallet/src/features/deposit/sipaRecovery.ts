@@ -581,10 +581,9 @@ export async function readStrandedToken(
       throw new Error(copy.stranded.notErc20)
     })
   if (balance === 0n) {
-    const frozen =
-      opts.previousVersion && record.networkId !== networkId
-        ? await findFrozenDeposit(record, opts.previousVersion)
-        : null
+    const frozen = opts.previousVersion
+      ? await findFrozenDeposit(record, opts.previousVersion)
+      : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }
