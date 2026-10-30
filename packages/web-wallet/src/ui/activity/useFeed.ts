@@ -3,6 +3,7 @@ import {
   selectFeed,
   useContactsDirectory,
   useSavingsPosition,
+  useSavingsSource,
   useStore,
   type Feed,
   type FeedSources,
@@ -59,6 +60,7 @@ export function useFeed({
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
+  const savingsToken = useSavingsSource()?.assetAddress
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const watcher = getPreviousAccountWatcher()
   const previousAccount = useSyncExternalStore(
@@ -78,6 +80,7 @@ export function useFeed({
       account,
       balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
       sharePrice: position?.sharePrice,
+      savingsToken,
       oldVersions: { main: oldMain, savings: oldSavings },
       previousAccount,
     }
@@ -93,6 +96,7 @@ export function useFeed({
     chainNow,
     mainReadAt,
     position,
+    savingsToken,
     oldMain,
     oldSavings,
     activeNetworkId,

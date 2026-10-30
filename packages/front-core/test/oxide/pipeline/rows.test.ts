@@ -3,11 +3,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
+import { savingsValue } from "../../../src/core/services/savings/savingsMath"
+import { arrivingFunds } from "../../../src/engine/activityFeed"
+import { selectHomeMain, type BalanceView } from "../../../src/engine/balances"
 import { sipaCursorKey } from "../../../src/engine/sipaDeposits"
 import {
   DAI,
   DAI_ROW,
   FEE,
+  L2_TOKEN,
   PORTAL,
   RECIPIENT,
   SAVINGS_L2_TOKEN,
@@ -317,5 +321,60 @@ describe("across two rows", () => {
     // Per row: one fee read, which reads its portal's cap, and one cap read for the window.
     expect(w.l1.count({ fn: "rowFor" })).toBe(2)
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(4)
+  })
+})
+
+describe("a recovered wallet's arriving deposits", () => {
+  const PRICE = (11n * ONE) / 10n
+
+  /** Home's figures: what the claims landed on each row's token, plus what is on its way. */
+  const figures = async (w: Awaited<ReturnType<typeof twoRows>>) => {
+    const held = (l2Token: string) =>
+      w.l2.claims.filter((c) => c.l2Token === l2Token).reduce((sum, c) => sum + c.amount, 0n)
+    const arriving = arrivingFunds({
+      deposits: await w.records(),
+      burns: [],
+      moves: [],
+      rows: [],
+      savingsToken: SUSDS,
+      sharePrice: PRICE,
+    })
+    const view = { main: { atomic: held(L2_TOKEN) }, known: true } as BalanceView
+    const main = selectHomeMain(view, {
+      arriving: arriving.main,
+      lock: { checked: true, held: false },
+      upgradesLoaded: true,
+    }).shown
+    return {
+      arriving,
+      main,
+      savings: savingsValue(held(SAVINGS_L2_TOKEN), PRICE) + arriving.savings,
+    }
+  }
+
+  it("counts a replayed sUSDS deposit in Savings at the share price, so Main never drops", async () => {
+    const w = await twoRows()
+    const dai = await w.announced(1)
+    const susds = await w.announced(2)
+    w.pay(dai.address, ONE)
+    w.pay(susds.address, 5n * ONE, SUSDS)
+    w.sweep(dai, 7n)
+    const shares = 5n * ONE - SAVINGS_FEE
+    w.sweep(susds, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: shares })
+    await w.scan()
+
+    const before = await figures(w)
+    expect(before.arriving).toEqual({ main: ONE - FEE, savings: savingsValue(shares, PRICE) })
+
+    for (const r of await w.records())
+      for (const s of r.pendingSweeps ?? []) w.l2.settle(s.messageKey)
+    expect(await w.claim()).toMatchObject({ claimed: 2, failed: 0 })
+
+    const after = await figures(w)
+    expect(after.arriving).toEqual({ main: 0n, savings: 0n })
+    expect({ main: after.main, savings: after.savings }).toEqual({
+      main: before.main,
+      savings: before.savings,
+    })
   })
 })

@@ -125,6 +125,8 @@ export interface FeedContext {
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   sharePrice?: bigint
+  /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
+  savingsToken?: string
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
   /** A rotated wallet's previous account; deposits to it show on its own Home line. */
@@ -639,9 +641,10 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
- * when funds arrive. A deposit counts once its sweep fixes the net; a migration or a Savings move
- * once its burn has left the source, at its quote, then at its deposit once the escrow has run,
- * until its destination's balance is read after this device stored the claim. A move rebuilt from
+ * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net,
+ * Savings' at the share price. A migration or a Savings move counts once its burn has left the
+ * source, at its quote, then at its deposit once the escrow has run, until its destination's
+ * balance is read after this device stored the claim. A move rebuilt from
  * a rescan has no quote and counts only from its deposit. An upgrade's own deposits never count:
  * the upgrade lock holds Home's figure until the balance holds them.
  */
@@ -650,6 +653,7 @@ export function arrivingFunds(input: {
   burns: readonly WithdrawalRecord[]
   moves: readonly SavingsMoveRecord[]
   sharePrice?: bigint
+  savingsToken?: string
   rows: readonly Transaction[]
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
@@ -669,17 +673,23 @@ export function arrivingFunds(input: {
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
   // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
-  const held = ({ claimLanded, inboxIndex }: SipaDeposit) =>
+  const held = ({ claimLanded, inboxIndex }: SipaDeposit, into: keyof ArrivingFunds) =>
     !!claimLanded &&
     claimLanded.inboxIndex === inboxIndex &&
-    (balanceReadAt.main ?? 0) >= claimLanded.at
+    (balanceReadAt[into] ?? 0) >= claimLanded.at
   const previous = input.previousAccount && lower(input.previousAccount)
+  const savingsToken = input.savingsToken && lower(input.savingsToken)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (swept(record) && !spent(record) && !held(record) && !upgrade && !toPrevious)
-      main += BigInt(record.netAmount!)
+    if (!swept(record) || spent(record) || upgrade || toPrevious) continue
+    // A swept record reads as its row's token.
+    const into = lower(record.tokenAddress ?? "") === savingsToken ? "savings" : "main"
+    if (held(record, into)) continue
+    const net = BigInt(record.netAmount!)
+    if (into === "main") main += net
+    else if (sharePrice !== undefined) savings += savingsValue(net, sharePrice)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -822,6 +832,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
+      savingsToken: ctx.savingsToken,
       rows,
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
