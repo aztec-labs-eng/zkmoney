@@ -64,12 +64,17 @@ const {
 const { getBroadcastLedger, resetBroadcastsForTests, startBroadcasts } = await import(
   "../../../src/features/broadcasts/broadcasts"
 )
-const { RegistrationPendingError } = await import("../../../src/features/onboarding/registrationRail")
-const { AddressesPublishingError } = await import("../../../src/features/deposit/addressesPublishing")
+const { RegistrationPendingError } = await import(
+  "../../../src/features/onboarding/registrationRail"
+)
+const { AddressesPublishingError } = await import(
+  "../../../src/features/deposit/addressesPublishing"
+)
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const { SIPADepositStore } = await import("@obsidion/front-core")
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+const { seedSipaDeposit } = await import("../../support/sipaDeposits")
 const { WAITING_FOR_BALANCE_MOVE } = await import("../../../src/features/broadcasts/broadcasts")
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../../../src/features/backupPasskey/backupRotationStore"
@@ -125,9 +130,11 @@ beforeEach(async () => {
   Object.assign(h, { nonce: 0, derived: [], sent: [], landed: new Set(), sponsor: undefined })
   Object.assign(TUPLE, PINNED)
   await saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+  openTestSession()
 })
 
 afterEach(() => {
+  closeSession()
   stop?.()
   stop = undefined
   vi.restoreAllMocks()
@@ -395,20 +402,20 @@ describe("deposit addresses on the broadcast ledger", () => {
     const paid = await gw.depositAddress(wallet, {} as never, "bob")
     void unpaid.publish!().catch(() => {})
     void paid.publish!().catch(() => {})
-    const store = SIPADepositStore.get(webStorage)
-    await store.load()
-    await store.upsert(paid.address, { phase: "resolved", amount: "5" }, {
+    await seedSipaDeposit({
+      sipaAddress: paid.address,
+      phase: "resolved",
       networkId: "0xnet",
       recipientL2Address: L2_ADDRESS,
       messageSecret: "0x01",
       recipientHash: "0x02",
       recoveryAddress: "",
       l1ChainId: 31337,
-      tokenAddress: TUPLE.portal,
+      tokenAddress: TUPLE.portal as `0x${string}`,
       amount: "5",
       tokenSymbol: "DAI",
       startTime: 1,
-    } as never)
+    })
     await (gw as never as { markOwedFunded: () => Promise<void> }).markOwedFunded()
     expect(getBroadcastLedger().get(paid.address)?.fundedAt).toBeDefined()
     run(gw)

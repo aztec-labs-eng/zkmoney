@@ -34,12 +34,14 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
+import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
 import {
-  directDepositClaimed,
-  SIPADepositStore,
+  claimedSweepsTotal,
+  createSipaDeposits,
+  directDepositKey,
   sipaSweepsReceived,
-} from "../../../src/core/services/deposits/SIPADepositStore"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+} from "../../../src/engine/sipaDeposits"
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
@@ -378,14 +380,10 @@ export async function userOperationCost(
   return execution.args.actualGasCost
 }
 
-/** A deposit store of its own, as each device keeps; the process-wide store stays the first one made. */
-function deviceStore(): SIPADepositStore {
-  const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
-  const held = singleton.instance
-  singleton.instance = null
-  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
-  singleton.instance = held ?? store
-  return store
+/** A deposit store and database of its own, as each device keeps. */
+function deviceStore() {
+  const db = openDatabase(memoryBackend())
+  return { db, store: createSipaDeposits({ db, account: true }) }
 }
 
 /**
@@ -408,7 +406,7 @@ export function sandboxDepositRail(
   directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
 } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
-  const store = deviceStore()
+  const { db, store } = deviceStore()
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
@@ -430,6 +428,7 @@ export function sandboxDepositRail(
       networkId: o.wallet.networkId,
       tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
+      db,
       tuple,
       recipient: o.recipient,
       stealthPublicKey: deriveStealthKey(o.stealthSecret).publicKey,
@@ -452,15 +451,15 @@ export function sandboxDepositRail(
     })
   const received = async (sipa: Address) => {
     await pass()
-    return sipaSweepsReceived(store.get(sipa))
+    return sipaSweepsReceived(await store.get(sipa))
   }
   return {
     received,
-    swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash,
+    swept: async (sipa: Address) => !!(await store.get(sipa))?.sweepTxHash,
     // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
     directDepositClaimed: async (recipientCommitment: Hex) => {
       await pass()
-      return directDepositClaimed(store, recipientCommitment)
+      return claimedSweepsTotal(await store.get(directDepositKey(recipientCommitment)))
     },
   }
 }

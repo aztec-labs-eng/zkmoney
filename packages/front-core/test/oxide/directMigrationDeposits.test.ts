@@ -15,12 +15,15 @@ vi.mock("@obsidion/sdk", () => ({
 
 import { observeSipas } from "../../src/oxide/sipaObservation"
 import { ensureDirectMigrationDepositRecords } from "../../src/oxide/directMigrationDeposits"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import {
-  directDepositClaimed,
+  claimedSweepsTotal,
+  createSipaDeposits,
   directDepositKey,
   directDepositSettled,
-  type SIPADepositRecord,
-} from "../../src/core/services/deposits/SIPADepositStore"
+  type SipaDeposit,
+} from "../../src/engine/sipaDeposits"
 import type { SipaRow } from "../../src/oxide/sipaRows"
 
 const DAI_PORTAL = "0x00000000000000000000000000000000000000a0" as Address
@@ -60,32 +63,18 @@ const direct = {
   recipientCommitment: COMMITMENT,
 }
 
+/** The deposit store over memory, its records as a map once loaded, and a spy on its writes. */
 function makeStore() {
-  const records = new Map<string, SIPADepositRecord>()
-  return {
-    records,
-    load: vi.fn(async () => {}),
-    get: (address: Address) => records.get(address.toLowerCase()) ?? null,
-    create: vi.fn(async (address: Address, record: Omit<SIPADepositRecord, "sipaAddress">) => {
-      if (records.has(address.toLowerCase())) return null
-      const created = { ...record, sipaAddress: address } as SIPADepositRecord
-      records.set(address.toLowerCase(), created)
-      return created
-    }),
-    update: vi.fn(
-      async (
-        address: Address,
-        patch: (current: SIPADepositRecord) => Partial<SIPADepositRecord> | null,
-      ) => {
-        const current = records.get(address.toLowerCase())
-        const next = current && patch(current)
-        if (!current || !next) return null
-        const updated = { ...current, ...next } as SIPADepositRecord
-        records.set(address.toLowerCase(), updated)
-        return updated
-      },
-    ),
+  const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+  const held = {
+    ...store,
+    get records() {
+      return new Map(store.view.get().records.map((r) => [r.sipaAddress.toLowerCase(), r]))
+    },
+    seed: (record: Partial<SipaDeposit>) =>
+      store.adopt({ networkId: "0x00000000000000000000000000000000000000e1", ...record } as never),
   }
+  return Object.assign(held, { apply: vi.fn(held.apply) })
 }
 
 const RUN = `metadata-migration/${SUSDS_PORTAL}/0xold/${RECIPIENT}`
@@ -172,26 +161,24 @@ describe("ensureDirectMigrationDepositRecords", () => {
   it("writes nothing for a batch already recorded", async () => {
     const { deps, store } = makeDeps()
     await ensureDirectMigrationDepositRecords(deps)
-    store.create.mockClear()
+    store.apply.mockClear()
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
-    expect(store.create).not.toHaveBeenCalled()
-    expect(store.update).not.toHaveBeenCalled()
+    expect(store.apply).not.toHaveBeenCalled()
   })
 
   it("gives a record written from the deposit's announcement the batch's amount", async () => {
     const { deps, store } = makeDeps()
     const key = directDepositKey(COMMITMENT).toLowerCase()
-    store.records.set(key, {
-      sipaAddress: key,
+    await store.seed({
+      sipaAddress: key as Address,
       phase: "claimed",
       claimedInboxIndexes: ["1"],
       direct: { recipientCommitment: COMMITMENT },
-    } as never)
+    })
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
 
-    expect(store.create).not.toHaveBeenCalled()
     expect(store.records.get(key)).toMatchObject({
       phase: "claimed",
       claimedInboxIndexes: ["1"],
@@ -204,7 +191,7 @@ describe("ensureDirectMigrationDepositRecords", () => {
     secret.mockResolvedValue({ recipientCommitment: `0x${"0d".repeat(32)}`, sharedSecret: SECRET })
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
-    expect(store.create).not.toHaveBeenCalled()
+    expect(store.apply).not.toHaveBeenCalled()
   })
 
   it("isolates a batch whose destination has no rail row", async () => {
@@ -267,30 +254,21 @@ describe("ensureDirectMigrationDepositRecords", () => {
   })
 })
 
-describe("directDepositClaimed", () => {
-  it("is the total the rail claimed under the commitment, with no deposit it has only seen", async () => {
-    const store = makeStore()
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(0n)
-
-    const key = directDepositKey(COMMITMENT).toLowerCase()
-    store.records.set(key, {
-      phase: "pendingClaim",
-      inboxIndex: "42",
-      pendingSweeps: [{ inboxIndex: "42" }],
-    } as never)
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(0n)
-
+describe("claimedSweepsTotal", () => {
+  it("is the total the rail claimed under the commitment, with no deposit it has only seen", () => {
+    expect(claimedSweepsTotal(undefined)).toBe(0n)
+    const seen = { phase: "pendingClaim", inboxIndex: "42", pendingSweeps: [{ inboxIndex: "42" }] }
+    expect(claimedSweepsTotal(seen as never)).toBe(0n)
     // Another sender's dust is claimed first; the batch's deposit waits for its claim.
-    store.records.set(key, {
+    const first = {
       phase: "pendingClaim",
       inboxIndex: "43",
       claimedInboxIndexes: ["42"],
       sweeps: [{ inboxIndex: "42", netAmount: "1" }],
       pendingSweeps: [{ inboxIndex: "43" }],
-    } as never)
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(1n)
-
-    store.records.set(key, {
+    }
+    expect(claimedSweepsTotal(first as never)).toBe(1n)
+    const both = {
       phase: "claimed",
       inboxIndex: "43",
       claimedInboxIndexes: ["42", "43"],
@@ -298,13 +276,12 @@ describe("directDepositClaimed", () => {
         { inboxIndex: "42", netAmount: "1" },
         { inboxIndex: "43", netAmount: AMOUNT },
       ],
-    } as never)
-    expect(await directDepositClaimed(store, COMMITMENT)).toBe(BigInt(AMOUNT) + 1n)
+    }
+    expect(claimedSweepsTotal(both as never)).toBe(BigInt(AMOUNT) + 1n)
     // The key is the commitment's, whatever its case.
-    expect(
-      await directDepositClaimed(store, COMMITMENT.toUpperCase().replace("0X", "0x") as Hex),
-    ).toBe(BigInt(AMOUNT) + 1n)
-    expect(store.load).toHaveBeenCalled()
+    expect(directDepositKey(COMMITMENT.toUpperCase().replace("0X", "0x") as Hex)).toBe(
+      directDepositKey(COMMITMENT),
+    )
   })
 })
 

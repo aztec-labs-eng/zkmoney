@@ -4,25 +4,23 @@
  * aside read it here, and combine it with the facts a stage does not cover.
  */
 import { useSyncExternalStore } from "react"
-import type { Address } from "viem"
 import {
   depositOwed,
   registrationStage,
-  SIPADepositStore,
   type FundingBurn,
   type PendingRegistrationRecord,
   type RegistrationStage,
 } from "@obsidion/front-core"
 import { session } from "../../platform/session"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRouteFor } from "./registrationFunnel"
 import { getPendingStore, registrationAddressPublished } from "./webRegistration"
 
 /**
- * Undefined while the session's withdrawals load and the stage would read `reserved`: a funding burn
- * may be among them. A caller passing `burns` passes loaded ones.
+ * Undefined until the session's deposits load, and while its withdrawals load and the stage would
+ * read `reserved`: a funding burn may be among them. A caller passing `burns` passes loaded ones,
+ * and reads the deposits as they are.
  */
 export function readRegistrationStage(
   record: PendingRegistrationRecord,
@@ -36,8 +34,11 @@ export function readRegistrationStage(
   burns?: readonly FundingBurn[],
 ): RegistrationStage | undefined {
   const list = burns ? { records: burns, hydrated: true } : session().withdrawals.list.get()
+  const deposits = session().sipaDeposits.view.get()
+  if (!burns && (!deposits.loaded || deposits.failed)) return undefined
+  const id = record.sipaAddress.toLowerCase()
   const stage = registrationStage(record, {
-    deposit: SIPADepositStore.get(webStorage).get(record.sipaAddress as Address),
+    deposit: deposits.records.find((d) => d.sipaAddress.toLowerCase() === id) ?? null,
     burns: list.records,
   })
   return stage === "reserved" && !list.hydrated ? undefined : stage
@@ -55,14 +56,17 @@ export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistrati
   const record = getPendingStore().current()
   if (!identity?.pending || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
-  return { record, stage: burns ? readRegistrationStage(record, burns) : readRegistrationStage(record) }
+  return {
+    record,
+    stage: burns ? readRegistrationStage(record, burns) : readRegistrationStage(record),
+  }
 }
 
 /** Every store a stage reads. */
 export function subscribeRegistrationStage(onChange: () => void): () => void {
   const offs = [
     getPendingStore().onListChanged(onChange),
-    SIPADepositStore.get(webStorage).onListChanged(onChange),
+    session().sipaDeposits.view.subscribe(onChange),
     session().withdrawals.list.subscribe(onChange),
   ]
   return () => offs.forEach((off) => off())

@@ -17,6 +17,7 @@ import {
   createNotifications,
   createRequests,
   createTagForwardResolver,
+  createSipaDeposits,
   createWithdrawals,
   derived,
   memoryStore,
@@ -44,9 +45,12 @@ import {
   type Notifications,
   type OperationStore,
   type ReadonlyStore,
-  type ReorgSipaStore,
+  type RecordSet,
+  type SipaDeposit,
   type Resource,
+  type SipaDeposits,
   type SipaProcessingObserver,
+  type SipaProcessingState,
   type Task,
   type TeeSignerSource,
   type TokenStorage,
@@ -90,7 +94,7 @@ import {
 } from "../ui/activity/feedSources"
 import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
-import { depositRecords, legacyUnlisted } from "./storage/requests"
+import { legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
 import { createContactsByL2 } from "./xmtp/adapters"
 
@@ -135,8 +139,8 @@ export interface SessionDeps {
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
-  sipaDeposits: ReorgSipaStore
-  sipaObserver?: SipaProcessingObserver
+  /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
+  sipaObserver?(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver | undefined
   /** An account's session only. */
   signIn?: SignInDeps
 }
@@ -144,25 +148,25 @@ export interface SessionDeps {
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
   db: Database,
-  activity: Activity,
-  withdrawals: Withdrawals,
+  stores: { activity: Activity; withdrawals: Withdrawals; sipaDeposits: SipaDeposits },
   notifications: Notifications,
-  observer: SipaProcessingObserver | undefined,
+  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   milestones: Milestones,
 ) {
+  const { activity, withdrawals, sipaDeposits } = stores
   const reads = activityReads(activity)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
+    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
       rows: rows.records,
       deposits: sipa.records,
-      loaded: rows.loaded && sipa.hydrated,
-      failed: rows.failed,
+      loaded: rows.loaded && sipa.loaded,
+      failed: rows.failed || sipa.failed,
     })),
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const base = feedBase(requests, withdrawals, observer)
+  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
   const rows = bellRows(activity, notifications, reads.open)
   const sources = notificationSources(base, rows, identity, milestones)
   // Home: the window, with every pending row, escrowed link and request payment.
@@ -174,7 +178,7 @@ function views(
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals),
+    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
     sources,
@@ -188,6 +192,9 @@ const NO_BALANCES: BalanceSource = {
 }
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
+const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
+  new Map(),
+).readonly
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
@@ -196,6 +203,9 @@ export function openSession(deps: SessionDeps) {
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
+  const sipaDeposits = createSipaDeposits({ db, account: namespace.id !== null })
+  let observer: SipaProcessingObserver | undefined
+  const sipaObserver = () => (observer ??= deps.sipaObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
   const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -217,7 +227,13 @@ export function openSession(deps: SessionDeps) {
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(db, activity, withdrawals, notifications, deps.sipaObserver, milestones)
+    built = views(
+      db,
+      { activity, withdrawals, sipaDeposits },
+      notifications,
+      sipaObserver()?.states ?? NOTHING_WAITS,
+      milestones,
+    )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
       // The payer of each paid request becomes a full contact.
@@ -318,7 +334,7 @@ export function openSession(deps: SessionDeps) {
         wallet,
         activity,
         withdrawals,
-        sipaDeposits: deps.sipaDeposits,
+        sipaDeposits,
         tracker: tasks.withdrawalTracker,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -346,6 +362,12 @@ export function openSession(deps: SessionDeps) {
     activity,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
+    /** The account's SIPA deposits; a page with no account files none. */
+    sipaDeposits,
+    /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
+    get sipaObserver() {
+      return sipaObserver()
+    },
     notifications,
     milestones,
     wallet,

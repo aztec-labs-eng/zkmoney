@@ -32,7 +32,7 @@ Stop, and report back without implementing, when any of these applies:
 - Derived values (feeds, totals, "arriving", notification lists, labels) are pure selectors. Never store them.
 - **React never writes engine state.** A store gets its inputs when it is built. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
 - A source not yet converted enters the engine through `legacyStore`, a temporary adapter that subscribes before it reads and carries its own loaded flag. It is deleted when its source becomes a persistent store.
-- `openSession(account)` builds the account's stores once per page, after sign-in, and hands them down through one context. There is no `switched` and no `getX()` getter: switching account reloads the page.
+- `openSession(deps)` builds a session's stores once per page, and `switchSession(namespace, handoff?)` makes it the page's current session. One context (`useSession`) hands the stores down. There is no `switched` and no `getX()` getter: switching account reloads the page.
 - **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
 - Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
 - Domain facts come from record fields, never parsed back out of display strings.
@@ -49,12 +49,12 @@ Stop, and report back without implementing, when any of these applies:
 - Legacy keys are read once by the migration, through the `Database`, and kept for one release; they are never written again.
 
 **Background work**
-- Only as runtime tasks (`runtime.ts`), with a declared stage, cadence, single flight, persisted backoff and an `AbortSignal`.
+- Only as runtime tasks (`runtime.ts`) that declare the resources they need (`needs`) and the milestones they wait for (`after`), with a cadence, single flight, persisted backoff and an `AbortSignal`.
 - No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
 
 **Errors**
 - Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
-- `catch` is allowed only in I/O adapters (which convert with `toWalletError`), in the screen-level presenter or boundary, and in `bestEffort(code, …)`.
+- `catch` is allowed only in I/O adapters (which convert with `toFailure` from `@obsidion/core/errors`), in the screen-level presenter or boundary, and in `bestEffort(code, …)`.
 - Never `.catch(() => {})`, and never put `err.message` into UI state.
 
 **Views**
@@ -79,6 +79,7 @@ Stop, and report back without implementing, when any of these applies:
 | Engine: no React, no event emitters, no floating promises | lint |
 | Hooks rules | lint |
 | Prettier format | lint |
+| Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
@@ -97,6 +98,9 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 - Fix findings with what exists: stores, transitions, fields, `db.write`, `bestEffort`.
 - If a fix needs a new record type, store or abstraction, stop and report. Declining a finding with reasoning is a valid outcome.
 - Do not build an option nothing uses yet, even if the plan names it.
+- Handle only cases that can happen. Delete a guard, fallback or error type when you can prove its case cannot happen: by its type, by the store or transition invariant, by every caller, by a platform guarantee (single tab, one task instance) or by the pinned upstream code.
+- Keep the handling for cases that do happen: network failures, reorgs, a crash at any await, data from older builds and retired deployments, and anything that could strand funds.
+- Errors that end the same way take one path. A task failure goes to the runtime's persisted backoff, with no local retry loop, fallback or error classification of its own.
 
 ## Invariants that must survive
 
@@ -170,11 +174,15 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 - Unit tests run in node, cover engine logic only (stores, selectors, reducers, pipelines), and use in-memory fakes of the public interfaces.
 - Every fake has a contract test that runs the same cases against the real implementation.
+- Every test covers a line or branch that no other test covers, or pins an invariant, a migration case, a race or a review fix. Measure it with `vitest --coverage`, and delete tests that add nothing.
+- A fake never computes a derived value (a nullifier, address, salt, hash or key) from inputs the test controls and then checks the code against it: that test passes whatever key or input production passes. Stub such values at the boundary, and cover the real derivation once, against the real implementation with a real account.
 - Banned:
   - `vi.mock` of `@obsidion/*`, `src/` modules, the design system or the router;
   - tests that read source files;
   - asserting copy text;
   - snapshots;
+  - tests that assert a mock or fake behaves as configured;
+  - tests that only check the arguments a call received;
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.

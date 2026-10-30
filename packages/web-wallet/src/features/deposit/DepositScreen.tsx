@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
@@ -6,10 +6,9 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  SIPADepositStore,
+  useStore,
   type AddressRoute,
-  type SIPADepositRecord,
-  useCachedRecords,
+  type SipaDeposit,
   useContractServiceContext,
   useResource,
 } from "@obsidion/front-core"
@@ -45,7 +44,6 @@ import {
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
@@ -255,12 +253,11 @@ function DepositScreenBody({
   )
   const unresolved = hold.status === "held" ? hold.send : undefined
   const [holdError, setHoldError] = useState(false)
-  const [discovered, setDiscovered] = useState<SIPADepositRecord>()
+  const [discovered, setDiscovered] = useState<SipaDeposit>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(depositStore)
+  const { records } = useStore(useSession().sipaDeposits.view)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined

@@ -257,7 +257,8 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
-only through `requestTransition`), and the pure
+only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits, which change only
+through `sipaDepositTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -351,7 +352,7 @@ never the reverse.
 
 **Belongs in `front-core`:**
 
-- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`. No contract calls.
+- `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.

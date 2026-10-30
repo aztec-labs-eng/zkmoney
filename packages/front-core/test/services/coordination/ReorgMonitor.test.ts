@@ -12,7 +12,7 @@ import {
   withdrawalStepper,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawalTracker"
-import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
+import { createSipaDeposits } from "../../../src/engine/sipaDeposits"
 import {
   REORG_MARGIN_MS,
   ReorgMonitor,
@@ -51,7 +51,6 @@ const sampleToken = (): TokenInTxService => ({
 const resetSingletons = () => {
   resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
-  resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
 }
 
 let activity: Activity
@@ -508,7 +507,6 @@ describe("ReorgMonitor.runPass", () => {
 
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
     const { chain, outcomes, deps } = setup()
-    const adapter = new InMemoryStorageAdapter()
     const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
     await withdrawals.create({
       localId: "wdraw_1",
@@ -527,22 +525,21 @@ describe("ReorgMonitor.runPass", () => {
       rawAmount: "1000",
     })
 
-    const sipa = SIPADepositStore.get(adapter)
-    await sipa.upsert(
-      ("0x" + "22".repeat(20)) as `0x${string}`,
-      { phase: "claimed", claimTxHash: TX2 },
-      {
-        recipientL2Address: "0xl2",
-        messageSecret: "0x1",
-        recipientHash: "0x2",
-        recoveryAddress: "0x3",
-        l1ChainId: 1,
-        networkId: NET,
-        amount: "1",
-        tokenSymbol: "DAI",
-        startTime: 1,
-      },
-    )
+    const sipa = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+    await sipa.adopt({
+      sipaAddress: ("0x" + "22".repeat(20)) as `0x${string}`,
+      phase: "claimed",
+      claimTxHash: TX2,
+      recipientL2Address: "0xl2",
+      messageSecret: "0x1",
+      recipientHash: "0x2",
+      recoveryAddress: "0x3",
+      l1ChainId: 1,
+      networkId: NET,
+      amount: "1",
+      tokenSymbol: "DAI",
+      startTime: 1,
+    })
 
     chain.script(TX, { status: "dropped" }) // withdrawal burn dropped
     // SIPA claim re-included but reverted: gone from chain effect-wise, same undo as dropped
@@ -563,7 +560,7 @@ describe("ReorgMonitor.runPass", () => {
     const first = await monitor.runPass()
 
     expect((await withdrawals.get("wdraw_1"))?.phase).toBe("l2_mined") // first look only
-    expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
+    expect((await sipa.get("0x" + "22".repeat(20)))?.phase).toBe("pendingClaim")
     expect(first).toMatchObject({ failed: 0, demoted: 1 }) // SIPA
 
     clock += BURN_SETTLE_MS

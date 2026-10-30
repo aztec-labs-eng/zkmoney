@@ -1,0 +1,337 @@
+import type { Address, Hash } from "viem"
+import type { SIPADepositPhase } from "@obsidion/core/types"
+import { notElsewhere, type OnNetwork } from "../types/networkStamp"
+import { WalletError } from "./errors"
+import type { SIPASweep, SipaDeposit, SipaSweepRow } from "./sipaDeposits"
+
+/** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
+export const SIPA_DEPOSIT_RECORD_VERSION = 2
+
+/** A new record, whole: `phase` is the one it starts in. */
+export type SipaDepositFields = OnNetwork<SipaDeposit>
+
+/** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
+export type SipaObservation = Partial<
+  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "reorgEpoch">
+>
+
+/**
+ * What changes a SIPA deposit record. Creation events make a record only when none exists; on one
+ * that does they fill empty fields. Pipeline events carry the `epoch` (`reorgEpoch`) their pass read.
+ */
+export type SipaDepositEvent =
+  /** This wallet derived the address: a hand-out, a pool fill or a request link. */
+  | { type: "derived"; fields: SipaDepositFields }
+  /** A registration's claim inputs, with its fee. */
+  | { type: "seeded"; fields: SipaDepositFields }
+  /** A backup passkey rotation's funding address. */
+  | { type: "rotationSeeded"; fields: SipaDepositFields }
+  /** An event, a stray sweep or a resolver payment named an address with no record here. */
+  | { type: "discovered"; fields: SipaDepositFields }
+  /** An upgrade batch's direct deposit; `expected` fills in on an existing record once. */
+  | { type: "directBatch"; fields: SipaDepositFields }
+  /** Read off another database's records. */
+  | { type: "imported"; fields: SipaDepositFields }
+  /** What a pass read on chain. `ledger` is a claimed sweep's entry, filed in inbox order. */
+  | { type: "observed"; epoch: number; fields: SipaObservation; ledger?: SIPASweep }
+  /** A replayed registration record that turned out to be a user operation's: it goes. */
+  | { type: "misfiled" }
+  /** The pass asked for the funded, overdue address to be published again. */
+  | { type: "republishDue"; at: number }
+  /** Version 1 sweeps all settled on the one bridge `pinned` names. */
+  | { type: "sweepRowsStamped"; networkId: string; pinned: SipaSweepRow }
+  /** A sweep's claim landed in the PXE; the record reads `claimed` once the balance holds it. */
+  | { type: "claimLanded"; epoch: number; inboxIndex: string; at: number }
+  | {
+      type: "claimed"
+      epoch: number
+      sweep: SIPASweep
+      fields: SipaObservation
+    }
+  /** A reorg dropped the latest claim. */
+  | { type: "demoted" }
+  /** The address was handed out now: an unfunded record's clock restarts. */
+  | { type: "shown"; at: number }
+  /** This device's funding transfer confirmed. */
+  | {
+      type: "fundingSent"
+      fields: Pick<
+        Partial<SipaDeposit>,
+        "fundingTxHash" | "walletName" | "walletAddress" | "tokenSymbol"
+      >
+    }
+  /** A sweep this wallet sent, or one the registration's detection saw. */
+  | { type: "sweepSent"; txHash: Hash }
+  /**
+   * A recovery's hash, saved before its receipt and again once `confirmed`, with the token it moved
+   * when known. `ifUnsettled` leaves a record a sync settled meanwhile as it is.
+   */
+  | {
+      type: "recoverySent"
+      txHash: Hash
+      confirmed?: boolean
+      token?: { tokenAddress: Address; tokenSymbol?: string; tokenDecimals?: number }
+      ifUnsettled?: boolean
+    }
+  /** The recovery `txHash` reverted. */
+  | { type: "recoveryReverted"; txHash: Hash }
+  /** A refunded registration address takes a new deposit. */
+  | { type: "reentered" }
+
+/**
+ * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
+ * pulled back out on L1 (`recovered`).
+ */
+const SETTLED_PHASES: ReadonlySet<SIPADepositPhase> = new Set(["claimed", "failed", "recovered"])
+
+export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
+  return SETTLED_PHASES.has(phase)
+}
+
+const BEFORE_SWEEP: ReadonlySet<SIPADepositPhase> = new Set([
+  "resolved",
+  "funding",
+  "funded",
+  "broadcast",
+])
+
+const CREATIONS = new Set<SipaDepositEvent["type"]>([
+  "derived",
+  "seeded",
+  "rotationSeeded",
+  "discovered",
+  "directBatch",
+  "imported",
+])
+
+/** Whether `event` makes a record where none exists. */
+function createsSipaDeposit(event: SipaDepositEvent): boolean {
+  return CREATIONS.has(event.type)
+}
+
+/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
+export function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
+  return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
+    BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
+  )
+}
+
+/** The first terminal entry's time sticks. */
+function stampTerminal(record: SipaDeposit, now: number): SipaDeposit {
+  return SETTLED_PHASES.has(record.phase) && !record.endTime ? { ...record, endTime: now } : record
+}
+
+/** The fields an existing record lacks, from a creation event. */
+function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaDepositFields }) {
+  const { fields } = event
+  const filled: Partial<SipaDeposit> = {}
+  if (!record.messageSecret && fields.messageSecret) filled.messageSecret = fields.messageSecret
+  if (!record.recipientHash && fields.recipientHash) filled.recipientHash = fields.recipientHash
+  if (!record.recoveryAddress && fields.recoveryAddress)
+    filled.recoveryAddress = fields.recoveryAddress
+  if (!record.origin && fields.origin) filled.origin = fields.origin
+  if (!record.intent && fields.intent) filled.intent = fields.intent
+  if (event.type === "seeded" && record.registrationFee === undefined && fields.registrationFee)
+    filled.registrationFee = fields.registrationFee
+  if (event.type === "directBatch" && record.direct && record.direct.expected === undefined)
+    filled.direct = { ...record.direct, expected: fields.direct?.expected }
+  return Object.keys(filled).length > 0 ? { ...record, ...filled } : undefined
+}
+
+/** Evidence of funds new to a settled record: a balance, or a sweep it has not claimed. */
+function newFunds(record: SipaDeposit, fields: SipaObservation): boolean {
+  if (fields.amount !== undefined && /[1-9]/.test(fields.amount)) return true
+  return fields.inboxIndex !== undefined && !record.claimedInboxIndexes?.includes(fields.inboxIndex)
+}
+
+/** `pending` without the sweeps the record has claimed. */
+function unclaimed(record: SipaDeposit, pending: SipaDeposit["pendingSweeps"]) {
+  const claimed = new Set(record.claimedInboxIndexes ?? [])
+  const left = pending?.filter((s) => !claimed.has(s.inboxIndex))
+  return left?.length ? left : undefined
+}
+
+function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
+  const row = {
+    portal: pinned.portal,
+    l2Token: pinned.l2Token,
+    tokenAddress: pinned.token.address,
+    tokenSymbol: pinned.token.symbol,
+    tokenDecimals: pinned.token.decimals,
+  }
+  // The record's fee is its latest sweep's; no older sweep's fee is known.
+  const feeOf = (sweep: SIPASweep) =>
+    record.fee !== undefined && sweep.inboxIndex === record.inboxIndex ? { fee: record.fee } : {}
+  return {
+    ...record,
+    version: SIPA_DEPOSIT_RECORD_VERSION,
+    ...(record.sweeps
+      ? { sweeps: record.sweeps.map((sweep) => ({ ...row, ...feeOf(sweep), ...sweep })) }
+      : {}),
+  }
+}
+
+/**
+ * The one place a SIPA deposit record changes: the next record, `undefined` to leave it as it is,
+ * or `null` to remove it.
+ * - Creation events make a record only when none exists, stamped with its lowercase network.
+ * - Once a reorg demoted the record (`reorgEpoch > 0`), `observed`, `claimLanded` and `claimed` from
+ *   another epoch are ignored.
+ * - Leaving `claimed`, `failed` or `recovered` takes new funds; entering one stamps `endTime` once.
+ */
+export function sipaDepositTransition(
+  record: SipaDeposit | undefined,
+  event: SipaDepositEvent,
+  now: number,
+): SipaDeposit | null | undefined {
+  if (!record) {
+    if (!createsSipaDeposit(event) || !("fields" in event)) return undefined
+    const fields = event.fields as SipaDepositFields
+    if (!fields.networkId)
+      throw new WalletError("invariant", `sipaDeposits: ${event.type} carries no network`)
+    return stampTerminal(
+      {
+        version: SIPA_DEPOSIT_RECORD_VERSION,
+        ...fields,
+        networkId: fields.networkId.toLowerCase(),
+      },
+      now,
+    )
+  }
+  const epoch = record.reorgEpoch ?? 0
+  const fenced = (at: number) => epoch > 0 && at !== epoch
+  switch (event.type) {
+    case "derived":
+    case "seeded":
+    case "rotationSeeded":
+    case "discovered":
+    case "directBatch":
+    case "imported":
+      return backfill(record, event)
+    case "observed": {
+      if (fenced(event.epoch)) return undefined
+      const { phase, ...fields } = event.fields
+      const reopens =
+        phase !== undefined && SETTLED_PHASES.has(record.phase) && !SETTLED_PHASES.has(phase)
+      const next: SipaDeposit = {
+        ...record,
+        ...fields,
+        phase:
+          phase === undefined || (reopens && !newFunds(record, event.fields))
+            ? record.phase
+            : phase,
+        ...(event.ledger ? { sweeps: withSweep(record.sweeps, event.ledger) } : {}),
+      }
+      if ("pendingSweeps" in event.fields)
+        next.pendingSweeps = unclaimed(next, fields.pendingSweeps)
+      return stampTerminal(next, now)
+    }
+    case "misfiled":
+      return maybeMisfiled(record) ? null : undefined
+    case "republishDue":
+      return { ...record, republishAskedAt: event.at }
+    case "sweepRowsStamped":
+      return (record.version ?? 1) < SIPA_DEPOSIT_RECORD_VERSION &&
+        notElsewhere(record, event.networkId)
+        ? withSweepRows(record, event.pinned)
+        : undefined
+    case "claimLanded":
+      if (fenced(event.epoch)) return undefined
+      return { ...record, claimLanded: { inboxIndex: event.inboxIndex, at: event.at } }
+    case "claimed": {
+      if (fenced(event.epoch)) return undefined
+      const index = event.sweep.inboxIndex
+      const claimedInboxIndexes = record.claimedInboxIndexes?.includes(index)
+        ? record.claimedInboxIndexes
+        : [...(record.claimedInboxIndexes ?? []), index]
+      const next: SipaDeposit = {
+        ...record,
+        ...event.fields,
+        phase: "claimed",
+        claimedInboxIndexes,
+        sweeps: withSweep(record.sweeps, event.sweep),
+      }
+      next.pendingSweeps = unclaimed(next, record.pendingSweeps)
+      return stampTerminal(next, now)
+    }
+    case "demoted":
+      if (record.phase !== "claimed") return undefined
+      return {
+        ...record,
+        phase: "pendingClaim",
+        endTime: undefined,
+        reorgEpoch: epoch + 1,
+        // The reorged-out claim is the record's latest: the next pass claims it again.
+        claimedInboxIndexes: record.claimedInboxIndexes?.filter((i) => i !== record.inboxIndex),
+        sweeps: record.sweeps?.filter((s) => s.inboxIndex !== record.inboxIndex),
+        // The sweep sits behind the cursor, so the record reads its history again.
+        observedFrom: undefined,
+        rescanFrom: undefined,
+      }
+    case "shown":
+      return isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : undefined
+    case "fundingSent": {
+      const defined = Object.entries(event.fields).filter(([, v]) => v !== undefined)
+      return defined.length > 0 ? { ...record, ...Object.fromEntries(defined) } : undefined
+    }
+    case "sweepSent": {
+      const phase = BEFORE_SWEEP.has(record.phase) ? "sweeping" : record.phase
+      if (phase === record.phase && record.sweepTxHash) return undefined
+      return { ...record, phase, sweepTxHash: record.sweepTxHash ?? event.txHash }
+    }
+    case "recoverySent": {
+      if (event.ifUnsettled && SETTLED_PHASES.has(record.phase)) return undefined
+      const token = Object.fromEntries(
+        Object.entries(event.token ?? {}).filter(([, v]) => v !== undefined),
+      )
+      const phase = event.confirmed ? "recovered" : record.phase
+      return stampTerminal({ ...record, ...token, phase, recoveryTxHash: event.txHash }, now)
+    }
+    case "recoveryReverted":
+      return record.recoveryTxHash === event.txHash && record.phase !== "recovered"
+        ? { ...record, recoveryTxHash: undefined }
+        : undefined
+    case "reentered":
+      return record.phase === "recovered"
+        ? {
+            ...record,
+            phase: "broadcast",
+            amount: "0",
+            recoveryTxHash: undefined,
+            endTime: undefined,
+          }
+        : undefined
+  }
+}
+
+/**
+ * A replayed registration record never swept as one: a user operation's event reads as a registration
+ * until its clone is swept. A registration's own sweep settles the question; stray funds sent to the
+ * address do not.
+ */
+export function maybeMisfiled(record: SipaDeposit | null | undefined): record is SipaDeposit {
+  return (
+    !!record &&
+    record.intent === "registration" &&
+    !!record.replayed &&
+    !record.sweepTxHash &&
+    !record.inboxIndex &&
+    !record.sweeps?.length
+  )
+}
+
+/**
+ * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
+ * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
+ * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
+ * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
+ * advanced phase) shows the row.
+ */
+export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
+  return (
+    (record.phase === "broadcast" || record.phase === "resolved") &&
+    Number(record.amount) === 0 &&
+    !record.sweepTxHash &&
+    !record.inboxIndex
+  )
+}

@@ -15,6 +15,12 @@ import {
   stampFundingTx,
   type FundingStamp,
 } from "../../../../src/features/deposit/sipaGateway"
+import {
+  createSipaDeposits,
+  memoryBackend,
+  openDatabase,
+  type SipaDeposit,
+} from "@obsidion/front-core"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const { TX_AMOUNT_CAP, ROW_TOKEN } = vi.hoisted(() => ({
@@ -46,27 +52,25 @@ const OTHER = `0x${"cd".repeat(20)}` as Address
 const HASH = `0x${"11".repeat(32)}` as Hex
 const OTHER_HASH = `0x${"22".repeat(32)}` as Hex
 
+/** A deposit store over memory; `discover` is what event discovery does on a sync pass. */
 function makeStore() {
-  const records = new Map<string, Record<string, unknown>>()
-  /** The addresses upsert was called with, before the store lowercases them into keys. */
-  const upsertKeys: Address[] = []
-  return {
-    records,
-    upsertKeys,
-    load: async () => {},
-    get: (address: Address) => records.get(address.toLowerCase()) ?? null,
-    upsert: async (address: Address, patch: Record<string, unknown>) => {
-      upsertKeys.push(address)
-      const key = address.toLowerCase()
-      const next = { ...(records.get(key) ?? {}), ...patch }
-      records.set(key, next)
-      return next
-    },
-    /** What event discovery does on a sync pass. */
-    discover: (address: Address, phase: string) => {
-      records.set(address.toLowerCase(), { sipaAddress: address, phase })
-    },
-  }
+  const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+  const discover = (address: Address, fields: Partial<SipaDeposit> = {}) =>
+    store.adopt({
+      sipaAddress: address,
+      phase: "broadcast",
+      recipientL2Address: "0xrecipient",
+      messageSecret: "0xsecret",
+      recipientHash: "0xhash",
+      recoveryAddress: "",
+      l1ChainId: 1,
+      networkId: "0xnet",
+      amount: "0",
+      tokenSymbol: "DAI",
+      startTime: 1,
+      ...fields,
+    })
+  return Object.assign(store, { discover })
 }
 
 describe("stampFundingTx", () => {
@@ -78,14 +82,14 @@ describe("stampFundingTx", () => {
 
   it("never blanks a stored field with an undefined stamp value", async () => {
     const store = makeStore()
-    store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
+    await store.discover(SIPA, { phase: "sweeping", tokenSymbol: "DAI" })
 
     await stampFundingTx(store as never, pending, SIPA, {
       fundingTxHash: HASH,
       tokenSymbol: undefined,
     })
 
-    expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
+    expect(await store.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
   })
 
   it("holds a hash whose record is still undiscovered for a later pass", async () => {
@@ -93,10 +97,10 @@ describe("stampFundingTx", () => {
     await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
     await stampFundingTx(store as never, pending, OTHER, { fundingTxHash: OTHER_HASH })
 
-    store.discover(OTHER, "broadcast")
+    await store.discover(OTHER)
     await drainFundingTxStash(store as never, pending)
 
-    expect(store.records.get(OTHER)).toMatchObject({ fundingTxHash: OTHER_HASH })
+    expect(await store.get(OTHER)).toMatchObject({ fundingTxHash: OTHER_HASH })
     expect([...pending]).toEqual([[SIPA, { fundingTxHash: HASH }]])
   })
 })

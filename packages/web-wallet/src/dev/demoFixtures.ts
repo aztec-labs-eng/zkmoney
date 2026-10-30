@@ -15,7 +15,7 @@ import type {
   Contact,
   PaylinkTransaction,
   StoredRequest,
-  SIPADepositRecord,
+  SipaDeposit,
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -111,7 +111,7 @@ const keyed = (row: DemoRow): Transaction =>
     ...row,
     id: row.operationId ?? row.txHash,
     amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
-  }) as Transaction
+  } as Transaction)
 
 const daiToken = (amount: number) => ({
   address: DEMO_L2_TOKEN,
@@ -130,7 +130,7 @@ export function demoStealthKey() {
 
 interface DepositSpec {
   seed: string
-  phase: SIPADepositRecord["phase"]
+  phase: SipaDeposit["phase"]
   amount: string
   ageMs: number
   netAmount?: string
@@ -144,7 +144,7 @@ interface DepositSpec {
   recoveryTxHash?: Hash
 }
 
-function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
+function depositFrom(spec: DepositSpec, now: number): SipaDeposit {
   const messageSecret = Fr.random()
   const recoveryAddress = deriveRecoveryAddress(
     demoStealthKey().publicKey,
@@ -195,7 +195,7 @@ const DEMO_FEE = DEMO_DEPOSIT_FEE.toString()
  * terminal phases), and neither again once a self-sweep has been submitted and is waiting on the
  * claim scan.
  */
-export function recoveryDeposits(now: number): SIPADepositRecord[] {
+export function recoveryDeposits(now: number): SipaDeposit[] {
   return [
     {
       seed: "d1",
@@ -456,7 +456,10 @@ export function demoTransactions(now: number): Transaction[] {
       // The send path keeps the thrown message as detail; this is aztec.js's receipt wait giving up
       // on a transaction the sequencer dropped after it was broadcast.
       status: "failed",
-      failure: { code: "tx.failed", detail: `Transaction ${hash("44")} was dropped. Reason: unknown` },
+      failure: {
+        code: "tx.failed",
+        detail: `Transaction ${hash("44")} was dropped. Reason: unknown`,
+      },
       txHash: hash("44"),
     },
     {
@@ -819,7 +822,7 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
  * recovery, and an unfunded address that must stay out of the feed. `failed` (a reverted funding tx)
  * is absent because the web wallet never writes it.
  */
-export function activityDeposits(now: number): SIPADepositRecord[] {
+export function activityDeposits(now: number): SipaDeposit[] {
   return [
     {
       seed: "e1",

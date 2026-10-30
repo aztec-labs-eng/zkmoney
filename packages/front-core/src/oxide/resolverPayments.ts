@@ -32,10 +32,8 @@ import {
   deriveSharedSecret,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
+import { loadRecords } from "../engine/persistentStore"
+import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /** One L1 block: a balance cannot change between two reads closer together than that. */
@@ -132,7 +130,10 @@ export async function readResolverDeployments(deps: {
       portal: source.tuple.portal as Address,
       sipaFactory: sipaFactory as Address,
       forwardingTable: source.tuple.forwardingTable as Address,
-      implementation: await readDepositSIPAImplementation(deps.publicClient, sipaFactory as Address),
+      implementation: await readDepositSIPAImplementation(
+        deps.publicClient,
+        sipaFactory as Address,
+      ),
       rollupVersion: resolution.rollupVersion,
       resolverPublicKey: resolution.operator.resolverPublicKey,
       recoveryAccount: deps.recoveryAccount,
@@ -158,7 +159,7 @@ export interface ResolverCandidate {
   sipaAddress: Address
   messageSecret: string
   recipientHash: string
-  origin: NonNullable<SIPADepositRecord["origin"]>
+  origin: NonNullable<SipaDeposit["origin"]>
 }
 
 /** The address `deployment`'s resolver hands out at `(day, nonce)`, derived offline. */
@@ -218,12 +219,12 @@ export interface ResolverPaymentWatcherDeps {
   readHoldings: (
     holdings: SipaHoldingRead[],
   ) => Promise<{ timestamp: bigint; balances: Map<string, Map<string, bigint>> }>
-  store: Pick<SIPADepositStore, "get" | "list" | "create">
+  store: Pick<SipaDeposits, "view" | "get" | "apply">
   l1ChainId: number
   /** The wallet's network, stamped on the records a tick creates. */
   networkId: string
   /** The records a tick created, so the caller can run the sync pass now. */
-  onFunded?: (records: SIPADepositRecord[]) => void
+  onFunded?: (records: SipaDeposit[]) => void
   now?: () => number
 }
 
@@ -269,13 +270,13 @@ export class ResolverPaymentWatcher {
     for (const key of this.derived.keys()) {
       if (!days.includes(Number(key.split(":")[1]))) this.derived.delete(key)
     }
+    const records = await loadRecords(this.deps.store.view)
+    const addresses = new Set(records.map((r) => r.sipaAddress.toLowerCase()))
     const secrets = new Set(
-      this.deps.store
-        .list()
-        .flatMap((r) => (r.messageSecret ? [r.messageSecret.toLowerCase()] : [])),
+      records.flatMap((r) => (r.messageSecret ? [r.messageSecret.toLowerCase()] : [])),
     )
     const recorded = (c: ResolverCandidate) =>
-      !!this.deps.store.get(c.sipaAddress) || secrets.has(c.messageSecret.toLowerCase())
+      addresses.has(c.sipaAddress.toLowerCase()) || secrets.has(c.messageSecret.toLowerCase())
     const out: ResolverCandidate[] = []
     for (const deployment of deployments) {
       for (const day of days) {
@@ -320,7 +321,7 @@ export class ResolverPaymentWatcher {
     return candidate
   }
 
-  private async poll(): Promise<SIPADepositRecord[]> {
+  private async poll(): Promise<SipaDeposit[]> {
     const keys = await this.deps.keys()
     if (!keys) return []
     const candidates = await this.window(keys, await this.deps.deployments())
@@ -332,27 +333,32 @@ export class ResolverPaymentWatcher {
       })),
     )
     this.day = epochDay(timestamp)
-    const created: SIPADepositRecord[] = []
+    const created: SipaDeposit[] = []
     for (const candidate of candidates) {
       const held = holding(candidate, balances.get(candidate.sipaAddress.toLowerCase()))
       if (!held) continue
       const { token, balance } = held
       // Another writer may have recorded the address since the window was read.
-      const record = await this.deps.store.create(candidate.sipaAddress, {
-        phase: "sweeping",
-        recipientL2Address: keys.recipient.toString(),
-        messageSecret: candidate.messageSecret,
-        recipientHash: candidate.recipientHash,
-        recoveryAddress: "",
-        origin: candidate.origin,
-        l1ChainId: this.deps.l1ChainId,
-        networkId: this.deps.networkId,
-        amount: formatUnits(balance, token.decimals),
-        tokenAddress: token.address,
-        tokenSymbol: token.symbol,
-        tokenDecimals: token.decimals,
-        fundingTokenSymbol: token.symbol,
-        startTime: this.deps.now?.() ?? Date.now(),
+      if (await this.deps.store.get(candidate.sipaAddress)) continue
+      const record = await this.deps.store.apply(candidate.sipaAddress, {
+        type: "discovered",
+        fields: {
+          sipaAddress: candidate.sipaAddress,
+          phase: "sweeping",
+          recipientL2Address: keys.recipient.toString(),
+          messageSecret: candidate.messageSecret,
+          recipientHash: candidate.recipientHash,
+          recoveryAddress: "",
+          origin: candidate.origin,
+          l1ChainId: this.deps.l1ChainId,
+          networkId: this.deps.networkId,
+          amount: formatUnits(balance, token.decimals),
+          tokenAddress: token.address,
+          tokenSymbol: token.symbol,
+          tokenDecimals: token.decimals,
+          fundingTokenSymbol: token.symbol,
+          startTime: this.deps.now?.() ?? Date.now(),
+        },
       })
       if (!record) continue
       created.push(record)

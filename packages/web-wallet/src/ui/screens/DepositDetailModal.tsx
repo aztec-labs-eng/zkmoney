@@ -10,7 +10,7 @@ import {
   isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
-  type SIPADepositRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
@@ -51,7 +51,7 @@ const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   failed: "failed",
 }
 
-export function depositStatus(record: SIPADepositRecord): {
+export function depositStatus(record: SipaDeposit): {
   label: string
   badge: StatusBadgeStyle
 } {
@@ -68,7 +68,7 @@ export function DepositDetailModal({
 }: {
   /** Full text of the notification that opened this detail. */
   notice?: string
-  record: SIPADepositRecord
+  record: SipaDeposit
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
   /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
@@ -252,7 +252,7 @@ export function TagPurchaseModal({
   price,
   onClose,
 }: {
-  record: SIPADepositRecord
+  record: SipaDeposit
   tag: string
   /** Display units. */
   price: string

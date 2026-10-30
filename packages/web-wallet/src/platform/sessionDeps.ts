@@ -3,7 +3,6 @@ import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
-  SIPADepositStore,
   TokenStorage,
   contractServiceResource,
   createOxideTeeSignerSource,
@@ -24,7 +23,7 @@ import {
 } from "@obsidion/sdk"
 import { getConfig, getContractServiceOptions } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
+import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { getOperationStore } from "../features/operations/operations"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
@@ -140,10 +139,9 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
       return activeTabSince()
     },
     withdrawalRails: () => withdrawalRails(getConfig()),
-    sipaDeposits: SIPADepositStore.get(webStorage),
     ...(namespace.id
       ? {
-          sipaObserver: sipaProcessingObserver(),
+          sipaObserver: sipaProcessingObserver,
           signIn: {
             storageId: namespace.id,
             accounts: AccountStorage.get(webStorage),

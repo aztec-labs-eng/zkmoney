@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  SIPADepositStore: { get: () => ({}) },
   BOOT_WAIT_MS: 300_000,
   reconcileSipaRequestFulfillments: async () => undefined,
   useCachedRecords: () => ({ records: [] }),

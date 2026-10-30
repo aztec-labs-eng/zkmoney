@@ -101,7 +101,6 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>
@@ -151,7 +150,6 @@ describe("DepositScreen with the address sheet", () => {
     l1.pickerOpen = false
     layout.phone = false
     localStorage.clear()
-    ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
     observe = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })

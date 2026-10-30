@@ -31,7 +31,7 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to `SIPADepositStore`. They never read L1 themselves.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
 
 Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
@@ -52,12 +52,12 @@ A tick costs three `getLogs` and one `eth_call`, plus one `getBlock` per new blo
 
 ### One cursor, two windows
 
-The pipeline keeps one cursor per deployment, not one per SIPA. It is stored per row portal (`observedThrough`), and a pass reads through the earliest of them; every pass moves them together.
+The pipeline keeps one cursor per deployment, not one per SIPA. It is stored per row portal and recipient (`acct/sipaCursor/<portal>/<recipient>`), and a pass reads through the earliest of them; every pass moves them together.
 
-- **Steady window:** `[observedThrough − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
-- **Backfill window:** `[deployment start, observedThrough]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
+- **Steady window:** `[cursor − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
+- **Backfill window:** `[deployment start, cursor]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. A tick advances the cursor only once its writes land. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
+A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. A pass reads the recipient's records once and works on its own copy of them; it commits every event it made and the cursor in one transaction at its end, so the cursor never lands without the records it covers. A claim that lands in the PXE also saves `claimLanded` at once, before the pass's balance read. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -68,7 +68,7 @@ The [per-SIPA phase machine](sipa-deposits.md#deposit-phase-machine) is unchange
 - An outflow to anything but the portal, the relayer fee or the fee recipient, with no portal deposit in its transaction, is a recovery.
 - An ETH balance that drops to zero with no outflow is an ETH recovery.
 
-Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt` are no longer in the record type; a stored record that still holds them parses as before and the pipeline ignores them. On the first pass after an upgrade, every record lacks `observedFrom` and reads its history once, in one observation for all of them: one request per read on production's RPC. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
+Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and the registration-or-upgrade probe are gone, and so are the per-SIPA fallbacks a refused batch used to take. A record carries `observedFrom` (its history was read), `rescanFrom` (a failed pass left it a window to re-read) and `pendingSweeps` (claim inputs of sweeps not yet claimed). The store's first open carries every record of the legacy `@obsidion/sipa-deposits/records` blob forward, strips `lastScannedBlock`, `unresolvedSweepBlocks`, `historyScanned` and `lastScanAt`, and turns a saved `error` into `failure`; the legacy cursors are not carried, so the first pass reads every history once, in one observation for all of them: one request per read on production's RPC. A look-back taken because the history start could not be read stamps nothing, so the next pass tries the history again.
 
 ## How a pass works
 
@@ -76,7 +76,7 @@ Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and th
 flowchart TD
   subgraph sources [Where SIPAs come from]
     E["L2 SIPA events on every row's L2 token<br/>(fetchSipaEvents: resolver and self broadcasts)"]
-    R["SIPADepositStore records<br/>(self-resolved addresses, registration seeds,<br/>resolver payments, every settled record)"]
+    R["session deposit records<br/>(self-resolved addresses, registration seeds,<br/>resolver payments, every settled record)"]
   end
   E --> P
   R --> P
@@ -190,7 +190,7 @@ A retired deployment has its own portal, token and L2, so it does not become a r
 - **Frozen source.** It reuses the same observation, so a migration does not scan its source twice.
 - **Verified event.** Every current-protocol staging portal (`0x20F1…`, `0x12E9…`, `0xe980…`) emits the same `Deposit(bytes32 indexed recipientCommitment, …)` topic, checked against their bytecode. The production manifest is access-controlled; the implementation must check its retired portals too before relying on the topic filter.
 
-The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The live `SIPADepositStore` cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal. The resolver-operator history that names a retired deployment's senders is read once per session per registry; later scans read only the blocks past it (`fetchHistoricalSipaResolverOperators`).
+The probe keeps no state: every boot runs one observation per retired deployment again, 3 whole-range `getLogs` and 1 multicall. A cursor would save those few requests at the cost of a store scoped by portal. The session's deposit store cannot hold these records, because its pass plans every record with a salt and this recipient against the live portal. The resolver-operator history that names a retired deployment's senders is read once per session per registry; later scans read only the blocks past it (`fetchHistoricalSipaResolverOperators`).
 
 ### Action-time reads go through the rail
 

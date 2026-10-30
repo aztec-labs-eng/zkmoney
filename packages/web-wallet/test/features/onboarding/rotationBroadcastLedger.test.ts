@@ -10,10 +10,11 @@ import {
   PUBLISH_BOUND,
   publishLanded,
   sipaDeployArgCandidates,
-  SIPADepositStore,
 } from "@obsidion/front-core"
+import { closeSession } from "../../../src/platform/session"
 import { getActiveStorageId } from "../../../src/platform/storage/activeStorage"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { openTestSession } from "../../support/session"
+import { seedSipaDeposit, testSipaDeposits } from "../../support/sipaDeposits"
 import { OWNER, PLAN, SIPA, signedRecord, storedRotation } from "../../support/backupAdd"
 
 const h = vi.hoisted(() => ({
@@ -55,7 +56,9 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 vi.mock("../../../src/features/deposit/sipaSweep", () => ({ readSipaDeployed: async () => false }))
-vi.mock("../../../src/features/deposit/sipaSweepRoutes", () => ({ getSipaSweepRoutes: async () => [] }))
+vi.mock("../../../src/features/deposit/sipaSweepRoutes", () => ({
+  getSipaSweepRoutes: async () => [],
+}))
 vi.mock("../../../src/features/broadcasts/broadcastState", () => ({
   broadcastState: async (_wallet: unknown, txHash: string) => h.chain.get(txHash) ?? "pending",
 }))
@@ -76,7 +79,9 @@ vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
 const { getBroadcastLedger, resetBroadcastsForTests, startBroadcasts } = await import(
   "../../../src/features/broadcasts/broadcasts"
 )
-const { rotationExecutor } = await import("../../../src/features/broadcasts/rotationBroadcastExecutor")
+const { rotationExecutor } = await import(
+  "../../../src/features/broadcasts/rotationBroadcastExecutor"
+)
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../../../src/features/backupPasskey/backupRotationStore"
 )
@@ -145,7 +150,7 @@ beforeEach(async () => {
   resetBroadcastsForTests()
   resetBackupRotationStoreForTests()
   OperationStore.reset()
-  ;(SIPADepositStore as unknown as { instance: SIPADepositStore | null }).instance = null
+  openTestSession()
   h.keys = unlocked()
   h.sent = []
   h.chain.clear()
@@ -159,6 +164,7 @@ beforeEach(async () => {
 afterEach(() => {
   stop?.()
   stop = undefined
+  closeSession()
 })
 
 describe("a rotation's deposit-address broadcast on the ledger", () => {
@@ -275,16 +281,11 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
   })
 
   describe("the publish step", () => {
-
     it("seeds what the account's recovery signs over: the salt and the user-op origin", async () => {
       const landed = publish()
-      const deposits = SIPADepositStore.get(webStorage)
-      await vi.waitFor(async () => {
-        await deposits.load()
-        expect(deposits.get(SIPA)).not.toBeNull()
-      })
+      await vi.waitFor(async () => expect(await testSipaDeposits().get(SIPA)).toBeDefined())
       const { deployArgs, owner, sharedSecretSalt } = storedRotation()
-      const record = deposits.get(SIPA)!
+      const record = (await testSipaDeposits().get(SIPA))!
       expect(record.messageSecret).toBe(sharedSecretSalt)
       expect(record.origin).toEqual({
         protocol: "account",
@@ -323,26 +324,22 @@ describe("a rotation's deposit-address broadcast on the ledger", () => {
           ...factories,
         })
       await expect(seed()).rejects.toThrow("nothing signed")
-      const deposits = SIPADepositStore.get(webStorage)
-      await deposits.load()
-      expect(deposits.get(SIPA)).toBeNull()
-      await deposits.upsert(
-        SIPA,
-        { phase: "recovered" },
-        {
-          recipientL2Address: PLAN.address,
-          messageSecret: storedRotation().sharedSecretSalt!,
-          recipientHash: rotation.intent.recipientCommitment,
-          recoveryAddress: "",
-          l1ChainId: 31337,
-          networkId: "0xnet",
-          amount: "0",
-          tokenSymbol: "DAI",
-          startTime: 7,
-          tokenAddress: TUPLE.token as `0x${string}`,
-          intent: "user-op",
-        },
-      )
+      expect(await testSipaDeposits().get(SIPA)).toBeUndefined()
+      await seedSipaDeposit({
+        sipaAddress: SIPA,
+        phase: "recovered",
+        recipientL2Address: PLAN.address,
+        messageSecret: storedRotation().sharedSecretSalt!,
+        recipientHash: rotation.intent.recipientCommitment,
+        recoveryAddress: "",
+        l1ChainId: 31337,
+        networkId: "0xnet",
+        amount: "0",
+        tokenSymbol: "DAI",
+        startTime: 7,
+        tokenAddress: TUPLE.token as `0x${string}`,
+        intent: "user-op",
+      })
       expect(await seed()).toMatchObject({
         phase: "recovered",
         messageSecret: storedRotation().sharedSecretSalt,

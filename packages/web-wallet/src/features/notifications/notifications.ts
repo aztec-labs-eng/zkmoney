@@ -150,7 +150,8 @@ export function notificationSources(
       loaded:
         rows.loaded &&
         !rows.failed &&
-        feed.deposits.hydrated &&
+        feed.deposits.loaded &&
+        !feed.deposits.failed &&
         feed.withdrawals.hydrated &&
         feed.upgrades.loaded &&
         registrations.hydrated &&

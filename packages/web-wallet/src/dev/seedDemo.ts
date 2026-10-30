@@ -15,9 +15,8 @@ import {
   AccountStorage,
   BalanceStorage,
   ContactStorage,
-  SIPADepositStore,
   TokenStorage,
-  type SIPADepositRecord,
+  type SipaDeposit,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -120,14 +119,13 @@ async function seedBalance(networkType: string, balance: bigint): Promise<void> 
   )
 }
 
-async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
-  const store = SIPADepositStore.get(new WebStorageAdapter())
+async function seedDeposits(records: SipaDeposit[]): Promise<void> {
+  const store = session().sipaDeposits
   for (const record of records) {
-    const { sipaAddress, phase, ...rest } = record
-    await store.upsert(sipaAddress, { ...rest, phase }, { ...rest, networkId: DEMO_NETWORK_ID })
+    await store.adopt({ ...record, networkId: DEMO_NETWORK_ID })
     // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
     // unless `predictSIPA` reproduces the record's own address.
-    registerDemoSipaPrediction(record.recipientHash, sipaAddress)
+    registerDemoSipaPrediction(record.recipientHash, record.sipaAddress)
   }
 }
 

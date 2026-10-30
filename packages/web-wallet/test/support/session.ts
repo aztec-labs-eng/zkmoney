@@ -9,6 +9,7 @@ export interface SessionValues {
   teeSigner?: unknown
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
+  sipaObserver?: unknown
 }
 
 /**
@@ -21,7 +22,7 @@ export function openTestSession(values: SessionValues = {}): Session {
     if (value === undefined) continue
     Object.defineProperty(session, name, {
       configurable: true,
-      value: name === "balances" ? value : fixed(name, value),
+      value: name === "balances" || name === "sipaObserver" ? value : fixed(name, value),
     })
   }
   return session

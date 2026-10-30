@@ -88,6 +88,13 @@ beforeEach(async () => {
 })
 
 /** The open session's withdrawals, once its migration is saved. */
+/** The session's deposit records, once loaded. */
+async function depositRecords() {
+  const { loadRecords } = await import("@obsidion/front-core")
+  const { session } = await import("../../src/platform/session")
+  return [...(await loadRecords(session().sipaDeposits.view))]
+}
+
 async function withdrawalStore() {
   const store = (await import("../../src/platform/session")).session().withdrawals
   await store.ready
@@ -256,18 +263,14 @@ describe("seeded session", () => {
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect((await (await import("../../src/platform/session")).session().activity.all())).toEqual([])
+    expect(await (await import("../../src/platform/session")).session().activity.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
-    const adapter = new WebStorageAdapter()
-    await SIPADepositStore.get(adapter).load()
-    expect(SIPADepositStore.get().list()).toEqual([])
+    expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect((await (await import("../../src/platform/session")).session().activity.all())).toEqual([])
+    expect(await (await import("../../src/platform/session")).session().activity.all()).toEqual([])
   })
 })
 
@@ -359,11 +362,8 @@ describe("recovery scenario", () => {
 
   it("covers every branch of the recovery affordance", async () => {
     await seed("recovery")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const { recoveryReasonFor } = await import("@obsidion/front-core")
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
-    const records = SIPADepositStore.get().list()
+    const records = await depositRecords()
     expect(records).toHaveLength(7)
     // d1 under the fee floor, d2 stuck, d3 too young, d4 recovered, d5 claimed, d7 has a self-sweep
     // already in flight, d8 is over the per-transaction cap.
@@ -380,15 +380,11 @@ describe("recovery scenario", () => {
 
   it("stamps the fee on every funded deposit, as the sync writes it", async () => {
     await seed("recovery")
-    const { SIPADepositStore, depositAmounts } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
+    const { depositAmounts } = await import("@obsidion/front-core")
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
-    const funded = SIPADepositStore.get()
-      .list()
-      .filter((r) => Number(r.amount) > 0)
+    const funded = (await depositRecords()).filter((r) => Number(r.amount) > 0)
     expect(funded.length).toBeGreaterThan(0)
     expect(funded.every((r) => r.fee === DEMO_DEPOSIT_FEE.toString())).toBe(true)
     expect(funded.every((r) => depositAmounts(r).feeAtomic === DEMO_DEPOSIT_FEE)).toBe(true)
@@ -396,12 +392,9 @@ describe("recovery scenario", () => {
 
   it("offers the self-sweep exactly where the sweep can still land", async () => {
     await seed("recovery")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const { canSelfSweep } = await import("@obsidion/front-core")
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
     // Only d2: d1/d8 are unsweepable, d3 is young, d4/d5 are settled, d7 is submitted.
-    expect(bySeed(SIPADepositStore.get().list(), (r) => canSelfSweep(r, Date.now()))).toEqual([
+    expect(bySeed(await depositRecords(), (r) => canSelfSweep(r, Date.now()))).toEqual([
       false,
       true,
       false,
@@ -426,12 +419,9 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { Fr } = await import("@aztec-labs/aztec.js/fields")
     const { deriveRecoveryAddress } = await import("@obsidion/sdk")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const { demoStealthKey } = await import("../../src/dev/demoFixtures")
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
 
-    const records = SIPADepositStore.get().list()
+    const records = await depositRecords()
     // Discovery derives the secret and the address together, so every record carries both.
     expect(records.every((record) => record.messageSecret)).toBe(true)
     for (const record of records) {
@@ -454,15 +444,12 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { ContactStorage, SIPADepositStore, SEND_SUBMIT_TIMEOUT_MS } = await import(
-      "@obsidion/front-core"
-    )
+    const { ContactStorage, SEND_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
     const { session } = await import("../../src/platform/session")
     const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
-    await SIPADepositStore.get(adapter).load()
 
-    const transactions = (await session().activity.all())
+    const transactions = await session().activity.all()
     expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
@@ -471,12 +458,10 @@ describe("activity scenario", () => {
     const { walletStorage } = await import("../../src/platform/storage/walletStorage")
     await walletStorage.flush()
     expect(
-      (await session().activity.all()).filter(
-        (tx) => tx.status === "pending" && !tx.txHash,
-      ),
+      (await session().activity.all()).filter((tx) => tx.status === "pending" && !tx.txHash),
     ).toHaveLength(1)
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
-    expect(SIPADepositStore.get().list().length).toBeGreaterThan(0)
+    expect((await depositRecords()).length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
     const requests = session().requests.view.get()
@@ -499,9 +484,9 @@ describe("activity scenario", () => {
   it("writes a sender tag, never an address, on every receive", async () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
-    const rows = (await (await import("../../src/platform/session")).session().activity.all()).filter(
-      (tx) => tx.action === "receive",
-    ) as { from?: string; senderL2Address?: string }[]
+    const rows = (
+      await (await import("../../src/platform/session")).session().activity.all()
+    ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
@@ -524,9 +509,9 @@ describe("activity scenario", () => {
     const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
 
-    const rows = (await (await import("../../src/platform/session")).session().activity.all()).filter(
-      (tx) => tx.action === "Pay To Email",
-    ) as PaylinkTransaction[]
+    const rows = (
+      await (await import("../../src/platform/session")).session().activity.all()
+    ).filter((tx) => tx.action === "Pay To Email") as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)
     const offered = rows.map((row) =>
       creatorLinkAction(row, {
@@ -560,14 +545,13 @@ describe("activity scenario", () => {
 
   it("seeds a deposit for every phase and exit affordance the feed can show", async () => {
     await seed("activity")
-    const { SIPADepositStore, depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } =
-      await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
+    const { depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } = await import(
+      "@obsidion/front-core"
+    )
     const { recoveryReasonFor } = await import("@obsidion/front-core")
     const { canSelfSweep } = await import("@obsidion/front-core")
     const { DEMO_TX_AMOUNT_CAP } = await import("../../src/dev/fakeL1Rpc")
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
-    const records = SIPADepositStore.get().list()
+    const records = await depositRecords()
 
     // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
@@ -908,16 +892,13 @@ describe("fake L1", () => {
   it("answers the reads the self-sweep makes before it signs", async () => {
     await seed("recovery")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const { getConfig } = await import("../../src/config/env")
     const { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_SIPA_BALANCE } = await import(
       "../../src/dev/fakeL1Rpc"
     )
-    await SIPADepositStore.get(new WebStorageAdapter()).load()
-    const stuck = SIPADepositStore.get()
-      .list()
-      .find((r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18")!
+    const stuck = (await depositRecords()).find(
+      (r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18",
+    )!
 
     const call = async (data: string) => {
       const response = await fetch(getConfig().l1RpcUrl, {

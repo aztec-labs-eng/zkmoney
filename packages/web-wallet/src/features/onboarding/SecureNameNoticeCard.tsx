@@ -1,15 +1,6 @@
-import {
-  useCallback,
-  useEffect,
-  useReducer,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react"
-import type { Address } from "viem"
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
   isStuckSweep,
@@ -20,6 +11,7 @@ import {
   depositDetailOffer,
   depositOwed,
   fundsIn,
+  selectSipaDeposit,
   useStore,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -30,7 +22,6 @@ import rowCopy from "../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "./webRegistration"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { openClaimPrompt, openTicketClaimReview, useLinkFunding } from "../paylink/claimPrompt"
 import { peekClaimStash } from "../paylink/claimStash"
@@ -42,7 +33,7 @@ import {
 } from "../paylink/runningClaims"
 import { decodeLink } from "../paylink/sponsoredPaylink"
 import { ticketActivation } from "../paylink/ticketContinuation"
-import { sipaProcessingObserver, useSipaProcessing } from "../deposit/sipaProcessing"
+import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
@@ -64,7 +55,7 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { reportRegistrationLapsed } from "./registrationFunnel"
-import { session } from "../../platform/session"
+import { session, useSession } from "../../platform/session"
 
 const CLOCK_MS = 60_000
 
@@ -112,17 +103,19 @@ function railStuckAt(): number | null {
     : null
 }
 
+const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
+
 function railReason() {
   const open = getPendingStore().current()
-  const deposit = open ? SIPADepositStore.get(webStorage).get(open.sipaAddress as never) : null
+  const deposit = open ? depositOf(open.sipaAddress) : undefined
   if (!deposit) return { deposit: null, shown: undefined }
-  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
+  const processing = session().sipaObserver?.stateFor(deposit.sipaAddress)
   return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
 }
 
 function subscribeRailStage(onChange: () => void): () => void {
-  const stopDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
-  const stopProcessing = sipaProcessingObserver()?.subscribe(onChange)
+  const stopDeposits = session().sipaDeposits.view.subscribe(onChange)
+  const stopProcessing = session().sipaObserver?.states.subscribe(onChange)
   return () => {
     stopDeposits()
     stopProcessing?.()
@@ -131,12 +124,11 @@ function subscribeRailStage(onChange: () => void): () => void {
 
 /** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
-  const store = SIPADepositStore.get(webStorage)
-  const [, rerender] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => store.onListChanged(rerender), [store])
+  const deposit = useStore(useSession().sipaDeposits.view, (set) =>
+    selectSipaDeposit(set, props.sipaAddress),
+  )
   const { state: processing } = useSipaProcessing(props.sipaAddress)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
-  const deposit = store.get(props.sipaAddress as Address)
   if (!deposit) return null
   if (exit) {
     return (
@@ -365,9 +357,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           aria-label={`Claiming @${record.tag}`}
           onClick={() =>
             openTicketClaimReview() ||
-            (SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
-              ? setDetailOpen(true)
-              : navigate(`/claim/${record.tag}`))
+            (depositOf(record.sipaAddress) ? setDetailOpen(true) : navigate(`/claim/${record.tag}`))
           }
         >
           <span className="ww-banner__text">

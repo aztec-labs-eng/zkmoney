@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import {
   type PendingRegistrationRecord,
-  type SIPADepositRecord,
+  type SipaDeposit,
   useResource,
   WalletError,
 } from "@obsidion/front-core"
@@ -49,7 +49,7 @@ export function RegistrationRefundAction({
     tokenDecimalsForNetwork(getConfig().network),
   )
   useEffect(() => cancel, [cancel])
-  const [deposit, setDeposit] = useState<SIPADepositRecord>()
+  const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [refusal, setRefusal] = useState<RefusalState>()

@@ -8,6 +8,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  bestEffort,
   deriveBootstrapKey,
   isDust,
   loadRecords,
@@ -441,15 +442,11 @@ export class PreviousAccountWatcher {
     } catch (err) {
       console.warn("[previousAccount] balance read failed", err)
     }
-    const recordHolds = getSipaDepositGateway()
-      .records()
-      .some(
-        (record) =>
-          !!record.recipientL2Address &&
-          sameHex(record.recipientL2Address, address) &&
-          recordHoldsMoney(record, previous.row, dust),
-      )
-    // With no session open, or a failed read, its paylink rows are unread: the check is incomplete.
+    // With no session open, or a failed read, its deposits and paylink rows are unread: the check is
+    // incomplete.
+    const deposits = openedSession.get()?.sipaDeposits
+    const records = deposits && (await bestEffort("unknown", deposits.byRecipient(address)))
+    const recordHolds = !!records?.some((record) => recordHoldsMoney(record, previous.row, dust))
     const activity = openedSession.get()?.activity
     const links = activity
       ? await loadRecords(activity.query("link", {})).catch((err: unknown) => {
@@ -459,7 +456,7 @@ export class PreviousAccountWatcher {
       : undefined
     const refunding = !!links?.some((row) => refundOnItsWay(row as PaylinkTransaction, address))
     const observation = {
-      completed: passCompleted && balance !== undefined && !!links,
+      completed: passCompleted && balance !== undefined && !!links && !!records,
       held: (balance !== undefined && !isDust(balance, dust)) || recordHolds || refunding,
       inFlight: !!this.running,
     }
