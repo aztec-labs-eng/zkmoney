@@ -42,6 +42,7 @@ Usage: pnpm deployctl <layer> <action> --target <target>
                     generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump).
                     It derives the preceding generation's version-profile URL automatically.
                     Use --no-previous-generation when starting a fresh tier.
+                    Needs bash 5.1 or later (macOS: brew install bash).
 
 Named targets use playground/<deployment>; protocol selection comes from environment inputs.
   target resolve --target <target> prints the selected deployment and source generation.
@@ -230,6 +231,9 @@ case "${layer} ${action}" in
     exec .github/scripts/web-wallet-publish.sh "${target}"
     ;;
   "all deploy")
+    # Before any track starts: the tracks need associative arrays and `wait -n -p`.
+    (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )) ||
+      die "'all deploy' needs bash 5.1 or later, not ${BASH_VERSION} (macOS: brew install bash)"
     [ -z "${pr}" ] && [ "${build_only}" = false ] ||
       die "'all deploy' takes only --target, --services, --slot, --dry-run, --promote, and --skip-*"
     [ "${skip_infra}${skip_contracts}${skip_backend}${web}" != truetruetruefalse ] ||
