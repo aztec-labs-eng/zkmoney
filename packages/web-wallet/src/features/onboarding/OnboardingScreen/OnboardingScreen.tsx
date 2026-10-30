@@ -255,6 +255,9 @@ import {
   reportRegistrationLapsed,
 } from "../../registration/registrationFunnel"
 import { handOffAccount, session, useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./OnboardingScreen.copy"
+import styles from "./OnboardingScreen.module.css"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)
@@ -279,24 +282,18 @@ const REPLACE_SETTLE_MS = 60_000
 const REPLACE_WAITING_MESSAGE =
   "The original address is still being published. Try again in a few minutes."
 
-const BUSY_LABELS = {
-  passkey: "Confirm your passkey…",
-  checking: "Checking your claim…",
-  claiming: "Claiming your payment…",
-} as const
-
 /** What a paylink signup's claim is doing after the passkey, from the stage it last reached. */
 function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string {
   switch (stage) {
     case "ticket_prove":
-      return "Proving your ticket…"
+      return copy.paylinkStage.ticket
     case "reserve":
-      return `Reserving @${tag}…`
+      return fmt(copy.paylinkStage.reserve, { tag })
     case "derive":
     case "broadcast":
-      return `Setting up @${tag}…`
+      return fmt(copy.paylinkStage.setup, { tag })
     default:
-      return "Checking your payment…"
+      return copy.paylinkStage.checking
   }
 }
 
@@ -610,7 +607,7 @@ export function OnboardingScreen({
   // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
   const ticketHeldRef = useRef(false)
   const settleTicketSpeedRef = useRef<() => void>(undefined)
-  const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
+  const [busyStage, setBusyStage] = useState<keyof typeof copy.busy>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
   const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
@@ -884,9 +881,10 @@ export function OnboardingScreen({
       fireEvent("action_failed", { action: "unlock_access", code: failureCode(err) })
       setInviteNotice({
         kind: "error",
-        message: `Couldn't verify that handle${
-          err instanceof Error ? ` — ${err.message}` : ""
-        }. Try again.`,
+        message: fmt(copy.handleUnverified, {
+          detail:
+            err instanceof Error ? fmt(copy.handleUnverifiedDetail, { message: err.message }) : "",
+        }),
       })
     } finally {
       if (gen === inviteGen.current) setInviteBusy(false)
@@ -932,7 +930,7 @@ export function OnboardingScreen({
       const code = failureCode(err)
       fireEvent("action_failed", { action: "draw_tag", code })
       fireOnboardingEvent("onboarding_failed", { step: "draw", code })
-      setInviteNotice({ kind: "error", message: "Couldn't pick a tag for you. Try again." })
+      setInviteNotice({ kind: "error", message: copy.drawFailed })
     } finally {
       if (gen === inviteGen.current) setInviteBusy(false)
     }
@@ -1459,7 +1457,7 @@ export function OnboardingScreen({
       const retry = () => completeSignup(effectiveHandle)
       setIdentityRetry(() => retry)
       showReportableError(e, "onboarding:identity", {
-        retry: { label: "Retry entering wallet", run: () => void retry() },
+        retry: { label: copy.retryEnter, run: () => void retry() },
       })
       return
     }
@@ -1652,7 +1650,7 @@ export function OnboardingScreen({
       const retry = () => enterWithRecordIdentity(rec)
       setIdentityRetry(() => retry)
       showReportableError(e, "onboarding:identity", {
-        retry: { label: "Retry entering wallet", run: () => void retry() },
+        retry: { label: copy.retryEnter, run: () => void retry() },
       })
       return
     } finally {
@@ -1743,7 +1741,7 @@ export function OnboardingScreen({
   }
   const failedNotice: InviteNotice = {
     kind: "error",
-    message: "The claim could not be completed. Activate account to try again.",
+    message: copy.claimFailed,
   }
 
   /**
@@ -1880,15 +1878,11 @@ export function OnboardingScreen({
             } catch (err) {
               if (isGateCancelled(err)) return
               if (err instanceof PasskeyMismatchError) {
-                setInlineNotice(
-                  "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
-                )
+                setInlineNotice(copy.passkeyMismatch)
                 return
               }
               if (isPasskeyNotOffered(err)) {
-                setInlineNotice(
-                  "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
-                )
+                setInlineNotice(copy.passkeyNotOffered)
                 return
               }
               if (isPasskeyPolicyError(err)) {
@@ -2421,60 +2415,39 @@ export function OnboardingScreen({
   // The pending step's own claim, not a status check sharing the busy flag.
   const paylinkClaiming = busy && (busyStage === "passkey" || busyStage === "claiming")
   const pendingTitle = (() => {
-    if (needsRefund && !wrongChain) return `Recover deposit for @${pendingTag}`
-    if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
+    if (needsRefund && !wrongChain) return fmt(copy.pendingTitle.recover, { tag: pendingTag })
+    if (depositAdmitted && !wrongChain) return fmt(copy.pendingTitle.received, { tag: pendingTag })
     if ((custodyHeld || depositReceived) && !wrongChain)
-      return `Deposit received for @${pendingTag}`
-    if (quoteExpired && !wrongChain) return `Refresh the deposit for @${pendingTag}`
+      return fmt(copy.pendingTitle.received, { tag: pendingTag })
+    if (quoteExpired && !wrongChain) return fmt(copy.pendingTitle.refresh, { tag: pendingTag })
     // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     // A paylink-funded reservation is claimed, not bought with an L1 send.
     if (awaitingDeposit && !wrongChain) {
-      return paylinkStashed || feeWaived ? "Activate account" : "Get instant access"
+      return paylinkStashed || feeWaived ? copy.activate : copy.instantAccess
     }
-    return `Claiming @${pendingTag}…`
+    return fmt(copy.pendingTitle.claiming, { tag: pendingTag })
   })()
   const pendingBody = (() => {
-    if (wrongChain) {
-      return "This claim was started on a different network. Open the wallet on that network to finish it."
-    }
+    const tag = { tag: pendingTag }
+    if (wrongChain) return copy.pendingBody.wrongChain
     if (needsRefund) {
       return refunded
-        ? "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address."
+        ? copy.pendingBody.refunded
         : depositAdmitted
-        ? "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
-        : "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it."
+        ? copy.pendingBody.refundAdmitted
+        : copy.pendingBody.refund
     }
-    if (depositAdmitted) {
-      return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."
-    }
-    if (pendingUrgent) {
-      return `@${pendingTag} is taking longer than usual. It is still reserved and still being confirmed.`
-    }
-    if (custodyHeld || depositReceived) {
-      return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
-    }
-    if (replaceUnfunded) {
-      return "The earned price differs from this registration's original quote. Nothing was sent to the original address, so request a new one at the earned price."
-    }
-    if (quoteMismatch) {
-      return "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit."
-    }
-    if (quoteExpired) {
-      return `The deposit amount for @${pendingTag} needs a refresh. Refresh it to get the current amount and deposit address.`
-    }
-    if (registrationsPaused) {
-      return `@${pendingTag} is held for you. No deposit is needed right now.`
-    }
-    if (linkBurnOut && !paylinkStashed) {
-      return `Registering @${pendingTag}. Waiting for the network to sweep the deposit.`
-    }
-    if (awaitingDeposit && paylinkStashed) {
-      return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
-    }
-    if (awaitingDeposit) {
-      return `@${pendingTag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.`
-    }
-    return "Your claim is being confirmed. This can take a moment."
+    if (depositAdmitted) return copy.pendingBody.admitted
+    if (pendingUrgent) return fmt(copy.pendingBody.urgent, tag)
+    if (custodyHeld || depositReceived) return copy.pendingBody.received
+    if (replaceUnfunded) return copy.pendingBody.replaceUnfunded
+    if (quoteMismatch) return copy.pendingBody.quoteMismatch
+    if (quoteExpired) return fmt(copy.pendingBody.expired, tag)
+    if (registrationsPaused) return fmt(copy.pendingBody.paused, tag)
+    if (linkBurnOut && !paylinkStashed) return fmt(copy.pendingBody.sweeping, tag)
+    if (awaitingDeposit && paylinkStashed) return fmt(copy.pendingBody.paylink, tag)
+    if (awaitingDeposit) return fmt(copy.pendingBody.awaiting, tag)
+    return copy.pendingBody.confirming
   })()
   // A claim the background driver cannot finish on its own: never published, escalated, or aged
   // past the point where waiting is the answer.
@@ -2497,7 +2470,7 @@ export function OnboardingScreen({
         onClick={retryClaim}
         disabled={busy}
       >
-        {busy && busyStage ? BUSY_LABELS[busyStage] : "Retry"}
+        {busy && busyStage ? copy.busy[busyStage] : copy.retry}
       </button>
     ) : undefined
   const checkNote = (() => {
@@ -2508,15 +2481,17 @@ export function OnboardingScreen({
       <>
         {!busy &&
           minutes !== undefined &&
-          `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`} · `}
+          fmt(copy.checked, {
+            when: minutes < 1 ? copy.justNow : fmt(copy.minutesAgo, { minutes }),
+          })}
         <button
           type="button"
           className="zkm-btn-reset ww-send-to__link"
-          aria-label="Check again"
+          aria-label={copy.checkAgain}
           onClick={() => checkPendingStatus()}
           disabled={busy}
         >
-          {busy ? "Checking…" : "Check again"}
+          {busy ? copy.checking : copy.checkAgain}
         </button>
         {retryButton("ww-send-to__link")}
       </>
@@ -2647,14 +2622,14 @@ export function OnboardingScreen({
                 data-testid="create-in-app-back"
                 onClick={closeToInvite}
               >
-                Back
+                {copy.back}
               </button>
             )
           }
         />
       )}
       {step === "terms" && registrationsPaused && (
-        <p className="ww-deposit-feedback" data-testid="registrations-paused">
+        <p className={styles.feedback} data-testid="registrations-paused">
           {REGISTRATIONS_PAUSED_NOTICE}
         </p>
       )}
@@ -2664,9 +2639,7 @@ export function OnboardingScreen({
         !inAppDeadEnd &&
         !inAppCard && (
           <p className="ww-invite-modal-error" role="alert">
-            The previous attempt did not finish saving this signup. No ticket was redeemed. Creating
-            another passkey starts a new account; the previous passkey may remain in your password
-            manager.
+            {copy.unsavedSignup}
           </p>
         )}
       {step === "create" && <IosFloorNotice />}
@@ -2688,7 +2661,7 @@ export function OnboardingScreen({
               data-testid="create-start-over"
               onClick={logOut}
             >
-              Start over
+              {copy.startOver}
             </button>
           }
         />
@@ -2768,32 +2741,29 @@ export function OnboardingScreen({
         )}
         {ticketThreshold === "unknown" && (
           <p className="ww-invite-modal-error" role="alert">
-            Couldn&apos;t check this payment&apos;s amount. Go back to the payment and try again.
+            {copy.ticket.amountUnread}
           </p>
         )}
         {ticketUncovered && (
           <p className="ww-invite-modal-error" role="alert">
-            This payment cannot cover the account deposit.
+            {copy.ticket.uncovered}
           </p>
         )}
         {linkShort && !ticketUncovered && (
-          <p className="ww-reg-sheet__note">
-            This payment cannot cover the name, so you deposit for it. The payment goes to your
-            balance.
-          </p>
+          <p className="ww-reg-sheet__note">{copy.ticket.nameUncovered}</p>
         )}
         {ticketFeeUnread && chainReads.retrying && (
-          <p className="ww-invite__checking">Still checking the network fee…</p>
+          <p className="ww-invite__checking">{copy.ticket.feeChecking}</p>
         )}
         {ticketFeeUnread && chainReads.exhausted && (
           <p className="ww-invite-modal-error" role="alert">
-            Couldn&apos;t check the network fee.{" "}
+            {copy.ticket.feeUnread}{" "}
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
               onClick={chainReads.retryNow}
             >
-              Try again
+              {copy.ticket.tryAgain}
             </button>
           </p>
         )}
@@ -2847,12 +2817,12 @@ export function OnboardingScreen({
     createBusyPhase === "claim"
       ? fromPaylink
         ? paylinkSignupLabel(signupStage, handle)
-        : "Preparing deposit address…"
+        : copy.busyLabel.preparing
       : resumingTicket
-      ? "Confirming with your passkey…"
+      ? copy.busyLabel.confirming
       : gateState.kind === "probing"
-      ? "Checking this browser…"
-      : "Creating your passkey…"
+      ? copy.busyLabel.probing
+      : copy.busyLabel.creating
   // A drawn tag's passkey sheet stays up, its button spinning, until Home opens on the account.
   const draftBusy = !!draftTag && termsBusy && gateState.kind !== "awaiting-action"
   // Only while the passkey creation itself runs: not the browser check, a ticket's sign-in or
@@ -2893,16 +2863,16 @@ export function OnboardingScreen({
           title={
             fromPaylink
               ? isTicketSignupCreating(ticketAttempt)
-                ? "Create another passkey"
+                ? copy.cta.anotherPasskey
                 : resumingTicket
-                ? "Continue with your passkey"
+                ? copy.cta.continuePasskey
                 : ticketClaimLabel(
                     handle,
                     ticketAmount,
                     tokenDecimalsForNetwork(config.network),
                     WALLET_TOKEN_SYMBOL,
-                  ) ?? "Create account with passkey"
-              : `Deposit ${termsTotalLabel}`
+                  ) ?? copy.cta.createAccount
+              : fmt(copy.cta.deposit, { total: termsTotalLabel })
           }
           buttonStyle={ctaStyle}
           isDisabled={!passkeysSupported() || ticketHeld}
@@ -2915,7 +2885,7 @@ export function OnboardingScreen({
             onClick={() => leaveTerms(false)}
             disabled={!passkeysSupported()}
           >
-            I&apos;ll do this later
+            {copy.later}
           </button>
         )}
       </div>
@@ -2950,7 +2920,7 @@ export function OnboardingScreen({
       ? closeBusySheet
       : undefined
   const modals = step !== "invite" && (
-    <ModalFrame label="Account setup" onClose={sheetClose}>
+    <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") &&
@@ -2973,10 +2943,10 @@ export function OnboardingScreen({
               (termsBusy && gateState.kind === "awaiting-action") || draftBusy
                 ? undefined
                 : draftTag
-                ? "Create account for"
+                ? copy.draftTitle
                 : termsFree
-                ? "Activate account"
-                : "Get instant access"
+                ? copy.activate
+                : copy.instantAccess
             }
             onClose={termsDismissible ? closeToInvite : termsBusy ? closeBusySheet : undefined}
             onBack={
@@ -3101,10 +3071,10 @@ export function OnboardingScreen({
             <>
               {registrationsPaused && !wrongChain && (
                 <>
-                  <p className="ww-deposit-feedback" data-testid="registrations-paused">
+                  <p className={styles.feedback} data-testid="registrations-paused">
                     {REGISTRATIONS_PAUSED_NOTICE}
                   </p>
-                  <p className="ww-deposit-feedback">{checkNote}</p>
+                  <p className={styles.feedback}>{checkNote}</p>
                 </>
               )}
               {gateState.kind === "awaiting-action" && (
@@ -3121,18 +3091,16 @@ export function OnboardingScreen({
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
                 record &&
                 !wrongChain && (
-                  <section aria-label="Existing deposit status">
-                    <p>Original deposit address</p>
+                  <section aria-label={copy.existing.label}>
+                    <p>{copy.existing.address}</p>
                     <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
                     {depositSeenAny && (
                       <p>
-                        Deposit detected:{" "}
+                        {copy.existing.detected}{" "}
                         {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
                       </p>
                     )}
-                    {custodyHeld && (
-                      <p>{heldDepositLine(sweepHold) ?? "Your deposit is being processed."}</p>
-                    )}
+                    {custodyHeld && <p>{heldDepositLine(sweepHold) ?? copy.existing.processing}</p>}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                       {checkNote}
                     </div>
@@ -3147,25 +3115,24 @@ export function OnboardingScreen({
                 />
               )}
               {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
-                <section aria-label="Complete earned registration">
+                <section aria-label={copy.earned.label}>
                   <p>
                     {(custodyHeld || depositReceived || depositAdmitted) && sweepBlocker
                       ? sweepBlocker.kind === "capacity"
-                        ? "The new address has received your deposit. Sweep manually finishes registration once network capacity is available."
-                        : "The new address has received your deposit, but it is too large to sweep."
+                        ? copy.earned.capacity
+                        : copy.earned.tooLarge
                       : custodyHeld || depositReceived || depositAdmitted
-                      ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                      : `${
-                          refundedFrom ? "The original deposit was refunded. " : ""
-                        }Fund this new address with the earned ${earnedAskLabel} total, then choose Sweep manually to finish registration.`}{" "}
-                    The connected Ethereum wallet pays gas.
+                      ? copy.earned.sweep
+                      : fmt(copy.earned.fund, {
+                          refunded: refundedFrom ? copy.earned.refundedPrefix : "",
+                          ask: earnedAskLabel,
+                        })}{" "}
+                    {copy.earned.gas}
                   </p>
                   <ManualSweepAction record={record} attempt={sweepAttempt} />
                 </section>
               )}
-              {paylinkPending && !ticketBlocked && (
-                <p className="ww-deposit-feedback">{checkNote}</p>
-              )}
+              {paylinkPending && !ticketBlocked && <p className={styles.feedback}>{checkNote}</p>}
               {pendingRefusal && (
                 <PasskeyRefusal
                   error={pendingRefusal}
@@ -3181,14 +3148,14 @@ export function OnboardingScreen({
                       onClick={logOut}
                       disabled={busy}
                     >
-                      Log out
+                      {copy.logOut}
                     </button>
                   }
                 />
               )}
-              {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
+              {inlineNotice && <span className={styles.feedback}>{inlineNotice}</span>}
               {ticketBlocked && inlineNotice !== PAYLINK_TICKET_REFUSED_MESSAGE && (
-                <span className="ww-deposit-feedback">{PAYLINK_TICKET_REFUSED_MESSAGE}</span>
+                <span className={styles.feedback}>{PAYLINK_TICKET_REFUSED_MESSAGE}</span>
               )}
             </>
           }
@@ -3196,7 +3163,7 @@ export function OnboardingScreen({
             <div className="ww-deposit-actions">
               {identityRetry && (
                 <PrimaryGradientButton
-                  title="Retry entering wallet"
+                  title={copy.retryEnter}
                   isDisabled={busy}
                   onClick={() => void identityRetry()}
                 />
@@ -3205,7 +3172,7 @@ export function OnboardingScreen({
                 <>
                   {quoteExpired && !replaceUnfunded && (
                     <PrimaryGradientButton
-                      title={busy && busyStage ? BUSY_LABELS[busyStage] : "Refresh deposit amount"}
+                      title={busy && busyStage ? copy.busy[busyStage] : copy.refreshAmount}
                       isDisabled={busy}
                       onClick={refreshExpiredQuote}
                     />
@@ -3215,7 +3182,7 @@ export function OnboardingScreen({
                     paylinkClaiming &&
                     !claimLeft &&
                     (busyStage === "passkey" ? (
-                      <OnboardingSpinnerBody label="Confirming with your passkey…" />
+                      <OnboardingSpinnerBody label={copy.busyLabel.confirming} />
                     ) : (
                       <OperationHandOff
                         onLeave={() => void enterPastClaim(pendingTag)}
@@ -3224,7 +3191,7 @@ export function OnboardingScreen({
                     ))}
                   {paylinkPending && !ticketBlocked && !paylinkClaiming && (
                     <PrimaryGradientButton
-                      title="Claim your payment"
+                      title={copy.claimPayment}
                       isDisabled={
                         busy || paylinkQuote === undefined || paylinkQuote.covers === false
                       }
@@ -3232,7 +3199,7 @@ export function OnboardingScreen({
                     />
                   )}
                   {(depositAdmitted || refundedFrom) && (
-                    <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
+                    <PrimaryGradientButton title={copy.backToWallet} onClick={intoWallet} />
                   )}
                   {!paylinkPending &&
                     !quoteExpired &&
@@ -3241,7 +3208,7 @@ export function OnboardingScreen({
                     !quoteMismatch &&
                     !depositAdmitted && (
                       <PrimaryGradientButton
-                        title="Enter now, deposit later"
+                        title={copy.enterLater}
                         isDisabled={busy}
                         onClick={enterDepositLater}
                       />
@@ -3256,7 +3223,7 @@ export function OnboardingScreen({
                   onClick={logOut}
                   disabled={busy}
                 >
-                  Log out
+                  {copy.logOut}
                 </button>
               )}
             </div>
@@ -3279,7 +3246,7 @@ export function OnboardingScreen({
       {pickingName && !verifying && (
         <OwnTagSheet
           free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
-          submitLabel="Continue"
+          submitLabel={copy.continue}
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
