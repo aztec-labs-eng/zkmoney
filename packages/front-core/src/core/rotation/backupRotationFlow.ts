@@ -975,9 +975,10 @@ async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): P
 
 /**
  * The least that counts as this wallet's funding at the deposit address: the plan's deposit less
- * the margin its credit carries for a fee rise. Anyone can pay the address once it is published,
- * so less is someone else's. A larger fee rise can land a funding below this; its own entry, not
- * the balance, keeps the salt then. A plan saved without its deposit counts any money.
+ * its credit's margin, which was the least the sweep could take when the plan was saved. The
+ * funding lands at the plan's deposit, since the withdrawal's charges are fixed. Anyone can pay
+ * the address once it is published, so less is someone else's and cannot finish the change. A
+ * plan saved without its deposit counts any money.
  */
 function fundingFloor(plan: BackupRotationPlan | undefined): bigint {
   const floor = plan?.deposited ? BigInt(plan.deposited) - BACKUP_FUNDING_MARGIN : 0n

@@ -64,7 +64,7 @@ const DEPOSITING = {
   deposited: (2n * DAI).toString(),
   credited: ((14n * DAI) / 10n).toString(),
 }
-/** The least the funding of `DEPOSITING` leaves there after a fee rise. */
+/** The floor of `DEPOSITING`: its deposit less its credit's margin. */
 const FLOOR = 2n * DAI - BACKUP_FUNDING_MARGIN
 const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   status,
