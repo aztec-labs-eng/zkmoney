@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import type { Address, Hash } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { notElsewhere, type OnNetwork } from "../types/networkStamp"
@@ -186,8 +187,22 @@ function unclaimed(record: SipaDeposit, pending: SipaDeposit["pendingSweeps"]) {
  * reads as what the SIPA holds now.
  */
 function sweepReorged(record: SipaDeposit): SipaDeposit {
-  if (/[1-9]/.test(record.heldBalance ?? "")) return { ...record, phase: "sweeping" }
-  if (record.claimedInboxIndexes?.length) return { ...record, phase: "claimed" }
+  // The record reads as its latest sweep: the last one the ledger holds.
+  const last = record.sweeps?.at(-1)
+  const kept: SipaDeposit = last
+    ? {
+        ...record,
+        inboxIndex: last.inboxIndex,
+        netAmount: last.netAmount,
+        amount:
+          last.tokenDecimals === undefined
+            ? record.amount
+            : formatUnits(BigInt(last.netAmount), last.tokenDecimals),
+        sweepTxHash: last.sweepTxHash,
+      }
+    : record
+  if (/[1-9]/.test(record.heldBalance ?? "")) return { ...kept, phase: "sweeping" }
+  if (record.claimedInboxIndexes?.length) return { ...kept, phase: "claimed" }
   return {
     ...record,
     phase: "broadcast",

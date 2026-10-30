@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
-import { erc20Abi, type Abi } from "viem"
+import { erc20Abi, formatUnits, type Abi } from "viem"
 import { arrivingFunds } from "../../../src/engine/activityFeed"
 import { isUnfundedSipaDeposit } from "../../../src/engine/sipaDepositTransition"
 import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/sipaDeposits"
@@ -416,6 +416,14 @@ describe("observation windows", () => {
       expect(record.phase).toBe(phase)
       expect(record.pendingSweeps).toBeUndefined()
       expect(arriving(await w.records())).toBe(0n)
+      // The feed row reads the last real sweep, not the reorged one.
+      const [first] = record.sweeps!
+      expect(record).toMatchObject({
+        inboxIndex: "7",
+        netAmount: first!.netAmount,
+        sweepTxHash: first!.sweepTxHash,
+        amount: formatUnits(BigInt(first!.netAmount), first!.tokenDecimals!),
+      })
     },
   )
 
