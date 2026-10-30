@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   fundingFits,
   isOpenCreatorLink,
-  isSavingsMovePending,
+  isSavingsMoveSettled,
   memoryStore,
   planMove,
   SavingsFeeError,
   unreadDeposits,
+  useAfter,
   useCachedRecords,
   useStore,
   WITHDRAWAL_TERMINAL_PHASES,
+  type After,
   type ChunkFit,
   type PaylinkTransaction,
   type ResourceState,
@@ -172,17 +174,15 @@ export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "pha
   records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
 
 /**
- * Whether a Savings move has yet to land. A failed burn funded nothing, and a retired move sits on
- * an old version, which the migration condition covers.
+ * Whether a Savings move has yet to land. A move whose burn failed funded nothing, and one stranded
+ * on an old version can't finish here, so waiting on either would block the add for good.
  */
 export function savingsMoving(
   moves: readonly SavingsMoveRecord[],
-  burns: readonly Pick<WithdrawalRecord, "localId" | "phase">[],
+  burns: readonly WithdrawalRecord[],
 ): boolean {
-  const failed = new Set(burns.filter((b) => b.phase === "failed").map((b) => b.localId))
-  return moves.some(
-    (move) => !move.retired && !failed.has(move.withdrawalLocalId) && isSavingsMovePending(move),
-  )
+  const byId = new Map(burns.map((burn) => [burn.localId, burn]))
+  return moves.some((move) => !isSavingsMoveSettled(move, byId.get(move.withdrawalLocalId)))
 }
 
 export type EntryFacts = ChainFacts & {
@@ -199,10 +199,13 @@ const NO_SAVINGS = memoryStore<ResourceState<SavingsSource | null>>({
   value: null,
 }).readonly
 
+/** A fresh device stores a Savings move it has no record of only once the replay adopts it. */
+const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
+
 /**
- * The entry's facts for the signed-in account: the chain's read once per mount and again on
- * `refresh`, the rest kept current. `checking` while they are read, `unreadable` when a read failed;
- * `refresh` also starts a paylink rescan.
+ * The entry's facts for the signed-in account: the chain's read once the device has synced, and
+ * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
+ * read failed; `refresh` also starts a paylink rescan.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -216,12 +219,13 @@ export function useBackupEntryFacts(
   const identity = loadWalletIdentity()?.address
   const upgrade = useUpgradeLock(identity).state
   const openLink = useOpenLink(identity)
-  const savingsResource = useSession().savings
+  const { savings: savingsResource, milestones } = useSession()
+  const synced = useAfter(milestones, READ_AFTER)
   const savings = useStore(savingsResource ?? NO_SAVINGS)
   const source = savings.status === "ready" ? savings.value : undefined
   const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
   useEffect(() => {
-    if (!active || !wallet || !contractService || source === undefined) return
+    if (!active || !wallet || !contractService || !synced || source === undefined) return
     let stale = false
     setChain("checking")
     readChainFacts(wallet, contractService, source).then(
@@ -236,13 +240,15 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, source, run])
+  }, [active, wallet, contractService, synced, source, run])
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     rescanPaylinks()
     if (savingsResource?.get().status === "failed") savingsResource.retry()
   }, [savingsResource])
   if (savings.status === "failed") return { facts: "unreadable", refresh }
+  // The last read is stale while Savings rebuilds.
+  if (!synced || source === undefined) return { facts: "checking", refresh }
   if (typeof chain === "string") return { facts: chain, refresh }
   if (openLink === "unreadable") return { facts: "unreadable", refresh }
   if (!withdrawals.hydrated || holdings.pending || openLink === undefined || !savingsMoves.hydrated)

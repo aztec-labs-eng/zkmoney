@@ -1,5 +1,9 @@
 // @vitest-environment node
-import { SavingsFeeError, type SavingsMoveRecord } from "@obsidion/front-core"
+import {
+  SavingsFeeError,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import type { FundingAmount, SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 
@@ -94,9 +98,15 @@ describe("savingsMoving", () => {
     expect(savingsMoving([move({ recovered: { to: "0x04", txHashes: [] } })], [])).toBe(false)
   })
 
+  const burn = (phase: WithdrawalRecord["phase"]) => ({ localId: "w1", phase } as WithdrawalRecord)
+
   it("leaves out a move whose burn failed, and a retired one", () => {
-    expect(savingsMoving([move()], [{ localId: "w1", phase: "failed" }])).toBe(false)
-    expect(savingsMoving([move()], [{ localId: "w1", phase: "done" }])).toBe(true)
+    expect(savingsMoving([move()], [burn("failed")])).toBe(false)
+    expect(savingsMoving([move()], [burn("done")])).toBe(true)
     expect(savingsMoving([move({ retired: true })], [])).toBe(false)
+  })
+
+  it("counts a move out like a move in", () => {
+    expect(savingsMoving([move({ direction: "out" })], [burn("done")])).toBe(true)
   })
 })
