@@ -23,6 +23,8 @@ Usage: pnpm deployctl <layer> <action> --target <target>
   backend deploy    --target dev|staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target dev|staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
+  contracts plan    --target dev|staging|prod [--slot <version>]
+                    compose the profile a deploy would publish, sending and publishing nothing
   web deploy        --target dev|staging|prod
                     publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
                     (build the bundle first; not part of 'all deploy')
@@ -183,6 +185,34 @@ case "${layer} ${action}" in
     [ -z "${slot}" ] || args+=(--slot "${slot}")
     [ "${dry_run}" != true ] || args+=(--dry-run)
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
+    ;;
+  "contracts plan")
+    [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "'contracts plan' takes only --target and --slot"
+    need pnpm
+    need jq
+    check_aws_account
+    commit="$(source_commit)"
+    # PLAN_DIR names the output, for a caller that checks a deploy against it.
+    mkdir -p "${REPO_ROOT}/.deploy-state" "${PLAN_DIR:-${REPO_ROOT}/.deploy-state}"
+    run_dir="$(cd "${PLAN_DIR:-$(mktemp -d "${REPO_ROOT}/.deploy-state/plan.XXXXXX")}" && pwd)"
+    export MANIFEST_SLICE_PATH="${run_dir}/contracts.json" MANIFEST_DIR="${run_dir}/profiles"
+    export DEPLOY_SOURCE_COMMIT="${commit}"
+    [ -z "${TARGET_DEPLOYMENT}" ] || source .github/scripts/playground-env.sh "${target}"
+    # The same reads a deploy makes before it mutates anything; only `finalize` writes the store.
+    .github/scripts/publish-manifest.sh preflight "${target}" infra contracts
+    PREVIOUS_GENERATION_PROFILE="$(.github/scripts/publish-manifest.sh snapshot-current "${target}" |
+      jq -r '.previousGenerationProfile // empty')"
+    export PREVIOUS_GENERATION_PROFILE
+    .github/scripts/publish-manifest.sh seed-envelope "${target}"
+    p_args=("${target}" --plan)
+    [ -z "${slot}" ] || p_args+=(--slot "${slot}")
+    .github/scripts/contracts-deploy.sh "${p_args[@]}"
+    .github/scripts/publish-manifest.sh infra "${target}" "${commit}"
+    .github/scripts/publish-manifest.sh contracts "${target}" "${commit}" "${slot}"
+    .github/scripts/publish-artifacts.sh prepare "${target}" "${commit}"
+    echo "deployctl: planned profile in ${MANIFEST_DIR}"
     ;;
   "web deploy")
     [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
@@ -368,7 +398,9 @@ case "${layer} ${action}" in
         phase "web wallet — skipped (dry run)"
       else
         if [ -n "${TARGET_DEPLOYMENT}" ]; then
-          CONFIG_VERSION="${profile_version}" REQUIRE_SOURCE_GENERATIONS=true \
+          bake=()
+          [ "${profile_published}" != true ] || bake=(BAKE_PROFILE_DIR="${MANIFEST_DIR}")
+          env ${bake[@]+"${bake[@]}"} REQUIRE_SOURCE_GENERATIONS=true \
             .github/scripts/build-target-wallet.sh "${target}"
         fi
         phase "web wallet — publish (${target})"

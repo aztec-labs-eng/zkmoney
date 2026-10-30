@@ -546,6 +546,15 @@ jobs:
           name: profile-infra
           path: .deploy-state/profiles
 
+      # The profile this deploy should compose, resolved before anything is sent; checked below.
+      - name: Plan the profile
+        if: inputs.infra
+        env:
+          PLAN_DIR: .deploy-state/plan
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
+          NO_PREVIOUS_GENERATION: ${{ inputs.no_previous_generation }}
+        run: packages/tooling/deployctl/bin/deployctl contracts plan --target "${REQUESTED_TARGET}"
+
       - name: Deploy contract graph + compose slice
         env:
           PREVIOUS_GENERATION_PROFILE: ${{ needs.prepare.outputs.previous_generation_profile }}
@@ -563,6 +572,15 @@ jobs:
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh prepare "${REQUESTED_TARGET}" "${{ github.sha }}"
 
+      # On a match the planned bytes ship, so a wallet baked from the plan carries exactly the
+      # published profile.
+      - name: Check the deployed profile against the plan
+        if: inputs.infra
+        run: |
+          .github/scripts/assert-deploy-matches-plan.sh "${REQUESTED_TARGET}" \
+            .deploy-state/plan/profiles .deploy-state/profiles
+          cp .deploy-state/plan/profiles/*.json .deploy-state/profiles/
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: profile-contracts
@@ -573,14 +591,14 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
-  # Playground reads its resolved build settings from SSM and bakes the published version.
+  # A run that composes a profile bakes the contracts job's copy: the bytes publish-profile ships.
   build-web:
     name: Build web wallet (${{ inputs.target }})
-    needs: [prepare, toolchain, publish-profile]
+    needs: [prepare, toolchain, contracts]
     if:
       ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' &&
       needs.toolchain.result == 'success' && (!(inputs.infra && inputs.contracts) ||
-      needs['publish-profile'].result == 'success') }}
+      needs.contracts.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
       ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/') &&
@@ -593,7 +611,7 @@ jobs:
       OXIDE_MANIFEST_URL: ${{ inputs.oxide_manifest_url || vars.OXIDE_MANIFEST_URL }}
       OXIDE_PORTAL: ${{ inputs.oxide_portal || vars.OXIDE_PORTAL }}
       MANIFEST_AZTEC_VERSION: ${{ inputs.manifest_aztec_version || vars.MANIFEST_AZTEC_VERSION }}
-      CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
+      BAKE_PROFILE_DIR: ${{ inputs.infra && inputs.contracts && '.deploy-state/profiles' || '' }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -632,6 +650,12 @@ jobs:
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: inputs.infra && inputs.contracts
+        with:
+          name: profile-contracts
+          path: .deploy-state/profiles
 
       # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored oxide L1
       # contracts and compiles the refund circuits; ubuntu-latest bakes neither Foundry nor Aztec.
