@@ -1,12 +1,14 @@
 import { z } from "zod"
-import { BN254_FR_MODULUS, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { isL2ContractEntry, isSupportedVersion } from "@obsidion/config-client"
 import type { ConfigProfile } from "@obsidion/config-client"
 
 /**
  * The ClaimFPC policy manifest as the wallet reads it: every rule of the sdk's
- * `parseClaimFpcPolicyManifest` except recomputing each rail's root, which needs Aztec's poseidon2.
- * The host cannot import the sdk (it pulls the contract artifacts), so the vectors in
+ * `parseClaimFpcPolicyManifest` except recomputing each rail's root over the sdk's policy tree. The
+ * host cannot import the sdk (it pulls the contract artifacts), so the vectors in
  * packages/core/test/fixtures/claimFpcPolicyManifestParity.json pin these rules to that reader.
  */
 
@@ -20,15 +22,26 @@ const KIND_BY_CLASS = 2
 const KIND_BY_SELF = 3
 const KIND_BY_ANY = 4
 const U128 = 1n << 128n
+/** `claimFpcCatalogAddresses`' shape check, ahead of `AztecAddress.fromStringUnsafe`. */
 const L2_ADDRESS = /^0[xX][0-9a-fA-F]{64}$/
 
-/** What `Fr.fromString` parses: a decimal or 0x-hex string below the field modulus. */
-const field = z
-  .string()
-  .regex(/^(\d+|0[xX][0-9a-fA-F]+)$/, { message: "must be a decimal or hex field", abort: true })
-  .refine((value) => BigInt(value) < BN254_FR_MODULUS, "must be below the field modulus")
+const parses = (parse: (value: string) => unknown) => (value: string) => {
+  try {
+    parse(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
-const isZero = (value: string) => BigInt(value) === 0n
+const field = z.string().refine(
+  parses((value) => Fr.fromString(value)),
+  {
+    message: "must be a field element",
+    abort: true,
+  },
+)
+const isZero = (value: string) => Fr.fromString(value).isZero()
 
 const maxFee = z.unknown().refine((value) => {
   try {
@@ -59,8 +72,9 @@ const policy = z
   .looseObject({ root: field, entries: z.array(entry).min(1).max(POLICY_LEAVES) })
   .refine(
     ({ entries }) =>
-      new Set(entries.map((e) => `${e.kind}:${BigInt(e.target)}:${BigInt(e.selector)}`)).size ===
-      entries.length,
+      new Set(
+        entries.map((e) => `${e.kind}:${Fr.fromString(e.target)}:${Fr.fromString(e.selector)}`),
+      ).size === entries.length,
     "policy entries must be unique by kind, target and selector",
   )
 
@@ -89,7 +103,13 @@ const claimFpcMeta = z.looseObject({
   retired: z
     .array(
       z.looseObject({
-        address: z.string().regex(L2_ADDRESS, "must be a 32-byte hex address"),
+        address: z
+          .string()
+          .regex(L2_ADDRESS, { message: "must be a 32-byte hex address", abort: true })
+          .refine(
+            parses((value) => AztecAddress.fromStringUnsafe(value)),
+            "must be an L2 address",
+          ),
         policyManifest: claimFpcPolicyManifestSchema,
       }),
     )

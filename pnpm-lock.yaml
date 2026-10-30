@@ -133,6 +133,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)

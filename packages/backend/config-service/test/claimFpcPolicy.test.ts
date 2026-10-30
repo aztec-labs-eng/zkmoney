@@ -59,19 +59,28 @@ describe("profile ClaimFPC policy", () => {
     )
   })
 
-  it("refuses a retired list that is not a list, or names no address", () => {
+  it("refuses a retired list that is not a list, or names no address the wallet parses", () => {
     expect(load((fpc) => (fpc.meta.retired = {}))).toThrow(/meta\.retired/)
-    expect(
-      load((fpc) => (fpc.meta.retired = [{ address: "0x1", policyManifest: READABLE }])),
-    ).toThrow(/meta\.retired\.0\.address/)
+    for (const address of ["0x1", `0X${"1".repeat(64)}`, `0x${"f".repeat(64)}`]) {
+      expect(load((fpc) => (fpc.meta.retired = [{ address, policyManifest: READABLE }]))).toThrow(
+        /meta\.retired\.0\.address/,
+      )
+    }
   })
 
   it("loads retired generations the wallet can ride", () => {
-    const retired = [
-      { address: `0x${"1".repeat(64)}`, policyManifest: READABLE },
-      { address: `0X${"2".repeat(64)}`, policyManifest: READABLE },
-    ]
-    expect(load((fpc) => (fpc.meta.retired = retired))).not.toThrow()
+    const retired = { address: `0x${"1".repeat(64)}`, policyManifest: READABLE }
+    expect(load((fpc) => (fpc.meta.retired = [retired]))).not.toThrow()
+  })
+
+  it("skips a version with no ClaimFPC, or in a schema this build does not speak", () => {
+    const doc = stagingDoc()
+    const noFpc = structuredClone(doc.versions[doc.current])
+    delete noFpc.contracts.claimFpc
+    doc.versions["0.0.1"] = noFpc
+    doc.versions["0.0.2"] = { schemaVersion: "999", contracts: { claimFpc: { meta: {} } } }
+    const path = join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`)
+    expect(() => loadProfileFile(path)).not.toThrow()
   })
 
   it("checks every version, not only the current one", () => {
