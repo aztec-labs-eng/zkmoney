@@ -82,7 +82,11 @@ import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBal
 import { getL1Clients } from "../features/deposit/l1Wallet"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/deposit/loadDepositFacts"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { sipaDiscoveryResource, sipaKeysResource } from "../features/deposit/sipaRail"
+import {
+  resolverDeploymentsResource,
+  sipaDiscoveryResource,
+  sipaKeysResource,
+} from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
@@ -362,15 +366,17 @@ export function openSession(deps: SessionDeps) {
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account ? sipaKeysResource(wallet, account, deps.secretKey) : null
   const sipaDiscovery = sipaDiscoveryResource(wallet)
+  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
   const wakeBroadcasts = () => void runtime.wake(broadcasts.task)
   const pipeline =
-    work && account && token && sipaKeys
+    work && account && token && sipaKeys && resolverDeployments
       ? sipaPipeline({
           store: sipaDeposits,
           db,
           wallet,
           keys: sipaKeys,
           discovery: sipaDiscovery,
+          deployments: resolverDeployments,
           account,
           token,
           milestones,
@@ -573,6 +579,7 @@ export function openSession(deps: SessionDeps) {
       account?.close()
       sipaKeys?.close()
       sipaDiscovery.close()
+      resolverDeployments?.close()
       teeSigner.close()
       ended.abort()
     },

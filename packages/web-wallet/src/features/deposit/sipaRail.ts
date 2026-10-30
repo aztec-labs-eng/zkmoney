@@ -1,6 +1,7 @@
 /**
- * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, and two
- * session resources, the account's SIPA keys and the PXE's SIPA discovery setup.
+ * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, and
+ * three session resources, the account's SIPA keys, the PXE's SIPA discovery setup and the
+ * resolver's deployments.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -19,9 +20,12 @@ import {
 import {
   deriveBootstrapKey,
   deriveStealthKey,
+  readResolverDeployments,
   resource,
   setupSipaDiscovery,
+  sipaRowFundingTokens,
   sipaRows,
+  type ResolverDeployment,
   type Resource,
   type SipaRow,
 } from "@obsidion/front-core"
@@ -127,6 +131,45 @@ export function sipaDiscoveryResource(wallet: Resource<ObsidionWallet>): Resourc
         wallet as never,
       )
       return { broadcaster }
+    },
+  )
+}
+
+/** The resolver's deployments for the account's keys, and when they were read, ms epoch. */
+export interface ResolverDeploymentsRead {
+  at: number
+  deployments: ResolverDeployment[]
+}
+
+/** Read on first demand. Its reader rebuilds it once stale or failed: `retry()`. */
+export function resolverDeploymentsResource(
+  keys: Resource<SipaKeys>,
+): Resource<ResolverDeploymentsRead> {
+  return resource(
+    "resolverDeployments",
+    { from: [keys], lazy: true, backoff: "manual" },
+    async ([keys]) => {
+      const config = getConfig()
+      const tuple = await getOxideTuple(config)
+      const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(config)])
+      const deployments = await readResolverDeployments({
+        publicClient: l1PublicClient(config),
+        sources: [
+          {
+            tuple,
+            tokens: [
+              meta,
+              ...sipaRowFundingTokens(rows).filter(
+                (t) => t.address.toLowerCase() !== meta.address.toLowerCase(),
+              ),
+            ],
+          },
+        ],
+        recoveryAccount: keys.recoveryAccount,
+        recipient: keys.recipient,
+        stealthPublicKey: keys.stealthKey.publicKey,
+      })
+      return { at: Date.now(), deployments }
     },
   )
 }

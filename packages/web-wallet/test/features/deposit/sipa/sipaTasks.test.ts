@@ -45,6 +45,7 @@ function start() {
     wallet: fixed("wallet", { networkId: "0xnet" } as never),
     keys: fixed("keys", {} as never),
     discovery: fixed("discovery", {} as never),
+    deployments: fixed("deployments", { at: 0, deployments: [] }),
     account: fixed("account", {} as never),
     token: fixed("token", {} as never),
     milestones,
@@ -56,7 +57,10 @@ function start() {
     republish: async () => false,
   })
   const runtime = startRuntime([pipeline.watchTask, pipeline.observe], { db, milestones, visible })
-  stops.push(() => runtime.stop(), () => milestones.stop())
+  stops.push(
+    () => runtime.stop(),
+    () => milestones.stop(),
+  )
   /** The task's failed runs in a row, as its saved backoff holds them. */
   const failures = (name: string) =>
     Number(backend.entries.get(`runtime/backoff/${name}`)?.split(" ")[0] ?? 0)

@@ -16,10 +16,8 @@ import {
   ensureDirectMigrationDepositRecords,
   loadRecords,
   observeSipaDeposits,
-  readResolverDeployments,
   readyValue,
   selfSipaResolverKeys,
-  sipaRowFundingTokens,
   stopIfAborted,
   task,
   UpgradeActivity,
@@ -32,7 +30,6 @@ import {
   type ReadonlyStore,
   type Resource,
   type ResourceState,
-  type ResolverDeployment,
   type SipaClaimResult,
   type SipaDeposit,
   type SipaDeposits,
@@ -56,7 +53,13 @@ import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
 import type { FundingStamps } from "./fundDeposit"
-import { pinnedToken, railRows, type SipaDiscovery, type SipaKeys } from "./sipaRail"
+import {
+  pinnedToken,
+  railRows,
+  type ResolverDeploymentsRead,
+  type SipaDiscovery,
+  type SipaKeys,
+} from "./sipaRail"
 
 /** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
@@ -119,6 +122,7 @@ export interface SipaPipelineDeps {
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: Resource<SipaDiscovery>
+  deployments: Resource<ResolverDeploymentsRead>
   account: Resource<ObsidionAccount>
   token: Resource<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
@@ -165,15 +169,14 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     close() {},
   }
   const observedAt = memoryStore<number | undefined>(undefined)
+  /** The head's time at the last balance read, ms epoch. */
+  const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow()
   /**
    * What the last full observe pass failed, written by `sipaObserve` alone: a clean claim run after
    * a clean one replays the deposits.
    */
   const observedFailed = memoryStore<number | undefined>(undefined)
-  let deployments: { at: number; read: Promise<ResolverDeployment[]> } | undefined
-  /** The head's time at the last balance read, ms epoch. */
-  let chainTime: number | undefined
   const reportSweeps = createClaimSweepReporter()
   const reportFailures = createSyncFailureReporter()
   /** The tasks' and `passFor`'s passes, one at a time. */
@@ -231,40 +234,19 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   })
 
   /** The resolver's addresses with no record yet, read while the page is shown. */
-  const resolverCandidates = async (
-    keys: SipaKeys,
-    inputs: Awaited<ReturnType<typeof railInputs>>,
-  ) => {
-    if (!deployments || Date.now() - deployments.at > RESOLVER_DEPLOYMENTS_TTL_MS) {
-      const meta = await pinnedToken(inputs.config, inputs.tuple)
-      const read = readResolverDeployments({
-        publicClient: l1PublicClient(inputs.config),
-        sources: [
-          {
-            tuple: inputs.tuple,
-            tokens: [
-              meta,
-              ...sipaRowFundingTokens(inputs.rows).filter(
-                (t) => t.address.toLowerCase() !== meta.address.toLowerCase(),
-              ),
-            ],
-          },
-        ],
-        recoveryAccount: keys.recoveryAccount,
-        recipient: keys.recipient,
-        stealthPublicKey: keys.stealthKey.publicKey,
-      })
-      deployments = { at: Date.now(), read }
-      read.catch(() => {
-        if (deployments?.read === read) deployments = undefined
-      })
-    }
+  const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
+    const read = deps.deployments.get()
+    if (
+      read.status === "failed" ||
+      (read.status === "ready" && Date.now() - read.value.at > RESOLVER_DEPLOYMENTS_TTL_MS)
+    )
+      deps.deployments.retry()
     return window(
       { stealthScalar: keys.stealthKey.scalar, recipient: keys.recipient },
-      await deployments.read,
+      (await readyValue(deps.deployments, signal)).deployments,
       await loadRecords(store.view),
       // The resolver keys its addresses by the chain's UTC day, not the device's.
-      chainTime ?? Date.now(),
+      chainTime.get() ?? Date.now(),
     )
   }
 
@@ -341,7 +323,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
 
   /** What every pass leaves for the screens and the funding stamps. */
   const observed = async (result: SipaObserveResult) => {
-    chainTime = result.chainTime ?? chainTime
+    if (result.chainTime !== undefined) chainTime.set(result.chainTime)
     observedAt.set(Date.now())
     await deps.stamps.drain()
   }
@@ -386,7 +368,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             discoverDirectDeposits(keys, wallet.networkId, inputs),
           )
           const candidates = deps.visible.get()
-            ? (await bestEffort("scan.incomplete", resolverCandidates(keys, inputs))) ?? []
+            ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
             : []
           return observeSipaDeposits({
             ...observeDeps(wallet, keys, keys.recipient, inputs),
