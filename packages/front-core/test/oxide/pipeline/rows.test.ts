@@ -328,7 +328,7 @@ describe("a recovered wallet's arriving deposits", () => {
   const PRICE = (11n * ONE) / 10n
 
   /** Home's figures: what the claims landed on each row's token, plus what is on its way. */
-  const figures = async (w: Awaited<ReturnType<typeof twoRows>>) => {
+  const figures = async (w: Awaited<ReturnType<typeof twoRows>>, savingsUnknown = false) => {
     const held = (l2Token: string) =>
       w.l2.claims.filter((c) => c.l2Token === l2Token).reduce((sum, c) => sum + c.amount, 0n)
     const arriving = arrivingFunds({
@@ -336,8 +336,7 @@ describe("a recovered wallet's arriving deposits", () => {
       burns: [],
       moves: [],
       rows: [],
-      savingsToken: SUSDS,
-      sharePrice: PRICE,
+      ...(savingsUnknown ? { savingsUnknown } : { savingsToken: SUSDS, sharePrice: PRICE }),
     })
     const view = { main: { atomic: held(L2_TOKEN) }, known: true } as BalanceView
     const main = selectHomeMain(view, {
@@ -351,6 +350,28 @@ describe("a recovered wallet's arriving deposits", () => {
       savings: savingsValue(held(SAVINGS_L2_TOKEN), PRICE) + arriving.savings,
     }
   }
+
+  it("holds a swept sUSDS deposit until Savings' row is known, and Main never dips", async () => {
+    const w = await twoRows()
+    const susds = await w.announced(2)
+    w.pay(susds.address, 5n * ONE, SUSDS)
+    const shares = 5n * ONE - SAVINGS_FEE
+    w.sweep(susds, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: shares })
+    await w.scan()
+
+    const unknown = await figures(w, true)
+    expect(unknown.arriving).toEqual({ main: 0n, savings: 0n })
+    const known = await figures(w)
+    expect(known.arriving).toEqual({ main: 0n, savings: savingsValue(shares, PRICE) })
+    expect(known.main).toBe(unknown.main)
+
+    for (const r of await w.records())
+      for (const s of r.pendingSweeps ?? []) w.l2.settle(s.messageKey)
+    await w.claim()
+    const claimed = await figures(w)
+    expect(claimed.main).toBe(known.main)
+    expect(claimed.savings).toBe(known.savings)
+  })
 
   it("counts a replayed sUSDS deposit in Savings at the share price, so Main never drops", async () => {
     const w = await twoRows()

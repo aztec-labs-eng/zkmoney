@@ -127,6 +127,8 @@ export interface FeedContext {
   sharePrice?: bigint
   /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
   savingsToken?: string
+  /** Whether Savings has a row is not known yet, so no swept deposit can be placed. */
+  savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
   /** A rotated wallet's previous account; deposits to it show on its own Home line. */
@@ -654,6 +656,8 @@ export function arrivingFunds(input: {
   moves: readonly SavingsMoveRecord[]
   sharePrice?: bigint
   savingsToken?: string
+  /** A deposit is held until its row can be placed: the balance rises late, never drops. */
+  savingsUnknown?: boolean
   rows: readonly Transaction[]
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
@@ -683,7 +687,7 @@ export function arrivingFunds(input: {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (!swept(record) || spent(record) || upgrade || toPrevious) continue
+    if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
     // A swept record reads as its row's token.
     const into = lower(record.tokenAddress ?? "") === savingsToken ? "savings" : "main"
     if (held(record, into)) continue
@@ -833,6 +837,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       moves,
       sharePrice: ctx.sharePrice,
       savingsToken: ctx.savingsToken,
+      savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
