@@ -79,6 +79,8 @@ export const PER_INSTANCE_CONTRACTS = [
   "paylinkEmail",
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
+  "obsidionAccountSecretCode",
+  "obsidionAccountSecretCodeTest",
   "linkLocator",
 ] as const
 

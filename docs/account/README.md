@@ -420,16 +420,18 @@ against the witness pubkey.
 
 ## Contract variants
 
-There are **three** account contracts under
-[`packages/contracts/contracts/alpha/`](../../packages/contracts/contracts/alpha/). Only the first
-is ever registered/proven for real users; the other two exist to make testing and gas estimation
-work.
+The wallet registers `ObsidionAccountAlpha`. Two more alpha contracts exist so testing and gas
+estimation work, and a separate pair adds secret-code credentials
+([`secret-code.md`](./secret-code.md)). The secret-code contracts are not what the wallet
+registers; nothing routes a user through them until a client opts in.
 
 | Contract | Signature check | Purpose |
 | --- | --- | --- |
 | `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) with a member of the committed passkey set | **Production.** What real accounts run and what real proving uses. |
 | `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** with a member of the committed passkey set | **Automated testing**. Selected when the composition root passes `isTestAccount` to the front-core providers, so flows run without biometric/passkey prompts. The K256 keys form the set by the same `compute_passkey_hash` and `compute_passkey_set_immutables_hash`; same `intents_hashes` storage and entrypoints; only the signature scheme differs. |
 | `alpha_account_simulated` (`ObsidionAccountAlphaSimulated`) | **None** (stub) | **Kernelless gas estimation** during simulation. Never proven or registered as a real account. |
+| `secret_code_account` (`ObsidionAccountSecretCode`) | The alpha passkey check, or knowledge of an enrolled secret code | **Opt-in variant.** Alpha entrypoints plus revocable secret codes. See [`secret-code.md`](./secret-code.md). |
+| `secret_code_account_test` (`ObsidionAccountSecretCodeTest`) | ECDSA K256, or knowledge of an enrolled secret code | The secret-code variant's test twin, same substitution as `alpha_account_test`. |
 
 ### The simulated stub (`alpha_account_simulated`)
 

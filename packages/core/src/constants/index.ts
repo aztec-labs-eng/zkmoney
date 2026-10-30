@@ -36,6 +36,10 @@ export const DEFAULT_CONTRACTS = {
   claimFpc: "claimFpc",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
+  // Alpha account plus revocable secret-code credentials. Not booted from a profile:
+  // nothing in the wallet routes through it until a client opts in.
+  obsidionAccountSecretCode: "obsidionAccountSecretCode",
+  obsidionAccountSecretCodeTest: "obsidionAccountSecretCodeTest",
   paylinkEmail: "paylinkEmail",
   paylinkDirect: "paylinkDirect",
   passwordFPC: "passwordFPC",
@@ -50,6 +54,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
+  DEFAULT_CONTRACTS.obsidionAccountSecretCode,
+  DEFAULT_CONTRACTS.obsidionAccountSecretCodeTest,
   DEFAULT_CONTRACTS.paylinkEmail,
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,

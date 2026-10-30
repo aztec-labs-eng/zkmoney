@@ -26,7 +26,12 @@ import { computeOuterAuthWitHash } from "@aztec-labs/stdlib/auth-witness"
 
 const INTENT_HASHES_LEN = 4
 
-type EntrypointType = "entrypoint" | "entrypoint_with_intent"
+type EntrypointType =
+  | "entrypoint"
+  | "entrypoint_with_intent"
+  | "entrypoint_secret_code"
+  | "entrypoint_with_intent_secret_code"
+  | "entrypoint_two_factor"
 
 export type AlphaEntrypointOptions = DefaultAccountEntrypointOptions
 
@@ -103,6 +108,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
 
     const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(signedMessage)
+    const additionalAuthWits = (await this.authProvider.additionalAuthWits?.(signedMessage)) ?? []
 
     const txContext = new TxContext(chainInfo.chainId, chainInfo.version, gasSettings)
 
@@ -112,7 +118,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
       txContext,
       argsOfCalls: [...appEncodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
-      authWitnesses: [...authWitnesses, combinedPayloadAuthWitness],
+      authWitnesses: [...authWitnesses, combinedPayloadAuthWitness, ...additionalAuthWits],
       capsules: requestCapsules,
       salt: Fr.random(),
     })
@@ -160,7 +166,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     return new ExecutionPayload(
       [entrypointCall],
-      [callData.payloadAuthWitness, ...authWitnesses],
+      [callData.payloadAuthWitness, ...callData.additionalAuthWits, ...authWitnesses],
       wrappedCapsules,
       [...callData.encodedCalls.hashedArguments, ...extraHashedArgs],
       feePayer ?? this.address,
@@ -212,11 +218,19 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     const encodedArgs = encodeArguments(abi, args)
     const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-    const payloadAuthWitness = await this.authProvider.createAuthWit(
-      await this.signedMessageHash(chainInfo, payloadHash),
-    )
+    const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
+    const payloadAuthWitness = await this.authProvider.createAuthWit(signedMessage)
+    const additionalAuthWits = (await this.authProvider.additionalAuthWits?.(signedMessage)) ?? []
 
-    return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
+    return {
+      encodedCalls,
+      abi,
+      encodedArgs,
+      functionSelector,
+      payloadAuthWitness,
+      additionalAuthWits,
+      intentCapsule,
+    }
   }
 
   /**
@@ -253,6 +267,18 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   }
 
   private getEntrypointType(hasIntents: boolean): EntrypointType {
+    const mode = this.authProvider.authMode ?? "passkey"
+    if (mode === "two-factor") {
+      if (hasIntents) {
+        throw new Error(
+          "entrypoint_two_factor authorizes the app payload only; it does not carry intent hashes",
+        )
+      }
+      return "entrypoint_two_factor"
+    }
+    if (mode === "secret-code") {
+      return hasIntents ? "entrypoint_with_intent_secret_code" : "entrypoint_secret_code"
+    }
     return hasIntents ? "entrypoint_with_intent" : "entrypoint"
   }
 

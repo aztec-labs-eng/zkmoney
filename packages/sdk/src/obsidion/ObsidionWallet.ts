@@ -176,7 +176,15 @@ export function nextOperationId(kind: TxKind): string {
  * Picks the stub class for kernelless simulation. Both ECDSA curves share one stub: its `is_valid`
  * returns true unconditionally.
  */
-export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
+export type AlphaAccountType =
+  | "alpha"
+  | "schnorr"
+  | "ecdsasecp256k1"
+  | "ecdsasecp256r1"
+  // Secret-code accounts simulate their real class. Their validation emits a note replacement
+  // and a one-time nullifier, which the alpha signature stub does not, so substituting it
+  // would both reject the secret-code selectors and under-count gas.
+  | "secret-code"
 
 /**
  * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
@@ -1342,6 +1350,15 @@ export class ObsidionWallet extends BaseWallet {
     const completeAddress = realAccount.getCompleteAddress()
     const type = this.accountTypes.get(from.toString()) ?? "alpha"
 
+    if (type === "secret-code") {
+      if (!(realAccount instanceof ObsidionAccount)) {
+        throw new Error("secret-code account is not an ObsidionAccount")
+      }
+      // The real provider, so the simulated entrypoint carries a witness the real class accepts.
+      const provider = realAccount.getAuthProvider()
+      const entrypoint = new ObsidionAccountEntrypoint(from, provider)
+      return new BaseAccount(entrypoint, provider, completeAddress)
+    }
     if (type === "alpha") {
       const stubAuth = new StubAlphaAuthProvider()
       const entrypoint = new ObsidionAccountEntrypoint(from, stubAuth)

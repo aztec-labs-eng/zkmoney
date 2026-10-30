@@ -28,6 +28,8 @@ const KNOWN: ReadonlySet<string> = new Set<string>([
   "claimFpc",
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
+  "obsidionAccountSecretCode",
+  "obsidionAccountSecretCodeTest",
   "paylinkEmail",
   "paylinkDirect",
   "passwordFPC",
@@ -69,4 +71,3 @@ export function toContractServiceConfig(
     },
   }
 }
-

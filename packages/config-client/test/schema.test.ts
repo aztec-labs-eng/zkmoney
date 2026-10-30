@@ -68,6 +68,8 @@ describe("document rules", () => {
       "paylinkEmail",
       "obsidionAccountAlpha",
       "obsidionAccountAlphaTest",
+      "obsidionAccountSecretCode",
+      "obsidionAccountSecretCodeTest",
     ]) {
       const doc = stagingDoc()
       doc.versions["0.0.2"].contracts[name] = {

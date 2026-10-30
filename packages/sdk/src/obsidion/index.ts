@@ -4,6 +4,19 @@ export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountC
 export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 export { deriveAccountSecretKey } from "./alpha/account/accountSecretKey.js"
 export {
+  SECRET_CODE_COMMITMENT_LABEL,
+  SECRET_CODE_SECOND_FACTOR_LABEL,
+  SECRET_CODE_USE_LABEL,
+  computeSecondFactorMessageHash,
+  computeSecretCodeCommitment,
+  computeSecretCodeUseNullifier,
+  createSecretCode,
+  secretCodeAuthWitness,
+  secretCodeSecretFromBytes,
+  testSecretCodeSecret,
+  type SecretCode,
+} from "./alpha/account/secretCode.js"
+export {
   MAX_ACCOUNT_PASSKEYS,
   alphaPasskeySet,
   normalizePubkeyHex,

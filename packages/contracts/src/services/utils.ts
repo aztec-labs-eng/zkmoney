@@ -21,6 +21,10 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () => import("../artifacts/lazy/alpha_account.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlphaTest]: () =>
     import("../artifacts/lazy/alpha_account_test.js"),
+  [DEFAULT_CONTRACTS.obsidionAccountSecretCode]: () =>
+    import("../artifacts/lazy/secret_code_account.js"),
+  [DEFAULT_CONTRACTS.obsidionAccountSecretCodeTest]: () =>
+    import("../artifacts/lazy/secret_code_account_test.js"),
   [DEFAULT_CONTRACTS.paylinkDirect]: () => import("../artifacts/lazy/paylink_direct.js"),
   [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
