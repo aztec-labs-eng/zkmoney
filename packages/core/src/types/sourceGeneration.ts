@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 9
+export const SOURCE_GENERATION_PROTOCOL = 10
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
