@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { claimFpcPolicyManifest } from "./claimFpcPolicy.ts"
 
 /**
  * Runtime schema for the deployment manifest's contracts envelope — the file `deployContracts`
@@ -14,30 +15,6 @@ const l2Address = z.string().regex(HEX_FIELD, "must be a 32-byte hex address")
 
 const instanceEntry = z.looseObject({ address: l2Address, classId })
 const classOnlyEntry = z.strictObject({ classId })
-
-/**
- * Rail slots one ClaimFPC deployment holds — claim_fpc's `MAX_RAILS`. A manifest declaring more
- * names a rail the contract has no slot for.
- */
-const CLAIM_FPC_MAX_RAILS = 4
-
-/**
- * The published rails, which are what clients resolve a declared rail name against. Rail ORDER is
- * the `rail_id` the entrypoints take, so the array is part of the deployment's identity. Names must
- * be unique: a client declaring one of two identically named rails would ride whichever came first.
- */
-const claimFpcPolicyManifest = z
-  .looseObject({
-    version: z.literal(2),
-    rails: z
-      .array(z.looseObject({ name: z.string().min(1), gate: z.string().min(1) }))
-      .min(1)
-      .max(CLAIM_FPC_MAX_RAILS),
-  })
-  .refine(
-    (manifest) => new Set(manifest.rails.map((rail) => rail.name)).size === manifest.rails.length,
-    "rail names must be unique",
-  )
 
 /** claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the bound config identity. */
 const claimFpcEntry = z.looseObject({

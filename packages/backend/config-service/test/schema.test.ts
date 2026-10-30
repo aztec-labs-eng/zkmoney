@@ -43,7 +43,10 @@ function envelope(policyManifest: unknown): unknown {
 const rail = (name: string) => ({
   name,
   gate: "nameClaim",
-  policy: { root: L2("7"), entries: [] },
+  policy: {
+    root: L2("1"),
+    entries: [{ kind: 4, target: L2("0"), selector: L2("0"), maxFee: "1" }],
+  },
 })
 
 describe("deploy envelope: claimFpc rails", () => {

@@ -43,17 +43,15 @@ const POLICY_MANIFEST = {
       name: "registration-broadcast",
       gate: "nameClaim",
       policy: {
-        root: L2("7"),
-        entries: [
-          { kind: 1, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" },
-        ],
+        root: L2("1"),
+        entries: [{ kind: 1, target: L2("2"), selector: L2("1"), maxFee: "10000000000000" }],
       },
     },
     {
       name: "registered",
       gate: "nameClaim",
       policy: {
-        root: L2("a"),
+        root: L2("2"),
         entries: [{ kind: 4, target: L2("0"), selector: L2("0"), maxFee: "20000000000000" }],
       },
     },
