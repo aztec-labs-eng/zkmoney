@@ -165,11 +165,12 @@ describe("createSipaDeposits broadcast migration", () => {
     const backend = memoryBackend()
     backend.entries.set(`${PAGE}${BROADCASTS_STORAGE_KEY}`, JSON.stringify({ a: job(A) }))
     const store = openAccount(backend)
-    await store.apply(A, { type: "derived", fields: fields() })
+    await store.apply(A, { type: "discovered", fields: fields() })
 
     expect(await store.get(A)).toMatchObject({
       recipientL2Address: RECIPIENT,
       networkId: NETWORK,
+      slot: { day: 1, nonce: 1 },
       broadcast: { state: "queued", createdAt: 7 },
     })
     expect(await store.byRecipient(RECIPIENT)).toHaveLength(1)

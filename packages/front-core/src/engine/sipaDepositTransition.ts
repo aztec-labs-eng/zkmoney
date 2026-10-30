@@ -151,12 +151,13 @@ function stampTerminal(record: SipaDeposit, now: number): SipaDeposit {
 /** The fields an existing record lacks, from a creation event. */
 function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaDepositFields }) {
   const { fields } = event
-  // A record that only held a broadcast becomes the one created, keeping the broadcast.
+  // A record that only held a broadcast becomes the one created, keeping the broadcast and slot.
   if (isBroadcastStub(record))
     return {
       version: SIPA_DEPOSIT_RECORD_VERSION,
       ...fields,
       networkId: fields.networkId.toLowerCase(),
+      ...(record.slot ? { slot: record.slot } : {}),
       broadcast: record.broadcast,
     }
   const filled: Partial<SipaDeposit> = {}
