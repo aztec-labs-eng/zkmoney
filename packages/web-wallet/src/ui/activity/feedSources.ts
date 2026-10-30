@@ -148,6 +148,8 @@ export function feedBase(
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,
+      // Loading or unreadable reads as no record: the funding keeps the tracker's status, and the
+      // Passkeys sheet, which owns the record, shows the read's retry.
       rotations: typeof rotations === "string" ? [] : rotations,
       catchingUp: catching,
       now,

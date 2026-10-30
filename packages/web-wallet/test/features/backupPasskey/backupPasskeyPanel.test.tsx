@@ -9,7 +9,8 @@ import {
 import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,

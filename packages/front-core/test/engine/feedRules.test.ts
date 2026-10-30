@@ -200,12 +200,31 @@ describe("fundingRecovery", () => {
       ...over,
     } as BackupRotationRecord)
   const recovery = { txHash: `0x${"06".repeat(32)}` as Hex }
+  const plan = { deposited: "1800" } as BackupRotationRecord["plan"]
 
   it("reads a paid funding from the attempt that did not add the backup", () => {
-    expect(fundingRecovery(funding, [stopped()])?.state).toBe("held")
-    expect(fundingRecovery(funding, [stopped({ recovery })])?.state).toBe("sent")
+    expect(fundingRecovery(funding, [stopped({ plan })])).toEqual({ state: "held" })
+    expect(fundingRecovery(funding, [stopped({ attention: "corrupt" })])?.state).toBe("held")
+    expect(fundingRecovery(funding, [stopped({ plan, recovery })])).toEqual({
+      state: "sent",
+      recoveryTxHash: recovery.txHash,
+    })
     const ended = stopped({ phase: "recovered", attention: undefined, suspended: undefined })
-    expect(fundingRecovery(funding, [ended])?.state).toBe("recovered")
+    expect(fundingRecovery(funding, [{ ...ended, plan, recovery }])).toEqual({
+      state: "recovered",
+      deposited: "1800",
+      recoveryTxHash: recovery.txHash,
+    })
+  })
+
+  // An attempt ends at recovered only once none of its fundings can land, so later money is not this one's.
+  it("keeps a recovered funding recovered when money lands at the address later", () => {
+    const reparked = stopped({ suspended: "recovered", plan })
+    expect(fundingRecovery(funding, [reparked])).toEqual({ state: "recovered", deposited: "1800" })
+    expect(fundingRecovery(funding, [{ ...reparked, recovery }])).toEqual({
+      state: "recovered",
+      deposited: "1800",
+    })
   })
 
   it("keeps the tracker's status for a landing funding, a backup added, or a healthy attempt", () => {

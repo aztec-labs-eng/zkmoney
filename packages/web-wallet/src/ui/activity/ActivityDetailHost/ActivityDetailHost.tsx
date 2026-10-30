@@ -152,8 +152,8 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
-  /** Where a stopped backup attempt's funding is recovered. */
-  | { passkeys: true }
+  /** Where a stopped backup attempt's funding is recovered; closing it reopens the funding's sheet. */
+  | { passkeys: DetailTarget }
   | null
 
 export interface ActivityHost {
@@ -447,7 +447,10 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) return <PasskeysModal onClose={close} />
+    if (sheet && "passkeys" in sheet) {
+      const from = sheet.passkeys
+      return <PasskeysModal onClose={() => open(from)} />
+    }
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
@@ -496,7 +499,7 @@ export function ActivityDetailHost({
             recovery={recovery}
             onOpenPasskeys={
               recovery && recovery.state !== "recovered"
-                ? () => setSheet({ passkeys: true })
+                ? () => setSheet({ passkeys: detail })
                 : undefined
             }
             notice={detailNoticeFor(notice, record)}

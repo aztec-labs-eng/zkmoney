@@ -343,6 +343,23 @@ describe("selectFeed", () => {
     expect(paid.items.some((i) => i.kind === "registration")).toBe(false)
   })
 
+  // Its sweep can wait far past the stuck clock, and a stuck row would offer nothing.
+  it("keeps a backup passkey's stalled deposit behind its funding", () => {
+    const stalled = deposit({
+      sipaAddress: addr("06"),
+      intent: "user-op",
+      phase: "sweeping",
+      amount: "1.1",
+      netAmount: undefined,
+      startTime: NOW - HOUR,
+    })
+    const funding = burn({ recipient: addr("06"), intent: "backup" })
+    const shown = (d: SIPADepositRecord) =>
+      feedOf({ deposits: [d], withdrawals: [funding] }).items.filter((i) => i.kind === "deposit")
+    expect(shown(stalled)).toEqual([])
+    expect(shown({ ...stalled, intent: undefined })).toHaveLength(1)
+  })
+
   it("files a SIPA the account pays itself as a backup passkey's arrival", () => {
     const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
     expect(item).toMatchObject({ kind: "deposit", intent: "backup" })

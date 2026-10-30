@@ -1,7 +1,8 @@
 /**
  * Withdrawal detail — the L2→L1 counterpart of the deposit detail sheet: hero amount over a facts
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
- * lands. The sheet stays open on the live store row, so the status updates as phases advance.
+ * lands, or, for a backup passkey funding whose attempt stopped, names its recovery instead. The
+ * sheet stays open on the live store row, so the status updates as phases advance.
  *
  * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
  * watcher and the exit handoff.
@@ -113,8 +114,8 @@ export function WithdrawalDetailModal({
   const config = getConfig()
   const note = recovery ? recoveryCopy.activity.line[recovery.state] : waitingNote(record)
   const recoveryLabel = recovery && recoveryCopy.badge[recovery.state]
-  const deposited = recovery?.state === "recovered" ? recovery.rotation.plan?.deposited : undefined
-  const recoveryTx = recovery?.rotation.recovery?.txHash
+  const deposited = recovery?.deposited
+  const recoveryTx = recovery?.recoveryTxHash
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
@@ -278,7 +279,11 @@ export function WithdrawalDetailModal({
           <DepositHashFact label="L1 tx" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
         )}
         {recoveryTx && (
-          <DepositHashFact label="Recovery tx" hash={recoveryTx} url={l1TxUrl(recoveryTx)} />
+          <DepositHashFact
+            label={recoveryCopy.activity.recoveryTx}
+            hash={recoveryTx}
+            url={l1TxUrl(recoveryTx)}
+          />
         )}
         {record.finalizeTxHash && (
           <DepositHashFact
@@ -352,7 +357,10 @@ export function WithdrawalDetailModal({
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
       {onOpenPasskeys && (
-        <PrimaryGradientButton title={recoveryCopy.activity.openPasskeys} onClick={onOpenPasskeys} />
+        <PrimaryGradientButton
+          title={recoveryCopy.activity.openPasskeys}
+          onClick={onOpenPasskeys}
+        />
       )}
     </Modal>
   )
