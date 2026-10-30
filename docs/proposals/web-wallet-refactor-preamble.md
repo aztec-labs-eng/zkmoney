@@ -175,6 +175,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Unit tests run in node, cover engine logic only (stores, selectors, reducers, pipelines), and use in-memory fakes of the public interfaces.
 - Every fake has a contract test that runs the same cases against the real implementation.
 - Every test covers a line or branch that no other test covers, or pins an invariant, a migration case, a race or a review fix. Measure it with `vitest --coverage`, and delete tests that add nothing.
+- A fake never computes a derived value (a nullifier, address, salt, hash or key) from inputs the test controls and then checks the code against it: that test passes whatever key or input production passes. Stub such values at the boundary, and cover the real derivation once, against the real implementation with a real account.
 - Banned:
   - `vi.mock` of `@obsidion/*`, `src/` modules, the design system or the router;
   - tests that read source files;
