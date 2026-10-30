@@ -175,6 +175,14 @@ describe("bridge entries", () => {
     expect(ids(s)).toEqual([])
   })
 
+  it("leaves a backup passkey funding rebuilt from chain, which names no intent, to the panel too", () => {
+    const s = sources({
+      deposits: loaded([deposit({ intent: "user-op" } as Partial<SIPADepositRecord>)]),
+      withdrawals: loaded([burn({ recipient: addr("d1"), rebuilt: true })]),
+    })
+    expect(ids(s)).toEqual([])
+  })
+
   it("reports a withdrawal of old-version funds pending while it sends, then its outcome", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({

@@ -71,6 +71,7 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
+  withdrawalIntent,
   type BackupAddCost,
   type DepositOffer,
   type Registrations,
@@ -189,6 +190,8 @@ export type FeedItem = Base &
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
+        /** What the burn paid for, as {@link withdrawalIntent} reads it. */
+        intent: WithdrawalRecord["intent"]
         delayed: boolean
         exit?: WithdrawalExit
         /** A burn to this wallet's registration SIPA paid for its tag. */
@@ -544,6 +547,7 @@ function withdrawalItem(
     direction: "out",
     pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
     record,
+    intent: withdrawalIntent(record, recipient),
     delayed:
       isWithdrawalDelayed(record, sources.now) ||
       (exit?.kind === "swap" && exit.reason === "stuck"),

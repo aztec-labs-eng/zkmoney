@@ -23,6 +23,7 @@ import {
   memoryStore,
   oldVersionWithdrawalTask,
   previousAccountScan,
+  previousAccountWithdrawals,
   reorg,
   savingsLookup,
   startRuntime,
@@ -83,7 +84,7 @@ import { markPreviousAccountFiled } from "../features/paylink/paylinkRescanState
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
+import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import {
   activityReads,
@@ -345,6 +346,17 @@ export function openSession(deps: SessionDeps) {
                   void previous.checkNow()
               },
             }),
+        }),
+        previousAccountWithdrawals({
+          wallet,
+          token,
+          previousAccount: () => previous.registeredAddress(),
+          rescan: (wallet, token, address) =>
+            rescanWithdrawals(
+              wallet,
+              [{ tokenService: token, label: "previous account" }],
+              address,
+            ),
         }),
       )
     return { scan, savings, tasks }

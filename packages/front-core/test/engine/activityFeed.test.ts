@@ -367,6 +367,27 @@ describe("selectFeed", () => {
     ])
   })
 
+  it("lists a backup passkey funding rebuilt from chain as the add, priced at its cost", () => {
+    // A fresh device rebuilds the burn from the previous account's events, with no intent.
+    const leftover = deposit({
+      sipaAddress: addr("05"),
+      intent: "user-op",
+      netAmount: ((6n * E18) / 10n).toString(),
+      fee: ((5n * E18) / 10n).toString(),
+    })
+    const funding = burn({ recipient: addr("05"), amount: "1.3", tokenDecimals: 18, rebuilt: true })
+    const plain = burn({ localId: "w2", recipient: addr("e2"), tokenDecimals: 18, rebuilt: true })
+    const { items } = feedOf({ deposits: [leftover], withdrawals: [funding, plain] })
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: "w1",
+        intent: "backup",
+        cost: expect.objectContaining({ costDisplay: "0.7" }),
+      }),
+      expect.objectContaining({ id: "w2", intent: undefined, cost: undefined }),
+    ])
+  })
+
   it("splits another token an address credited into a row of its own, with no tag purchase", () => {
     const record = deposit({
       tokenAddress: addr("a1"),

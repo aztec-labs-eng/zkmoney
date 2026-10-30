@@ -147,14 +147,14 @@ export interface RescanToken {
 }
 
 /**
- * Each token's pass, kept for the page load. A failed one, or one that skipped a burn whose
- * executor it could not read, is dropped so a later call tries again.
+ * Each account's and token's pass, kept for the page load. A failed one, or one that skipped a burn
+ * whose executor it could not read, is dropped so a later call tries again.
  */
 const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 
 /**
- * Once per page load and token: rebuild the records this browser lost from the account's own
- * recovery events on every token it holds, Savings' included, and wake the tracker for them.
+ * Once per page load, account and token: rebuild the records this browser lost from the account's
+ * own recovery events on every token it holds, Savings' included, and wake the tracker for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. Resolves to the
  * records created.
@@ -162,16 +162,18 @@ const rescans = new Map<string, Promise<WithdrawalRecord[]>>()
 export async function rescanWithdrawals(
   wallet: ObsidionWallet,
   tokens: RescanToken[],
+  /** Whose burns: a rotated wallet's previous account, or the signed-in one when absent. */
+  account?: string,
 ): Promise<WithdrawalRecord[]> {
   const rebuilt: WithdrawalRecord[] = []
   for (const token of tokens) {
-    const key = token.tuple?.l2Token ?? "main"
+    const key = `${account?.toLowerCase() ?? "own"}:${token.tuple?.l2Token ?? "main"}`
     let pass = rescans.get(key)
     if (!pass) {
       const forget = () => {
         if (rescans.get(key) === made) rescans.delete(key)
       }
-      const made = rescanToken(wallet, token, forget).then((records) => {
+      const made = rescanToken(wallet, token, forget, account).then((records) => {
         if (token.partial)
           throw new Error(`rescan ${token.label ?? key} ran without every executor`)
         return records
@@ -204,9 +206,9 @@ async function rescanToken(
   wallet: ObsidionWallet,
   { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
   forget: () => void,
+  account = loadWalletIdentity()?.address,
 ): Promise<WithdrawalRecord[]> {
-  const identity = loadWalletIdentity()
-  if (!identity) return []
+  if (!account) return []
   const token = await tokenService.fetchTokenInformation()
   const deployment = tuple ?? (await getOxideTuple(getConfig()))
   const wiring = resolveWithdrawalWiring(deployment)
@@ -217,7 +219,7 @@ async function rescanToken(
     source: createWithdrawEventSource({
       wallet,
       portal: await portalDomainOfToken(deployment.l2Token),
-      accountAddress: identity.address,
+      accountAddress: account,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
         withdrawalExecutorAt(address, executorKind(address)).catch((err) => {

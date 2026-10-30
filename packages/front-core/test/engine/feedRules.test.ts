@@ -13,6 +13,7 @@ import {
   migrationAmounts,
   recoveryReasonFor,
   registrationTagForDeposit,
+  withdrawalIntent,
   type RegistrationRef,
 } from "../../src/engine/feedRules"
 
@@ -240,6 +241,12 @@ describe("backupAddCost", () => {
     })
   })
 
+  it("prices a funding rebuilt from chain, which names no intent, by the address it paid", () => {
+    expect(backupAddCost({ ...funding, intent: undefined }, credit)).toMatchObject({
+      costDisplay: "0.7",
+    })
+  })
+
   it("prices nothing before the credit is claimed, or when the address took other money", () => {
     expect(backupAddCost(funding, { ...credit, phase: "pendingClaim" })).toBeUndefined()
     expect(backupAddCost(funding, { ...credit, netAmount: cents(90n) })).toBeUndefined()
@@ -248,7 +255,20 @@ describe("backupAddCost", () => {
       { inboxIndex: "2", sweepTxHash: "0x02" as Hex, netAmount: "1" },
     ]
     expect(backupAddCost(funding, { ...credit, sweeps: twice })).toBeUndefined()
-    expect(backupAddCost({ ...funding, intent: undefined }, credit)).toBeUndefined()
+    expect(backupAddCost({ ...funding, intent: "registration" }, credit)).toBeUndefined()
     expect(backupAddCost(funding, { ...credit, intent: undefined })).toBeUndefined()
+  })
+})
+
+describe("withdrawalIntent", () => {
+  it("reads a burn that names no intent as a backup passkey's funding by the address it paid", () => {
+    expect(withdrawalIntent({}, { intent: "user-op" })).toBe("backup")
+    expect(withdrawalIntent({}, { intent: "registration" })).toBeUndefined()
+    expect(withdrawalIntent({}, undefined)).toBeUndefined()
+  })
+
+  it("keeps the intent a record names", () => {
+    expect(withdrawalIntent({ intent: "backup" }, undefined)).toBe("backup")
+    expect(withdrawalIntent({ intent: "registration" }, { intent: "user-op" })).toBe("registration")
   })
 })

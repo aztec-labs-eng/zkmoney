@@ -94,7 +94,10 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 // planSwapOnWithdraw stays real, which is what makes the escrow assertions below meaningful. The
 // rescan's event source reads PXE; the test hands it the events directly.
 const scannedEvents = vi.fn<
-  (source: { readExecutor(address: Address): Promise<unknown> }) => Promise<ScannedWithdrawEvent[]>
+  (source: {
+    accountAddress: string
+    readExecutor(address: Address): Promise<unknown>
+  }) => Promise<ScannedWithdrawEvent[]>
 >(async () => [])
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -518,6 +521,44 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     await rescanWithdrawals(d.wallet, [token])
 
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)
+  })
+
+  it("rebuilds a rotated wallet's previous account's burns in a pass apart from its own", async () => {
+    const OWN = `0x${"1a".repeat(32)}`
+    const PREVIOUS = `0x${"2b".repeat(32)}`
+    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: OWN, claimedAt: 0 }))
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    const token = {
+      tokenService: d.tokenService,
+      tuple: { ...WIRED_TUPLE, l2Token: `0x${"7c".repeat(32)}` } as never,
+    }
+    const funding = {
+      txHash: `0x${"0c".repeat(32)}`,
+      blockNumber: 60,
+      executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+      withdrawalFee: 0n,
+      l1Recipient: getAddress(`0x${"d5".repeat(20)}`),
+      amount: parseUnits("1.3", 18),
+      proverTip: 0n,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+    }
+    scannedEvents.mockImplementation(async ({ accountAddress }) =>
+      accountAddress === PREVIOUS ? [funding] : [],
+    )
+
+    await rescanWithdrawals(d.wallet, [token])
+    const rebuilt = await rescanWithdrawals(d.wallet, [token], PREVIOUS)
+
+    expect(scannedEvents.mock.calls.slice(-2).map(([source]) => source.accountAddress)).toEqual([
+      OWN,
+      PREVIOUS,
+    ])
+    expect(rebuilt).toEqual([
+      expect.objectContaining({ l2TxHash: funding.txHash, amount: "1.3", rebuilt: true }),
+    ])
+    expect(await withdrawals().byHash(funding.txHash)).toMatchObject({ amount: "1.3" })
+    scannedEvents.mockImplementation(async () => [])
   })
 
   it("persists the confirm-time simulation for the detail sheet", async () => {

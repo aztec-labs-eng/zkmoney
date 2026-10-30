@@ -247,6 +247,17 @@ export function migrationAmounts(
   }
 }
 
+/**
+ * What a burn paid for. A burn rebuilt from chain names no intent, so one to a backup passkey's
+ * deposit address reads as the add's funding: no other burn pays that address.
+ */
+export function withdrawalIntent(
+  record: Pick<WithdrawalRecord, "intent">,
+  deposit: Pick<SIPADepositRecord, "intent"> | undefined,
+): WithdrawalRecord["intent"] {
+  return record.intent ?? (deposit && isAccountMoveSipa(deposit) ? "backup" : undefined)
+}
+
 export interface BackupAddCost {
   /** Taken before the funding reached the deposit address. */
   withdrawalFeeDisplay: string
@@ -267,7 +278,8 @@ export function backupAddCost(
   record: WithdrawalRecord,
   deposit: SIPADepositRecord | undefined,
 ): BackupAddCost | undefined {
-  if (record.intent !== "backup" || !deposit || !isAccountMoveSipa(deposit)) return undefined
+  if (withdrawalIntent(record, deposit) !== "backup" || !deposit || !isAccountMoveSipa(deposit))
+    return undefined
   const { phase, fee, netAmount, sweeps = [] } = deposit
   if (phase !== "claimed" || fee == null || netAmount == null || sweeps.length > 1) return undefined
   const sent = withdrawalAmounts(record).grossAtomic

@@ -219,3 +219,33 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
     },
   })
 }
+
+/**
+ * A rotated wallet's previous account's burns, rebuilt into the account's withdrawals like its own:
+ * a backup passkey's funding left from it, so a device signed in later shows the add. The account
+ * is known only once the previous-account watcher finds it, after the session opens, so each run
+ * asks for it; each account is rebuilt once.
+ */
+export function previousAccountWithdrawals(deps: {
+  wallet: Resource<ObsidionWallet>
+  token: Resource<TokenService>
+  /** The previous account once the PXE can read its events; undefined while there is none. */
+  previousAccount(): Promise<string | undefined>
+  rescan(wallet: ObsidionWallet, token: TokenService, previousAccount: string): Promise<unknown>
+}): Task {
+  let rebuilt: { previous: string; token: TokenService } | undefined
+  return task("previousAccountWithdrawals", {
+    needs: { wallet: deps.wallet, token: deps.token },
+    after: PREVIOUS_ACCOUNT_SCAN_AFTER,
+    every: PREVIOUS_ACCOUNT_SCAN_MS,
+    backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
+    async run({ wallet, token, signal }) {
+      const previous = await within(deps.previousAccount(), "previousAccount", { signal })
+      if (!previous) return
+      const key = previous.toLowerCase()
+      if (rebuilt?.previous === key && rebuilt.token === token) return
+      await within(deps.rescan(wallet, token, previous), "previousAccountWithdrawals", { signal })
+      rebuilt = { previous: key, token }
+    },
+  })
+}

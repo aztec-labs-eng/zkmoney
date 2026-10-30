@@ -15,6 +15,7 @@ import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
   previousAccountScan,
+  previousAccountWithdrawals,
   savingsLookup,
   transferScan,
   SAVINGS_LOOKUP_RETRY_MS,
@@ -284,5 +285,68 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(passes).toHaveLength(1)
+  })
+})
+
+describe("previousAccountWithdrawals task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  function start(previous: () => string | undefined, fails = 0) {
+    const rescans: string[] = []
+    const token = later<TokenService>("token")
+    const h = sessions(startRuntime)
+    h.tasks.push(
+      previousAccountWithdrawals({
+        wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+        token: token.resource,
+        previousAccount: async () => previous(),
+        rescan: async (_wallet, _token, address) => {
+          rescans.push(address)
+          if (fails-- > 0) throw new Error("PXE sync failed")
+          return []
+        },
+      }),
+    )
+    ends.push(h.end)
+    h.start()
+    token.ready(mainToken())
+    return { rescans, token }
+  }
+
+  it("does nothing while the wallet has no previous account", async () => {
+    const { rescans } = start(() => undefined)
+    await vi.advanceTimersByTimeAsync(2 * PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(rescans).toEqual([])
+  })
+
+  it("rebuilds the previous account's burns once it is found, and only once", async () => {
+    const found: string[] = []
+    const { rescans } = start(() => found[0])
+    await flush()
+    found.push("0xprev")
+    await vi.advanceTimersByTimeAsync(3 * PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(rescans).toEqual(["0xprev"])
+  })
+
+  it("tries a failed rebuild again after a minute", async () => {
+    const { rescans } = start(() => "0xprev", 1)
+    await flush()
+    expect(rescans).toEqual(["0xprev"])
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(2 * PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(rescans).toEqual(["0xprev", "0xprev"])
+  })
+
+  it("rebuilds again over a replaced token", async () => {
+    const { rescans, token } = start(() => "0xprev")
+    await flush()
+    token.ready(mainToken())
+    await flush()
+    expect(rescans).toEqual(["0xprev", "0xprev"])
   })
 })
