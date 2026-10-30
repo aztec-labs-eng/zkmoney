@@ -6,11 +6,9 @@ import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import { useSyncExternalStore } from "react"
 import { walletStorage } from "../../platform/storage/walletStorage"
+import { DEPOSIT_ENTRY_CHANGED, DEPOSIT_ENTRY_KEY } from "../../session/account"
 import { askedTotal, signedSchedule } from "./registrationAsk"
 import { loadRegistrationTerms } from "./registrationTerms"
-
-const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
-const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 type DepositEntryRecord = Pick<
   PendingRegistrationRecord,
@@ -95,11 +93,6 @@ export function refundedEntry(
 /** The receipt vouches for funds at one address; a refund that emptied it takes the receipt with it. */
 export function forgetDepositAdmission(record: PendingRegistrationRecord): void {
   if (!hasDepositAdmission(record)) return
-  walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
-}
-
-export function clearAdmission(): void {
   walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }

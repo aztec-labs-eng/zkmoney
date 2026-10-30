@@ -7,8 +7,6 @@ import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getActiveCredentialId } from "../platform/storage/activeStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { clearAdmission } from "../features/registration/admission"
-import { clearNameGrant } from "../features/registration/nameGrant"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -20,6 +18,9 @@ export type WalletIdentity = {
 }
 
 const STORAGE_KEY = "webwallet.identity"
+/** The receipt of the deposit that bought entry: it is cleared with the identity. */
+export const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+export const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 /**
  * Device-local record of the entered account — its L2 address plus the claimed
@@ -82,16 +83,20 @@ export function saveWalletIdentity(
 
 export function clearWalletIdentity(): void {
   walletStorage.removeItem(STORAGE_KEY)
-  clearAdmission()
+  walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
-/** L1 confirmed: drop the pending marker so tag surfaces render settled ownership. */
-export function confirmWalletIdentity(): void {
+/**
+ * L1 confirmed: drop the pending marker so tag surfaces render settled ownership. Returns the
+ * settled tag, whose name grant is then spent.
+ */
+export function confirmWalletIdentity(): string | undefined {
   const identity = loadWalletIdentity()
-  if (!identity?.pending) return
+  if (!identity?.pending) return undefined
   const { pending: _pending, ...settled } = identity
   saveWalletIdentity(settled).catch((e) => console.error("[walletIdentity] confirm not saved:", e))
-  if (settled.handle) clearNameGrant(settled.handle)
+  return settled.handle
 }
 
 /** The name race was lost: a pending identity must never be presented as owned. */

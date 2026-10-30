@@ -49,7 +49,6 @@ import type { WebWalletConfig } from "../../../src/config/env"
 import { WebStorageAdapter } from "../../../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
-  confirmWalletIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
   type WalletIdentity,
@@ -162,7 +161,7 @@ describe("walletIdentity — phase helpers", () => {
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     expect(loadWalletIdentity()?.pending).toBe(true)
     expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
-    confirmWalletIdentity()
+    applyIdentityOutcome("confirmed")
     const settled = loadWalletIdentity()
     expect(settled?.handle).toBe("alice")
     expect(settled?.pending).toBeUndefined()

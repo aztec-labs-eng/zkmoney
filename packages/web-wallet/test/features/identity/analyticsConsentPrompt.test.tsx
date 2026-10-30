@@ -8,7 +8,8 @@ const h = vi.hoisted(() => ({
   setConsent: vi.fn(async () => {}),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useConfigValue: (key: string) =>
     key === "analyticsAsked"
       ? { value: h.asked, setValue: h.setAsked }

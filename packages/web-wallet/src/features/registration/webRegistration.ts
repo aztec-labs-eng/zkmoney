@@ -50,6 +50,7 @@ import {
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../../session/account"
+import { clearNameGrant } from "./nameGrant"
 import {
   oweRegistrationBroadcast,
   rememberRegistrationPayload,
@@ -355,6 +356,12 @@ export function cacheConfirmedNameClaim(
   })().catch(warnCacheFailure)
 }
 
+/** The tag is confirmed: the identity settles and the tag's name grant is spent. */
+function confirmIdentity(): void {
+  const handle = confirmWalletIdentity()
+  if (handle) clearNameGrant(handle)
+}
+
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   const identity = loadWalletIdentity()
   if (outcome === "needs_recovery" && identity?.pending && identity.handle) {
@@ -363,7 +370,7 @@ export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
     retractPendingWalletIdentity()
   }
-  if (outcome === "confirmed") confirmWalletIdentity()
+  if (outcome === "confirmed") confirmIdentity()
 }
 
 /**
@@ -391,7 +398,7 @@ function reconcilePendingIdentity(store: PendingRegistrationStore): void {
         r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
     )
   if (!record) return
-  if (record.phase === "confirmed") confirmWalletIdentity()
+  if (record.phase === "confirmed") confirmIdentity()
   else retractPendingWalletIdentity()
 }
 
