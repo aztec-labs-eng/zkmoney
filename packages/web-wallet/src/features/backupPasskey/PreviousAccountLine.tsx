@@ -9,7 +9,7 @@ import {
   previousAccountCopy,
   type PreviousAccountView,
 } from "./backupPasskeyCopy"
-import { useBackupRotations, type BackupRotations } from "./backupRotationStore"
+import { useEveryBackupRotation, type BackupRotations } from "./backupRotationStore"
 import {
   getPreviousAccountWatcher,
   type PreviousAccountState,
@@ -67,7 +67,7 @@ export function PreviousAccountLine() {
   const watcher = getPreviousAccountWatcher()
   const state = useSyncExternalStore(watcher.subscribe, watcher.getSnapshot)
   const tries = useSyncExternalStore(streak.subscribe, streak.get)
-  const rotations = useBackupRotations()
+  const rotations = useEveryBackupRotation()
   const [hideBal] = useHideBalances()
   const [sheet, setSheet] = useState(false)
   const leave = useRef<AbortController | undefined>(undefined)

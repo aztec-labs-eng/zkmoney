@@ -678,14 +678,32 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("offers the add beside another account's saved record that cannot be read", async () => {
+    let settle: (identity: unknown) => void = () => {}
+    h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
     await webStorage.setItem(BACKUP_ROTATION_STORAGE_KEY, JSON.stringify({ [other]: null }))
     resetBackupRotationStoreForTests()
     h.deps = makeBackupAddDeps({ store: getBackupRotationStore() }).deps
     await mount()
     await flush(3)
+    expect(text()).toContain("Loading")
+    expect(container.querySelector('[data-testid="backup-store-retry"]')).toBeNull()
+    settle({ kind: "verified", identity: { account: OWNER, nameHash: "0x", generations: [] } })
+    await flush(3)
     expect(panel()).toBeNull()
+    expect(container.querySelector('[data-testid="backup-store-retry"]')).toBeNull()
     expect(entry()?.disabled).toBe(false)
+  })
+
+  it("names an account not registered yet beside another account's unreadable record", async () => {
+    h.resolveOxideIdentity.mockResolvedValue({ kind: "unverified" })
+    const other = `0x${"22".repeat(20)}`
+    await webStorage.setItem(BACKUP_ROTATION_STORAGE_KEY, JSON.stringify({ [other]: null }))
+    resetBackupRotationStoreForTests()
+    await mount()
+    await flush(3)
+    expect(container.querySelector('[data-testid="backup-store-retry"]')).toBeNull()
+    expect(entryLine()).toBe("This account is not registered yet")
   })
 
   it("acts on no record while the account read is still out", async () => {

@@ -15,13 +15,14 @@ type MoveOptions = { cap?: bigint; signal?: AbortSignal }
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>()
-  const changed = new Set<(records: unknown[]) => void>()
+  const changed = new Set<(records: unknown[], unreadable?: readonly string[]) => void>()
   const h = {
     state: { signs: false, open: false, moving: false } as PreviousAccountState,
     listeners,
     changed,
     hideBal: false,
     list: (async () => []) as () => Promise<unknown[]>,
+    unreadable: [] as string[],
     move: vi.fn<(opts: MoveOptions) => Promise<PreviousMoveOutcome>>(),
     refresh: vi.fn(async () => {}),
     watcher: {
@@ -50,9 +51,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       return h.list()
     }
     unreadableOwners() {
-      return Promise.resolve([])
+      return Promise.resolve(h.unreadable)
     }
-    onChanged(listener: (records: unknown[]) => void) {
+    onChanged(listener: (records: unknown[], unreadable?: readonly string[]) => void) {
       h.changed.add(listener)
       return () => h.changed.delete(listener)
     }
@@ -130,6 +131,7 @@ beforeEach(() => {
   h.state = { ...ROOT }
   h.hideBal = false
   h.list = async () => []
+  h.unreadable = []
   h.listeners.clear()
   h.changed.clear()
   h.move.mockReset()
@@ -235,6 +237,17 @@ describe("PreviousAccountLine", () => {
     expect(reads).toHaveBeenCalledTimes(1)
     expect(line()).toContain("$12.34 arrived at your previous account")
     expect(buttons()).toEqual([])
+  })
+
+  it("shows the amount with no action while any account's saved rotation cannot be read", async () => {
+    h.unreadable = [`0x${"cc".repeat(20)}`]
+    await mount()
+    expect(line()).toContain("$12.34 arrived at your previous account")
+    expect(buttons()).toEqual([])
+    await act(async () => {
+      for (const listener of [...h.changed]) listener([], [])
+    })
+    expect(buttons()).toEqual(["Move them"])
   })
 
   it("renders nothing with no balance read", async () => {

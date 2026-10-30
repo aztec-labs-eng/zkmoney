@@ -681,10 +681,10 @@ export interface BackupRotationStoreOptions {
 export class BackupRotationStore {
   private readonly store: RecordStorage<BackupRotationRecord>
   /**
-   * Owners whose saved row this build cannot read, as stored or as the row names them. The row
-   * may be a funded rotation whose salt recovers its deposit, or one a newer build wrote, so it is
-   * kept in storage as it was and its owner can neither read nor write here. Other owners are
-   * served as usual.
+   * Owners whose saved row this build cannot read, as stored or as the row names them, lowercased
+   * like every lookup. The row may be a funded rotation whose salt recovers its deposit, or one a
+   * newer build wrote, so it is kept in storage as it was and its owner can neither read nor write
+   * here. Other owners are served as usual.
    */
   private readonly unreadable = new Set<string>()
 
@@ -702,7 +702,7 @@ export class BackupRotationStore {
         const row: unknown = record
         if (!isRecord(row, key)) {
           const claimed = isObj(row) ? row.owner : undefined
-          this.unreadable.add(key)
+          this.unreadable.add(key.toLowerCase())
           if (isStr(claimed)) this.unreadable.add(claimed.toLowerCase())
           try {
             options.onUnreadable?.(unreadableRow(row))
@@ -726,7 +726,7 @@ export class BackupRotationStore {
   private readable(): BackupRotationRecord[] {
     return this.store
       .entries()
-      .filter(([key]) => !this.unreadable.has(key))
+      .filter(([key]) => !this.unreadable.has(key.toLowerCase()))
       .map(([, record]) => record)
   }
 

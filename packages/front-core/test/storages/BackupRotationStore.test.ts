@@ -499,6 +499,19 @@ describe("BackupRotationStore over one unreadable row", () => {
     expect((await store.unreadableOwners()).sort()).toEqual([OTHER, THIRD])
   })
 
+  it("refuses the owner of an unreadable row saved under a key in another case", async () => {
+    const storage = new InMemoryStorageAdapter()
+    await storage.setItem(
+      BACKUP_ROTATION_STORAGE_KEY,
+      JSON.stringify({ [key]: record(), [OTHER.toUpperCase().replace("0X", "0x")]: null }),
+    )
+    const store = new BackupRotationStore(storage)
+    await expect(store.get(OTHER)).rejects.toThrow(BackupRotationUnreadableError)
+    await expect(store.put(record({ owner: OTHER }))).rejects.toThrow(BackupRotationUnreadableError)
+    expect((await store.list()).map((r) => r.owner)).toEqual([OWNER])
+    expect(await store.unreadableOwners()).toEqual([OTHER])
+  })
+
   it("reports each unreadable row once a load, by its phase and latest funding outcome", async () => {
     const onUnreadable = vi.fn()
     const { store } = await mixed({ onUnreadable })

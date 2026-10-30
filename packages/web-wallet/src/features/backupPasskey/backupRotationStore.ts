@@ -73,8 +73,9 @@ export function useRerootPending(address: string | undefined): boolean {
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands
  * and `unreadable` while the saved records, or this owner's, cannot be read; no add may start in
- * either. With `owner` only that L1 account's record counts; without it any account's does, for a
- * surface that has not read the account yet.
+ * either. With `owner` only that L1 account's record counts; without it any account's readable
+ * record does, for a surface that has not read the account yet. An unreadable row counts only for
+ * its own owner, whose writes the store refuses anyway.
  */
 export function useBackupRotation(owner?: string): BackupRotationState {
   useEffect(() => {
@@ -82,7 +83,7 @@ export function useBackupRotation(owner?: string): BackupRotationState {
   }, [])
   const current = useSyncExternalStore(records.subscribe, records.get, records.get)
   if (typeof current === "string") return current
-  if (owner === undefined) return current[0] ?? (unreadableOwners.size > 0 ? "unreadable" : null)
+  if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
   const record = current.find((r) => r.owner.toLowerCase() === key)
   return record ?? (unreadableOwners.has(key) ? "unreadable" : null)
@@ -98,6 +99,16 @@ export function useBackupRotations(): BackupRotations {
     if (records.get() === "unreadable") rereadBackupRotation()
   }, [])
   return useSyncExternalStore(records.subscribe, records.get, records.get)
+}
+
+/**
+ * {@link useBackupRotations}, read as `unreadable` while any account's saved record cannot be read.
+ * For a surface that matches records by L2 account: an unreadable row names only its L1 owner, so
+ * such a surface cannot tell whether the row is its own.
+ */
+export function useEveryBackupRotation(): BackupRotations {
+  const current = useBackupRotations()
+  return typeof current !== "string" && unreadableOwners.size > 0 ? "unreadable" : current
 }
 
 /**
