@@ -28,7 +28,7 @@ import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { shortAddr, tokenFigure } from "../../ui/format"
+import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
@@ -38,6 +38,7 @@ import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backup
 import {
   approveCopy,
   attentionCopy,
+  costCopy,
   entryCopy,
   fundCopy,
   moveCopy,
@@ -158,7 +159,7 @@ function Steps({
   )
 }
 
-function FundScreen({
+export function FundScreen({
   record,
   busy,
   onFund,
@@ -172,15 +173,32 @@ function FundScreen({
   const plan = record.plan!
   const amount = BigInt(plan.fundingAmount)
   const credited = BigInt(plan.credited)
+  const deposited = plan.deposited === undefined ? undefined : BigInt(plan.deposited)
+  // Dollars, as the funding's Activity row and the balance show them.
+  const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
       <div className="ww-sheet__facts">
         <DepositFact label={fundCopy.destination}>
           <b>{shortAddr(plan.address)}</b>
         </DepositFact>
-        <DepositFact label={fundCopy.fees}>
-          <b>{formatDai(amount - credited)}</b>
+        <DepositFact label={costCopy.sent}>
+          <b>{usd(amount)}</b>
         </DepositFact>
+        {deposited === undefined ? (
+          <DepositFact label={costCopy.fees}>
+            <b>-{usd(amount - credited)}</b>
+          </DepositFact>
+        ) : (
+          <>
+            <DepositFact label={costCopy.withdrawalFee}>
+              <b>-{usd(amount - deposited)}</b>
+            </DepositFact>
+            <DepositFact label={costCopy.accountChangeFee}>
+              <b>-{usd(deposited - credited)}</b>
+            </DepositFact>
+          </>
+        )}
         <DepositFact label={fundCopy.approvals}>
           <b>{fundCopy.approvalsValue(plan.approvals, plan.moves)}</b>
         </DepositFact>
@@ -188,8 +206,8 @@ function FundScreen({
           <b>{fundCopy.takesValue}</b>
         </DepositFact>
         <hr className="ww-divider" />
-        <DepositFact label={fundCopy.receive}>
-          <b>{formatDai(credited)}</b>
+        <DepositFact label={costCopy.returned}>
+          <b>{usd(credited)}</b>
         </DepositFact>
       </div>
       <div className="ww-backup__actions">

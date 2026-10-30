@@ -489,13 +489,17 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
-        const recovery = feed.items.flatMap((i) =>
-          i.kind === "withdrawal" && i.record.localId === record.localId ? [i] : [],
-        )[0]?.recovery
+        // Only the feed item carries these: they read records the bridge list hides.
+        const item = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
+        )[0]
+        const recovery = item?.recovery
+        const cost = item?.cost
         return (
           <WithdrawalDetailModal
             record={record}
-            amount={withdrawalHeroAmount(record)}
+            amount={withdrawalHeroAmount(record, cost)}
+            cost={cost}
             recovery={recovery}
             onOpenPasskeys={
               recovery && recovery.state !== "recovered"

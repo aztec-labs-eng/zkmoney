@@ -330,6 +330,42 @@ export function migrationAmounts(
   }
 }
 
+export interface BackupAddCost {
+  /** Taken before the funding reached the deposit address. */
+  withdrawalFeeDisplay: string
+  /** The deposit address's fee for running the account change. */
+  accountChangeFeeDisplay: string
+  returnedDisplay: string
+  /** Sent less returned. */
+  costDisplay: string
+}
+
+/**
+ * What adding a backup passkey cost. The funding sends more than the change needs, and the deposit
+ * address credits the rest to the new account on a deposit the feed hides as the account's own
+ * move, so the funding's gross overstates the cost. Undefined until that credit is claimed, and
+ * when the address took more than this funding, since a shared credit cannot be split by payment.
+ */
+export function backupAddCost(
+  record: WithdrawalRecord,
+  deposit: SipaDeposit | undefined,
+): BackupAddCost | undefined {
+  if (record.intent !== "backup" || !deposit || !isAccountMoveSipa(deposit)) return undefined
+  const { phase, fee, netAmount, sweeps = [] } = deposit
+  if (phase !== "claimed" || fee == null || netAmount == null || sweeps.length > 1) return undefined
+  const sent = withdrawalAmounts(record).grossAtomic
+  const returned = BigInt(netAmount)
+  const reached = returned + BigInt(fee)
+  if (reached > sent) return undefined
+  const display = (atomic: bigint) => formatUnits(atomic, record.tokenDecimals)
+  return {
+    withdrawalFeeDisplay: display(sent - reached),
+    accountChangeFeeDisplay: display(BigInt(fee)),
+    returnedDisplay: display(returned),
+    costDisplay: display(sent - returned),
+  }
+}
+
 /** A move an old version's record shows unfinished when that version closed. It can't finish here. */
 export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed

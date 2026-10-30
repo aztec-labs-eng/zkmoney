@@ -56,6 +56,7 @@ import type {
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
+  backupAddCost,
   bridgeItemTime,
   depositExitOffer,
   fundingRecovery,
@@ -67,6 +68,7 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
+  type BackupAddCost,
   type DepositOffer,
   type FundingRecovery,
   type Registrations,
@@ -193,6 +195,8 @@ export type FeedItem = Base &
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
+        /** A backup passkey funding, once its deposit address credited the rest back. */
+        cost?: BackupAddCost
       }
     | {
         kind: "deposit"
@@ -548,6 +552,7 @@ function withdrawalItem(
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
+    cost: backupAddCost(record, recipient),
   }
 }
 

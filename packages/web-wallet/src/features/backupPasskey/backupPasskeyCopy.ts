@@ -126,10 +126,17 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
+/** The add's figures, worded alike on the Fund step and the funding's Activity sheet. */
+export const costCopy = {
+  sent: "Sent to set up your new account",
+  fees: "Fees",
+  withdrawalFee: "Withdrawal fee",
+  accountChangeFee: "Account change fee",
+  returned: "Returned to your balance",
+}
+
 export const fundCopy = {
   destination: "Your new account",
-  fees: "Fees",
-  receive: "You'll receive",
   approvals: "Approvals",
   approvalsValue: (now: number, moves: number) => `${now} now, then ${moves} to move your balance`,
   takes: "Takes",

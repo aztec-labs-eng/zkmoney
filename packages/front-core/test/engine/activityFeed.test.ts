@@ -354,7 +354,7 @@ describe("selectFeed", () => {
       startTime: NOW - HOUR,
     })
     const funding = burn({ recipient: addr("06"), intent: "backup" })
-    const shown = (d: SIPADepositRecord) =>
+    const shown = (d: SipaDeposit) =>
       feedOf({ deposits: [d], withdrawals: [funding] }).items.filter((i) => i.kind === "deposit")
     expect(shown(stalled)).toEqual([])
     expect(shown({ ...stalled, intent: undefined })).toHaveLength(1)
@@ -380,6 +380,28 @@ describe("selectFeed", () => {
     const [plain] = feedOf({ withdrawals: [funding] }).items
     expect(plain).toMatchObject({ kind: "withdrawal", pending: false })
     expect((plain as Extract<FeedItem, { kind: "withdrawal" }>).recovery).toBeUndefined()
+  })
+
+  it("prices a backup passkey add's one row at its cost, once the leftover is credited back", () => {
+    const leftover = deposit({
+      sipaAddress: addr("05"),
+      intent: "user-op",
+      netAmount: ((6n * E18) / 10n).toString(),
+      fee: ((5n * E18) / 10n).toString(),
+    })
+    const funding = burn({
+      recipient: addr("05"),
+      intent: "backup",
+      amount: "1.3",
+      tokenDecimals: 18,
+    })
+    const { items } = feedOf({ deposits: [leftover], withdrawals: [funding] })
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "withdrawal",
+        cost: expect.objectContaining({ costDisplay: "0.7" }),
+      }),
+    ])
   })
 
   it("splits another token an address credited into a row of its own, with no tag purchase", () => {

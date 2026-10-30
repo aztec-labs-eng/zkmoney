@@ -11,6 +11,7 @@ import {
   swapWithdrawalAmounts,
   WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
+  type BackupAddCost,
   type FundingRecovery,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -24,7 +25,7 @@ import {
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
-import { recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
+import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
@@ -82,14 +83,21 @@ export function withdrawalStatus(
   return status
 }
 
-/** Detail-sheet hero: the burn in dollars, the unit the balance and the Sent/Fee rows are in. */
-export function withdrawalHeroAmount(record: Pick<WithdrawalRecord, "amount">): string {
-  return `-${usdFigure(record.amount)}`
+/**
+ * The row's and the sheet's figure, in dollars like the balance: the burn, or a backup passkey
+ * add's cost once its leftover is back in the balance, which the burn alone overstates.
+ */
+export function withdrawalHeroAmount(
+  record: Pick<WithdrawalRecord, "amount">,
+  cost?: BackupAddCost,
+): string {
+  return `-${usdFigure(cost?.costDisplay ?? record.amount)}`
 }
 
 export function WithdrawalDetailModal({
   record,
   amount,
+  cost,
   onCheckAgain,
   exit,
   recovery,
@@ -102,6 +110,7 @@ export function WithdrawalDetailModal({
   record: WithdrawalRecord
   /** Headline figure, as the feed row shows it. */
   amount: string
+  cost?: BackupAddCost
   /** The re-check the row offers, if any. */
   onCheckAgain?: () => void
   /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
@@ -234,9 +243,19 @@ export function WithdrawalDetailModal({
             {withdrawalNetworkLabel(record.swapOutput)}
           </b>
         </DepositFact>
-        <DepositFact label="Sent">
+        <DepositFact label={cost ? costCopy.sent : "Sent"}>
           <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
         </DepositFact>
+        {cost && (
+          <>
+            <DepositFact label={costCopy.withdrawalFee}>
+              <b>-{usdFigure(cost.withdrawalFeeDisplay)}</b>
+            </DepositFact>
+            <DepositFact label={costCopy.accountChangeFee}>
+              <b>-{usdFigure(cost.accountChangeFeeDisplay)}</b>
+            </DepositFact>
+          </>
+        )}
         {deposited && (
           <DepositFact label={recoveryCopy.activity.sentBack}>
             <b>{usdFigure(formatUnits(BigInt(deposited), record.tokenDecimals))}</b>
@@ -320,6 +339,14 @@ export function WithdrawalDetailModal({
               <b>
                 {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
               </b>
+            </DepositFact>
+          </>
+        )}
+        {cost && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label={costCopy.returned}>
+              <b>{usdFigure(cost.returnedDisplay)}</b>
             </DepositFact>
           </>
         )}
