@@ -36,6 +36,7 @@ export default migrated({
     "src/platform/auth/useAuthenticator.ts",
     "src/session/session.ts",
     "src/app/sessionDeps.ts",
+    "src/app/sessionTasks.ts",
     "src/platform/wallet.ts",
     "src/platform/storage/mapRange.ts",
     "src/platform/storage/requests.ts",

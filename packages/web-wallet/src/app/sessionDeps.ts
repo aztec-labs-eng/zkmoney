@@ -43,6 +43,7 @@ import { activeTabSince } from "../platform/activeTabSince"
 import { getAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import type { BroadcastDeps, Namespace, SessionDeps } from "../session/session"
+import { sessionTasks } from "./sessionTasks"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { opfsBackend } from "../platform/storage/walletStorage"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
@@ -193,6 +194,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     broadcasts: pageBroadcasts,
     secretKey: () => getAuthService().getSecretKey(),
     custody: registrationCustody,
+    features: sessionTasks,
     ...(namespace.id
       ? {
           sipaProcessingObserver,

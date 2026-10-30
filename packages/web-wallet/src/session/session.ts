@@ -7,31 +7,19 @@
  */
 import {
   WalletError,
-  WalletSyncCoordinator,
   accountResource,
-  balanceScope,
-  bestEffort,
   createActivity,
   createBalances,
   createMilestones,
   createNotifications,
-  createRequests,
-  createTagForwardResolver,
   createSipaDeposits,
   createWithdrawals,
   derived,
   memoryStore,
-  oldVersionWithdrawalTask,
-  reorg,
-  sipaBroadcasts,
-  savingsLookup,
   startRuntime,
   teeSignerResource,
   tokenResource,
-  transferScan,
   useStore,
-  watchNotifications,
-  watchPayerApprovals,
   withdrawalTracker,
   type AccountResource,
   type AccountStorage,
@@ -49,10 +37,10 @@ import {
   type RecordSet,
   type SipaDeposit,
   type Resource,
+  type Runtime,
   type SipaDeposits,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
-  type SipaProcessingState,
   type Task,
   type TeeSignerSource,
   type TokenStorage,
@@ -60,64 +48,19 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  createWalletSyncSource,
-  type AlphaAuthService,
-  type ContractService,
-  type Network,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type TokenService,
+import type {
+  AlphaAuthService,
+  ContractService,
+  Network,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
-import { getConfig } from "../config/env"
-import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
-import { broadcastState } from "../features/broadcasts/broadcastState"
-import {
-  createFundingStamps,
-  fundDeposit,
-  type FundDepositParams,
-} from "../features/deposit/fundDeposit"
-import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import { getL1Clients } from "./l1Wallet"
-import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
-import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import {
-  resolverDeploymentsResource,
-  sipaDiscoveryResource,
-  sipaKeysResource,
-} from "../features/deposit/sipaRail"
-import { sipaPipeline } from "../features/deposit/sipaTasks"
-import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { walletIdentity } from "./account"
-import { historicImports } from "../features/migration/historicActivityImport"
-import {
-  bell,
-  bellRows,
-  notificationSources,
-  recordReorgOutcome,
-} from "../features/notifications/notifications"
-import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
-import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
-import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
-import { wallClock } from "../lib/clock"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import {
-  activityReads,
-  contactActivity,
-  mergedRows,
-  feedBase,
-  feedSources,
-  oldVersionWithdrawalRecords,
-  registrationRecords,
-} from "../ui/activity/feedSources"
 import { pageSessionDeps } from "../app/sessionDeps"
+import type { SessionFeatures } from "../app/sessionTasks"
 import { getActiveStorageId } from "../platform/storage/activeStorage"
-import { legacyUnlisted } from "../platform/storage/requests"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Namespace = { readonly id: string | null; readonly prefix: string }
@@ -174,6 +117,25 @@ export interface SessionDeps {
   ): ReadonlyStore<string | null>
   /** An account's session only. */
   signIn?: SignInDeps
+  /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
+  features(core: SessionCore): SessionFeatures
+}
+
+/** What a session builds before its features, and hands them. */
+export interface SessionCore {
+  deps: SessionDeps
+  db: Database
+  activity: Activity
+  withdrawals: Withdrawals
+  sipaDeposits: SipaDeposits
+  notifications: Notifications
+  milestones: Milestones
+  account: AccountResource | null
+  token: Resource<TokenService> | null
+  /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
+  sipaProcessingObserver(): SipaProcessingObserver | undefined
+  withdrawalTracker: Task
+  wake: Runtime["wake"]
 }
 
 /** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
@@ -185,46 +147,6 @@ export type BroadcastDeps = Pick<
   onIdle(listener: () => void): () => void
 }
 
-/** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(
-  db: Database,
-  stores: { activity: Activity; withdrawals: Withdrawals; sipaDeposits: SipaDeposits },
-  notifications: Notifications,
-  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
-  milestones: Milestones,
-) {
-  const { activity, withdrawals, sipaDeposits } = stores
-  const reads = activityReads(activity)
-  const requests = createRequests({
-    db,
-    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
-      rows: rows.records,
-      deposits: sipa.records,
-      loaded: rows.loaded && sipa.loaded,
-      failed: rows.failed || sipa.failed,
-    })),
-    legacyUnlisted,
-  })
-  const identity = walletIdentity()
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
-  const rows = bellRows(activity, notifications, reads.open)
-  const sources = notificationSources(base, rows, identity, milestones)
-  // Home: the window, with every pending row, escrowed link and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
-  return {
-    requests,
-    identity,
-    reads,
-    base,
-    homeRows,
-    feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
-    registrations: registrationRecords(),
-    bell: bell(sources, notifications),
-    sources,
-  }
-}
-
 const NO_BALANCES: BalanceSource = {
   load: async () => {},
   list: () => [],
@@ -232,9 +154,6 @@ const NO_BALANCES: BalanceSource = {
 }
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
-const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
-  new Map(),
-).readonly
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
@@ -272,195 +191,32 @@ export function openSession(deps: SessionDeps) {
       ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
       : null
   let balances: Balances | undefined
-  const stops: Array<() => void> = []
-  let built: ReturnType<typeof views> | undefined
-  const open = () => {
-    if (built) return built
-    built = views(
-      db,
-      { activity, withdrawals, sipaDeposits },
-      notifications,
-      sipaProcessingObserver()?.states ?? NOTHING_WAITS,
-      milestones,
-    )
-    stops.push(watchNotifications(built.sources, wallClock, notifications))
-    if (signIn) {
-      // The payer of each paid request becomes a full contact.
-      stops.push(
-        watchPayerApprovals({
-          requests: built.requests,
-          rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => signIn.contacts.approveAutoAdded(address),
-        }),
-      )
-    }
-    return built
-  }
-  if (signIn) open()
-  /** An account's chain sync, its Savings and the background work over them. */
-  const accountWork = (
-    signIn: SignInDeps,
-    account: Resource<ObsidionAccount>,
-    token: Resource<TokenService>,
-  ) => {
-    const scan = transferScan({
-      wallet,
-      account,
-      token,
-      contractService,
-      tag: () => open().identity.get().value?.handle,
-      endpointScope: () => deps.endpointScope,
-      visible: deps.visible,
-      coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-        new WalletSyncCoordinator({
-          source: createWalletSyncSource({
-            readBalances,
-            prepareToken: async () => void (await token.getTokenContract()),
-            wallet,
-            tokenAddress: token.metadata.address,
-            accountAddress: account.getAddress().toString(),
-            contractService,
-          }),
-          db,
-          transactionStore: activity,
-          // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver(resolveTagForCommit),
-          contacts: createContactsByL2(signIn.contacts),
-          token: token.metadata,
-          balance: {
-            store: signIn.balances,
-            scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
-            tokenAddress: token.metadata.address,
-          },
-          // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([activity.view, open().reads.pending]),
-          withdrawals: withdrawals.list,
-          milestones,
-        }),
-    })
-    const savings = savingsResource(
-      [wallet, account, token, contractService],
-      (wallet, account, tokenService, contractService) =>
-        openSavings({
-          wallet,
-          account,
-          tokenService,
-          network: deps.network,
-          contractService,
-          refreshBalance: () => scan.refreshBalance(),
-        }),
-    )
-    const tasks = [
-      scan.task,
-      withdrawalRescan({ wallet, token }),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
-      savingsMovesReplay({ wallet, account, token, savings }, milestones),
-      oldVersionWithdrawalTask({
-        wallet,
-        records: oldVersionWithdrawalRecords(),
-        settle: (id, wallet) =>
-          settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
-      }),
-      ...historicImports(wallet, signIn),
-    ]
-    return { scan, savings, tasks }
-  }
-  const work = signIn && account && token ? accountWork(signIn, account, token) : null
-  const fundingStamps = createFundingStamps(sipaDeposits)
-  const sipaKeys = account ? sipaKeysResource(wallet, account, deps.secretKey) : null
-  const sipaDiscovery = sipaDiscoveryResource(wallet)
-  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
-  const wakeBroadcasts = () => void runtime.wake(broadcasts.task)
-  const pipeline =
-    work && account && token && sipaKeys && resolverDeployments
-      ? sipaPipeline({
-          store: sipaDeposits,
-          db,
-          wallet,
-          keys: sipaKeys,
-          discovery: sipaDiscovery,
-          deployments: resolverDeployments,
-          account,
-          token,
-          milestones,
-          visible: deps.visible,
-          catchUp: deps.catchUp,
-          custody: deps.custody(sipaDeposits.view, withdrawals.list),
-          stamps: fundingStamps,
-          refreshBalance: () => work.scan.refreshBalance(),
-          async republish(sipa, sinceBlock) {
-            const at = Date.now()
-            const reopened = await sipaDeposits.apply(sipa, {
-              type: "broadcastRepublish",
-              sinceBlock,
-              at,
-            })
-            wakeBroadcasts()
-            return !!reopened
-          },
-        })
-      : null
-  const sipaAddresses =
-    sipaKeys &&
-    createSipaAddresses({
-      store: sipaDeposits,
-      wallet,
-      keys: sipaKeys,
-      discovery: sipaDiscovery,
-      wakeBroadcasts,
-      wake: (task) => runtime.wake(task),
-    })
-  const { onIdle, ...broadcasting } = deps.broadcasts
-  const broadcasts = sipaBroadcasts<ObsidionWallet>({
-    ...broadcasting,
+  const tracker = withdrawalTracker({
     wallet,
-    store: sipaDeposits,
-    operations: deps.operations,
-    txState: broadcastState,
-    scope: namespace.id,
+    store: withdrawals,
+    rails: deps.withdrawalRails,
   })
-  const tasks = {
-    withdrawalTracker: withdrawalTracker({
-      wallet,
-      store: withdrawals,
-      rails: deps.withdrawalRails,
-    }),
-    transferScan: work?.scan.task ?? null,
-    sipaBroadcasts: broadcasts.task,
-    sipaCheck: pipeline?.check ?? null,
-    sipaScan: pipeline?.scan ?? null,
-    sipaClaim: pipeline?.claim ?? null,
-  }
-  const { operations } = deps
-  // They need the page's wallet: demo mode has none, so they never run.
-  const runtime = startRuntime(
-    [
-      tasks.withdrawalTracker,
-      tasks.sipaBroadcasts,
-      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
-      ...(sipaAddresses ? [sipaAddresses.pool] : []),
-      reorg({
-        wallet,
-        activity,
-        withdrawals,
-        tracker: tasks.withdrawalTracker,
-        onOutcome: (outcome) =>
-          void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
-      }),
-      operationsSettle({ wallet, operations }),
-      interruptedSweep({
-        wallet,
-        db,
-        activity,
-        withdrawals,
-        operations,
-        activeSince: () => deps.activeSince,
-      }),
-      ...(work?.tasks ?? []),
-    ],
-    { db, milestones, visible: deps.visible },
-  )
-  stops.push(onIdle(() => void runtime.wake(broadcasts.task)))
+  const features = deps.features({
+    deps,
+    db,
+    activity,
+    withdrawals,
+    sipaDeposits,
+    notifications,
+    milestones,
+    account,
+    token,
+    sipaProcessingObserver,
+    withdrawalTracker: tracker,
+    wake: (task) => runtime.wake(task),
+  })
+  const tasks = { withdrawalTracker: tracker, ...features.named }
+  const runtime = startRuntime([tracker, ...features.tasks], {
+    db,
+    milestones,
+    visible: deps.visible,
+  })
+  features.started()
   return {
     namespace,
     get network() {
@@ -474,36 +230,19 @@ export function openSession(deps: SessionDeps) {
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
     /** This page sends the address's broadcast itself: the task leaves it until released. */
-    holdBroadcast(address: string) {
-      const release = broadcasts.hold(address)
-      return () => {
-        release()
-        void runtime.wake(broadcasts.task)
-      }
-    },
+    holdBroadcast: features.holdBroadcast,
+    /** Owes a registration's broadcast, or keeps its payload for the ticket claim that publishes it. */
+    oweRegistrationBroadcast: features.oweRegistrationBroadcast,
     /** The account's SIPA keys; null for a visitor. */
-    sipaKeys,
+    sipaKeys: features.sipaKeys,
     /** The PXE's SIPA discovery setup, built on first demand. */
-    sipaDiscovery,
+    sipaDiscovery: features.sipaDiscovery,
     /** The account's own deposit addresses; null for a visitor. */
-    sipaAddresses,
+    sipaAddresses: features.sipaAddresses,
     /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
-    sipaPipeline: pipeline,
+    sipaPipeline: features.sipaPipeline,
     /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
-    fundDeposit(params: FundDepositParams) {
-      const config = getConfig()
-      return fundDeposit(params, {
-        fundingStamps,
-        wakeBroadcasts,
-        tuple: () => getOxideTuple(config),
-        publicClient: l1PublicClient(config),
-        tokenMetadata: (token) => tokenMetadata(config, token),
-        displayFacts: loadDepositDisplayFacts,
-        balance: readL1DepositTokenBalance,
-        l1Clients: getL1Clients,
-        desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
-      })
-    },
+    fundDeposit: features.fundDeposit,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return sipaProcessingObserver()
@@ -521,7 +260,7 @@ export function openSession(deps: SessionDeps) {
     token,
     teeSigner,
     /** Null for a visitor; its value is null without a sUSDS deployment. */
-    savings: work?.savings ?? null,
+    savings: features.savings,
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
@@ -540,49 +279,44 @@ export function openSession(deps: SessionDeps) {
       ))
     },
     get requests() {
-      return open().requests
+      return features.views().requests
     },
     get identity() {
-      return open().identity
+      return features.views().identity
     },
     /** What every activity feed reads beside its rows. */
     get feedBase() {
-      return open().base
+      return features.views().base
     },
     /** Home's reads beside its window. */
     get reads() {
-      return open().reads
+      return features.views().reads
     },
     /** Home's rows. */
     get homeRows() {
-      return open().homeRows
+      return features.views().homeRows
     },
     /** Home's feed: the newest rows. */
     get feed() {
-      return open().feed
+      return features.views().feed
     },
     get contactActivity() {
-      return open().contactActivity
+      return features.views().contactActivity
     },
     /** This wallet's registrations, live and replaced. */
     get registrations() {
-      return open().registrations
+      return features.views().registrations
     },
     get bell() {
-      return open().bell
+      return features.views().bell
     },
     /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
     close: () => {
       runtime.stop()
       milestones.stop()
-      for (const stop of stops) stop()
-      work?.scan.dispose()
-      work?.savings.close()
+      features.close()
       token?.close()
       account?.close()
-      sipaKeys?.close()
-      sipaDiscovery.close()
-      resolverDeployments?.close()
       teeSigner.close()
       ended.abort()
     },

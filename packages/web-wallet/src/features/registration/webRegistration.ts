@@ -30,7 +30,6 @@ import {
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
-import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -51,10 +50,6 @@ import {
   type WalletIdentity,
 } from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
-import {
-  oweRegistrationBroadcast,
-  rememberRegistrationPayload,
-} from "../broadcasts/registrationExecutor"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
@@ -236,12 +231,7 @@ export async function buildWebDetectionDeps(
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
     sweepSent: async (sipa, txHash) =>
       void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
-    // Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on this
-    // tab publishes the address itself, so it only keeps the fresh payload for that claim.
-    oweBroadcast: async (record, owed) => {
-      if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
-      if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
-    },
+    oweBroadcast: (record, owed) => session().oweRegistrationBroadcast(record, owed),
     // The boot tick passes no extras and stays unlock-free; the wallet-bound loop and the pending
     // step's forced retry supply the sign deps a spent-rail renewal needs.
     ...extras,
