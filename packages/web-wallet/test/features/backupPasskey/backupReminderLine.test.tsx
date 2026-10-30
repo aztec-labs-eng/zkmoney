@@ -1,0 +1,157 @@
+/**
+ * Home's reminder to add a backup passkey: which accounts see it, and how it opens the add, steps
+ * aside for one in progress, and hides for the rest of the page session.
+ */
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+// Before any import evaluates the feature flags.
+vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
+
+vi.mock("../../../src/ui/PasskeysModal", () => ({
+  PasskeysModal: () => <div data-testid="passkeys-modal" />,
+}))
+
+import { BackupReminderLine } from "../../../src/features/backupPasskey/BackupReminderLine/BackupReminderLine"
+import copy from "../../../src/features/backupPasskey/BackupReminderLine/BackupReminderLine.copy"
+import {
+  backupReminderApplies,
+  backupReminderDismissed,
+  type BackupReminderFacts,
+} from "../../../src/features/backupPasskey/backupReminder"
+import {
+  getBackupRotationStore,
+  resetBackupRotationStoreForTests,
+} from "../../../src/features/backupPasskey/backupRotationStore"
+import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
+import { walletStorage } from "../../../src/platform/storage/walletStorage"
+import { WebStorageAdapter } from "../../../src/platform/storage/WebStorageAdapter"
+import { signedRecord } from "../../support/backupAdd"
+
+const KEY = "ab".repeat(64)
+const BACKUP_KEY = "cd".repeat(64)
+
+const facts = (over: Partial<BackupReminderFacts> = {}): BackupReminderFacts => ({
+  enabled: true,
+  record: { backupEligible: false },
+  noAddSaved: true,
+  dismissed: false,
+  ...over,
+})
+
+describe("backupReminderApplies", () => {
+  it("a one-key account whose passkey lives on one device is reminded", () => {
+    expect(backupReminderApplies(facts())).toBe(true)
+    expect(
+      backupReminderApplies(facts({ record: { backupEligible: false, passkeySet: [KEY] } })),
+    ).toBe(true)
+  })
+
+  it("a synced passkey, or an account with a backup, never is", () => {
+    expect(backupReminderApplies(facts({ record: { backupEligible: true } }))).toBe(false)
+    const twoKeys = { backupEligible: false, passkeySet: [KEY, BACKUP_KEY] }
+    expect(backupReminderApplies(facts({ record: twoKeys }))).toBe(false)
+    const backup = { account: "0xowner", envelope: "0x01" }
+    expect(backupReminderApplies(facts({ record: { backupEligible: false, backup } }))).toBe(false)
+  })
+
+  it("a record with no flag counts by the creation's security-key verdict", () => {
+    expect(backupReminderApplies(facts({ record: { securityKey: true } }))).toBe(true)
+    expect(backupReminderApplies(facts({ record: {} }))).toBe(false)
+    expect(
+      backupReminderApplies(facts({ record: { securityKey: true, backupEligible: true } })),
+    ).toBe(false)
+  })
+
+  it("nothing shows with the add off, dismissed, an add saved, or no record", () => {
+    expect(backupReminderApplies(facts({ enabled: false }))).toBe(false)
+    expect(backupReminderApplies(facts({ dismissed: true }))).toBe(false)
+    expect(backupReminderApplies(facts({ noAddSaved: false }))).toBe(false)
+    expect(backupReminderApplies(facts({ record: undefined }))).toBe(false)
+  })
+})
+
+describe("BackupReminderLine", () => {
+  let root: Root | undefined
+  let container: HTMLDivElement
+
+  /** A session on a passkey with `flag`; `passkeySet` names the account's keys. */
+  async function session(flag: boolean, passkeySet?: string[]) {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), "localhost")
+    await map.upsert({
+      credentialId: "cred",
+      l2Address: "0xacct",
+      pubkey: KEY,
+      isMskRoot: true,
+      backupEligible: flag,
+      ...(passkeySet ? { passkeySet } : {}),
+    })
+    await walletStorage.batch(() => setActiveCredentialId("cred"))
+  }
+
+  async function show() {
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root!.render(<BackupReminderLine />))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+
+  const line = () => container.querySelector('[data-testid="backup-reminder-line"]')
+  const modal = () => container.querySelector('[data-testid="passkeys-modal"]')
+  const press = (id: string) =>
+    act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click())
+
+  beforeEach(() => {
+    localStorage.clear()
+    resetBackupRotationStoreForTests()
+    backupReminderDismissed.set(false)
+  })
+
+  afterEach(async () => {
+    await act(async () => root?.unmount())
+    container?.remove()
+  })
+
+  it("reminds a device-bound one-key account and opens Passkeys on the tap", async () => {
+    await session(false)
+    await show()
+    expect(line()?.textContent).toContain(copy.title)
+    expect(modal()).toBeNull()
+    await press("backup-reminder-add")
+    expect(modal()).not.toBeNull()
+  })
+
+  it("says nothing to a synced passkey or an account that has its backup", async () => {
+    await session(true)
+    await show()
+    expect(line()).toBeNull()
+    await act(async () => root!.unmount())
+    root = undefined
+
+    localStorage.clear()
+    await session(false, [KEY, BACKUP_KEY])
+    await show()
+    expect(line()).toBeNull()
+  })
+
+  it("steps aside once an add is saved, keeping the sheet it opened", async () => {
+    await session(false)
+    await show()
+    await press("backup-reminder-add")
+    await act(async () => getBackupRotationStore().put(signedRecord()))
+    expect(line()).toBeNull()
+    expect(modal()).not.toBeNull()
+  })
+
+  it("not now hides it for the page session; a new page shows it again", async () => {
+    await session(false)
+    await show()
+    await press("backup-reminder-dismiss")
+    expect(line()).toBeNull()
+    await act(async () => backupReminderDismissed.set(false))
+    expect(line()).not.toBeNull()
+  })
+})

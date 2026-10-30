@@ -332,7 +332,6 @@ class GatedStorage extends MemoryStorage {
 }
 
 describe("WebAlphaAuthService signing steering", () => {
-
   it("a browser that signed in with a key is steered in the same session; a recorded list wins", async () => {
     const { service, ceremony } = laptop(KEY)
     const created = await service.createPasskey("@alice")
@@ -464,6 +463,52 @@ describe("WebAlphaAuthService signing steering", () => {
     await signWith(slowProvider)
     await flush()
     expect((await storedEntry(slow, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+})
+
+describe("WebAlphaAuthService records the backup flag", () => {
+  const flagOf = async (storage: MemoryStorage, credentialId: string) =>
+    (await storedEntry(storage, credentialId))?.backupEligible
+  const recordWithout = (
+    service: WebAlphaAuthService,
+    created: Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>,
+  ) =>
+    service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+
+  it("a sign-up records what its creation passed: unset for a key, set for a synced passkey", async () => {
+    const key = laptop(KEY)
+    const made = await key.service.createPasskey("@alice")
+    await record(key.service, made, "0xacct")
+    expect(await flagOf(key.storage, made.credentialId)).toBe(false)
+
+    const synced = phone()
+    const other = await synced.service.createPasskey("@alice")
+    await record(synced.service, other, "0xacct")
+    expect(await flagOf(synced.storage, other.credentialId)).toBe(true)
+  })
+
+  it("a record without it learns it from the next prompt, written before or after", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+
+    const before = new MemoryStorage()
+    const older = freshOver(ceremony, before)
+    await recordWithout(older, created)
+    expect(await flagOf(before, created.credentialId)).toBeUndefined()
+    await older.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    expect(await flagOf(before, created.credentialId)).toBe(false)
+
+    const after = new MemoryStorage()
+    const fresh = freshOver(ceremony, after)
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    await recordWithout(fresh, created)
+    expect(await flagOf(after, created.credentialId)).toBe(false)
   })
 })
 
@@ -744,7 +789,6 @@ describe("WebAlphaAuthService learns where a synced passkey answered", () => {
 })
 
 describe("WebAlphaAuthService.createPasskey", () => {
-
   it("laptop: waits five minutes, under the signal its caller can end", async () => {
     const { service, ceremony } = laptop()
     const controller = new AbortController()
@@ -903,9 +947,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       ).rejects.toThrow("laptop creation was not offered")
     })
 
-    it.each([
-      ["Safari's row", "macSafari", true],
-    ] as const)(
+    it.each([["Safari's row", "macSafari", true]] as const)(
       "an Apple answer with no key is refused with no follow-up, and the next probe on %s keeps 1Password alone",
       async (_, name, trusted) => {
         const managers = ["apple", "1password"] as const
@@ -1140,7 +1182,6 @@ describe("WebAlphaAuthService on a browser that mislabels a cross-device answer"
 })
 
 describe("WebAlphaAuthService.recoverPasskey", () => {
-
   it("laptop: a locally answered assertion is admitted, and the recovery alone commits nothing", async () => {
     const restore = stubLocalStorage()
     try {
@@ -1574,7 +1615,6 @@ describe("WebAlphaAuthService.unlock", () => {
 })
 
 describe("WebAlphaAuthService key/session management", () => {
-
   it("getDerivedKey: unknown domain throws pre-unlock; known domain derives 32 bytes post-commit", async () => {
     const { service } = laptop()
     await expect(service.getDerivedKey("nope")).rejects.toThrow(/Unknown derived-key domain/)
@@ -1616,7 +1656,6 @@ describe("WebAlphaAuthService key/session management", () => {
 })
 
 describe("WebAlphaAuthService — one prompt, no picker", () => {
-
   it("a discoverable recovery names no passkey, so one this browser never recorded may answer", async () => {
     const { service, ceremony } = laptop()
     const created = await service.createPasskey("@bob")
@@ -3465,7 +3504,6 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
 })
 
 describe("the wallet's own checks around the shared ceremony sequence", () => {
-
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
     // Another device's answer is exempt from the backup gate, so the gate this ordering has to
     // beat is the unreadable-flag one.
@@ -3510,7 +3548,6 @@ function dualRoute(over: FakeCeremonyOptions = {}) {
 }
 
 describe("WebAlphaAuthService laptop recovery", () => {
-
   it("a laptop admits the local copy, sends no transports even with a hybrid-only record, and observes platform", async () => {
     const { service, ceremony } = dualRoute()
     const created = await service.createPasskey("@alice")
@@ -3627,7 +3664,6 @@ describe("WebAlphaAuthService early-refusal observation", () => {
 })
 
 describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
-
   it("an answer that never evaluated the bound slot is not-reproduced", async () => {
     const restore = stubLocalStorage()
     try {

@@ -873,6 +873,7 @@ back when the same manager reads it again, and that changes which rules apply
   while Windows Hello is a measured candidate, `windowsHelloBackupWarning` gives it one line under the
   row, and the row stays at "Checking…" until the hints read settles (a one-second wait at most,
   after which the user-agent string's claims stand alone and no line shows).
+- **Reminder.** An account whose only passkey is device-bound (its backup-eligible flag unset: today every security-key account) loses the wallet with that device, so Home shows a line that opens this add in the Passkeys sheet (`BackupReminderLine`, `backupReminder.ts`), behind the same build flag as the add. The flag lives on the passkey's record in the identity map: the creation driver's reading at sign-up, else the first prompt this browser sees for the passkey, since the flag never changes for a credential. A record from before the flag was kept counts by the creation's security-key verdict until a prompt records it. The line steps aside while an add is saved on this device and stops once this browser's record names a second key; "Not now" hides it until the page loads again. A synced passkey never sees it.
 - **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
   with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
 

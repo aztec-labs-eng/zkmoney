@@ -13,9 +13,15 @@ const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 /**
  * The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its
  * creation. `securityKey` is the creation driver's verdict, kept apart from `authenticatorType`,
- * which every sign-up record writes as platform.
+ * which every sign-up record writes as platform. `backupEligible` is the authenticator's flag, from
+ * creation or, for a passkey this browser did not create, its first prompt here; false means the
+ * passkey lives on one device.
  */
-export type StoredRecoveryMetadata = RecoveryMetadata & { userHandle?: string; securityKey?: true }
+export type StoredRecoveryMetadata = RecoveryMetadata & {
+  userHandle?: string
+  securityKey?: true
+  backupEligible?: boolean
+}
 
 /** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"
@@ -84,6 +90,17 @@ export type AnswerRecord = Pick<
  * only ever written under the entry's RP.
  */
 export function answerRecordFor(credentialId: string): AnswerRecord | undefined {
+  return readMap()?.entries[credentialId]
+}
+
+/** What the backup reminder reads from a record. */
+export type BackupRecord = Pick<
+  StoredEntry,
+  "backupEligible" | "securityKey" | "backup" | "passkeySet"
+>
+
+/** Sync probe: what this browser knows of a credential's backups. No RP, as `answerRecordFor`. */
+export function backupRecordFor(credentialId: string): BackupRecord | undefined {
   return readMap()?.entries[credentialId]
 }
 
@@ -305,14 +322,23 @@ export class WebPasskeyIdentityMap {
       const stored = map.entries[meta.credentialId]
       const previous = stored?.rpId === this.rpId ? stored : undefined
       // An inference is only ever written by `setInferredTransports`; a stored one survives here.
-      // A creation list is written once: a stored one stays, whatever this write carries.
-      const { inferredTransports: _, transports: incoming, backup: _backup, ...record } = meta
+      // A creation list and the backup flag are written once: a stored one stays, whatever this
+      // write carries.
+      const {
+        inferredTransports: _,
+        transports: incoming,
+        backupEligible: flag,
+        backup: _backup,
+        ...record
+      } = meta
       const transports = previous?.transports ?? incoming
+      const backupEligible = previous?.backupEligible ?? flag
       const { backup: _stored, ...kept } = previous ?? {}
       map.entries[meta.credentialId] = {
         ...kept,
         ...record,
         ...(transports ? { transports } : {}),
+        ...(backupEligible !== undefined ? { backupEligible } : {}),
         ...(meta.backup ? { backup: meta.backup, isMskRoot: false } : {}),
         rpId: this.rpId,
         createdAt: Date.now(),
@@ -368,6 +394,27 @@ export class WebPasskeyIdentityMap {
       if (entry?.rpId !== this.rpId) return
       if (entry.answered === where) return
       map.entries[credentialId] = { ...entry, answered: where }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
+  }
+
+  /**
+   * Record the backup flag a prompt reported, on an entry that exists for this RP and carries none
+   * yet: the flag never changes for a credential, so the first reading stands. `stillOwns` is asked
+   * under the lock, as in `setInferredTransports`.
+   */
+  async setBackupEligible(
+    credentialId: string,
+    backupEligible: boolean,
+    stillOwns?: () => boolean,
+  ): Promise<void> {
+    await withMapLock(async () => {
+      if (stillOwns && !stillOwns()) return
+      const map = await this.load()
+      if (stillOwns && !stillOwns()) return
+      const entry = map.entries[credentialId]
+      if (entry?.rpId !== this.rpId || entry.backupEligible !== undefined) return
+      map.entries[credentialId] = { ...entry, backupEligible }
       await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
     })
   }

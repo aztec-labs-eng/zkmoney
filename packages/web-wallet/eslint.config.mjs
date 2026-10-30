@@ -21,6 +21,7 @@ export default migrated({
     "src/features/migration/residualNotes.ts",
     "src/features/migration/sourceFrozenEscrows.ts",
     "src/features/notifications/notifications.ts",
+    "src/features/backupPasskey/backupReminder.ts",
     "src/features/onboarding/sessionReload.ts",
     "src/features/onboarding/webRegistration.ts",
     "src/features/operations/operationEntries.ts",
@@ -47,6 +48,7 @@ export default migrated({
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
     "src/dev/DemoEmptyBalance/DemoEmptyBalance.tsx",
+    "src/features/backupPasskey/BackupReminderLine/BackupReminderLine.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
     "src/features/contacts/ContactPayScreen/ContactPayScreen.tsx",

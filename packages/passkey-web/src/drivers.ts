@@ -128,6 +128,8 @@ export type PasskeyCreation = {
   prfOutput: Uint8Array
   /** A hardware key answered, so this wallet's only copy of the key lives on it. */
   securityKey: boolean
+  /** The flag the backup gate passed; false means no other device can ever read the passkey. */
+  backupEligible: boolean
 }
 
 /**
@@ -318,6 +320,8 @@ export async function runPasskeyCreation(
       slot,
       securityKey,
       prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, localManagers, created.aaguid),
+      // Read after the gate above, so false is a device-bound passkey the gate exempted.
+      backupEligible: evidence.backupEligible === true,
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)

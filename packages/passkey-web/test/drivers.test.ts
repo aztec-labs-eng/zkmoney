@@ -110,6 +110,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     const result = await run
     expect(result.slot).toBe("second")
     expect(result.securityKey).toBe(false)
+    expect(result.backupEligible).toBe(true)
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
@@ -1289,6 +1290,7 @@ describe("security keys at creation", () => {
       const complete = create("laptop", trezor())
       const atCreate = await complete.run
       expect(atCreate.securityKey).toBe(true)
+      expect(atCreate.backupEligible).toBe(false)
       expect(complete.ceremony.assertRequests).toHaveLength(0)
       expect(atCreate.slot).toBe("first")
       expect(atCreate.created.aaguid).toBeUndefined()
@@ -1299,6 +1301,8 @@ describe("security keys at creation", () => {
       const { ceremony, run } = create("laptop", trezor({ prfAtCreate: false }))
       const chained = await run
       expect(chained.securityKey).toBe(true)
+      // Read from the follow-up, which stood in for the creation.
+      expect(chained.backupEligible).toBe(false)
       expect(chained.slot).toBe("first")
       expect(ceremony.creates[0]!.residentKey).toBe("preferred")
       expect(ceremony.assertRequests).toHaveLength(1)

@@ -427,6 +427,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /** The passkeys this session created that the driver judged security keys, for their records. */
   private readonly createdSecurityKeys = new Set<string>()
 
+  /**
+   * Each credential's backup flag as this session first read it, at creation or on a prompt, for
+   * a record written later.
+   */
+  private readonly backupFlags = new Map<string, boolean>()
+
   /** Where each credential's passkey answered from this session, and the attempt that saw it. */
   private readonly answers = new Map<string, { where: PasskeyAnswer; owns?: () => boolean }>()
 
@@ -485,10 +491,27 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Learn from any assertion this credential answered: where a synced passkey answered from, and a
-   * key's transports, are offered to the record. Never awaited by a ceremony: a slow or refused
-   * write costs the hint, not the sign-in. `owns` is the assertion's ownership: a cancelled attempt
-   * teaches nothing, in session or on disk.
+   * Offer the backup flag a prompt reported to a record that has none, which is how an account
+   * created before the flag was recorded, or on another browser, gets one.
+   */
+  private async learnBackupFlag(
+    evidence: { credentialId: string; backupEligible?: boolean },
+    owns?: () => boolean,
+  ): Promise<void> {
+    const { credentialId, backupEligible } = evidence
+    if (backupEligible === undefined || (owns && !owns())) return
+    await this.identityMap
+      .setBackupEligible(credentialId, backupEligible, owns)
+      .catch((err) => console.warn("passkey backup flag not recorded", err))
+    if (owns && !owns()) return
+    if (!this.backupFlags.has(credentialId)) this.backupFlags.set(credentialId, backupEligible)
+  }
+
+  /**
+   * Learn from any assertion this credential answered: where a synced passkey answered from, the
+   * backup flag, and a key's transports, are offered to the record. Never awaited by a ceremony: a
+   * slow or refused write costs the hint, not the sign-in. `owns` is the assertion's ownership: a
+   * cancelled attempt teaches nothing, in session or on disk.
    */
   private async learn(
     evidence: {
@@ -499,6 +522,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     owns?: () => boolean,
   ): Promise<void> {
     await this.learnAnswer(evidence, owns)
+    await this.learnBackupFlag(evidence, owns)
     const transports = impliedKeyTransports(evidence)
     if (!transports) return
     if (owns && !owns()) return
@@ -1146,7 +1170,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
-    const { created, slot, prfOutput, securityKey } = await (localCreation
+    const { created, slot, prfOutput, securityKey, backupEligible } = await (localCreation
       ? countingLocalRefusals(creating)
       : creating
     ).catch((err: unknown) => {
@@ -1158,6 +1182,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
     if (securityKey) this.createdSecurityKeys.add(created.credentialId)
+    this.backupFlags.set(created.credentialId, backupEligible)
 
     return {
       authProvider,
@@ -1236,11 +1261,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
+    const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
     await this.identityMap.upsert(
       {
         ...meta,
         ...(userHandle ? { userHandle } : {}),
         ...(securityKey ? { securityKey: true } : {}),
+        ...(backupEligible !== undefined ? { backupEligible } : {}),
       },
       stillOwns,
     )
