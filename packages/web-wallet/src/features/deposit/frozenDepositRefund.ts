@@ -5,7 +5,7 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core"
 import type {
   ContractService,
   FrozenRefundCandidate,
@@ -15,6 +15,8 @@ import type {
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
+import { session } from "../../platform/session"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { createWebMetadataMigration } from "../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -54,10 +56,11 @@ export interface FrozenDeposit {
  * migration check may not know the address, so its sweeps go to the refund runtime with it.
  */
 export async function findFrozenDeposit(
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   active: ActiveSession,
 ): Promise<FrozenDeposit | null> {
   const config = getConfig()
+  const { sipaDeposits } = session()
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
     getOxideTuple(config),
@@ -85,6 +88,8 @@ export async function findFrozenDeposit(
           createWebMetadataMigration({
             wallet: active.wallet,
             account: active.account,
+            deposits: sipaDeposits,
+            handle: loadWalletIdentity()?.handle,
             contractService: active.contractService,
             toTokenService: active.tokenService,
             historic: tuple,

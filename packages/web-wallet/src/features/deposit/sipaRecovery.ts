@@ -509,7 +509,7 @@ export interface StrandedToken {
 
 /** A previous version's deposit address whose sweep waits in that version's frozen portal. */
 export interface StrandedFrozenDeposit {
-  record: SIPADepositRecord
+  record: SipaDeposit
   frozen: FrozenDeposit
 }
 
