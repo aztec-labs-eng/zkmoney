@@ -120,10 +120,6 @@ vi.mock("../../../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: null }),
-}))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
@@ -1073,7 +1069,7 @@ describe("StrandedRecoveryModal", () => {
       stuck.sipaAddress,
       "0x00000000000000000000000000000000000000d4",
       "0x00000000000000000000000000000000000000e1",
-      undefined,
+      false,
     )
     expect(document.body.querySelector("input")).toBeNull()
     expect(document.body.textContent).toContain("DAI")

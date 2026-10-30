@@ -7,7 +7,7 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
 import { DepositExitModal } from "./DepositExitModal/DepositExitModal"
@@ -20,17 +20,13 @@ import copy from "./StrandedRecoveryModal.copy"
  * deposit's own row does not offer: a token sent after the deposit settled, or one no sweep accepts.
  */
 export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const { contractService } = useContractServiceContext()
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")
   const [previousVersion, setPreviousVersion] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
-  const networkId = obsidionWallet?.networkId
+  const networkId = useResource(useSession().wallet)?.networkId
 
   if (found && "frozen" in found)
     return <FrozenDepositRefundModal found={found} onClose={onClose} />
@@ -46,17 +42,15 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
     )
   }
 
-  const active =
-    previousVersion && obsidionWallet && obsidionAccount && tokenService && contractService
-      ? { wallet: obsidionWallet, account: obsidionAccount, tokenService, contractService }
-      : undefined
-  const valid = isAddress(sipa) && isAddress(token) && !!networkId && (!previousVersion || active)
+  const valid = isAddress(sipa) && isAddress(token) && !!networkId
   const check = async () => {
     if (!networkId) return
     setChecking(true)
     setError(undefined)
     try {
-      setFound(await readStrandedToken(sipa as Address, token as Address, networkId, active))
+      setFound(
+        await readStrandedToken(sipa as Address, token as Address, networkId, previousVersion),
+      )
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

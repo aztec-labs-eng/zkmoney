@@ -71,7 +71,7 @@ import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sip
 import { predictSipaCandidate } from "./sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
-import { findFrozenDeposit, type ActiveSession, type FrozenDeposit } from "./frozenDepositRefund"
+import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "./loadDepositFacts"
 import copy from "./sipaRecovery.copy"
 
@@ -523,13 +523,13 @@ export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
-  previousVersion: ActiveSession | undefined,
+  previousVersion: boolean,
 ): Promise<StrandedToken | StrandedFrozenDeposit>
 export async function readStrandedToken(
   sipa: Address,
   token: Address,
   networkId: string,
-  previousVersion?: ActiveSession,
+  previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
   const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
@@ -543,7 +543,7 @@ export async function readStrandedToken(
     record !== null || (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(sipa, previousVersion).catch((error: unknown) => {
+    await findPreviousVersionDeposit(sipa).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new Error(copy.stranded.unreadableV5)
     })
@@ -572,7 +572,7 @@ export async function readStrandedToken(
       throw new Error(copy.stranded.notErc20)
     })
   if (balance === 0n) {
-    const frozen = previousVersion ? await findFrozenDeposit(record, previousVersion) : null
+    const frozen = previousVersion ? await findFrozenDeposit(record) : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }

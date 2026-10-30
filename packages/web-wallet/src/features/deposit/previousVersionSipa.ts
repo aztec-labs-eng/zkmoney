@@ -5,7 +5,12 @@
  */
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
+import {
+  readyValue,
+  retiredDatabaseOf,
+  retiredSipaDeposit,
+  type SipaDepositFields,
+} from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
@@ -20,15 +25,16 @@ import { sourceResolverKeys } from "../migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
-export async function findPreviousVersionDeposit(
-  sipa: Address,
-  active: SourceRollupWallet,
-): Promise<void> {
+export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
-  const { sipaDeposits } = session()
+  const { sipaDeposits, wallet, account } = session()
+  if (!account) throw new Error("Sign in to look up this deposit.")
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
-    (await fromSourceGeneration(sipa, active))
+    (await fromSourceGeneration(sipa, {
+      wallet: await readyValue(wallet),
+      account: await readyValue(account),
+    }))
   if (record) await sipaDeposits.adopt(record)
 }
 

@@ -192,7 +192,7 @@ export async function sourceSweptDeposits(o: SourceSipaSearch) {
 /** `sources`' swept deposits into the deployment's portal. */
 export async function sweptDepositsOf(
   o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
-  sources: Parameters<typeof scanSweptDeposits>[1],
+  sources: readonly RefundableSipaSource[],
 ) {
   const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return scanSweptDeposits(

@@ -5,14 +5,8 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { SipaDeposit } from "@obsidion/front-core"
-import type {
-  ContractService,
-  FrozenRefundCandidate,
-  ObsidionAccount,
-  ObsidionWallet,
-  TokenService,
-} from "@obsidion/sdk"
+import { readyValue, type SipaDeposit } from "@obsidion/front-core"
+import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
 import { session } from "../../platform/session"
@@ -33,14 +27,6 @@ import {
 } from "../withdraw/frozenExitRun"
 import type { L1ExitChannel } from "./sipaRecovery"
 
-/** The session's account and services on the pinned deployment. */
-export interface ActiveSession {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
-  contractService: ContractService
-  tokenService: TokenService
-}
-
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
   source: Pick<WithdrawableSource, "source" | "open">
@@ -55,12 +41,10 @@ export interface FrozenDeposit {
  * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
  * migration check may not know the address, so its sweeps go to the refund runtime with it.
  */
-export async function findFrozenDeposit(
-  record: SipaDeposit,
-  active: ActiveSession,
-): Promise<FrozenDeposit | null> {
+export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const { sipaDeposits } = session()
+  const { sipaDeposits, wallet, account, token, contractService } = session()
+  if (!account || !token) throw new Error("Sign in to refund this deposit.")
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
     getOxideTuple(config),
@@ -84,14 +68,14 @@ export async function findFrozenDeposit(
     return {
       source: {
         source: tuple,
-        open: (tipRecipient) =>
+        open: async (tipRecipient) =>
           createWebMetadataMigration({
-            wallet: active.wallet,
-            account: active.account,
+            wallet: await readyValue(wallet),
+            account: await readyValue(account),
             deposits: sipaDeposits,
             handle: loadWalletIdentity()?.handle,
-            contractService: active.contractService,
-            toTokenService: active.tokenService,
+            contractService: await readyValue(contractService),
+            toTokenService: await readyValue(token),
             historic: tuple,
             current,
             withdrawal: true,
