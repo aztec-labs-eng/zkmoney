@@ -621,7 +621,11 @@ jobs:
     needs: [build-contracts, e2e-suites]
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    # The ordinary pool runs on 32 vCPUs to fit more lanes.
+    runs-on: >-
+      ${{ matrix.shard.name == 'ordinary'
+      && fromJSON('["self-hosted", "linux", "x64", "gantry-aztec-6.0.0-32cpu"]')
+      || fromJSON('["self-hosted", "linux", "x64", "gantry-aztec-6.0.0-8cpu-ondemand"]') }}
     if: inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
@@ -643,9 +647,9 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
       E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard.name }}
       E2E_RESULTS_DIR: /tmp/obsidion-shared-e2e
-      # Eight lanes saturate this 8-vCPU runner: the phase took as long as with four, and suites
-      # timed out. Eight pay off only on a larger runner.
-      E2E_LANES: "4"
+      # Eight lanes saturate an 8-vCPU runner: the phase took as long as with four, and suites
+      # timed out.
+      E2E_LANES: ${{ matrix.shard.name == 'ordinary' && '16' || '4' }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
