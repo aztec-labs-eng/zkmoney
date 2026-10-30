@@ -116,7 +116,11 @@ export async function tryDeploySandboxTeePortalStack(
   const nodeInfo = await node.getNodeInfo()
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
-  const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(httpUrl),
+    pollingInterval: 100,
+  })
   const relayerPrivateKey =
     options.relayerPrivateKey ??
     (sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey())

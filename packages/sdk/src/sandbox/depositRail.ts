@@ -52,7 +52,11 @@ export async function depositThroughPortal(
   const { l1RpcUrl, node, token, portal, depositorKey, recipient, amount, advance } = options
   const timeoutMs = options.timeoutMs ?? 180_000
   const account = privateKeyToAccount(depositorKey)
-  const publicClient = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(l1RpcUrl),
+    pollingInterval: 100,
+  })
   const walletClient = createWalletClient({ account, chain: foundry, transport: http(l1RpcUrl) })
   const approval = await walletClient.writeContract({
     address: token,

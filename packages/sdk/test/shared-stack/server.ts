@@ -36,7 +36,12 @@ if (!dir || !runKey || !controlKey)
 const nodeUrl = "http://127.0.0.1:8080"
 const l1Url = "http://127.0.0.1:8545"
 const node = createAztecNodeClient(nodeUrl)
-const publicClient = createPublicClient({ chain: foundry, transport: http(l1Url) })
+// viem's 4s default receipt poll would hold every queued treasury send for a full poll.
+const publicClient = createPublicClient({
+  chain: foundry,
+  transport: http(l1Url),
+  pollingInterval: 100,
+})
 if ((await publicClient.getChainId()) !== 31337)
   throw new Error("Fixture service requires Anvil chain 31337")
 // The deployer (anvil #0) mints the token; the treasury (anvil #7) is the coordinator's own signer,

@@ -24,7 +24,8 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
 const DEPOSIT_TOKENS = 40n
 const MOVES_KEY = "@obsidion/savings/moves"
 const SAMPLE_MS = 100
-const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
+/** The 60s deposits wait plus one 30s Savings settle pass. */
+const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 90_000)
 const CLAIM_WATCH_MS = 15_000
 const CLAIM_TIMEOUT_MS = 900_000
 /** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
