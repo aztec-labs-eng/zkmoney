@@ -194,7 +194,7 @@ const stuck = {
   startTime: STARTED_AT,
 } as SipaDeposit
 
-beforeEach(() => void openTestSession({ sipaObserver: h.observer }))
+beforeEach(() => void openTestSession({ sipaProcessingObserver: h.observer }))
 afterEach(closeSession)
 
 describe("waitedLabel", () => {

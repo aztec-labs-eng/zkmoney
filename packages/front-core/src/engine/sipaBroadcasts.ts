@@ -18,6 +18,7 @@ import type {
   SipaDeposit,
   SipaDeposits,
 } from "./sipaDeposits"
+import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
 
 /** Thrown by an executor that cannot run the job yet: a locked wallet, a rail not open yet. */
@@ -28,20 +29,30 @@ export class BroadcastDeferred extends Error {
   }
 }
 
-export interface BroadcastExecutor {
+/** A job whose source is of type `T`. */
+export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
+  source: Extract<BroadcastSource, { type: T }>
+}
+
+export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   /** The broadcast already landed: an earlier page sent it, or another device did. */
-  landed(job: BroadcastJob): Promise<boolean>
+  landed(job: J): Promise<boolean>
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
    * a page that stops mid-send leaves the chain to decide. Resolves once the node accepted the tx.
    * Throws `WalletError("deposit.addressRetired")` when nothing is left to publish.
    */
   send(
-    job: BroadcastJob,
+    job: J,
     attempt: { operationId?: string; onTxHash: (txHash: string) => Promise<void> },
   ): Promise<string>
   /** The broadcast landed, however the task learned it: the owner's records follow. */
-  onLanded?(job: BroadcastJob): Promise<void> | void
+  onLanded?(job: J): Promise<void> | void
+}
+
+/** One executor per source type. */
+export type BroadcastExecutors = {
+  [T in BroadcastSource["type"]]: BroadcastExecutor<BroadcastJobOf<T>>
 }
 
 export type BroadcastTxState = "included" | "pending" | "dropped"
@@ -64,9 +75,8 @@ export function broadcastJob(
   records: readonly SipaDeposit[],
   address: string,
 ): BroadcastJob | undefined {
-  const id = address.toLowerCase()
-  const record = records.find((r) => r.sipaAddress.toLowerCase() === id)
-  return record?.broadcast && { ...record.broadcast, address: id }
+  const record = selectSipaDeposit({ records }, address)
+  return record?.broadcast && { ...record.broadcast, address: address.toLowerCase() }
 }
 
 const rank = (job: BroadcastJob) =>
@@ -84,10 +94,9 @@ function contenders(jobs: readonly BroadcastJob[]): BroadcastJob[] {
 export function nextBroadcast(
   jobs: readonly BroadcastJob[],
   now: number,
-  runnable: (job: BroadcastJob) => boolean = () => true,
 ): BroadcastJob | undefined {
   return contenders(jobs)
-    .filter((job) => (job.retryAt ?? 0) <= now && runnable(job))
+    .filter((job) => (job.retryAt ?? 0) <= now)
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)[0]
 }
 
@@ -114,7 +123,7 @@ export function broadcastAttemptEnded(
 }
 
 /** Settles with `decide`'s first defined answer over the loaded records. */
-function watchJob<T>(
+export function watchJob<T>(
   view: ReadonlyStore<RecordSet<SipaDeposit>>,
   address: string,
   decide: (job: BroadcastJob | undefined) => T | undefined,
@@ -142,8 +151,7 @@ export interface SipaBroadcastsDeps<W> {
     OperationStore,
     "begin" | "resume" | "markSent" | "settle" | "remove" | "release" | "get"
   >
-  /** A source type with no executor yet waits. */
-  executors(wallet: W): Partial<Record<BroadcastSource["type"], BroadcastExecutor>>
+  executors(wallet: W): BroadcastExecutors
   /** Where a sent tx stands. An unreachable node reads as `pending`. */
   txState(wallet: W, txHash: string): Promise<BroadcastTxState>
   /** Runs one attempt behind the wallet's one-proof-at-a-time gate. */
@@ -170,20 +178,21 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   const { store, operations } = deps
   const now = deps.now ?? Date.now
   const held = new Map<string, number>()
-  let recovered = false
 
   const jobs = () => broadcastJobs(store.view.get().records).filter((job) => !held.has(job.address))
   const current = (job: BroadcastJob) => broadcastJob(store.view.get().records, job.address) ?? job
 
   /** The owner's records follow first. False when they could not: the job stays open. */
-  const landed = async (executor: BroadcastExecutor | undefined, job: BroadcastJob) => {
-    try {
-      await executor?.onLanded?.(current(job))
-    } catch (err) {
-      console.warn("[sipaBroadcasts] the owner could not record a landed broadcast:", err)
-      return false
-    }
-    await store.apply(job.address, { type: "broadcastLanded", at: now() })
+  const landed = async (executor: BroadcastExecutor, job: BroadcastJob) => {
+    const recorded = await bestEffort(
+      "unknown",
+      (async () => {
+        await executor.onLanded?.(current(job))
+        return true
+      })(),
+    )
+    if (!recorded) return false
+    await store.apply(job.address, { type: "broadcastLanded" })
     if (job.operationId) await operations.settle(job.operationId, job.txHash)
     return true
   }
@@ -204,8 +213,9 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   }
 
   const attempt = async (executor: BroadcastExecutor, job: BroadcastJob, signal: AbortSignal) => {
-    // A landing that cannot be read is no landing: the attempt asks the chain again next time.
-    if (await bestEffort("unknown", within(executor.landed(job), "broadcast landed", { signal }))) {
+    // A landing that cannot be read is no landing: the attempt asks the chain again next time. An
+    // abort ends the attempt.
+    if (await within(bestEffort("unknown", executor.landed(job)), "broadcast landed", { signal })) {
       if (!(await landed(executor, job)))
         await store.apply(job.address, { type: "broadcastDeferred", until: now() + SENT_POLL_MS })
       return
@@ -253,24 +263,19 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
     }
     await store.apply(job.address, { type: "broadcastSent", txHash })
     // The record holds the hash; the operation's copy only feeds the bell.
-    if (operationId)
-      await operations
-        .markSent(operationId, txHash)
-        .catch((err: unknown) =>
-          console.warn("[sipaBroadcasts] sent, but its operation did not record it:", err),
-        )
+    if (operationId) await bestEffort("unknown", operations.markSent(operationId, txHash))
   }
 
   /** One step. True when another may follow at once. */
   const step = async (wallet: W, signal: AbortSignal): Promise<boolean> => {
     const executors = deps.executors(wallet)
+    const executor = (job: BroadcastJob): BroadcastExecutor => executors[job.source.type]
     const open = jobs()
-    // Steps run one at a time, so a proving job with a hash is one whose sent write failed.
-    const sent = open.find((job) => job.state === "sent" || (job.state === "proving" && job.txHash))
+    const sent = open.find((job) => job.state === "sent")
     if (sent) {
       const state = await within(deps.txState(wallet, sent.txHash!), "broadcast state", { signal })
       if (state === "pending") return false
-      if (state === "included") return landed(executors[sent.source.type], sent)
+      if (state === "included") return landed(executor(sent), sent)
       await store.apply(sent.address, {
         type: "broadcastFailed",
         failure: { code: "deposit.broadcastDropped" },
@@ -279,9 +284,9 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       return true
     }
     if (deps.busy?.()) return false
-    const job = nextBroadcast(open, now(), (j) => executors[j.source.type] !== undefined)
+    const job = nextBroadcast(open, now())
     if (!job) return false
-    await attempt(executors[job.source.type]!, job, signal)
+    await attempt(executor(job), job, signal)
     return true
   }
 
@@ -294,12 +299,10 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       backoff: { baseMs: 5_000, maxMs: 60_000 },
       async run({ wallet, signal }) {
         const records = await within(loadRecords(store.view), "sipaBroadcasts", { signal })
-        if (!recovered) {
-          // Jobs an earlier page was building are owed again, or decided by the chain.
-          for (const job of broadcastJobs(records).filter((j) => j.state === "proving"))
-            await store.apply(job.address, { type: "broadcastInterrupted" })
-          recovered = true
-        }
+        // Runs go one at a time, so no attempt of this page is proving: a proving job is one an
+        // earlier page or run left. It is owed again, or decided by the chain.
+        for (const job of broadcastJobs(records).filter((j) => j.state === "proving"))
+          await store.apply(job.address, { type: "broadcastInterrupted" })
         while (!signal.aborted && (await step(wallet, signal)));
       },
     }),

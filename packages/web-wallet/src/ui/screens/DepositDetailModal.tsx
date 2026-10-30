@@ -21,13 +21,11 @@ import {
   settlementToken,
   useDepositTokens,
 } from "../../features/deposit/loadDepositFacts"
-import { getConfig } from "../../config/env"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
-import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -77,7 +75,6 @@ export function DepositDetailModal({
   onBack?: () => void
   onClose: () => void
 }) {
-  const config = getConfig()
   const depositTokens = useDepositTokens()
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
@@ -210,13 +207,6 @@ export function DepositDetailModal({
             label="Recovery tx"
             hash={record.recoveryTxHash}
             url={l1TxUrl(record.recoveryTxHash)}
-          />
-        )}
-        {record.claimTxHash && (
-          <DepositHashFact
-            label="Claim tx"
-            hash={record.claimTxHash}
-            url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
           />
         )}
         {showBreakdown && (

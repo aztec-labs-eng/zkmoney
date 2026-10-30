@@ -71,7 +71,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page, "device A")
   page.on("console", (m) => {
-    if (m.text().includes("[sipaGateway] slot floor")) console.log(`[floor] ${m.text()}`)
+    if (m.text().includes("[sipaAddresses] slot floor")) console.log(`[floor] ${m.text()}`)
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 

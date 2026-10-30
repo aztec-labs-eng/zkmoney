@@ -29,7 +29,8 @@ import {
   useDepositTokens,
   type DepositTokenOption,
 } from "./loadDepositFacts"
-import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import { session } from "../../platform/session"
+import type { DepositAddress, DepositStage } from "./sipaAddresses"
 import type { DepositTarget } from "./depositTarget"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
@@ -280,7 +281,7 @@ export function DepositFromWalletModal({
     const { store, required } = capacity
     try {
       request = prompt.begin()
-      await getSipaDepositGateway().deposit({
+      await session().fundDeposit({
         target: deposit,
         amountDisplay: charged!,
         from: l1.account ?? undefined,

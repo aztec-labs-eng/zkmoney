@@ -187,7 +187,7 @@ describe("PendingLimitsLink", () => {
 
   it("retries a failed portal lookup through the processing observer", async () => {
     observer.retry.mockClear()
-    openTestSession({ sipaObserver: observer })
+    openTestSession({ sipaProcessingObserver: observer })
     await act(async () =>
       root.render(
         <PendingLimitsLink

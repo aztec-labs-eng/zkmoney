@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
 import { WalletError } from "../../src/engine/errors"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import {
@@ -85,7 +85,7 @@ const registration: Pick<OwedBroadcast, "kind" | "source"> = {
   source: { type: "registration", account: "0xacc" },
 }
 
-let backend: DatabaseBackend
+let backend: MemoryBackend
 let operationsStorage: InMemoryStorageAdapter
 let chain: FakeChain
 let clock: number
@@ -114,7 +114,7 @@ const slowRecords = (): DatabaseBackend => ({
 })
 
 /** One page: its store, operation store, prover and task over the shared database. */
-function page(opts: { busy?: () => boolean; executors?: "slot"; backend?: DatabaseBackend } = {}) {
+function page(opts: { busy?: () => boolean; backend?: DatabaseBackend } = {}) {
   OperationStore.reset()
   const operations = OperationStore.get(operationsStorage)
   const store = open(opts.backend)
@@ -123,8 +123,7 @@ function page(opts: { busy?: () => boolean; executors?: "slot"; backend?: Databa
     wallet: fixed("wallet", {}),
     store,
     operations,
-    executors: () =>
-      opts.executors === "slot" ? { slot: prover } : { slot: prover, registration: prover },
+    executors: () => ({ slot: prover, registration: prover, rotation: prover }),
     txState: (_wallet, txHash) => chain.state(txHash),
     runExclusive: (attempt) => attempt(),
     busy: opts.busy,
@@ -211,6 +210,40 @@ describe("sipaBroadcasts", () => {
     expect(next.job(1)).toMatchObject({ state: "landed", txHash })
   })
 
+  it("sends nothing from a run aborted while it asks whether the broadcast landed", async () => {
+    const p = page()
+    await p.owe(1)
+    let asked!: () => void
+    const asking = new Promise<void>((resolve) => (asked = resolve))
+    p.prover.landed = () => {
+      asked()
+      return new Promise<boolean>(() => {})
+    }
+    void p.runtime.wake(p.broadcasts.task)
+    await asking
+    p.runtime.stop()
+    await settle()
+    expect(p.prover.sent).toEqual([])
+    expect(p.job(1)?.state).toBe("queued")
+  })
+
+  it("owes again a job whose failure could not be saved", async () => {
+    const p = page()
+    await p.owe(1)
+    const send = p.prover.send
+    p.prover.send = async () => {
+      backend.failing.commits = true
+      throw new Error("offline")
+    }
+    await p.runtime.wake(p.broadcasts.task)
+    backend.failing.commits = false
+    expect(p.job(1)?.state).toBe("proving")
+    p.prover.send = send
+    await p.drain()
+    expect(p.prover.sent).toEqual([address(1)])
+    expect(p.job(1)?.state).toBe("landed")
+  })
+
   it("tells the owner of every landing, whether it sent it or found it on chain", async () => {
     const p = page()
     await p.owe(1)
@@ -293,14 +326,6 @@ describe("sipaBroadcasts", () => {
     expect(p.job(1)).toBeUndefined()
     expect(p.operations.list().map((op) => op.state)).toEqual(["settled"])
     expect(p.job(2)?.state).toBe("landed")
-  })
-
-  it("holds deposits behind a registration no executor can run yet", async () => {
-    const p = page({ executors: "slot" })
-    await p.owe(1, { ...registration })
-    await p.owe(2)
-    await p.drain()
-    expect(p.prover.sent).toEqual([])
   })
 
   it("saves the hash before the node can take the tx", async () => {

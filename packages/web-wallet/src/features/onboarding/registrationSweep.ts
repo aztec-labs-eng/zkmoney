@@ -200,7 +200,8 @@ export async function manualRegistrationSweep(
     registrationFee: record.fee,
   }
   const checkCapacity = () =>
-    session().sipaObserver?.refreshForSweep(record.sipaAddress, live) ?? Promise.resolve(undefined)
+    session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+    Promise.resolve(undefined)
   await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks

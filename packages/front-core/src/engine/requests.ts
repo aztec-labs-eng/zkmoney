@@ -91,14 +91,7 @@ export interface Requests {
 
 type SipaEvidence = Pick<
   SipaDeposit,
-  | "phase"
-  | "sipaAddress"
-  | "amount"
-  | "netAmount"
-  | "fee"
-  | "claimTxHash"
-  | "sweepTxHash"
-  | "sweeps"
+  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "sweepTxHash" | "sweeps"
 > &
   /** When the payment was funded: chain time, or when this device first saw it, never before. */
   Partial<Pick<SipaDeposit, "startTime">> & {
@@ -345,12 +338,10 @@ export function resolveRequests(
     .filter((d) => addresses.has(d.sipaAddress.toLowerCase()))
     .flatMap(sipaPayments)
   const known = new Set(
-    deposits.flatMap((d) =>
-      [d.claimTxHash, d.sweepTxHash].flatMap((h) => (h ? [h.toLowerCase()] : [])),
-    ),
+    deposits.flatMap((d) => (d.sweepTxHash ? [d.sweepTxHash.toLowerCase()] : [])),
   )
-  // A past sweep keeps no L2 claim hash, so a migrated paid request missing from `known` holds the
-  // earliest payment at its address.
+  // A migrated paid request whose hash no payment here carries holds the earliest payment at its
+  // address.
   const held = new Set<SipaEvidence>()
   for (const r of stored) {
     if (r.status !== "paid" || !r.sipaAddress || known.has(lower(r.fulfillmentTxHash) ?? ""))
@@ -362,7 +353,7 @@ export function resolveRequests(
   const rank = (r: StoredRequest) => (r.status === "cancelled" ? 0 : 1)
   for (const record of deposits) {
     if (held.has(record)) continue
-    const txHash = record.claimTxHash ?? record.sweepTxHash
+    const txHash = record.sweepTxHash
     const address = record.sipaAddress.toLowerCase()
     const consumed = txHash
       ? used.has(txHash.toLowerCase())

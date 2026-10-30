@@ -15,7 +15,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { session, useSession } from "../../platform/session"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
@@ -123,7 +122,7 @@ export function useReceiveCode(enabled: boolean) {
   const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
-  const { activity, requests, sipaDeposits } = useSession()
+  const { activity, requests, sipaDeposits, sipaAddresses } = useSession()
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
@@ -140,17 +139,23 @@ export function useReceiveCode(enabled: boolean) {
   }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
-    if (!enabled || !tag || !rollupAddress || !obsidionWallet || !contractService || !tokenService)
+    if (
+      !enabled ||
+      !tag ||
+      !rollupAddress ||
+      !obsidionWallet ||
+      !contractService ||
+      !tokenService ||
+      !sipaAddresses
+    )
       return null
     return {
       key: receiveCodeKey(rollupAddress, tag),
       readyAddress: () =>
-        getSipaDepositGateway()
-          .readyAddress(obsidionWallet, contractService, tag, CODE_ADDRESS_MAX_AGE_MS)
-          .catch((err) => {
-            console.warn("[receive] no ready address:", err)
-            return null
-          }),
+        sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
+          console.warn("[receive] no ready address:", err)
+          return null
+        }),
       mint: async (args) => {
         const token = await tokenService.fetchTokenInformation()
         return createAndStoreRequestLink(
@@ -188,6 +193,7 @@ export function useReceiveCode(enabled: boolean) {
     identity?.address,
     requests,
     sipaDeposits,
+    sipaAddresses,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()

@@ -468,7 +468,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}
       ),
     store: session().sipaDeposits,
     checkCapacity: (live) =>
-      session().sipaObserver?.refreshForSweep(record.sipaAddress, live) ??
+      session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
       Promise.resolve(undefined),
   })
 }

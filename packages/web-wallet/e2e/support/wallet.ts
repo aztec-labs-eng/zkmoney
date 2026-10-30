@@ -120,7 +120,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 
 /**
  * The depth the background refill fills the SIPA pool to before stopping. Mirrors
- * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
+ * `SIPA_POOL_TARGET` in src/features/deposit/sipaAddresses.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
 export const SIPA_POOL_TARGET = 1

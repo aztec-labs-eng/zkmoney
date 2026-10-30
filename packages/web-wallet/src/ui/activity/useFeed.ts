@@ -59,6 +59,10 @@ export function useFeed({
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
+  // Pending until the session knows whether Savings has a row; null where it has none.
+  const savings = useResource(session.savings)
+  const savingsToken = savings?.assetAddress
+  const savingsUnknown = savings === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const watcher = getPreviousAccountWatcher()
   const previousAccount = useSyncExternalStore(
@@ -78,6 +82,8 @@ export function useFeed({
       account,
       balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
       sharePrice: position?.sharePrice,
+      savingsToken,
+      savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       previousAccount,
     }
@@ -93,6 +99,8 @@ export function useFeed({
     chainNow,
     mainReadAt,
     position,
+    savingsToken,
+    savingsUnknown,
     oldMain,
     oldSavings,
     activeNetworkId,

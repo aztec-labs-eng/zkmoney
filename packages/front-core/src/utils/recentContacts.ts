@@ -77,7 +77,7 @@ export function recentContacts(
   }
   for (const deposit of sources.sipaDeposits ?? []) {
     if (!isUnfundedSipaDeposit(deposit))
-      recordL1(deposit.walletAddress, deposit.walletProvider, deposit.startTime)
+      recordL1(deposit.walletAddress, undefined, deposit.startTime)
   }
   for (const withdrawal of sources.withdrawals ?? []) {
     if (withdrawal.phase === "failed" && withdrawal.cancelReason !== undefined) continue

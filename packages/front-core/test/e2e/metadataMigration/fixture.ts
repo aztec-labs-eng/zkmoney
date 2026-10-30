@@ -18,6 +18,7 @@ import {
   signDomainAuth,
   updateRegistrationController,
   MigrationSubsidyAbi,
+  OxidePortalAbi,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
@@ -31,7 +32,9 @@ import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
+import { claimSipaDeposits } from "../../../src/oxide/sipaClaim"
+import { scanSipaDeposits } from "../../../src/oxide/sipaScan"
+import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { openDatabase } from "../../../src/engine/database"
@@ -420,35 +423,52 @@ export function sandboxDepositRail(
     registrationSIPAImplementation: d.registrationSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
-  const pass = () =>
-    syncSipaDeposits({
+  const rows = [
+    {
+      portal: d.tokenPortal as Address,
+      l2Token: tuple.l2Token,
+      token: {
+        address: d.testToken as Address,
+        symbol: "TST",
+        decimals: sandbox.tokenDecimals,
+      },
+      swapped: [],
+      intents: ["deposit", "registration", "metadata"],
+    },
+  ] as SipaRow[]
+  // The two tasks' passes, one after the other.
+  const pass = async () => {
+    await scanSipaDeposits({
       publicClient: publicClient as never,
-      node: o.wallet.node as never,
       wallet: o.wallet as never,
+      node: o.wallet.node as never,
+      masterNullifierHidingKey: o.masterNullifierHidingKey,
+      discover: true,
       networkId: o.wallet.networkId,
-      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
       db,
       tuple,
       recipient: o.recipient,
       stealthPublicKey: deriveStealthKey(o.stealthSecret).publicKey,
-      masterNullifierHidingKey: o.masterNullifierHidingKey,
       recoveryAccount: o.recoveryAccount,
-      rows: [
-        {
-          portal: d.tokenPortal as Address,
-          l2Token: tuple.l2Token,
-          token: {
-            address: d.testToken as Address,
-            symbol: "TST",
-            decimals: sandbox.tokenDecimals,
-          },
-          swapped: [],
-          intents: ["deposit", "registration", "metadata"],
-        },
-      ],
+      rows,
+      txAmountCap: (row) =>
+        publicClient.readContract({
+          address: row.portal,
+          abi: OxidePortalAbi,
+          functionName: "TX_AMOUNT_CAP",
+        }),
       l1ChainId: foundry.id,
     })
+    await claimSipaDeposits({
+      store,
+      node: o.wallet.node as never,
+      recipient: o.recipient,
+      tuple,
+      rows,
+      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
+    })
+  }
   const received = async (sipa: Address) => {
     await pass()
     return sipaSweepsReceived(await store.get(sipa))

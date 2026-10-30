@@ -180,11 +180,7 @@ import {
 import { ActivationDraft } from "./ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
-import {
-  confirmRegistrationTag,
-  useRegistrationInCustody,
-  useRegistrationStage,
-} from "./openRegistration"
+import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -224,7 +220,6 @@ import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { useDepositWatch } from "./useDepositWatch"
-import { useSignupDeposits } from "../deposit/useSipaDeposits"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -469,8 +464,6 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
-  // The registration address's record stays current while its funds move, on every host of signup.
-  useSignupDeposits(useRegistrationInCustody())
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(useSession().account)

@@ -1,5 +1,5 @@
 /**
- * Two decisions the deposit gateway makes without the chain: how many of today's slots are spent,
+ * Two decisions the deposit addresses make without the chain: how many of today's slots are spent,
  * read off this wallet's own salts, and what an address shown earlier still publishes once it no
  * longer re-derives.
  */
@@ -8,7 +8,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
 import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 import type { SipaDeposit } from "@obsidion/front-core"
-import { publishInputsFromRecord, slotFloor } from "../../../../src/features/deposit/sipaGateway"
+import { publishInputsFromRecord } from "../../../../src/features/broadcasts/slotExecutor"
+import { slotFloor } from "../../../../src/features/deposit/sipaAddresses"
 
 const KEY = new Fr(0x5e1fn)
 const DAY = 20662

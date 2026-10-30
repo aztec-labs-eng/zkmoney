@@ -140,7 +140,6 @@ interface DepositSpec {
   /** Set only on the self-initiated deposits — a third-party sender's transfer is unknown. */
   fundingTxHash?: Hash
   sweepTxHash?: Hash
-  claimTxHash?: string
   recoveryTxHash?: Hash
 }
 
@@ -174,10 +173,8 @@ function depositFrom(spec: DepositSpec, now: number): SipaDeposit {
     fundingFromAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
     // The funder is the "Rainbow" L1 contact, so its chat shows these deposits.
     walletAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
-    walletProvider: spec.fundingTxHash ? "rainbow" : undefined,
     walletName: spec.fundingTxHash ? "Rainbow" : undefined,
     sweepTxHash: spec.sweepTxHash,
-    claimTxHash: spec.claimTxHash,
     recoveryTxHash: spec.recoveryTxHash,
   }
 }
@@ -834,7 +831,6 @@ export function activityDeposits(now: number): SipaDeposit[] {
       fee: DEMO_FEE,
       fundingTxHash: hash("e6"),
       sweepTxHash: hash("e7"),
-      claimTxHash: hash("e8"),
     },
     {
       seed: "e2",

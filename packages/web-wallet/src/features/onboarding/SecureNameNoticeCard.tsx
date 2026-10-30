@@ -109,13 +109,13 @@ function railReason() {
   const open = getPendingStore().current()
   const deposit = open ? depositOf(open.sipaAddress) : undefined
   if (!deposit) return { deposit: null, shown: undefined }
-  const processing = session().sipaObserver?.stateFor(deposit.sipaAddress)
+  const processing = session().sipaProcessingObserver?.stateFor(deposit.sipaAddress)
   return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
 }
 
 function subscribeRailStage(onChange: () => void): () => void {
   const stopDeposits = session().sipaDeposits.view.subscribe(onChange)
-  const stopProcessing = session().sipaObserver?.states.subscribe(onChange)
+  const stopProcessing = session().sipaProcessingObserver?.states.subscribe(onChange)
   return () => {
     stopDeposits()
     stopProcessing?.()

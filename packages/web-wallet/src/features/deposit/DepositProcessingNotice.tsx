@@ -29,7 +29,7 @@ export function DepositProcessingNotice({
   const checkAgain = async () => {
     setChecking(true)
     try {
-      await session().sipaObserver?.retry(sipaAddress)
+      await session().sipaProcessingObserver?.retry(sipaAddress)
     } finally {
       setChecking(false)
     }

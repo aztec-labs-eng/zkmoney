@@ -12,6 +12,7 @@ import { arrivingFunds } from "../../src/engine/activityFeed"
 
 const E18 = 10n ** 18n
 const SIPA = `0x${"5a".repeat(20)}` as const
+const SUSDS = "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd"
 const none = { deposits: [], burns: [], moves: [], rows: [] }
 
 const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
@@ -86,6 +87,27 @@ describe("arrivingFunds", () => {
     expect(at(landed, 500)).toBe(0n)
     // A later sweep on the same address is still on its way.
     expect(at({ ...landed, inboxIndex: "28" }, 500)).toBe(net)
+  })
+
+  it("stops counting a Savings deposit once Savings, not Main, is read after its claim landed", () => {
+    const shares = 5n * E18
+    const landed = deposit({
+      phase: "pendingClaim",
+      tokenAddress: SUSDS,
+      inboxIndex: "26",
+      netAmount: shares.toString(),
+      claimLanded: { inboxIndex: "26", at: 500 },
+    })
+    const at = (balanceReadAt: { main?: number; savings?: number }) =>
+      arrivingFunds({
+        ...none,
+        deposits: [landed],
+        savingsToken: SUSDS,
+        sharePrice: 2n * E18,
+        balanceReadAt,
+      })
+    expect(at({ main: 500 })).toEqual({ main: 0n, savings: 2n * shares })
+    expect(at({ savings: 500 })).toEqual({ main: 0n, savings: 0n })
   })
 
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {

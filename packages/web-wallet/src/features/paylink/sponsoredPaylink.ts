@@ -1163,7 +1163,7 @@ async function registrationPublish(
   const landed = async (): Promise<void> => {
     freshPayloads.delete(address)
     await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
-    if (job()) await store.apply(address, { type: "broadcastLanded", at: Date.now() })
+    if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
   if (job()?.state === "landed") {
     await landed()

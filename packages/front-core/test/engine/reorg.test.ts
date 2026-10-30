@@ -54,14 +54,10 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
     reorg({
       wallet: wallet.resource,
       activity: seededActivity(),
-      withdrawals: { all: async () => records as WithdrawalRecord[], apply: vi.fn() },
-      sipaDeposits: {
-        view: {
-          get: () => {
-            order.push("pass")
-            return { records: [], loaded: true, failed: false }
-          },
-          subscribe: () => () => {},
+      withdrawals: {
+        all: async () => {
+          order.push("pass")
+          return records as WithdrawalRecord[]
         },
         apply: vi.fn(),
       },

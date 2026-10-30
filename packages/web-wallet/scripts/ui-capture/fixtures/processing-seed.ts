@@ -24,7 +24,6 @@ export async function seedProcessing(kind: string) {
     if (await deposits.adopt(fields)) return
     await deposits.apply(fields.sipaAddress, {
       type: "observed",
-      epoch: 0,
       fields: { phase: fields.phase },
     })
   }

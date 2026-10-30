@@ -67,9 +67,6 @@ vi.mock("../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,
 }))
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
-  getSipaDepositGateway: () => ({ deposit }),
-}))
 
 const DAI = 10n ** 18n
 const KEY = {
@@ -138,7 +135,13 @@ vi.mock("../../../src/lib/analytics", () => ({
   amountBucket: () => "b",
 }))
 
-const { DepositFromWalletModal } = await import("../../../src/features/deposit/DepositFromWalletModal")
+const { DepositFromWalletModal } = await import(
+  "../../../src/features/deposit/DepositFromWalletModal"
+)
+const { closeSession } = await import("../../../src/platform/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession({ fundDeposit: deposit }))
+afterEach(closeSession)
 
 const l1 = {
   account: ACCOUNT,

@@ -8,8 +8,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react"
 import { waitForRegistrationMessage } from "@obsidion/sdk"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
-import { createExternalState } from "../../lib/externalState"
+import { memoryStore, useContractServiceContext, useResource } from "@obsidion/front-core"
 import { claimSponsorContext } from "./claimSponsorship"
 import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
 import { RAIL_REGISTERED } from "./rails"
@@ -35,7 +34,10 @@ export async function sponsoredRailPending(
 /** How long the owner waits before re-asking L1 or the PXE; the sweep takes a few L1 blocks. */
 const RECHECK_INTERVAL_MS = 12_000
 
-const railPending = createExternalState<RegistrationPending | false | undefined>(undefined)
+const railPending = memoryStore<RegistrationPending | false | undefined>(undefined)
+
+/** Why the account last could not ride the sponsored rail; false when it can, undefined unread. */
+export const registrationPending = railPending.readonly
 
 /**
  * The one owner of {@link sponsoredRailPending} for the signed-in account: the route gate and the

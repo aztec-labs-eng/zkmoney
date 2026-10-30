@@ -10,7 +10,7 @@ import {
   rebuildRegistrationBroadcast,
   recordRegistrationBroadcastSent,
   type BroadcastExecutor,
-  type BroadcastJob,
+  type BroadcastJobOf,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -117,9 +117,9 @@ export async function registrationBroadcastPayload(
 export function registrationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
-): BroadcastExecutor {
-  const recordOf = (job: BroadcastJob) =>
-    job.source.type === "registration" ? getPendingStore().get(job.source.account) : null
+): BroadcastExecutor<BroadcastJobOf<"registration">> {
+  const recordOf = (job: BroadcastJobOf<"registration">) =>
+    getPendingStore().get(job.source.account)
 
   return {
     landed: async (job) => {
@@ -155,8 +155,7 @@ export function registrationExecutor(
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
       freshPayloads.delete(job.address)
-      if (job.source.type !== "registration") return
-      const record = getPendingStore().get(job.source.account)
+      const record = recordOf(job)
       if (record && !record.broadcast)
         await recordRegistrationBroadcastSent(getPendingStore(), record.account, job.address)
     },

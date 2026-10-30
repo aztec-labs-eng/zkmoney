@@ -384,6 +384,8 @@ export type OxideTokenSandbox = {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
+  /** Each account's secret key, in the same order. */
+  secretKeys: Fr[]
   tokenService: TokenService
   withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
@@ -573,6 +575,7 @@ export async function setupOxideTokenSandbox(
     contractService,
     sponsoredFeePaymentMethod,
     accounts,
+    secretKeys: setup.secretKeys,
     tokenService,
     withdrawal: {
       l1: oxideStack.publicClient,

@@ -1,4 +1,4 @@
-import type { DepositAddress } from "./sipaGateway"
+import type { DepositAddress } from "./sipaAddresses"
 
 /**
  * An address on screen. `publishing`: its broadcast has not landed. It shows, copies and funds all

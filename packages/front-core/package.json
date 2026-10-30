@@ -27,6 +27,7 @@
     "test:e2e:metadata-settlement": "vitest run -c vitest.e2e.config.ts test/e2e/metadataSettlement.e2e.ts",
     "test:e2e:v5-reads": "vitest run -c vitest.e2e.config.ts test/e2e/v5FrozenReads.e2e.ts",
     "test:e2e:sipa-rows": "vitest run -c vitest.e2e.config.ts test/e2e/sipaRowSweeps.e2e.ts",
+    "test:e2e:fake-l2": "vitest run -c vitest.e2e.config.ts test/e2e/fakeL2.e2e.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
