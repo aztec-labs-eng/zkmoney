@@ -142,13 +142,6 @@ export type OnboardingEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
-  // A registered user changing tag (features/onboarding/tagChangeFunnel.ts).
-  | "tag_change_opened"
-  | "tag_change_route_chosen"
-  | "tag_change_confirmed"
-  | "tag_change_funded"
-  | "tag_change_registered"
-  | "tag_change_abandoned"
   // The in-app browser card (features/identity/inAppCardTelemetry.ts): its first display per page
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
