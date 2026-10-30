@@ -155,13 +155,20 @@ describe("the balance refresh", () => {
     expect((await w.records()).map((r) => r.phase)).toEqual(["claimed", "claimed"])
   })
 
-  it("reads nothing for a run that reconciles only", async () => {
+  it("reads a deposit the PXE already stored before its record reads claimed", async () => {
     const { w } = await twoSweeps()
-    w.l2.claimError = () => new Error("deposit already spent")
-    const refreshBalance = vi.fn(async () => {})
+    w.l2.claimError = () => new Error("Assertion failed: deposit already stored")
+    let land: () => void = () => {}
+    const refreshBalance = vi.fn(() => new Promise<void>((resolve) => (land = resolve)))
 
-    expect(await w.claim({ refreshBalance })).toMatchObject({ reconciled: 2, claimed: 0 })
-    expect(refreshBalance).not.toHaveBeenCalled()
+    const run = w.claim({ refreshBalance })
+    await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
+    for (const r of await w.records())
+      expect(r).toMatchObject({ phase: "pendingClaim", claimLanded: { at: expect.any(Number) } })
+    land()
+
+    expect(await run).toMatchObject({ reconciled: 2, claimed: 0, complete: true })
+    expect((await w.records()).map((r) => r.phase)).toEqual(["claimed"])
   })
 
   it("saves the claims when the refresh rejects, and leaves the run incomplete", async () => {
@@ -225,6 +232,16 @@ describe("spent sweeps", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7", "9"],
     })
+  })
+
+  it("reads no balance for a run that settles only spent sweeps", async () => {
+    const { w, second } = await spentFirst()
+    w.l2.spend(L2_TOKEN, second.key)
+    await w.observe()
+    const refreshBalance = vi.fn(async () => {})
+
+    expect(await w.claim({ refreshBalance })).toMatchObject({ reconciled: 2, claimed: 0 })
+    expect(refreshBalance).not.toHaveBeenCalled()
   })
 
   it("never counts a replayed spent deposit as arriving", async () => {

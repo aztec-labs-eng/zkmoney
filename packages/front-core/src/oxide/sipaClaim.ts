@@ -114,6 +114,21 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       },
     ])
   }
+  let landed = 0
+  /** In the PXE: `claimed` waits for the run's balance read, but any later read holds it too. */
+  const land = async (item: Due) => {
+    landed += 1
+    await bestEffort(
+      "unknown",
+      deps.store.applyAll([
+        [
+          item.record.sipaAddress,
+          { type: "claimLanded", inboxIndex: item.sweep.inboxIndex, at: Date.now() },
+        ],
+      ]),
+    )
+    settle(item)
+  }
   // Claims run one at a time: each is a PXE simulation.
   for (const item of due) {
     live()
@@ -141,26 +156,13 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         sharedSecretSalt: Fr.fromHexString(record.messageSecret),
       })
       live()
-      // `claimed` waits for the balance read; any other read may already hold the claim.
-      await bestEffort(
-        "unknown",
-        deps.store.applyAll([
-          [
-            record.sipaAddress,
-            {
-              type: "claimLanded",
-              inboxIndex: sweep.inboxIndex,
-              at: Date.now(),
-            },
-          ],
-        ]),
-      )
-      settle(item)
+      await land(item)
       result.claimed += 1
     } catch (err) {
       live()
+      // An earlier run may have stored it and stopped before its balance read.
       if (isAlreadyClaimedDepositError(err)) {
-        settle(item)
+        await land(item)
         result.reconciled += 1
         continue
       }
@@ -172,7 +174,7 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
   }
   live()
   let refreshed = true
-  if (result.claimed > 0) {
+  if (landed > 0) {
     try {
       await deps.refreshBalance?.()
     } catch (err) {
