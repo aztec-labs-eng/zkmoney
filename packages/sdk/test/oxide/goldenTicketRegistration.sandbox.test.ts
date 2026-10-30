@@ -17,7 +17,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
@@ -54,25 +54,22 @@ import {
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
-import {
-  buildRegistrationSweepCall,
-  readDepositFee,
-} from "../../src/services/sipaClaim.js"
+import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
   readRegistrationSIPAImplementation,
-} from "../../src/services/sipaIntents.js"
-import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/sipa/sipaIntents.js"
+import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
-import { getChainTimestamp, waitForPaylinkDepositMined, TIMEOUT } from "../utils/index.js"
+import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import {
   type ClaimFPCFixture,
@@ -86,14 +83,14 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
 import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
 import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** A tip the review committed to, so the burn and the SIPA target are checked with one. */
@@ -142,7 +139,7 @@ async function startPostgres(): Promise<void> {
       await pool.query(readFileSync(resolve(MIGRATIONS, file), "utf-8"))
     }
   } finally {
-    await pool.end().catch(() => undefined)
+    await pool.end()
   }
 }
 
@@ -169,7 +166,7 @@ async function waitForPostgres(port: number): Promise<void> {
       last = err
       await new Promise((r) => setTimeout(r, 500))
     } finally {
-      await pool.end().catch(() => undefined)
+      await pool.end()
     }
   }
   throw new Error(
@@ -359,11 +356,17 @@ describe.skipIf(!dockerAvailable())(
     }, E2E_TIMEOUT)
 
     afterAll(async () => {
-      await recipient?.stop().catch(() => undefined)
-      if (recipientDir)
-        rmSync(resolve(process.cwd(), recipientDir), { recursive: true, force: true })
-      await service?.shutdown().catch(() => undefined)
-      stopPostgres()
+      try {
+        await recipient?.stop()
+      } finally {
+        if (recipientDir)
+          rmSync(resolve(process.cwd(), recipientDir), { recursive: true, force: true })
+        try {
+          await service?.shutdown()
+        } finally {
+          stopPostgres()
+        }
+      }
     })
 
     it(

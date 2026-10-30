@@ -22,16 +22,15 @@
  */
 import { BatchCall } from "@aztec-labs/aztec.js/contracts"
 import { publishContractClass, publishInstance } from "@aztec-labs/aztec.js/deployment"
-import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
+import type { L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { ProtocolContractAddress } from "@aztec-labs/aztec.js/protocol"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
@@ -78,7 +77,7 @@ export type BootstrapAction =
  * and folding it in would make every deploy carry a bridge it almost never needs. A live reserve
  * that has run dry is reported, not repaired.
  */
-export function planBootstrap(inv: BootstrapInventory, threshold: bigint): BootstrapAction {
+export function planBootstrap(inv: BootstrapInventory, _threshold: bigint): BootstrapAction {
   const whole = inv.classPublished && inv.instancePublished && inv.initialised
   if (!whole) {
     return {

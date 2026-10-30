@@ -13,12 +13,12 @@
  *   PROFILE=true pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
@@ -31,16 +31,16 @@ import {
 import { afterAll } from "vitest"
 
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TestTokenContract, DepositContract } from "@obsidion/contracts"
-import { OxideTokenContract } from "../../src/index.js"
+import { type TestTokenContract, DepositContract } from "@obsidion/contracts"
+import type { OxideTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import {
   createAlphaTeeHelpers,
@@ -76,7 +76,7 @@ async function deployDepositContract(
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   const result = await DepositContract.deploy(wallet, artifact).send({ from })
-  return ((result as any).contract ?? result) as DepositContract
+  return result.contract
 }
 
 let obsidionWallet: ObsidionWalletTest
@@ -103,7 +103,7 @@ beforeAll(async () => {
 /**
  * Helper: extract tx status from rc.4 send result ({ receipt: { status } }).
  */
-function getTxStatus(result: any): string | undefined {
+function getTxStatus(result: { receipt?: { status?: string }; status?: string }) {
   return result?.receipt?.status ?? result?.status
 }
 

@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config"
 // per run (`test:e2e:reorg`, `test:e2e:requests`). Not part of `pnpm test`
 // (needs `aztec start --local-network`).
 export default defineConfig({
+  resolve: { conditions: ["source"] },
   test: {
     include: ["test/e2e/**/*.e2e.ts"],
     environment: "node",

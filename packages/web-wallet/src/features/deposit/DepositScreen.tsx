@@ -9,9 +9,9 @@ import {
   SIPADepositStore,
   type AddressRoute,
   type SIPADepositRecord,
-  useAztecContext,
   useCachedRecords,
   useContractServiceContext,
+  useResource,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -97,6 +97,7 @@ import {
 } from "./unresolvedSend"
 import { depositValuation } from "./depositValuation"
 import { useDepositArrivalMinutes } from "./depositArrival"
+import { useSession } from "../../platform/session"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -210,7 +211,7 @@ function DepositScreenBody({
       else navigate("/", { replace: true })
     }
   }, [owed, navigate, onClose])
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const config = getConfig()

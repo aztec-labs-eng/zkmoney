@@ -1,7 +1,7 @@
 import { createWebAuthnCredential } from "viem/account-abstraction"
 import { hexToBytes } from "viem"
 import { p256 } from "@noble/curves/p256"
-import { WebAuthnAlphaAuthProvider, WebAuthnSignResult } from "@obsidion/sdk"
+import { WebAuthnAlphaAuthProvider, type WebAuthnSignResult } from "@obsidion/sdk"
 import { LS_ACCOUNT_KEY, PASSKEY_RP_NAME, PASSKEY_USER_NAME } from "./constants"
 
 export interface StoredAccount {

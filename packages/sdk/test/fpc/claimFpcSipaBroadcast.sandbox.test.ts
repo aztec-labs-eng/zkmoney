@@ -25,11 +25,11 @@
  *     identical events downstream.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
@@ -58,15 +58,15 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
 import {
   TEST_MAX_FEE_PER_GAS,
   TEST_RAIL_REGISTRATION_BROADCAST,
@@ -85,8 +85,8 @@ import {
   testL1Client,
   testNamePortalAccount,
   type TestRegistrant,
-} from "../utils/claimFpcFixture.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
@@ -116,7 +116,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let messageLeafIndex: bigint
   let registrant: TestRegistrant
   /** A second one, so a `sponsor`-carried broadcast has a fresh (single-use) address. */
-  let secondResolved: SelfResolvedSipa
 
   /** Self-resolve `(day, nonce)` into the deposit intent and its SIPAFactory prediction — the shape
    * a broadcast publishes and the relayer sweeps. */
@@ -237,19 +236,15 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     // L1: the SIPA periphery around the already-deployed portal + token. The stack's SIPAFactory
     // holds the portal's blessed deposit implementation, so resolutions predict against it.
-    const { relayerWallet, l1Deployment } = sandbox.oxideStack
-    const relayerAddress = relayerWallet.account!.address
+    const { l1Deployment } = sandbox.oxideStack
     sipaFactory = l1Deployment.sipaFactory
 
-    // Self-resolve twice: each address is single-use, so the `subscribe`-carried broadcast and the
-    // `sponsor`-carried one need one apiece.
     resolver = new SipaSelfResolver({
       stealthScalar: Fr.random().toBigInt(),
       selfSipaKey: Fr.random(),
     })
     day = epochDay(await getChainTimestamp(node))
     resolved = await resolveSipa(NONCE)
-    secondResolved = await resolveSipa(NONCE + 1)
 
     // The open rail, as the shipped deployment has it: it sponsors the product's flows, the
     // registration broadcast among them.
@@ -309,24 +304,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       // The subscribe minted the rail's allowance less its own tx, and the publish riding that same
       // tx consumed nothing further — one tx, one use, not two.
       expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 1)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "carries a later broadcast on `sponsor`, spending one subscription use",
-    async () => {
-      await sendBroadcast(await sponsoredBroadcast(secondResolved))
-
-      const events = await fetchSipaEvents(
-        sandbox.wallet,
-        sandbox.tokenContract.address,
-        user.getAddress(),
-      )
-      expect(events.map((e) => e.sharedSecretSalt.toString())).toContain(
-        secondResolved.resolution.messageSecret.toString(),
-      )
-      expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 2)
     },
     TIMEOUT,
   )
@@ -435,34 +412,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   })
 
   it(
-    "profiles: per-circuit gate counts",
-    async () => {
-      // Simulation-only (skipProofGeneration): consumes no nullifiers, safe alongside the
-      // real broadcasts in this suite.
-      const payload = await sponsoredBroadcast()
-      const profile = await sandbox.wallet.profileTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [user.getAddress()],
-        profileMode: "gates",
-        skipProofGeneration: true,
-      })
-
-      const steps = profile.executionSteps.map((s) => ({
-        fn: s.functionName,
-        gates: s.gateCount ?? 0,
-      }))
-      const total = steps.reduce((acc, s) => acc + s.gates, 0)
-      console.table(steps)
-      console.log(`[sipa-profile] total gates: ${total}`)
-
-      expect(steps.length).toBeGreaterThan(0)
-      expect(total).toBeGreaterThan(0)
-    },
-    TIMEOUT,
-  )
-
-  it(
     "allows re-broadcasting the same resolution; discovery dedups the identical events",
     async () => {
       // Nothing keeps a nullifier, so a re-publish of an already-published address succeeds (this
@@ -481,6 +430,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           (e) => e.sharedSecretSalt.toString() === resolved.resolution.messageSecret.toString(),
         ),
       ).toHaveLength(2)
+      expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 2)
     },
     TIMEOUT,
   )

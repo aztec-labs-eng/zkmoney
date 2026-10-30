@@ -122,10 +122,12 @@ oxideRoots.push(...manifest.oxideSourceRoots)
 
 mkdirSync(output, { recursive: true })
 
+const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const projectFiles = [
   "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",
+  ...Object.values(privatePackage.pnpm.patchedDependencies ?? {}),
 ]
 const privateTestRoots = [
   "packages/web-wallet/e2e",
@@ -197,7 +199,6 @@ const packagePaths = [...wallet].filter((name) => name !== "@obsidion/auth-web")
 const oxidePaths = [...oxidePackages].map((name) => `vendor/oxide/${oxideIndex.get(name).dir}`)
 writeFileSync(join(output, "pnpm-workspace.yaml"), `packages:\n${[...packagePaths, ...oxidePaths].sort().map((path) => `  - ${path}`).join("\n")}\n`)
 
-const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const aztecVersion = walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec-labs/aztec.js"]
 const scripts = Object.fromEntries(manifest.publicRootScripts.map((name) => {
   const value = privatePackage.scripts[name]
@@ -217,6 +218,7 @@ const rootPackage = {
     neverBuiltDependencies: privatePackage.pnpm.neverBuiltDependencies,
     peerDependencyRules: privatePackage.pnpm.peerDependencyRules,
     overrides: privatePackage.pnpm.overrides,
+    patchedDependencies: privatePackage.pnpm.patchedDependencies,
   },
   devDependencies: {
     typescript: privatePackage.devDependencies.typescript,

@@ -80,7 +80,7 @@ import {
   nameClaimGate,
   openRailSpec,
   setupClaimFPC,
-} from "../../../sdk/test/utils/claimFpcFixture.js"
+} from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
 import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
@@ -404,6 +404,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       publicClient: l1,
       node: setup.node as never,
       wallet: wallet as never,
+      networkId: wallet.networkId,
       tokenServiceFor: async (l2Token) => {
         const token = await notifier(wallet, l2Token)
         // As the wallet's token service does: every token function reads the stored immutables.

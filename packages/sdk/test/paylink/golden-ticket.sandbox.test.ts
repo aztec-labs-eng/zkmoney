@@ -28,7 +28,7 @@ import {
   PAYLINK_NOTE_STORAGE_SLOT,
 } from "../../src/services/paylink/goldenTicket.js"
 import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { TIMEOUT } from "../utils/constants.js"
 
 const CIRCUIT_PATH = resolve(

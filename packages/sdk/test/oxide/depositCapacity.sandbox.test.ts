@@ -15,7 +15,7 @@
  * deployed SIPA.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
@@ -47,10 +47,10 @@ import {
 } from "../../src/index.js"
 import { sendEmptyTx, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const DECIMALS = 18
 const tokens = (n: bigint) => n * 10n ** BigInt(DECIMALS)

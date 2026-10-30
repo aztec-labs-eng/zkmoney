@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import {
   fundingFits,
-  getActiveNetworkId,
   isOpenCreatorLink,
   planMove,
   unreadDeposits,
@@ -10,9 +9,10 @@ import {
   type ChunkFit,
   type PaylinkTransaction,
   type WithdrawalRecord,
+  useResource,
 } from "@obsidion/front-core"
 import {
-  ContractService,
+  type ContractService,
   fundingAmount,
   readBridgeDestination,
   readSpendShape,
@@ -109,7 +109,7 @@ export async function readChainFacts(
  */
 function useOpenLink(account: string | undefined): boolean | "unreadable" | undefined {
   const rescanned = usePaylinksRescanned(account)
-  const network = getActiveNetworkId()
+  const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
   const open =

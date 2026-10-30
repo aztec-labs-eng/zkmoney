@@ -20,21 +20,21 @@ import { mergeExecutionPayloads, TxExecutionRequest } from "@aztec-labs/stdlib/t
 import { EncodedAppEntrypointCalls } from "@aztec-labs/entrypoints/encoding"
 import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PXE } from "@aztec-labs/pxe/server"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   computeIntentsOnlyAuthWitHash,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
-} from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { getSandboxGasSettings, proveAndSendTxRequest } from "./helpers.js"

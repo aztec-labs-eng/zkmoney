@@ -70,7 +70,7 @@ function makeSource(
 }
 
 async function newStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()), networkId: () => undefined })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
   await store.ready
   return store
 }
@@ -83,7 +83,13 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource()
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = syncCatchUp.begin()
-    const rebuild = rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
+    const rebuild = rebuildWithdrawals({
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
     await vi.waitFor(() => expect(source.blockTimestampMs).toHaveBeenCalled())
     endScan()
     expect(syncCatchUp.status.get()).toBe(true) // the rescan still holds it
@@ -93,6 +99,7 @@ describe("rebuildWithdrawals", () => {
 
     // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
+      networkId: "0xnet",
       source: makeSource(),
       store: await newStore(),
       tokenSymbol: "DAI",
@@ -104,6 +111,7 @@ describe("rebuildWithdrawals", () => {
   it("creates a mined record per unknown burn, oldest first, and leaves stored ones alone", async () => {
     const store = await newStore()
     await store.create({
+      networkId: "0xnet",
       localId: "known",
       l2TxHash: KNOWN_TX,
       recipient: RECIPIENT,
@@ -117,6 +125,7 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource()
 
     const rebuilt = await rebuildWithdrawals({
+      networkId: "0xnet",
       source,
       store,
       tokenSymbol: "DAI",
@@ -160,6 +169,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      networkId: "0xnet",
       source,
       store,
       tokenSymbol: "DAI",
@@ -180,6 +190,7 @@ describe("rebuildWithdrawals", () => {
   it("stamps a stored record from before executor stamps with the executor its burn paid", async () => {
     const store = await newStore()
     await store.create({
+      networkId: "0xnet",
       localId: "known",
       version: 1,
       l2TxHash: KNOWN_TX,
@@ -195,7 +206,13 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource([{ ...known, executor: SWAPPED_EXECUTOR, withdrawalFee: TIP }])
 
     expect(
-      await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 }),
+      await rebuildWithdrawals({
+        networkId: "0xnet",
+        source,
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+      }),
     ).toEqual([])
 
     expect(await store.get("known")).toMatchObject({
@@ -235,7 +252,13 @@ describe("rebuildWithdrawals", () => {
       { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: plan.escrow, proverTip: 0n, swap },
     ])
 
-    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI", tokenDecimals: 18 })
+    await rebuildWithdrawals({
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
 
     const record = (await store.byHash(SWAP_TX))!
     expect(record).toMatchObject({
@@ -279,7 +302,14 @@ describe("rebuildWithdrawals", () => {
     ])
     const report = vi.fn()
 
-    await rebuildWithdrawals({ source, store, tokenSymbol: "sUSDS", tokenDecimals: 18, report })
+    await rebuildWithdrawals({
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "sUSDS",
+      tokenDecimals: 18,
+      report,
+    })
 
     const record = (await store.byHash(SKY_TX))!
     expect(record.skyMove).toEqual({
@@ -304,7 +334,13 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
+    await rebuildWithdrawals({
+      networkId: "0xnet",
+      source: makeSource(),
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
 
     const record = (await store.byHash(ESCROW_TX))!
     expect(record).toMatchObject({ phase: "l2_mined", recipient: ESCROW, startTime: 2_000 })
@@ -320,7 +356,13 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds no move from a plain burn", async () => {
     const store = await newStore()
-    await rebuildWithdrawals({ source: makeSource(), store, tokenSymbol: "DAI", tokenDecimals: 18 })
+    await rebuildWithdrawals({
+      networkId: "0xnet",
+      source: makeSource(),
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+    })
     expect(savingsMoveOfWithdrawal((await store.byHash(DIRECT_TX))!)).toBeUndefined()
   })
 
@@ -329,6 +371,7 @@ describe("rebuildWithdrawals", () => {
     const source = makeSource(EVENTS, {})
     const report = vi.fn()
     const first = await rebuildWithdrawals({
+      networkId: "0xnet",
       source,
       store,
       tokenSymbol: "DAI",
@@ -342,6 +385,7 @@ describe("rebuildWithdrawals", () => {
     )
 
     const again = await rebuildWithdrawals({
+      networkId: "0xnet",
       source,
       store,
       tokenSymbol: "DAI",

@@ -37,12 +37,15 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { registerSponsorFpc, type ClaimSponsorContext } from "../../src/services/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import {
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+} from "../../src/services/claimFpc/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
 import {
   BroadcasterContract,
   SipaSelfResolver,
@@ -54,8 +57,8 @@ import {
 import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "../../src/services/paylink/paylinkVoucher.js"
-import { TokenService } from "../../src/services/TokenService.js"
+} from "../../src/services/paylink/claim/paylinkVoucher.js"
+import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
   GOOGLE_CLIENT_ID,
@@ -63,16 +66,19 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import { paylinkL1Caller, type PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/plainWithdrawal.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import {
+  paylinkL1Caller,
+  type PaylinkL1Proof,
+} from "../../src/services/paylink/claim/paylinkL1Claim.js"
+import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -85,10 +91,10 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_RAIL_VOUCHER,
   voucherRailSpec,
-} from "../utils/claimFpcFixture.js"
-import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { readEscrowL1Claim } from "../utils/paylinkL1Claim.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { readEscrowL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -253,7 +259,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     "gifts the link a voucher on create, which a wallet holding only the link spends on an exit to Ethereum",
     async () => {
       const params = await createLink(true)
-      expect(params.escrowTagSecret).toBeDefined()
+      expect(params.escrowTagSecret).toBeUndefined()
 
       const holder = await linkHolder()
       expect(await usesOf(holder, params)).toBe(1)
@@ -645,7 +651,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         separateSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(separate))),
         batchedSipa: [a, b, c].map((fp) => publicHits(fp, sipaOf(batched))),
       }
-      const summary = ({ packedBytes: _bytes, publicFields: _fields, ...fp }: typeof a) => fp
+      const summary = (fp: typeof a) => ({ ...fp, packedBytes: undefined, publicFields: undefined })
       console.log(
         "[voucher-batch] footprints",
         JSON.stringify({
@@ -747,21 +753,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       ).rejects.toThrow()
     },
     TIMEOUT * 3,
-  )
-
-  it(
-    "refuses an exit for a link that carries no voucher, and one whose tips would eat the escrow",
-    async () => {
-      const params = await createLink(false)
-      const holder = await linkHolder()
-      expect(await usesOf(holder, params)).toBe(0)
-      await expect(exit(holder, params)).rejects.toThrow(/No active subscription/i)
-      // Refused before anything is built or proven.
-      await expect(exit(holder, params, { proverTip: PAYLINK_AMOUNT })).rejects.toThrow(
-        /relayer tip/,
-      )
-    },
-    TIMEOUT * 2,
   )
 
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {

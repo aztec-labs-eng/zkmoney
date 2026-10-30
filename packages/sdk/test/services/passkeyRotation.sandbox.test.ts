@@ -78,7 +78,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { quoteBackupSweep } from "../../src/oxide/l1OperationQuote.js"
+import { quoteBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,
@@ -100,11 +100,11 @@ import {
   readBlessedImplementations,
   readSweepRouteLiveness,
   readUserOpSIPAImplementation,
-} from "../../src/services/sipaIntents.js"
+} from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
-import { readSweepEvents } from "../utils/sipaSweeps.js"
-import { SoftwareWebauthnKey } from "../utils/softwareWebauthn.js"
+import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"
+import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import {
   HARNESS_WITHDRAWAL_FEE,
   aztecL1WiringFromNodeInfo,
@@ -112,7 +112,7 @@ import {
   mintTestTokens,
   type DeploymentResultWithNitro,
 } from "../utils/tee/oxidePortalHarness.js"
-import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/userOpSignature.js"
+import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
 const TIP = USER_OP_SWEEP_FEE
@@ -280,7 +280,6 @@ async function namedAccount(): Promise<NamedAccount> {
     truth: {
       derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? oneKey : twoKey),
       publicKey: record.publicKey,
-      resolverOperator: record.resolverOperator,
     },
   }
 }
@@ -932,7 +931,11 @@ describe("backup passkey rotation on the sandbox L1", () => {
           0n,
         ),
         // Signed with the flags as given: only the flag policy can refuse these.
-        "signed without user verification": await signedOver(clientData, 0n, authDataWithFlags(0x01)),
+        "signed without user verification": await signedOver(
+          clientData,
+          0n,
+          authDataWithFlags(0x01),
+        ),
         "signed without user presence": await signedOver(clientData, 0n, authDataWithFlags(0x04)),
         "signed backed up without eligibility": await signedOver(
           clientData,
@@ -990,7 +993,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(verdicts["a signed byte after the client data"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed without user verification"]).toEqual({ sdk: false, account: false })
       expect(verdicts["signed without user presence"]).toEqual({ sdk: false, account: false })
-      expect(verdicts["signed backed up without eligibility"]).toEqual({ sdk: false, account: false })
+      expect(verdicts["signed backed up without eligibility"]).toEqual({
+        sdk: false,
+        account: false,
+      })
       expect(verdicts["signed backup eligible"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed backed up"]).toEqual({ sdk: true, account: true })
       expect(verdicts["signed short authenticator data"]).toEqual({ sdk: false, account: false })

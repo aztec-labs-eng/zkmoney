@@ -23,9 +23,9 @@
 
 import { beforeAll, afterAll, describe, it, expect } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
-import { ContractService } from "@obsidion/contracts"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { ContractService } from "@obsidion/contracts"
 import {
   setupTest,
   setupJwtMocking,
@@ -33,9 +33,9 @@ import {
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
 } from "../utils/index.js"
-import { STATIC_APPLE_JWKS } from "../utils/appleJwtGenerator.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService.js"
+import { STATIC_APPLE_JWKS } from "../utils/jwt/appleJwtGenerator.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { OidcKeyRegistryService } from "../../src/services/oidc/OidcKeyRegistryService.js"
 import {
   APPLE_OIDC_ISSUER,
   GOOGLE_OIDC_ISSUER,
@@ -43,7 +43,7 @@ import {
   SUPPORTED_OIDC_ISSUERS,
 } from "../../src/email/PublicKeyRegistry.js"
 import { processIssuer, processAud } from "../../src/email/utils.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 
 // pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts
 
@@ -95,20 +95,10 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
     const networkId = poseidon2Hash([BigInt(await node.getBlockNumber())]).toString()
 
     // operator == guardian == deployer for this test (the contract takes both in the constructor).
-    server = new OidcKeyRegistryServer(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
-      operatorAccount,
-      networkId,
-      contractService,
-    )
+    server = new OidcKeyRegistryServer(wallet as never, operatorAccount, networkId, contractService)
     const contract = await server.deployOidcKeyRegistry()
 
-    service = new OidcKeyRegistryService(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
-      contract.address,
-    )
+    service = new OidcKeyRegistryService(wallet, contract.address)
   }, 120_000)
 
   afterAll(() => {
@@ -161,8 +151,7 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
 
   it("rejects JWK writes from a non-operator", async () => {
     const nonOperator = new OidcKeyRegistryServer(
-      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-      wallet,
+      wallet as never,
       otherAccount,
       "0",
       contractService,

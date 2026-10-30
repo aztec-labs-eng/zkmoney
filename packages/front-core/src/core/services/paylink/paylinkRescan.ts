@@ -21,7 +21,7 @@ import type {
   ScannedTransferEvent,
   TransferEventSource,
 } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "src/types"
+import type { OnNetwork, PaylinkTransaction, Transaction } from "../../../types"
 import type { Activity } from "../../../engine/activity"
 import type { Database, Write } from "../../../engine/database"
 import {
@@ -29,7 +29,7 @@ import {
   payoutRow,
   TRANSFER_SCAN_REORG_MARGIN,
 } from "../transactions/TransferEventScanner"
-import { logger } from "src/utils/logger"
+import { logger } from "../../../utils/logger"
 
 const CURSOR_STORAGE_KEY = "@obsidion/paylink-rescan/cursor/v2"
 
@@ -186,8 +186,8 @@ type Filing = (w: Write) => Promise<void>
 
 /** A creator PAY row rebuilt from its funding transfer. */
 function payRow(
-  fields: Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">,
-): PaylinkTransaction {
+  fields: OnNetwork<Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">>,
+): OnNetwork<PaylinkTransaction> {
   return {
     ...fields,
     id: fields.txHash.toLowerCase(),

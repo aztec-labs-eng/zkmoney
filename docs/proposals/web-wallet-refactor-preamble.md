@@ -61,11 +61,28 @@ Stop, and report back without implementing, when any of these applies:
 - Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
 - Hooks never return JSX.
 - Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
-- No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`.
+- No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
+- A component lives in its own folder: `Foo/Foo.tsx`, `Foo/Foo.module.css` for the rules only it uses, and `Foo/Foo.copy.ts`. Importers import `./Foo/Foo`; there are no barrel `index.ts` files. A rule or string several components share stays in the nearest shared sheet or copy file.
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
-**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint enforces the rules above and the repo's Prettier format in one run, inside the package's `typecheck`. Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
+**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds, on a lint list or not. Each rule above has these checks:
+
+| Rule | Check |
+| --- | --- |
+| Errors: throw `WalletError(code)`, no `err.message` in UI state | lint throw rule + `slice-check` |
+| No swallowed errors, no empty `catch` | lint |
+| Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
+| No copy in tests | `copyFreeTests` + `slice-check` |
+| No `vi.mock` | lint + `slice-check` |
+| No timers in components or hooks | `slice-check` |
+| Engine: no React, no event emitters, no floating promises | lint |
+| Hooks rules | lint |
+| Prettier format | lint |
+
+A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
+
+Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migrated file to get it to pass.
 
 **Review findings**
 - Every review finding gets a fix or a reasoned reply.
@@ -123,7 +140,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Only receipt evidence fails a mined burn.
 
 **Boot and balance**
-- `BOOT_ORDER` and its stages (notes → deposits → settled → history, with `restore`) are the one place where boot order is set. Every wait is bounded.
+- Boot order is the set of `after` declarations: each reader names the milestones it waits for (`firstBalance`, `depositsReplayed`, `movesReplayed`, `oldVersionsRead`, `historyAtHead`), and every wait is bounded.
 - The target is an operational app (balance settled, history loaded), not first paint.
 - The balance is read first. While the replay runs, show the early figure with the "Syncing deposits" pill and the shimmer.
 - The transfer-scan cursor never passes the PXE anchor. Only the first chunk syncs, because each sync wipes note discovery. The balance is read before ingest on every chunk.
@@ -161,6 +178,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
+- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
 
 ## Process
 
@@ -169,6 +187,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `next`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
 - Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/next` first.
+- Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 
@@ -179,3 +198,4 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 3. Every invariant above your change touched, and how it is preserved.
 4. Any behavior change. It must match one the task approves; otherwise you should have stopped.
 5. What failed or was not run, with the output.
+6. The `slice-check` output (zero hits, or each `slice-check-ignore` with its reason), and any check this slice added.
