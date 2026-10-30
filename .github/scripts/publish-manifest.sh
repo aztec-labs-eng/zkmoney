@@ -365,8 +365,7 @@ if [ "${ACTION}" = finalize ]; then
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
-  # committed profiles: schema, current-resolution, and every ClaimFPC policy manifest, current or
-  # retired, held to the wallet's reader. Only that reader recomputes the policy roots.
+  # committed profiles.
   abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
   pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
     { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }

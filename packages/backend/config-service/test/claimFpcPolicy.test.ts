@@ -1,30 +1,38 @@
 import { readFileSync } from "fs"
 import { join, resolve } from "path"
 import { describe, expect, it } from "vitest"
-import { claimFpcPolicyManifest } from "../src/claimFpcPolicy.ts"
+import { claimFpcPolicyManifestSchema } from "../src/claimFpcPolicy.ts"
 import { loadProfileFile, ProfileLoadError } from "../src/profiles.ts"
 import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 type Verdict = "accept" | "reject"
 
-/** The vectors the sdk's reader is tested against; `publish` marks a check only the wallet makes. */
+/** The sdk reader's verdicts; `publish` overrides one where only the wallet makes the check. */
 const { vectors } = JSON.parse(
   readFileSync(
-    resolve(__dirname, "../../../sdk/test/fixtures/claimFpcPolicyManifestParity.json"),
+    resolve(__dirname, "../../../core/test/fixtures/claimFpcPolicyManifestParity.json"),
     "utf8",
   ),
 ) as { vectors: { label: string; wallet: Verdict; publish?: Verdict; manifest: unknown }[] }
 
-const vector = (label: string) => vectors.find((v) => v.label === label)!.manifest
+function vector(label: string) {
+  const found = vectors.find((v) => v.label === label)
+  if (!found) throw new Error(`no parity vector "${label}"`)
+  return found.manifest
+}
 const READABLE = vector("the live prod-v6 manifest")
 const PRE_RAILS = vector("the pre-rails version-1 manifest")
 
 describe("publish check against the wallet's policy-manifest vectors", () => {
   for (const { label, wallet, publish = wallet, manifest } of vectors) {
     it(`${publish}s ${label}`, () => {
-      expect(claimFpcPolicyManifest.safeParse(manifest).success).toBe(publish === "accept")
+      expect(claimFpcPolicyManifestSchema.safeParse(manifest).success).toBe(publish === "accept")
     })
   }
+
+  it("never refuses a manifest the wallet reads", () => {
+    expect(vectors.filter((v) => v.wallet === "accept" && v.publish === "reject")).toEqual([])
+  })
 })
 
 function load(edit: (claimFpc: any) => void) {
@@ -59,8 +67,11 @@ describe("profile ClaimFPC policy", () => {
   })
 
   it("loads retired generations the wallet can ride", () => {
-    const retired = { address: `0x${"1".repeat(64)}`, policyManifest: READABLE }
-    expect(load((fpc) => (fpc.meta.retired = [retired]))).not.toThrow()
+    const retired = [
+      { address: `0x${"1".repeat(64)}`, policyManifest: READABLE },
+      { address: `0X${"2".repeat(64)}`, policyManifest: READABLE },
+    ]
+    expect(load((fpc) => (fpc.meta.retired = retired))).not.toThrow()
   })
 
   it("checks every version, not only the current one", () => {

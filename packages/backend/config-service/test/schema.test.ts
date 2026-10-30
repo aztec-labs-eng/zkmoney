@@ -65,32 +65,12 @@ describe("deploy envelope: claimFpc rails", () => {
     ).toEqual(["registration-broadcast", "registered"])
   })
 
-  it("refuses a single-policy manifest that names no rails", () => {
-    // The version-1 shape: one root for the whole FPC, so nothing can declare a rail.
+  it("holds the policy manifest to the wallet's reader rules", () => {
+    const bySelf = { kind: 3, target: L2("1"), selector: L2("1"), maxFee: "1" }
+    const policy = { root: L2("1"), entries: [bySelf] }
     expect(() =>
-      parseManifestEnvelope(envelope({ version: 1, depth: 6, root: L2("7"), entries: [] })),
-    ).toThrow(/policyManifest/)
-  })
-
-  it("refuses two rails answering to the same declared name", () => {
-    expect(() =>
-      parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [rail("x"), rail("x")] })),
-    ).toThrow(/unique/)
-  })
-
-  it("refuses more rails than the contract has slots for, and none at all", () => {
-    expect(() => parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [] }))).toThrow(
-      /policyManifest/,
-    )
-    expect(() =>
-      parseManifestEnvelope(
-        envelope({
-          version: 2,
-          depth: 6,
-          rails: ["a", "b", "c", "d", "e"].map(rail),
-        }),
-      ),
-    ).toThrow(/policyManifest/)
+      parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [{ ...rail("x"), policy }] })),
+    ).toThrow(/BY_SELF/)
   })
 
   it("refuses an envelope with no policy manifest at all", () => {

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { claimFpcPolicyManifest } from "./claimFpcPolicy.ts"
+import { claimFpcPolicyManifestSchema } from "./claimFpcPolicy.ts"
 
 /**
  * Runtime schema for the deployment manifest's contracts envelope — the file `deployContracts`
@@ -22,7 +22,7 @@ const claimFpcEntry = z.looseObject({
   classId,
   meta: z.looseObject({
     configHash: z.string().min(1),
-    policyManifest: claimFpcPolicyManifest,
+    policyManifest: claimFpcPolicyManifestSchema,
   }),
 })
 

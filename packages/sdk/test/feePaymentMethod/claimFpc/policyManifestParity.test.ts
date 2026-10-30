@@ -1,14 +1,14 @@
-/**
- * The wallet's verdict on the shared policy-manifest vectors. The config host's publish check is
- * pinned to the same file, so a document it publishes is one this reader loads.
- */
+/** The wallet's verdicts on the vectors config-service's publish check also reads. */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { parseClaimFpcPolicyManifest } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 
 const { vectors } = JSON.parse(
-  readFileSync(resolve(__dirname, "../../fixtures/claimFpcPolicyManifestParity.json"), "utf8"),
+  readFileSync(
+    resolve(__dirname, "../../../../core/test/fixtures/claimFpcPolicyManifestParity.json"),
+    "utf8",
+  ),
 ) as { vectors: { label: string; wallet: "accept" | "reject"; manifest: unknown }[] }
 
 describe("parseClaimFpcPolicyManifest against the shared publish vectors", () => {

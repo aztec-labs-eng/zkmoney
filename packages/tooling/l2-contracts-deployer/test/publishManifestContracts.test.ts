@@ -17,6 +17,8 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { KIND_BY_ANY, buildClaimFpcPolicy, serializeClaimFpcPolicyManifest } from "@obsidion/sdk"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
@@ -31,6 +33,15 @@ const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
 const SKY_SHA = "5".repeat(40)
+const POLICY_MANIFEST = serializeClaimFpcPolicyManifest([
+  {
+    name: "registered",
+    gate: "registration",
+    policy: await buildClaimFpcPolicy([
+      { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
+    ]),
+  },
+])
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -42,7 +53,7 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
     claimFpc: {
       address: "0x" + "0c".repeat(32),
       classId: "0x" + "1c".repeat(32),
-      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1, entries: [] } },
+      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: POLICY_MANIFEST },
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },

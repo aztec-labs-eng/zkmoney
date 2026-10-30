@@ -49,7 +49,6 @@ export function loadProfileFile(path: string, options: LoadProfileOptions = {}):
     if (e instanceof z.ZodError) throw new ProfileLoadError(abs, `schema violations:\n${formatProfileIssues(e)}`)
     throw e
   }
-  // The profile schema treats `meta` as opaque; every sponsored flow reads ClaimFPC's.
   const policyIssues = claimFpcPolicyIssues(profile)
   if (policyIssues.length > 0) {
     throw new ProfileLoadError(

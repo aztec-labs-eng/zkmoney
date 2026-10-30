@@ -10,7 +10,8 @@ import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 const NOW = new Date("2026-08-08T12:00:00Z")
 const SHA = "a".repeat(40)
 
-/** The seed without its artifact pins, so a plan needs no artifact manifest unless a test adds one. */
+/** The seed without its artifact pins, so a plan needs no artifact manifest unless a test adds
+ * one. */
 function unpinnedDoc(): any {
   const doc = stagingDoc()
   for (const version of Object.values<any>(doc.versions)) delete version.artifactManifestSha256
