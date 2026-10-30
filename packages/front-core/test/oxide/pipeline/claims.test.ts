@@ -110,19 +110,24 @@ describe("claims", () => {
     expect(sipaSweepsReceived(await w.get(sipa.address))).toBe(true)
   })
 
-  it("reads every sweep's readiness before the first claim", async () => {
+  it("reads every sweep's readiness at once, before the first claim", async () => {
     const { w } = await twoSweeps()
-    const order: string[] = []
     const readiness = w.l2.node.getL1ToL2MessageIndex
+    let open: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    let reading = 0
     w.l2.node.getL1ToL2MessageIndex = async (hash) => {
-      order.push("ready")
+      reading += 1
+      await gate
       return readiness(hash)
     }
-    w.l2.claimError = () => void order.push("claim") as undefined
 
-    await w.claim()
+    const run = w.claim()
+    await vi.waitFor(() => expect(reading).toBe(2))
+    expect(w.l2.claims).toEqual([])
+    open()
 
-    expect(order).toEqual(["ready", "claim", "ready", "claim"])
+    expect(await run).toMatchObject({ claimed: 2, failed: 0 })
   })
 })
 

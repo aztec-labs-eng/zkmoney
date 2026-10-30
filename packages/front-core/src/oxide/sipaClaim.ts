@@ -129,8 +129,15 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
     )
     settle(item)
   }
-  // Claims run one at a time: each is a PXE simulation.
-  for (const item of due) {
+  // The readiness reads run at once; the claims one at a time, since each is a PXE simulation.
+  const readiness = await Promise.allSettled(
+    due.map(
+      async ({ sweep }) =>
+        sweep.spent ||
+        isL1ToL2MessageReady(deps.node as never, Fr.fromHexString(sweep.messageKey) as never),
+    ),
+  )
+  for (const [i, item] of due.entries()) {
     live()
     const { record, sweep, row } = item
     try {
@@ -139,12 +146,9 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
         result.reconciled += 1
         continue
       }
-      if (
-        !(await isL1ToL2MessageReady(
-          deps.node as never,
-          Fr.fromHexString(sweep.messageKey) as never,
-        ))
-      ) {
+      const ready = readiness[i]!
+      if (ready.status === "rejected") throw ready.reason
+      if (!ready.value) {
         result.pendingSettlement += 1
         continue
       }
