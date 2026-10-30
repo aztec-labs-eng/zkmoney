@@ -50,7 +50,6 @@ function creditOf(record: SipaDeposit, sweep: SIPASweep): SipaDeposit {
     sweepTxHash: sweep.sweepTxHash,
     claimedInboxIndexes: sweeps.map((s) => s.inboxIndex),
     sweeps,
-    claimTxHash: undefined,
     ...(sweep.settledAt === undefined ? {} : { endTime: sweep.settledAt }),
   }
 }

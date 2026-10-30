@@ -592,7 +592,6 @@ describe("activity scenario", () => {
     expect(visible.some((r) => r.endTime)).toBe(true)
     expect(visible.some((r) => r.fundingTxHash)).toBe(true)
     expect(visible.some((r) => r.sweepTxHash)).toBe(true)
-    expect(visible.some((r) => r.claimTxHash)).toBe(true)
     expect(visible.some((r) => r.recoveryTxHash)).toBe(true)
   })
 

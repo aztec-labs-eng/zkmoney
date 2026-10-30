@@ -19,12 +19,12 @@ export type SipaDepositFields = OnNetwork<SipaDeposit>
 
 /** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
 export type SipaObservation = Partial<
-  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "reorgEpoch" | "broadcast">
+  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast">
 >
 
 /**
  * What changes a SIPA deposit record. Creation events make a record only when none exists; on one
- * that does they fill empty fields. Pipeline events carry the `epoch` (`reorgEpoch`) their pass read.
+ * that does they fill empty fields.
  */
 export type SipaDepositEvent =
   /** This wallet derived the address: a hand-out, a pool fill or a request link. */
@@ -40,7 +40,7 @@ export type SipaDepositEvent =
   /** Read off another database's records. */
   | { type: "imported"; fields: SipaDepositFields }
   /** What a pass read on chain. `ledger` is a claimed sweep's entry, filed in inbox order. */
-  | { type: "observed"; epoch: number; fields: SipaObservation; ledger?: SIPASweep }
+  | { type: "observed"; fields: SipaObservation; ledger?: SIPASweep }
   /** A replayed registration record that turned out to be a user operation's: it goes. */
   | { type: "misfiled" }
   /** The pass asked for the funded, overdue address to be published again. */
@@ -48,15 +48,8 @@ export type SipaDepositEvent =
   /** Version 1 sweeps all settled on the one bridge `pinned` names. */
   | { type: "sweepRowsStamped"; networkId: string; pinned: SipaSweepRow }
   /** A sweep's claim landed in the PXE; the record reads `claimed` once the balance holds it. */
-  | { type: "claimLanded"; epoch: number; inboxIndex: string; at: number }
-  | {
-      type: "claimed"
-      epoch: number
-      sweep: SIPASweep
-      fields: SipaObservation
-    }
-  /** A reorg dropped the latest claim. */
-  | { type: "demoted" }
+  | { type: "claimLanded"; inboxIndex: string; at: number }
+  | { type: "claimed"; sweep: SIPASweep; fields: SipaObservation }
   /** The address was handed out now: an unfunded record's clock restarts. */
   | { type: "shown"; at: number }
   /** This device's funding transfer confirmed. */
@@ -93,7 +86,7 @@ export type SipaDepositEvent =
   | { type: "broadcastHash"; txHash: string }
   /** The node took the tx whose hash the record holds. */
   | { type: "broadcastSent"; txHash: string }
-  | { type: "broadcastLanded"; at: number }
+  | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
   /** Not possible yet: tried again at `until`. */
@@ -262,7 +255,6 @@ function broadcastTransition(
           failure: undefined,
           wait: undefined,
           operationId: undefined,
-          landedAt: undefined,
         }
       : undefined
   if (job.state === "landed") return undefined
@@ -285,7 +277,7 @@ function broadcastTransition(
     case "broadcastSent":
       return job.txHash ? { ...job, state: "sent", txHash: event.txHash } : undefined
     case "broadcastLanded":
-      return { ...job, state: "landed", landedAt: event.at, retryAt: undefined }
+      return { ...job, state: "landed", retryAt: undefined }
     case "broadcastFailed": {
       const failures = job.failures + 1
       return {
@@ -345,8 +337,6 @@ function withBroadcast(
  * The one place a SIPA deposit record changes: the next record, `undefined` to leave it as it is,
  * or `null` to remove it.
  * - Creation events make a record only when none exists, stamped with its lowercase network.
- * - Once a reorg demoted the record (`reorgEpoch > 0`), `observed`, `claimLanded` and `claimed` from
- *   another epoch are ignored.
  * - Leaving `claimed`, `failed` or `recovered` takes new funds; entering one stamps `endTime` once.
  */
 export function sipaDepositTransition(
@@ -370,8 +360,6 @@ export function sipaDepositTransition(
       now,
     )
   }
-  const epoch = record.reorgEpoch ?? 0
-  const fenced = (at: number) => epoch > 0 && at !== epoch
   switch (event.type) {
     case "derived":
     case "seeded":
@@ -381,7 +369,6 @@ export function sipaDepositTransition(
     case "imported":
       return backfill(record, event)
     case "observed": {
-      if (fenced(event.epoch)) return undefined
       const { phase, ...fields } = event.fields
       const reopens =
         phase !== undefined && SETTLED_PHASES.has(record.phase) && !SETTLED_PHASES.has(phase)
@@ -411,38 +398,25 @@ export function sipaDepositTransition(
         ? withSweepRows(record, event.pinned)
         : undefined
     case "claimLanded":
-      if (fenced(event.epoch)) return undefined
       return { ...record, claimLanded: { inboxIndex: event.inboxIndex, at: event.at } }
     case "claimed": {
-      if (fenced(event.epoch)) return undefined
       const index = event.sweep.inboxIndex
       const claimedInboxIndexes = record.claimedInboxIndexes?.includes(index)
         ? record.claimedInboxIndexes
         : [...(record.claimedInboxIndexes ?? []), index]
-      const next: SipaDeposit = {
+      const ledgered = {
         ...record,
-        ...event.fields,
-        phase: "claimed",
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
+      // The record reads as its latest sweep: a newer one still pending keeps it pending.
+      const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
+      const next: SipaDeposit = newer
+        ? ledgered
+        : { ...ledgered, ...event.fields, phase: "claimed" }
       next.pendingSweeps = unclaimed(next, record.pendingSweeps)
-      return stampTerminal(next, now)
+      return newer ? next : stampTerminal(next, now)
     }
-    case "demoted":
-      if (record.phase !== "claimed") return undefined
-      return {
-        ...record,
-        phase: "pendingClaim",
-        endTime: undefined,
-        reorgEpoch: epoch + 1,
-        // The reorged-out claim is the record's latest: the next pass claims it again.
-        claimedInboxIndexes: record.claimedInboxIndexes?.filter((i) => i !== record.inboxIndex),
-        sweeps: record.sweeps?.filter((s) => s.inboxIndex !== record.inboxIndex),
-        // The sweep sits behind the cursor, so the record reads its history again.
-        observedFrom: undefined,
-        rescanFrom: undefined,
-      }
     case "shown": {
       const job = record.broadcast && markShown(record.broadcast, event.at)
       const restamped = isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : record

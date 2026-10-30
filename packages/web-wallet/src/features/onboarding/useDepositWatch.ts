@@ -1,8 +1,9 @@
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect } from "react"
 import type { Address } from "viem"
-import { useStore, type SipaDeposit } from "@obsidion/front-core"
+import { memoryStore, useStore, type SipaDeposit } from "@obsidion/front-core"
 import { useSession } from "../../platform/session"
-import { lastPassAt, observeNow, subscribePasses, watchDeposits } from "../deposit/depositPasses"
+
+const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 
 /** What the address holds, in fee-token units, and the token holding it once there is one. */
 export interface DepositWatch {
@@ -30,8 +31,14 @@ export function useSipaRecord(address: string | null): SipaDeposit | undefined {
  */
 export function useDepositWatch(address: Address | null): DepositWatch {
   const record = useSipaRecord(address)
-  const passAt = useSyncExternalStore(subscribePasses, lastPassAt)
-  useEffect(() => (address ? watchDeposits() : undefined), [address])
+  const { sipaPipeline, tasks, wake } = useSession()
+  const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
+  const observe = tasks.sipaObserve
+  useEffect(
+    () =>
+      address && sipaPipeline && observe ? sipaPipeline.watch(() => void wake(observe)) : undefined,
+    [address, sipaPipeline, observe, wake],
+  )
   const balance = BigInt(record?.heldBalance ?? 0)
   return {
     balance,
@@ -39,6 +46,6 @@ export function useDepositWatch(address: Address | null): DepositWatch {
     record,
     // A record the rail has not read yet has no time to show.
     readAt: record?.observedFrom ? passAt : undefined,
-    read: observeNow,
+    read: () => (observe ? wake(observe) : Promise.resolve()),
   }
 }

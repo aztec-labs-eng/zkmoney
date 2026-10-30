@@ -26,9 +26,7 @@ export async function patchSipaDeposit(
   address: string,
   patch: Partial<SipaDeposit>,
 ): Promise<SipaDeposit | undefined> {
-  const store = testSipaDeposits()
-  const epoch = (await store.get(address))?.reorgEpoch ?? 0
-  return store.apply(address, { type: "observed", epoch, fields: patch as SipaObservation })
+  return testSipaDeposits().apply(address, { type: "observed", fields: patch as SipaObservation })
 }
 
 /**

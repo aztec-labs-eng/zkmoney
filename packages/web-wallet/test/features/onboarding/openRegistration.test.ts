@@ -1,10 +1,8 @@
-import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
 import {
   openRegistration,
-  useRegistrationInCustody,
+  registrationInCustody,
 } from "../../../src/features/onboarding/openRegistration"
 import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
 import {
@@ -68,19 +66,11 @@ describe("openRegistration", () => {
   })
 })
 
-describe("useRegistrationInCustody", () => {
-  function Custody() {
-    return createElement("span", null, String(useRegistrationInCustody()))
-  }
-
+describe("registrationInCustody", () => {
   it("names the registration's account from the pending record, before any identity is saved", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, record)
-    const el = document.createElement("div")
-    const root = createRoot(el)
-    await act(async () => root.render(createElement(Custody)))
-    expect(el.textContent).toBe(L2_ADDRESS)
-    await act(async () => getPendingStore().close(ACCOUNT, "confirmed"))
-    expect(el.textContent).toBe("null")
-    await act(async () => root.unmount())
+    expect(registrationInCustody()).toBe(L2_ADDRESS)
+    await getPendingStore().close(ACCOUNT, "confirmed")
+    expect(registrationInCustody()).toBeNull()
   })
 })

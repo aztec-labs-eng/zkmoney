@@ -25,4 +25,9 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
+  "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
+  "deposit.overCap": "This amount is over the network's maximum per deposit",
+  "deposit.fundingReverted": "Funding transfer {hash} reverted",
+  "deposit.mintUnavailable":
+    "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
 } as const satisfies Partial<Record<ErrorCode, string>>

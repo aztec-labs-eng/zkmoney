@@ -59,6 +59,7 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createWalletSyncSource,
   type AlphaAuthService,
@@ -69,7 +70,20 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import { getConfig } from "../config/env"
+import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
+import {
+  createFundingStamps,
+  fundDeposit,
+  type FundDepositParams,
+} from "../features/deposit/fundDeposit"
+import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
+import { getL1Clients } from "../features/deposit/l1Wallet"
+import { loadDepositDisplayFacts, tokenMetadata } from "../features/deposit/loadDepositFacts"
+import { createSipaAddresses } from "../features/deposit/sipaAddresses"
+import { sipaDiscoveryResource, sipaKeysResource } from "../features/deposit/sipaRail"
+import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
@@ -85,6 +99,7 @@ import { savingsMovesReplay, savingsResource } from "../features/savings/savings
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "./desktopBridge"
 import {
   activityReads,
   contactActivity,
@@ -144,6 +159,10 @@ export interface SessionDeps {
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaObserver?(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver | undefined
   broadcasts: BroadcastDeps
+  /** The unlocked master secret, or null while locked. */
+  secretKey(): Promise<Fr | null | undefined>
+  /** The L2 account whose registration holds funds in signup's custody, if any. */
+  custody(): string | null
   /** An account's session only. */
   signIn?: SignInDeps
 }
@@ -337,6 +356,48 @@ export function openSession(deps: SessionDeps) {
     return { scan, savings, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const fundingStamps = createFundingStamps(sipaDeposits)
+  const sipaKeys = account ? sipaKeysResource(wallet, account, deps.secretKey) : null
+  const sipaDiscovery = sipaDiscoveryResource(wallet)
+  const wakeBroadcasts = () => void runtime.wake(broadcasts.task)
+  const pipeline =
+    work && account && token && sipaKeys
+      ? sipaPipeline({
+          store: sipaDeposits,
+          db,
+          wallet,
+          keys: sipaKeys,
+          discovery: sipaDiscovery,
+          account,
+          token,
+          milestones,
+          visible: deps.visible,
+          catchUp: deps.catchUp,
+          custody: deps.custody,
+          stamps: fundingStamps,
+          refreshBalance: () => work.scan.refreshBalance(),
+          async republish(sipa, sinceBlock) {
+            const at = Date.now()
+            const reopened = await sipaDeposits.apply(sipa, {
+              type: "broadcastRepublish",
+              sinceBlock,
+              at,
+            })
+            wakeBroadcasts()
+            return !!reopened
+          },
+        })
+      : null
+  const sipaAddresses =
+    sipaKeys &&
+    createSipaAddresses({
+      store: sipaDeposits,
+      wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      wakeBroadcasts,
+      wake: (task) => runtime.wake(task),
+    })
   const { onIdle, ...broadcasting } = deps.broadcasts
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
@@ -354,6 +415,8 @@ export function openSession(deps: SessionDeps) {
     }),
     transferScan: work?.scan.task ?? null,
     sipaBroadcasts: broadcasts.task,
+    sipaObserve: pipeline?.observe ?? null,
+    sipaClaim: pipeline?.claim ?? null,
   }
   const { operations } = deps
   // They need the page's wallet: demo mode has none, so they never run.
@@ -361,11 +424,12 @@ export function openSession(deps: SessionDeps) {
     [
       tasks.withdrawalTracker,
       tasks.sipaBroadcasts,
+      ...(pipeline ? [pipeline.observe, pipeline.claim] : []),
+      ...(sipaAddresses ? [sipaAddresses.pool] : []),
       reorg({
         wallet,
         activity,
         withdrawals,
-        sipaDeposits,
         tracker: tasks.withdrawalTracker,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -403,6 +467,29 @@ export function openSession(deps: SessionDeps) {
         release()
         void runtime.wake(broadcasts.task)
       }
+    },
+    /** The account's SIPA keys; null for a visitor. */
+    sipaKeys,
+    /** The PXE's SIPA discovery setup, built on first demand. */
+    sipaDiscovery,
+    /** The account's own deposit addresses; null for a visitor. */
+    sipaAddresses,
+    /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
+    sipaPipeline: pipeline,
+    /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
+    fundDeposit(params: FundDepositParams) {
+      const config = getConfig()
+      return fundDeposit(params, {
+        fundingStamps,
+        wakeBroadcasts,
+        tuple: () => getOxideTuple(config),
+        publicClient: l1PublicClient(config),
+        tokenMetadata: (token) => tokenMetadata(config, token),
+        displayFacts: loadDepositDisplayFacts,
+        balance: readL1DepositTokenBalance,
+        l1Clients: getL1Clients,
+        desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
+      })
     },
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaObserver() {
@@ -480,6 +567,8 @@ export function openSession(deps: SessionDeps) {
       work?.savings.close()
       token?.close()
       account?.close()
+      sipaKeys?.close()
+      sipaDiscovery.close()
       teeSigner.close()
       ended.abort()
     },

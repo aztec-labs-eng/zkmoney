@@ -1,25 +1,26 @@
 import { vi } from "vitest"
 import type { Address } from "viem"
-import type { SipaDepositSyncResult } from "@obsidion/front-core"
-import {
-  observeDeposits,
-  resetDepositPassesForTests,
-} from "../../src/features/deposit/depositPasses"
-import { getSipaDepositGateway } from "../../src/features/deposit/sipaGateway"
+import { memoryStore, type Task } from "@obsidion/front-core"
+import { session } from "../../src/platform/session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
+/** The observe task's pace while a screen watches an address. */
+const WATCH_MS = 4_000
+
 /**
- * Stands in for the rail's observe-only pass, behind the real scheduler: each pass writes what
- * `held` answers, in fee-token units, onto the record of each address `addresses` names. A pass
- * that sees nothing new writes nothing, as the rail's does.
+ * Stands in for the session's observe task: each pass writes what `held` answers, in fee-token
+ * units, onto the record of each address `addresses` names. A pass that sees nothing new writes
+ * nothing, as the task's does. A watch runs a pass at once, then on the watch pace. Call it once the
+ * test session is open.
  */
 export function provideFakeDepositRail(opts: {
   addresses: () => readonly (string | undefined)[]
   held: (address: Address) => bigint | Promise<bigint>
   token?: (address: Address) => Address | undefined
 }) {
-  resetDepositPassesForTests()
-  const observe = vi.spyOn(getSipaDepositGateway(), "observe").mockImplementation(async () => {
+  const open = session()
+  const observedAt = memoryStore<number | undefined>(undefined)
+  const observe = vi.fn(async () => {
     for (const address of opts.addresses()) {
       if (!address) continue
       const balance = await opts.held(address as Address)
@@ -42,8 +43,21 @@ export function provideFakeDepositRail(opts: {
           ...seen,
         } as never)
     }
-    return {} as SipaDepositSyncResult
+    observedAt.set(Date.now())
   })
-  observeDeposits({} as never, `0x${"cd".repeat(32)}`)
+  const task = { name: "sipaObserve" } as unknown as Task
+  const wake = open.wake
+  const define = (name: string, value: unknown) =>
+    Object.defineProperty(open, name, { configurable: true, value })
+  define("tasks", { ...open.tasks, sipaObserve: task })
+  define("wake", (target: Task) => (target === task ? observe() : wake(target)))
+  define("sipaPipeline", {
+    observedAt: observedAt.readonly,
+    watch(wakeObserve: () => void) {
+      wakeObserve()
+      const timer = setInterval(wakeObserve, WATCH_MS)
+      return () => clearInterval(timer)
+    },
+  })
   return observe
 }

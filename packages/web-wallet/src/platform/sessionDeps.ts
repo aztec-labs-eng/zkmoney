@@ -28,7 +28,8 @@ import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserv
 import { getOperationStore } from "../features/operations/operations"
 import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
-import { getSipaDepositGateway } from "../features/deposit/sipaGateway"
+import { slotExecutor } from "../features/broadcasts/slotExecutor"
+import { registrationInCustody } from "../features/onboarding/openRegistration"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -39,7 +40,7 @@ import {
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { activeTabSince } from "./activeTabSince"
-import { walletAuth } from "./auth/useAuthenticator"
+import { getAuthService, walletAuth } from "./auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import type { BroadcastDeps, Namespace, SessionDeps } from "./session"
 import { contactsWriteLock } from "./storage/contactsLock"
@@ -137,7 +138,7 @@ const pageBroadcasts: BroadcastDeps = {
   executors: (wallet) => ({
     registration: registrationExecutor(wallet, getConfig()),
     rotation: rotationExecutor(wallet, getConfig()),
-    slot: getSipaDepositGateway().slotExecutor(wallet),
+    slot: slotExecutor(wallet),
   }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
@@ -190,6 +191,8 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     },
     withdrawalRails: () => withdrawalRails(getConfig()),
     broadcasts: pageBroadcasts,
+    secretKey: () => getAuthService().getSecretKey(),
+    custody: registrationInCustody,
     ...(namespace.id
       ? {
           sipaObserver: sipaProcessingObserver,

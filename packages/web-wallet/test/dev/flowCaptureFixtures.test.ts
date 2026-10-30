@@ -10,7 +10,7 @@ import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
 import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
-import { getSipaDepositGateway } from "../../scripts/ui-capture/fixtures/deposits"
+import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
@@ -19,11 +19,6 @@ vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => demo.enabled }))
 vi.mock("../../src/config/env", async (importOriginal) => ({
   ...await importOriginal<object>(),
   getConfig: () => ({ network: "sandbox" }),
-}))
-// The capture gateway wraps the real one only for records; this file drives its fixture path alone.
-vi.mock("../../src/features/deposit/sipaGateway", async (importOriginal) => ({
-  ...await importOriginal<object>(),
-  getSipaDepositGateway: () => ({}),
 }))
 
 const deps = {
@@ -189,7 +184,8 @@ describe("capture service boundary contracts", () => {
     // No account rows here, and the session's clock would keep every timer running.
     closeSession()
     const calls: string[] = []
-    const sent = handled(getSipaDepositGateway().deposit({
+    // The fixture sends nothing, so it reads no deps.
+    const sent = handled(fundDeposit({
       target: { address: SIPA, name: "demo.sandbox.oxide" },
       amountDisplay: "24",
       onStage: (stage) => calls.push(stage),
@@ -197,7 +193,7 @@ describe("capture service boundary contracts", () => {
       beforeApprove: async (submission) => {
         calls.push(`approve:${submission}`)
       },
-    }))
+    }, {} as never))
     await vi.runAllTimersAsync()
     const { error } = await sent
     expect(error).toBeInstanceOf(DesktopSendUnresolvedError)

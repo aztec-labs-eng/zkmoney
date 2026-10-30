@@ -4,7 +4,7 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts` is read by `syncSipaDeposits`, the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
+Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts` is read by `observeSipaDeposits` (`oxide/sipaObserve.ts`), the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
 
 This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs or forwarding-table rows. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
@@ -57,7 +57,7 @@ The pipeline keeps one cursor per deployment, not one per SIPA. It is stored per
 - **Steady window:** `[cursor − SCAN_REORG_OVERLAP_BLOCKS, head]`, for every subject. At a 12 s tick it is a handful of blocks.
 - **Backfill window:** `[deployment start, cursor]`, only for subjects added since the last tick, read once. A new subject is one with no `observedFrom` stamp. Every subject backfills from the deployment start: one filter covers every new subject, so a narrower start per subject saves nothing.
 
-A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. A pass reads the recipient's records once and works on its own copy of them; it commits every event it made and the cursor in one transaction at its end, so the cursor never lands without the records it covers. A claim that lands in the PXE also saves `claimLanded` at once, before the pass's balance read. A sweep whose claim is not ready keeps its claim inputs on the record, so a later tick claims it without reading L1 again. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
+A row portal with no cursor, such as a row the table added, has unread history on every subject, so the pass backfills every subject, as on the first pass after an upgrade. The portal gets its cursor only once that backfill read the whole history; after a look-back it stays without one and the next pass backfills again. An observe pass reads the recipient's records once and works on its own copy of them; it commits every event it made and the cursor in one transaction at its end, so the cursor never lands without the records it covers. A sweep it sees keeps its claim inputs on the record (`pendingSweeps`), so the claim run claims it without reading L1. A claim that lands in the PXE saves `claimLanded` at once, before the run's balance read, and `claimed` once that read lands. Each window is read on its own: when one fails, its SIPAs keep their place (`rescanFrom`, or no `observedFrom` yet) and the others are observed and claimed.
 
 ### What each record becomes
 
@@ -100,23 +100,29 @@ flowchart TD
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
   A --> Q["finish: resolve intent (user op swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
-  Q --> N["one batched nullifier lookup per row L2 token<br/>for every unclaimed sweep"]
-  N -->|spent| WR
-  N --> C{"sweep claimable?"}
-  C -->|yes| K["PXE store_deposit claim, one at a time"]
-  C -->|not yet| PS["pendingSweeps keeps the claim inputs"]
+  Q -->|sweep| PS["pendingClaim: pendingSweeps keeps the claim inputs"]
+  PS --> N["one batched nullifier lookup per row L2 token:<br/>a spent deposit's sweep is marked spent"]
   Q -->|balance, no sweep| FL["sweeping / recoverable by the deposit floor"]
-  K --> WR["record writes after one balance refresh"]
-  PS --> WR
+  N --> WR["one write: every record event and cursor = head"]
   FL --> WR
-  WR --> CU["cursor = head, once every write landed"]
+  WR -->|wakes| S0
+  subgraph CL [sipaClaim: the store and L2 only]
+    S0{"sweep spent?"}
+    S0 -->|yes| CD["claimed in one write"]
+    S0 -->|no| C{"message ready?"}
+    C -->|yes| K["PXE store_deposit claim, one at a time;<br/>claimLanded, then one balance refresh"]
+    C -->|not yet| KP["stays pendingClaim for a later run"]
+    K --> CD
+  end
 ```
+
+Two session tasks run the pipeline (`features/deposit/sipaTasks.ts`). `sipaObserve` is the only writer of what L1 says and of the cursor. Once the first balance is in, it reads the L2 `SIPA` events in a full pass every 12 s while anything is in flight, or every 60 s once nothing is. Before that, and between full passes, it reads L1 alone: every 4 s while a screen watches an address, and every 12 s while signup holds a registration's funds. A full pass wakes `sipaClaim`, which also runs every 12 s on its own. A clean full pass followed by a clean claim run marks `depositsReplayed`. The runtime runs each task one run at a time, so two passes never write the same records together.
 
 A failed window leaves its SIPAs `rescanFrom` (or unobserved) and the others proceed. Each `getLogs` window wider than 10k blocks is asked for whole first and read in 10k chunks only when the RPC refuses it.
 
 ## Benchmark
 
-`pnpm --filter @obsidion/front-core bench:sipa` runs the real `syncSipaDeposits` for one account against a local JSON-RPC L1 and a fake L2 that both answer after `SIPA_BENCH_LATENCY_MS` (default 200 ms) per HTTP request or L2 call; same-tick JSON-RPC calls share one HTTP request, as against a real RPC. The L1 answers like production's archive RPC: no limit on filter lists or ranges. The account has 25 deposits funded, swept and spent on another device over 375k blocks, one funded address awaiting its sweep and one below the floor. "Previous storage" is the storage the previous pipeline itself wrote on its fresh-device run.
+`pnpm --filter @obsidion/front-core bench:sipa` runs the real observe pass and then the claim run for one account against a local JSON-RPC L1 and a fake L2 that both answer after `SIPA_BENCH_LATENCY_MS` (default 200 ms) per HTTP request or L2 call; same-tick JSON-RPC calls share one HTTP request, as against a real RPC. The L1 answers like production's archive RPC: no limit on filter lists or ranges. The account has 25 deposits funded, swept and spent on another device over 375k blocks, one funded address awaiting its sweep and one below the floor. "Previous storage" is the storage the previous pipeline itself wrote on its fresh-device run.
 
 Measured 2026-10-20, previous pipeline at `7da9b5f59`:
 
@@ -128,7 +134,9 @@ Measured 2026-10-20, previous pipeline at `7da9b5f59`:
 | First pass on previous storage | — | 0.6 s, 3 HTTP |
 | Watched tick, no new block (observe-only) | — | 0.2 s, 1 HTTP, 1 RPC |
 
-On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query. A fresh device checks every unclaimed sweep's nullifier before any claim, in batched `findLeavesIndexes` lookups (100 per request, all requests at once). A sweep whose deposit was spent is recorded claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
+On previous storage nothing is claimed twice: every recorded sweep is ledgered, and the history read is one request per log query. The observe pass checks every pending sweep's nullifier before it writes the sweep, in batched `findLeavesIndexes` lookups (100 per request, all requests at once), so a spent deposit never reads as arriving funds. The claim run records a spent sweep claimed with no readiness read and no PXE claim, so 25 replayed spent deposits cost one L2 request instead of 75. A deposit stored on another device but unspent has no nullifier yet, and is claimed into this PXE as before.
+
+The token contract keys a deposit's nullifier with the recipient's nullifier hiding key as its PXE holds it. An Obsidion account's PXE keys come from its account secret (`deriveAccountSecretKey(msk)`), not from the MSK, so the rail takes the key from the account (`sipaNullifierHidingKey`, over `makeDepositSpendMetadataResolver`). A key derived from the MSK matches no nullifier, and every spent deposit then costs a PXE claim that fails with "deposit already spent". The bench's fake node reads every nullifier as spent, whatever the key, so it measures requests. The pipeline suites answer the lookup per message hash (`readConsumed`), so they check neither the nullifier nor the key. `packages/sdk/test/services/sipa/sipaDepositsConsumed.sandbox.test.ts` checks `sipaNullifierHidingKey` against the token contract.
 
 ## RPC budget
 
@@ -149,9 +157,9 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | Gap | Today | Closed by |
 | --- | --- | --- |
 | A swept SIPA this device never derived, such as a name's registration at another fee: its deposit goes to a tracked commitment from an untracked address | Unclaimed | Phase 1b: a deposit is attributed only to the SIPA that sent tokens in its transaction, and a stray one's own `Sweep` log names its SIPA, which is tracked and claimed on the next pass |
-| A reorg demotes a claimed record to `pendingClaim` | A re-included sweep older than the reorg overlap stays pending | Phase 1b: `demote` clears `observedFrom`, so the record reads its history again |
+| An L1 reorg removes a sweep after its claim | The record stays `claimed` | Open. The SIPA claim is a local `store_deposit` simulation with no claim transaction, so nothing reads it back from a receipt; an L1 sweep reorg after a claim has no handling |
 | A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
-| A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and `ResolverPaymentWatcher` only looks at today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
+| A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and the observe pass's resolver window only looks at the chain's today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
 | A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Phase 1b: a record `sweeping` for `SWEEP_OVERDUE_MS` (1 hour) asks the caller to publish it again, at most once per `REPUBLISH_INTERVAL_MS` (a day) whatever the answer. The web gateway repeats this wallet's own broadcasts; a resolver-published address has none to repeat |
 | A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
@@ -219,8 +227,8 @@ Phase 4 lands as three PRs: the migration on the rail, one observation per retir
 
 ## Phases
 
-1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and `syncSipaDeposits` reading the observation. Implemented.
-1b. **The rail's gaps.** Stray deposits adopted, reorg demotion re-reads history, overdue sweeps published again. Implemented.
+1. **The observation and the rail.** The sdk readers (portal deposits by commitment, token flows by topic, holdings), the per-deployment cursor, and the observe pass reading the observation. Implemented.
+1b. **The rail's gaps.** Stray deposits adopted, overdue sweeps published again. Implemented.
 2. **Registration on the rail.** Implemented. The registration tick reads its address's record (`heldBalance`, the sweep ledger, `fundingTxHash`) instead of reading L1; only the schedule floor's immutables stay L1 reads. Signup (`/claim`) runs the rail as an observe-only pass while its registration holds custody: L1 reads and record writes, no events, readiness reads or claims, and no token, so the sponsored account setup beside it keeps the PXE. The full rail claims once the wallet routes mount.
-3. **One balance source for the UI.** Implemented. `useDepositWatch`, the deposit sheet, the receive code and the registration detail read the address's record (`heldBalance`, a funded record, `sweepTxHash`) instead of reading L1. `depositPasses` is the one scheduler of observe-only passes: the wallet routes observe the wallet's account only while a screen watches (every 4 s), and signup observes its registration's account every 12 s while it holds custody, 4 s while watched. A pass whose head has not passed the cursor, with every SIPA already read through it, reads only the head, so watching costs one `eth_blockNumber` per tick and a full observation once per block. The gateway runs one pass at a time, so observe-only and full passes never write the same records together. Signup keys off the pending registration record, so a signup reloaded before it saved the wallet identity still observes. Still reading L1 on their own: the registration funding detail (`useFundingTransfer`, the total funded across tokens, which the record does not keep), the refund and recovery actions' just-in-time balance reads, the resolver payment watcher, and the migration readers of phase 4.
+3. **One balance source for the UI.** Implemented. `useDepositWatch`, the deposit sheet, the receive code and the registration detail read the address's record (`heldBalance`, a funded record, `sweepTxHash`) instead of reading L1. The `sipaObserve` task reads L1 alone every 4 s while a screen watches (`sipaPipeline.watch`) and every 12 s while signup holds custody. A pass whose head has not passed the cursor, with every SIPA already read through it, reads only the head, so watching costs one `eth_blockNumber` per tick and a full observation once per block. Signup keys off the pending registration record, so a signup reloaded before it saved the wallet identity still observes. Still reading L1 on their own: the registration funding detail (`useFundingTransfer`, the total funded across tokens, which the record does not keep), the refund and recovery actions' just-in-time balance reads, the resolver deployment reads, and the migration readers of phase 4.
 4. **Migration and retired deployments.** Designed in [Phase 4](#phase-4-migration-and-retired-deployments): the migration reads the rail's records for its live destinations, and the historic probe and the frozen source read one observation per retired portal.

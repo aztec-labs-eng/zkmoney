@@ -23,7 +23,7 @@ import {
   RotationStrippedError,
   type BackupRotationRecord,
   type BroadcastExecutor,
-  type BroadcastJob,
+  type BroadcastJobOf,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -71,8 +71,7 @@ export async function oweRotationBroadcast(
 const ended = () => new WalletError("deposit.addressRetired", "backup passkey attempt ended")
 
 /** The record whose deposit address the job publishes, or null once it is gone or moved. */
-async function recordOf(job: BroadcastJob): Promise<BackupRotationRecord | null> {
-  if (job.source.type !== "rotation") return null
+async function recordOf(job: BroadcastJobOf<"rotation">): Promise<BackupRotationRecord | null> {
   const record = await getBackupRotationStore().get(job.source.owner)
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
 }
@@ -89,7 +88,7 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
 export function rotationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
-): BroadcastExecutor {
+): BroadcastExecutor<BroadcastJobOf<"rotation">> {
   const bookkeeping = () => ({ store: getBackupRotationStore(), now: Date.now })
   return {
     landed: async (job) => {

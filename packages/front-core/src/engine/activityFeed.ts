@@ -661,6 +661,9 @@ export function arrivingFunds(input: {
   let main = input.oldVersions?.main ?? 0n
   let savings = input.oldVersions?.savings ?? 0n
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
+  // A spent deposit is history the balance already holds or spent.
+  const spent = (record: SipaDeposit) =>
+    !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
@@ -675,7 +678,8 @@ export function arrivingFunds(input: {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (swept(record) && !held(record) && !upgrade && !toPrevious) main += BigInt(record.netAmount!)
+    if (swept(record) && !spent(record) && !held(record) && !upgrade && !toPrevious)
+      main += BigInt(record.netAmount!)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue

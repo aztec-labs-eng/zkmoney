@@ -11,6 +11,9 @@ export default migrated({
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
     "src/core/services/bridge/withdrawalPhases.ts",
+    "src/oxide/sipaClaim.ts",
+    "src/oxide/sipaObserve.ts",
+    "src/oxide/sipaRows.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -33,5 +36,6 @@ export default migrated({
     "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
+    "test/oxide/pipeline/*.ts",
   ],
 })

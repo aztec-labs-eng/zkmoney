@@ -4,7 +4,8 @@
  */
 import { useSyncExternalStore, type ReactNode } from "react"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { useStore, type SipaBroadcast } from "@obsidion/front-core"
+import { selectSipaDeposit, useStore } from "@obsidion/front-core"
+import type { SipaBroadcast } from "@obsidion/front-core"
 import { Spinner } from "@obsidion/web-ds"
 import { wallClock } from "../../../lib/clock"
 import { useSession } from "../../../platform/session"
@@ -50,11 +51,7 @@ export function BroadcastStatusRow({
   fallback?: ReactNode
 }) {
   const { sipaDeposits, tasks, wake } = useSession()
-  const id = address.toLowerCase()
-  const job = useStore(
-    sipaDeposits.view,
-    ({ records }) => records.find((r) => r.sipaAddress.toLowerCase() === id)?.broadcast,
-  )
+  const job = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, address)?.broadcast)
   const now = useStore(wallClock)
   const operationId = job?.operationId
   const stage = useSyncExternalStore(onStage, () =>

@@ -66,7 +66,7 @@ export interface HistoricActivityImportDeps {
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
   transactions: Pick<Activity, "importHistoricRows">
-  sipaDeposits: Pick<SipaDeposits, "get" | "adopt">
+  sipaDeposits: Pick<SipaDeposits, "adopt">
   withdrawals: Pick<Withdrawals, "ready" | "adopt">
   savingsMoves: Pick<SavingsMoveStorage, "load" | "get" | "put">
   /** Whether the account the import started for is still the active one; false stops it before a write. */
@@ -131,7 +131,6 @@ export async function importHistoricActivity(
           result.unstamped++
           continue
         }
-        if (await deps.sipaDeposits.get(record.sipaAddress)) continue
         assertOwner()
         if (await deps.sipaDeposits.adopt({ ...record, networkId })) result.deposits++
       }

@@ -338,8 +338,7 @@ export function findBridgeItem(
           (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
       (item.kind === "bridge.sipaDeposit" &&
         !item.credit &&
-        (item.record.sipaAddress.toLowerCase() === deposit ||
-          (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
+        item.record.sipaAddress.toLowerCase() === deposit),
   )
 }
 

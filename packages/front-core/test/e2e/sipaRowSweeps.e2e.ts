@@ -10,6 +10,7 @@
  * wallet sends it, within the rail's batch caps and for one subscription use. `SIPA_ROWS_PROFILE=1` proves the one-row
  * and two-row batches on a proving PXE and logs gates, proving time and gas.
  */
+import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -20,6 +21,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  OxidePortalAbi,
   OxidePortalContract,
   SipaIntent,
   deployForwardingTable,
@@ -84,7 +86,8 @@ import {
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
 import { readOxideTokenImmutables } from "@oxide/oxide-client/token_registration.js"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
-import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
+import { claimSipaDeposits, type SipaClaimDeps } from "../../src/oxide/sipaClaim"
+import { observeSipaDeposits, type SipaObserveDeps } from "../../src/oxide/sipaObserve"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import { openDatabase } from "../../src/engine/database"
@@ -188,8 +191,20 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
   }
 }
 
+/** What the device's observe and claim tasks read, for one recipient. */
+type SyncDeps = Omit<SipaObserveDeps, "discover" | "store"> &
+  Pick<SipaClaimDeps, "node" | "tokenServiceFor"> & {
+    store: SipaObserveDeps["store"] & SipaClaimDeps["store"]
+  }
+
+/** The observe task's pass, then the claim task's. */
+async function syncSipaDeposits(deps: SyncDeps) {
+  await observeSipaDeposits({ ...deps, discover: true })
+  await claimSipaDeposits(deps)
+}
+
 /** A device's deposit records and its database, in memory. */
-function memoryStore(): Pick<SipaDepositSyncDeps, "store" | "db"> {
+function memoryStore(): Pick<SyncDeps, "store" | "db"> {
   const db = openDatabase(memoryBackend())
   return { db, store: createSipaDeposits({ db, account: true }) }
 }
@@ -376,15 +391,16 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   /** The wallet's deposit sync over `wallet`, claiming each sweep on its row's L2 token through that wallet. */
   async function syncDeps(
     wallet: TestWallet,
-    device: Pick<SipaDepositSyncDeps, "store" | "db">,
+    device: Pick<SyncDeps, "store" | "db">,
     rows: SipaRow[],
     fromBlock: bigint,
-  ): Promise<SipaDepositSyncDeps> {
+  ): Promise<SyncDeps> {
     // The PXE reads events and stores deposits only on tokens it knows.
     for (const row of rows) await notifier(wallet, row.l2Token)
     return {
       publicClient: l1,
       node: setup.node as never,
+      masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(recipientKeys.secret),
       wallet: wallet as never,
       networkId: wallet.networkId,
       tokenServiceFor: async (l2Token) => {
@@ -411,11 +427,17 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       rows,
       l1ChainId: CHAIN_ID,
       historyStartBlock: async () => fromBlock,
+      txAmountCap: (row) =>
+        l1.readContract({
+          address: row.portal,
+          abi: OxidePortalAbi,
+          functionName: "TX_AMOUNT_CAP",
+        }),
     }
   }
 
   /** Sync until every sweep of `sipa` is claimed, then the record. */
-  async function claimAll(deps: SipaDepositSyncDeps, sipa: Address, sweeps: number) {
+  async function claimAll(deps: SyncDeps, sipa: Address, sweeps: number) {
     const deadline = Date.now() + CLAIM_WAIT_MS
     for (;;) {
       await syncSipaDeposits(deps)

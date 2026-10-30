@@ -75,7 +75,6 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./platform/session"
-import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
@@ -265,11 +264,6 @@ function DraftHome({ tag }: { tag: string }) {
   return <OnboardingScreen embedded draftTag={tag} />
 }
 
-function SipaDepositsMount() {
-  useSipaDeposits(useSession().milestones)
-  return null
-}
-
 function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
@@ -288,8 +282,6 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
-      {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
-      <SipaDepositsMount />
       <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}

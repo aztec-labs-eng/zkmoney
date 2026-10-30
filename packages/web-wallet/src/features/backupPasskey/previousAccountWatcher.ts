@@ -48,7 +48,6 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { openedSession } from "../../platform/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { loadOxideGenerations } from "../onboarding/oxideGenerations"
@@ -383,11 +382,13 @@ export class PreviousAccountWatcher {
     this.passes.set(key, pass)
     try {
       const registered = await this.registered(previous)
-      const { completed } = await getSipaDepositGateway().syncRecipient(
-        previous.wallet,
-        previous.address,
-        (l2Token) => l2TokenService(previous.wallet, registered.account, l2Token),
-      )
+      const claims = openedSession
+        .get()
+        ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
+          l2TokenService(previous.wallet, registered.account, l2Token),
+        )
+      const completed = !!(await bestEffort("unknown", claims ?? Promise.resolve(undefined)))
+        ?.completed
       // A pass a new session cut short recorded nothing, so the next check comes early.
       if (life !== this.life || !(await this.observe(life, previous, registered, completed))) {
         pass.failed = true

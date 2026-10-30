@@ -259,9 +259,9 @@ describe("createSipaDeposits slot migration", () => {
 
   it("never hands out again an address an older build showed: only its saved pool stays the pool", async () => {
     const backend = memoryBackend()
-    const D = "0x00000000000000000000000000000000000000d4"
+    const D = "0x00000000000000000000000000000000000000d4" as Address
     const held = Object.fromEntries(
-      [A, B, C, D].map((sipaAddress) => [sipaAddress.toLowerCase(), fields({ sipaAddress })]),
+      [A, B, C, D].map((a) => [a.toLowerCase(), fields({ sipaAddress: a as Address })]),
     )
     backend.entries.set(`acct.${KEY_SIPA_DEPOSITS}`, JSON.stringify(held))
     const deployment = "1:0xp"
@@ -380,7 +380,7 @@ describe("createSipaDeposits", () => {
         ],
         [sipaAddress, { type: "broadcastOwed", address: sipaAddress, owed: pool, at: 1 }],
       ])
-    await store.apply(A, { type: "broadcastLanded", at: 2 })
+    await store.apply(A, { type: "broadcastLanded" })
     let commits = 0
     db.onCommit(() => void commits++)
 

@@ -84,6 +84,14 @@ export interface SIPAPendingSweep {
   /** What the sweep took out of the SIPA and in which token, once the window it was seen in is gone. */
   grossAmount?: string
   fundingToken?: Address
+  /** ms epoch of the sweep's L1 block. */
+  sweptAt?: number
+  /** The sweep's fee on its row, raw units of the credited token. */
+  fee?: string
+  /** When the deposit settles once claimed: the sweep's block for history replayed onto the device. */
+  settledAt?: number
+  /** The deposit's note is already spent, on this device or another: it settles with no claim. */
+  spent?: true
 }
 
 /** One portal deposit the rail tracks: a SIPA's sweep, or a direct (migration) deposit no SIPA made. */
@@ -123,8 +131,6 @@ export interface SipaDeposit {
   replayed?: boolean
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
-  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
-  reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
@@ -167,8 +173,6 @@ export interface SipaDeposit {
   registrationFee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
-  /** L2 claim (store_deposit consumer) tx hash, once one exists. */
-  claimTxHash?: string
   /** L1 recoverERC20/recoverETH tx hash. */
   recoveryTxHash?: Hash
   failure?: Failure
@@ -211,8 +215,6 @@ export interface SipaDeposit {
    */
   walletName?: string
   walletAddress?: string
-  walletProvider?: string
-  walletImageUrl?: string
   /** Set on an address this wallet derived for itself. */
   slot?: SipaSlot
   /** The address's broadcast, owed by this wallet until it lands. */
@@ -266,7 +268,6 @@ export interface SipaBroadcast {
   txHash?: string
   /** The operation the attempts report through; none for a pool broadcast. */
   operationId?: string
-  landedAt?: number
   /** Paid again after landing: only a broadcast mined at or after this L2 block lands it. */
   republishSince?: number
   /** The last attempt's failure. */
@@ -525,7 +526,6 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
         source: { type: "slot" },
         state: "landed",
         createdAt: at,
-        landedAt: at,
         failures: 0,
       }
     : {

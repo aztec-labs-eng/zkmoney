@@ -10,7 +10,7 @@ import type { StoredRequest } from "../../engine/requests.js"
 
 type SipaFulfillmentRecord = Pick<
   SipaDeposit,
-  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
+  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "sweepTxHash"
 >
 
 type SipaFulfillmentRequest = Pick<StoredRequest, "direction" | "sipaAddress" | "amountAtomic">

@@ -109,7 +109,6 @@ function deposit(extra: Partial<SipaDeposit> = {}): ActivityItem {
       fundingFromAddress: "0x00000000000000000000000000000000000000cc",
       fundingTokenSymbol: "DAI",
       fundingTxHash: "0xfund",
-      claimTxHash: "0xclaim",
       ...extra,
     } as SipaDeposit,
   }
@@ -354,7 +353,6 @@ describe("deposits", () => {
       timestampMs: T0,
       received: { amount: "20", currency: "DAI" },
       fee: { amount: "1", currency: "DAI" },
-      aztecTxHash: "0xclaim",
       ethereumTxHash: "0xfund",
     })
   })
@@ -384,7 +382,6 @@ describe("deposits", () => {
         timestampMs: T0 + 5000,
         received: { amount: "5", currency: "DAI" },
         fee: { amount: "0.5", currency: "DAI" },
-        aztecTxHash: "0xclaim",
         ethereumTxHash: "0xsweep9",
       },
     ])
@@ -492,7 +489,6 @@ describe("fees come from chain amounts only", () => {
     expect(row).toMatchObject({
       timestampMs: T0,
       received: { amount: "19", currency: "DAI" },
-      aztecTxHash: "0xclaim",
       ethereumTxHash: "0xfund",
     })
     expect(row?.fee).toBeUndefined()

@@ -12,7 +12,6 @@ import {
   withdrawalStepper,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawalTracker"
-import { createSipaDeposits } from "../../../src/engine/sipaDeposits"
 import {
   REORG_MARGIN_MS,
   ReorgMonitor,
@@ -503,77 +502,6 @@ describe("ReorgMonitor.runPass", () => {
       { type: "demoted", txHash: TX },
       { type: "failed", txHash: TX, reorgEpoch: 1 },
     ])
-  })
-
-  it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
-    const { chain, outcomes, deps } = setup()
-    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
-    await withdrawals.create({
-      localId: "wdraw_1",
-      networkId: NET,
-      recipient: "0x" + "11".repeat(20),
-      recipientProvenance: "saved-recipient",
-      amount: "1",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: 1,
-    } as Parameters<typeof withdrawals.create>[0])
-    await withdrawals.apply("wdraw_1", {
-      type: "mined",
-      l2TxHash: TX as `0x${string}`,
-      blockNumber: 42,
-      rawAmount: "1000",
-    })
-
-    const sipa = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
-    await sipa.adopt({
-      sipaAddress: ("0x" + "22".repeat(20)) as `0x${string}`,
-      phase: "claimed",
-      claimTxHash: TX2,
-      recipientL2Address: "0xl2",
-      messageSecret: "0x1",
-      recipientHash: "0x2",
-      recoveryAddress: "0x3",
-      l1ChainId: 1,
-      networkId: NET,
-      amount: "1",
-      tokenSymbol: "DAI",
-      startTime: 1,
-    })
-
-    chain.script(TX, { status: "dropped" }) // withdrawal burn dropped
-    // SIPA claim re-included but reverted: gone from chain effect-wise, same undo as dropped
-    chain.script(TX2, {
-      status: "proposed",
-      blockNumber: 60,
-      blockHash: "0xb60",
-      executionResult: "reverted",
-    })
-
-    let clock = 1_000_000
-    const monitor = monitorOver({
-      ...deps,
-      withdrawalStorage: withdrawals,
-      sipaDepositStore: sipa,
-      now: () => clock,
-    })
-    const first = await monitor.runPass()
-
-    expect((await withdrawals.get("wdraw_1"))?.phase).toBe("l2_mined") // first look only
-    expect((await sipa.get("0x" + "22".repeat(20)))?.phase).toBe("pendingClaim")
-    expect(first).toMatchObject({ failed: 0, demoted: 1 }) // SIPA
-
-    clock += BURN_SETTLE_MS
-    const second = await monitor.runPass()
-
-    expect((await withdrawals.get("wdraw_1"))?.phase).toBe("failed")
-    expect(second?.failed).toBe(1) // the burn
-    expect(outcomes).toContainEqual({
-      type: "failed",
-      txHash: TX,
-      reorgEpoch: 1,
-      source: "withdrawal",
-    })
   })
 })
 

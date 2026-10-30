@@ -79,12 +79,12 @@ const TABLE: [
   ["imported", { type: "imported", fields: { ...record(), networkId: NETWORK } }, () => undefined],
   [
     "observed, no funds",
-    { type: "observed", epoch: 0, fields: { phase: "sweeping" } },
+    { type: "observed", fields: { phase: "sweeping" } },
     (from) => (SETTLED.has(from) ? from : "sweeping"),
   ],
   [
     "observed, new funds",
-    { type: "observed", epoch: 0, fields: { phase: "sweeping", amount: "3" } },
+    { type: "observed", fields: { phase: "sweeping", amount: "3" } },
     () => "sweeping",
   ],
   ["misfiled", { type: "misfiled" }, () => undefined],
@@ -102,13 +102,8 @@ const TABLE: [
     },
     () => undefined,
   ],
-  ["claimLanded", { type: "claimLanded", epoch: 0, inboxIndex: "7", at: NOW }, (from) => from],
-  [
-    "claimed",
-    { type: "claimed", epoch: 0, sweep: sweep("7"), fields: { inboxIndex: "7" } },
-    () => "claimed",
-  ],
-  ["demoted", { type: "demoted" }, (from) => (from === "claimed" ? "pendingClaim" : undefined)],
+  ["claimLanded", { type: "claimLanded", inboxIndex: "7", at: NOW }, (from) => from],
+  ["claimed", { type: "claimed", sweep: sweep("7"), fields: { inboxIndex: "7" } }, () => "claimed"],
   [
     "shown",
     { type: "shown", at: NOW },
@@ -192,22 +187,13 @@ describe("sipaDepositTransition", () => {
     expect(sipaDepositTransition(priced, { type: "directBatch", fields }, NOW)).toBeUndefined()
   })
 
-  it("fences a demoted record from another epoch's observations and claims", () => {
-    const demoted = record({ phase: "pendingClaim", reorgEpoch: 2 })
-    const claim = { type: "claimed", sweep: sweep("7"), fields: {} } as const
-    expect(sipaDepositTransition(demoted, { ...claim, epoch: 1 }, NOW)).toBeUndefined()
-    expect(sipaDepositTransition(demoted, { ...claim, epoch: 2 }, NOW)?.phase).toBe("claimed")
-    const landed = { type: "claimLanded", inboxIndex: "7", at: NOW } as const
-    expect(sipaDepositTransition(demoted, { ...landed, epoch: 0 }, NOW)).toBeUndefined()
-  })
-
   it("merges claims and observations in either order", () => {
     const pending = [
       { inboxIndex: "7", amount: "5", messageKey: HASH, blockNumber: "1", sweepTxHash: HASH },
       { inboxIndex: "8", amount: "5", messageKey: HASH, blockNumber: "1", sweepTxHash: HASH },
     ]
-    const observed = { type: "observed", epoch: 0, fields: { pendingSweeps: pending } } as const
-    const claimed = { type: "claimed", epoch: 0, sweep: sweep("7"), fields: {} } as const
+    const observed = { type: "observed", fields: { pendingSweeps: pending } } as const
+    const claimed = { type: "claimed", sweep: sweep("7"), fields: {} } as const
     const start = record({ phase: "pendingClaim" })
     const a = sipaDepositTransition(sipaDepositTransition(start, observed, NOW)!, claimed, NOW)!
     const b = sipaDepositTransition(sipaDepositTransition(start, claimed, NOW)!, observed, NOW)!
@@ -218,41 +204,54 @@ describe("sipaDepositTransition", () => {
     }
   })
 
+  it("leaves a record on its newer pending sweep when an older one is claimed", () => {
+    const pending = ["7", "8"].map((inboxIndex) => ({
+      inboxIndex,
+      amount: "5",
+      messageKey: HASH,
+      blockNumber: "1",
+      sweepTxHash: HASH,
+    }))
+    const start = record({ phase: "pendingClaim", inboxIndex: "8", pendingSweeps: pending })
+    const older = {
+      type: "claimed",
+      sweep: sweep("7"),
+      fields: { inboxIndex: "7" },
+    } as const
+
+    const next = sipaDepositTransition(start, older, NOW)!
+
+    expect(next).toMatchObject({
+      phase: "pendingClaim",
+      inboxIndex: "8",
+      claimedInboxIndexes: ["7"],
+    })
+    expect(next.endTime).toBeUndefined()
+    const newer = {
+      type: "claimed",
+      sweep: sweep("8"),
+      fields: { inboxIndex: "8" },
+    } as const
+    expect(sipaDepositTransition(next, newer, NOW)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "8",
+    })
+  })
+
   it("stamps the terminal time once", () => {
     const done = sipaDepositTransition(
       record(),
-      { type: "claimed", epoch: 0, sweep: sweep("7"), fields: {} },
+      { type: "claimed", sweep: sweep("7"), fields: {} },
       NOW,
     )!
     expect(done.endTime).toBe(NOW)
     const again = sipaDepositTransition(
       done,
-      { type: "claimed", epoch: 0, sweep: sweep("8"), fields: {} },
+      { type: "claimed", sweep: sweep("8"), fields: {} },
       NOW + 5,
     )!
     expect(again.endTime).toBe(NOW)
     expect(again.claimedInboxIndexes).toEqual(["7", "8"])
-  })
-
-  it("drops the latest claim on a demote and reads the history again", () => {
-    const claimed = record({
-      phase: "claimed",
-      inboxIndex: "8",
-      claimedInboxIndexes: ["7", "8"],
-      sweeps: [sweep("7"), sweep("8")],
-      observedFrom: "10",
-      rescanFrom: "5",
-      endTime: 3,
-    })
-    expect(sipaDepositTransition(claimed, { type: "demoted" }, NOW)).toMatchObject({
-      phase: "pendingClaim",
-      reorgEpoch: 1,
-      claimedInboxIndexes: ["7"],
-      sweeps: [sweep("7")],
-      observedFrom: undefined,
-      rescanFrom: undefined,
-      endTime: undefined,
-    })
   })
 
   it("removes only a replayed registration record no sweep ever touched", () => {

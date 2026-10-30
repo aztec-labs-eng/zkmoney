@@ -79,7 +79,6 @@ export function sendUnresolved(target: Address): void {
   setTimeout(() => {
     void store().apply(target, {
       type: "observed",
-      epoch: 0,
       fields: {
         phase: "funded",
         amount: "24",

@@ -485,7 +485,6 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
       received: money(gross ?? net ?? 0n, decimals, currency),
       fee: gross === undefined ? undefined : money(gross - net!, decimals, currency),
       counterparty,
-      aztecTxHash: sweep.inboxIndex === record.inboxIndex ? record.claimTxHash : undefined,
       // The funding transfer is the user's own transaction, and it belongs to the first sweep.
       ethereumTxHash: (i === 0 ? record.fundingTxHash : undefined) ?? sweep.sweepTxHash,
     }

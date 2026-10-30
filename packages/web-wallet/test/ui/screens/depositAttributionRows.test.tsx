@@ -143,14 +143,12 @@ describe("DepositDetailModal", () => {
   it("keeps the deposit address and every on-chain leg as explorer rows", async () => {
     const sweep = `0x${"5e".repeat(32)}` as Hash
     const recovery = `0x${"4e".repeat(32)}` as Hash
-    const claim = `0x${"c1".repeat(64)}`
     await show(
       record({
         fundingFromAddress: FUNDER,
         fundingTxHash: FUNDING_TX,
         sweepTxHash: sweep,
         recoveryTxHash: recovery,
-        claimTxHash: claim,
       }),
     )
 
@@ -162,7 +160,6 @@ describe("DepositDetailModal", () => {
     ).toBe(true)
     expect(valueOf("Sweep tx")).toContain(sweep.slice(0, 6))
     expect(valueOf("Recovery tx")).toContain(recovery.slice(0, 6))
-    expect(valueOf("Claim tx")).toContain(claim.slice(0, 6))
   })
 
   it("shows a pending wallet deposit's amount rather than a dash", async () => {

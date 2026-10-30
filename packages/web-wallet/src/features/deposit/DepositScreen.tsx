@@ -83,7 +83,7 @@ import {
   type DepositSpottedProblem,
 } from "./DepositAddressSheet"
 import { CheckAgainPill } from "./WaitingBlock"
-import { getSipaDepositGateway, type DepositStage } from "./sipaGateway"
+import type { DepositStage } from "./sipaAddresses"
 import type { ShownAddress } from "./depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import {
@@ -211,7 +211,7 @@ function DepositScreenBody({
   }, [owed, navigate, onClose])
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
-  const gateway = getSipaDepositGateway()
+  const { sipaAddresses } = useSession()
   const config = getConfig()
   const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
@@ -356,12 +356,19 @@ function DepositScreenBody({
     }
   }, [claiming, deposit, handle])
 
+  // A resolve waiting for the account's keys ends when the screen does.
+  const screen = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const life = (screen.current = new AbortController())
+    return () => life.abort()
+  }, [])
   // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees. The
   // open reads the pool only (limit 0); the coin row may derive, after a pool read still in flight.
   const resolving = useRef<{ limit: number; run: Promise<boolean> } | null>(null)
   const resolveAddress = useCallback(
     (limit: number = PUBLISHING_LIMIT): Promise<boolean> => {
-      if (!handle || !obsidionWallet || !contractService || claiming) return Promise.resolve(false)
+      if (!handle || !obsidionWallet || !contractService || !sipaAddresses || claiming)
+        return Promise.resolve(false)
       if (resolving.current) {
         const current = resolving.current
         if (current.limit >= limit) return current.run
@@ -380,10 +387,12 @@ function DepositScreenBody({
         if (next === "resolving") sawResolving = true
         fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       }
+      const signal = screen.current?.signal
       const run = (async () => {
-        const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
+        const next = await sipaAddresses.depositAddress(handle, {
           onStage,
           publishingLimit: limit,
+          signal,
         })
         if (!quiet)
           fireEvent("address_resolve_succeeded", {
@@ -416,6 +425,7 @@ function DepositScreenBody({
         return true
       })()
         .catch((e) => {
+          if (signal?.aborted) return false
           if (e instanceof AddressesPublishingError) {
             if (!quiet) setCapped(true)
             return false
@@ -434,7 +444,7 @@ function DepositScreenBody({
       resolving.current = { limit, run }
       return run
     },
-    [gateway, handle, obsidionWallet, contractService, claiming],
+    [sipaAddresses, handle, obsidionWallet, contractService, claiming],
   )
 
   // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While

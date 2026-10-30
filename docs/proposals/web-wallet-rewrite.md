@@ -766,4 +766,4 @@ What the code still holds that the design above does not. A change that resolves
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
-| React components report milestones: `useSipaDeposits` marks `depositsReplayed`, `MigrationDetectionMount` marks `oldVersionsRead` | The SIPA slice (ZKM-1624) and the generations slice (ZKM-1625), when those become tasks. |
+| A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |

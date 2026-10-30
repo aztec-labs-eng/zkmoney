@@ -68,7 +68,7 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
   ],
   [
     "broadcastLanded",
-    { type: "broadcastLanded", at: NOW },
+    { type: "broadcastLanded" },
     (from) => (from === "none" || from === "landed" ? undefined : "landed"),
   ],
   [
@@ -160,7 +160,7 @@ describe("sipaDepositTransition: broadcasts", () => {
 
   it("lands a republished broadcast only from its block on, with its funds first", () => {
     const next = sipaDepositTransition(
-      record(job("landed", { txHash: "0xold", landedAt: 3, operationId: "op" })),
+      record(job("landed", { txHash: "0xold", operationId: "op" })),
       { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
       NOW,
     )
@@ -169,7 +169,6 @@ describe("sipaDepositTransition: broadcasts", () => {
       republishSince: 9,
       fundedAt: NOW,
       txHash: undefined,
-      landedAt: undefined,
       operationId: undefined,
     })
   })
@@ -182,7 +181,7 @@ describe("sipaDepositTransition: broadcasts", () => {
     })
     const funded = sipaDepositTransition(
       record(job("queued", { retryAt: NOW + 9 })),
-      { type: "observed", epoch: 0, fields: { amount: "1.5" } },
+      { type: "observed", fields: { amount: "1.5" } },
       NOW,
     )
     expect(funded?.broadcast).toMatchObject({ fundedAt: NOW, retryAt: undefined })

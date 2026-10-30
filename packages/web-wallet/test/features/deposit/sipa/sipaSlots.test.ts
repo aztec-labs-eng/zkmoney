@@ -6,7 +6,7 @@ import {
   inSipaPool,
   nextSipaSlot,
   sipaPoolDeployment,
-} from "../../../../src/features/deposit/sipaGateway"
+} from "../../../../src/features/deposit/sipaAddresses"
 
 const MAX_NONCE = 1_000_000
 const nonceOf = (slot: number) => MAX_NONCE - 1 - slot

@@ -8,7 +8,7 @@ import {
   passThroughScreener,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
-import type { DepositAddress } from "../../../src/features/deposit/sipaGateway"
+import type { DepositAddress } from "../../../src/features/deposit/sipaAddresses"
 import { MAINNET_USDC, tokenOption } from "../../support/depositTokens"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -16,7 +16,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 /** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
 const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
-  if ((args[3] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
+  if ((args[1] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
     throw new AddressesPublishingError()
   }
   return { address: "0xdeadbeef", name: "alice.oxide.eth" }
@@ -55,11 +55,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => contracts,
 }))
-// One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, observe: vi.fn() }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
-  getSipaDepositGateway: () => gateway,
-}))
+// One instance, like the session's: the screen keys effects off its identity.
+const gateway = { depositAddress }
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const own = singleToken(MANIFEST_TOKEN, "TEST")
@@ -148,6 +145,7 @@ beforeEach(
     void openTestSession({
       wallet: aztec.obsidionWallet,
       account: { getAddress: () => "0xaztec" },
+      sipaAddresses: gateway,
     }),
 )
 afterEach(closeSession)
@@ -251,9 +249,10 @@ describe("DepositScreen — claiming gate", () => {
     expect(tagRow()).toBeNull()
     // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
-    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
       onStage: expect.any(Function),
       publishingLimit: 0,
+      signal: expect.any(AbortSignal),
     })
     expect(container.innerHTML).not.toContain("0xdeadbeef")
 
@@ -261,9 +260,10 @@ describe("DepositScreen — claiming gate", () => {
     expect(generate).not.toBeNull()
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(2)
-    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
       onStage: expect.any(Function),
       publishingLimit: 2,
+      signal: expect.any(AbortSignal),
     })
     expect(container.textContent).toContain("0xdeadbeef")
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
@@ -328,9 +328,10 @@ describe("DepositScreen — claiming gate", () => {
       throw new AddressesPublishingError()
     })
     await act(async () => coinRow()!.click())
-    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
       onStage: expect.any(Function),
       publishingLimit: 2,
+      signal: expect.any(AbortSignal),
     })
     expect(container.textContent).toContain(CREATING)
     expect(container.textContent).toContain(new AddressesPublishingError().message)
@@ -343,10 +344,7 @@ describe("DepositScreen — claiming gate", () => {
 
     await act(
       async () =>
-        void (await sipaDeposits.apply(`0x${"1".padStart(40, "0")}`, {
-          type: "broadcastLanded",
-          at: Date.now(),
-        })),
+        void (await sipaDeposits.apply(`0x${"1".padStart(40, "0")}`, { type: "broadcastLanded" })),
     )
     expect(depositAddress).toHaveBeenCalledTimes(calls + 1)
     expect(container.textContent).toContain("0xdeadbeef")
@@ -773,6 +771,11 @@ describe("DepositScreen — a target", () => {
 
   it("spots funds only at the target's floor, and tells the target", async () => {
     vi.useFakeTimers()
+    provideFakeDepositRail({
+      addresses: () => ["0xfeedbeef"],
+      held,
+      token: () => MANIFEST_TOKEN as Hex,
+    })
     try {
       await render(target())
       await press("Continue")

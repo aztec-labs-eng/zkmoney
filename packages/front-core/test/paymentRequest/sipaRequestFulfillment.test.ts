@@ -10,7 +10,6 @@ import type { StoredRequest } from "../../src/engine/requests"
 
 const SIPA = "0xAbCdEf0123456789abcdef0123456789abcdef01" as Address
 const OTHER = "0x0000000000000000000000000000000000000001" as Address
-const CLAIM = "0x" + "ab".repeat(32)
 const SWEEP = ("0x" + "cd".repeat(32)) as Hash
 const NET = "1000000000000000000"
 
@@ -44,7 +43,6 @@ function deposit(overrides: Partial<SipaDeposit> = {}): SipaDeposit {
     phase: "claimed",
     startTime: 1,
     netAmount: NET,
-    claimTxHash: CLAIM,
     sweepTxHash: SWEEP,
     ...overrides,
   }

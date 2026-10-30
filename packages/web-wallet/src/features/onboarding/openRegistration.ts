@@ -112,13 +112,11 @@ export function useNameClaimPending(): boolean {
  * deposit is credited. Read off the pending record alone, so a signup reloaded before it saved the
  * wallet identity still has one. The deposit sync runs on signup for that long.
  */
-export function useRegistrationInCustody(): string | null {
-  return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const record = getPendingStore().current()
-    if (!record) return null
-    const stage = readRegistrationStage(record)
-    return stage !== "registered" && stage !== "failed" ? record.l2Address : null
-  })
+export function registrationInCustody(): string | null {
+  const record = getPendingStore().current()
+  if (!record) return null
+  const stage = readRegistrationStage(record)
+  return stage !== "registered" && stage !== "failed" ? record.l2Address : null
 }
 
 /** Whether the active wallet's pending tag is already claimed on L1, so it can no longer be lost. */

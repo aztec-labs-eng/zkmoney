@@ -310,7 +310,7 @@ describe("a registration-funding claim's burn record", () => {
     /** The ledger's owner as the chain decides its job: the record first, then the job. */
     const chainLands = async () => {
       await pending.upsert(account, { broadcast: true })
-      await session().sipaDeposits.apply(sipaAddress, { type: "broadcastLanded", at: Date.now() })
+      await session().sipaDeposits.apply(sipaAddress, { type: "broadcastLanded" })
     }
     const jobOf = () => broadcastJob(session().sipaDeposits.view.get().records, sipaAddress)
     /** The chain dropped the page's attempt. */

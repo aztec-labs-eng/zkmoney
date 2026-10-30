@@ -10,7 +10,15 @@ export interface SessionValues {
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
   sipaObserver?: unknown
+  sipaAddresses?: unknown
+  fundDeposit?: unknown
+  sipaKeys?: unknown
+  sipaDiscovery?: unknown
+  sipaPipeline?: unknown
 }
+
+/** Values the session holds as they are, not as resources. */
+const PLAIN = new Set(["balances", "sipaObserver", "sipaAddresses", "fundDeposit", "sipaPipeline"])
 
 /**
  * Makes the committed namespace's real session current, with each given value in place of its
@@ -22,7 +30,7 @@ export function openTestSession(values: SessionValues = {}): Session {
     if (value === undefined) continue
     Object.defineProperty(session, name, {
       configurable: true,
-      value: name === "balances" || name === "sipaObserver" ? value : fixed(name, value),
+      value: PLAIN.has(name) ? value : fixed(name, value),
     })
   }
   return session
