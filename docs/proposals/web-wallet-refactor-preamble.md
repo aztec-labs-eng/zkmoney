@@ -98,6 +98,9 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 - Fix findings with what exists: stores, transitions, fields, `db.write`, `bestEffort`.
 - If a fix needs a new record type, store or abstraction, stop and report. Declining a finding with reasoning is a valid outcome.
 - Do not build an option nothing uses yet, even if the plan names it.
+- Handle only cases that can happen. Delete a guard, fallback or error type when you can prove its case cannot happen: by its type, by the store or transition invariant, by every caller, by a platform guarantee (single tab, one task instance) or by the pinned upstream code.
+- Keep the handling for cases that do happen: network failures, reorgs, a crash at any await, data from older builds and retired deployments, and anything that could strand funds.
+- Errors that end the same way take one path. A task failure goes to the runtime's persisted backoff, with no local retry loop, fallback or error classification of its own.
 
 ## Invariants that must survive
 
@@ -171,11 +174,14 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 - Unit tests run in node, cover engine logic only (stores, selectors, reducers, pipelines), and use in-memory fakes of the public interfaces.
 - Every fake has a contract test that runs the same cases against the real implementation.
+- Every test covers a line or branch that no other test covers, or pins an invariant, a migration case, a race or a review fix. Measure it with `vitest --coverage`, and delete tests that add nothing.
 - Banned:
   - `vi.mock` of `@obsidion/*`, `src/` modules, the design system or the router;
   - tests that read source files;
   - asserting copy text;
   - snapshots;
+  - tests that assert a mock or fake behaves as configured;
+  - tests that only check the arguments a call received;
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
