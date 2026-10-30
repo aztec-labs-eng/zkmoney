@@ -120,7 +120,7 @@ Three session tasks run the pipeline (`features/deposit/sipaTasks.ts`), and each
 
 | Task | Runs while | Pass | Cadence |
 |---|---|---|---|
-| `sipaWatch` | a screen watches an address (`sipaPipeline.watch`), or signup holds a registration's funds | L1 alone (`discover: false`) | 4 s while watched, 12 s in custody; at once when a watch starts |
+| `sipaWatch` | a screen watches an address (`sipaPipeline.watch`), or signup holds a registration's funds | L1 alone (`discover: false`) | 4 s while watched, 12 s in custody; at once when a watch starts, or when the backoff ends, which is at most 30 s |
 | `sipaObserve` | the first balance is in, or the boot wait for it ran out | full: L2 `SIPA` events, direct migration deposits, resolver candidates while shown, and L1 | 12 s while anything is in flight, 60 s once nothing is; at once when a pass finds a funded resolver address |
 | `sipaClaim` | the first balance is in, or the boot wait for it ran out | the store and L2 only | 12 s, and when a full pass wakes it |
 

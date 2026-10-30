@@ -332,7 +332,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     needs: { wallet: deps.wallet, keys: deps.keys, pace: watching },
     every: WATCH_MS,
     whenHidden: ACTIVE_MS,
-    backoff: { baseMs: 12_000, maxMs: 300_000 },
+    // Capped near the pace, so a watched screen never waits out a long backoff.
+    backoff: { baseMs: 12_000, maxMs: 30_000 },
     async run({ wallet, keys, pace, signal }) {
       const result: SipaObserveResult = await within(
         oneAtATime("sipaWatch", signal, async () => {

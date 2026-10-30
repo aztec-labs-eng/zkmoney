@@ -102,4 +102,20 @@ describe("sipaPipeline tasks", () => {
     await advance(10 * BACKOFF_MS)
     expect(h.failures("sipaWatch")).toBe(2)
   })
+
+  it("reads within 30 s for a watch that starts during a long run of failed reads", async () => {
+    const h = start()
+    const release = h.pipeline.watch()
+    await advance(0)
+    // Backoffs of 12, 24 and then 30 s: uncapped, the next would be 96 s.
+    for (const ms of [12_000, 24_000, 30_000]) await advance(ms)
+    expect(h.failures("sipaWatch")).toBe(4)
+    release()
+    await advance(1_000)
+    h.pipeline.watch()
+    await advance(29_000 - 1)
+    expect(h.failures("sipaWatch")).toBe(4)
+    await advance(1)
+    expect(h.failures("sipaWatch")).toBe(5)
+  })
 })
