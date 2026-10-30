@@ -142,7 +142,7 @@ account, is not on chain, and is not sent to a server.
 
 The deployable artifact is [`artifacts/ObsidionAccountSecretCode.json`](../../artifacts/ObsidionAccountSecretCode.json). It is the transpiled `aztec compile` output for Aztec `6.0.0` (`aztec_version` `6.0.0`, a verification key on every private function). Its class id is `0x05048fa63521a581437202c7f8e182921700950fc23fdbcac44203dfb806539c`.
 
-That matches `@aztec-labs/aztec.js` `6.0.0` and the Aztec.nr pin in the contract's `Nargo.toml` (`aztec-labs-eng/aztec-node` tag `v6.0.0`). The public network table lists testnet as `6.0.0`. This repo could not query `https://testnet-v6.rpc2.aztec-labs.com` (it requires an API key), so the artifact is the `6.0.0` build the published testnet documents, not a reading of that RPC.
+It was compiled with `aztec-nargo` / Noir `1.0.0-rc.3+5a7ee9bf5ed8973076df7bb0d2b723024db09ae7` and the Aztec.nr pin in the contract's `Nargo.toml` (`aztec-labs-eng/aztec-node` tag `v6.0.0`). That is the same compiler the zkmoney CLI v0.5.0 uses for its `@aztec-labs/aztec.js` and `@aztec-labs/noir-contracts.js` `6.0.0` artifacts (`noir 1.0.0-rc.3+5a7ee9bf`). The v6 testnet node reports version `6.0.0`, rollup `679261766`, on Sepolia, with real proofs. This branch does not register the class on that rollup: the node requires an API key, so the artifact is ready to deploy and is not yet broadcast.
 
 `loadSecretCodeAccountArtifact` turns that JSON into a `ContractArtifact`. `SecretCodeAccountContract.create(artifact, auth)` is the aztec.js `AccountContract`: no constructor, immutables hash equal to the passkey set, and `ObsidionAccountEntrypoint` plus the auth provider you pass.
 
@@ -157,9 +157,13 @@ const manager = await AccountManager.create(wallet, accountSecret, deploying, { 
 
 `AccountManager.create` reads `getImmutablesHash()` when `opts.immutablesHash` is omitted.
 
-The commitment is `poseidon2([secret, salt], sha256_to_field("OBSIDION_SECRET_CODE_V1"))`. `createSecretCode(id, secret, salt)` computes it. `salt` may be omitted and is then a random field.
+The commitment is `poseidon2([secret, salt], sha256_to_field("OBSIDION_SECRET_CODE_V1"))`. `createSecretCode(id, secret, salt)` computes it. `salt` may be omitted and is then a random field. [`artifacts/secret-code-test-vectors.json`](../../artifacts/secret-code-test-vectors.json) publishes a sample secret (`42`), salt (`7`), the resulting commitment, and a sample outer hash (`0xabc`) with its use nullifier and second-factor message hash. An external implementation should reproduce those digests before it enrolls anything. The sample fields are public test values, not credentials.
 
-Enrollment is the account's first transaction, not a constructor. The passkey signs `enroll_secret_code(id, commitment, salt)` through `entrypoint`. That call publishes the initializerless instance and writes the note. The secret code cannot authorize its own first enrollment, because the note does not exist yet. A later transaction switches `auth` to `SecretCodeAlphaAuthProvider`, which selects `entrypoint_secret_code`.
+On this network an account has no initializer. The instance becomes active when its first private transaction is included. This contract has no constructor, so nothing is enrolled at deploy. The first private transaction is a passkey-signed self-call to `enroll_secret_code(id, commitment, salt)`, routed through `entrypoint` (the passkey entrypoint, not `entrypoint_secret_code`). That call publishes the instance and writes the note.
+
+A secret-code-only account cannot enroll at deploy. `enroll_secret_code` is a self-call, and `entrypoint_secret_code` can only validate a code that is already enrolled. There is no constructor that writes the note. The passkey set is committed into the address through `immutables_hash` and stays a valid signer; it cannot be removed. After that first enrollment, a later transaction switches `auth` to `SecretCodeAlphaAuthProvider`, which selects `entrypoint_secret_code`.
+
+Testnet fees for that first transaction, and for later ones, are paid by the SponsoredFPC at `0x2d8fff82a3b0c15d0a89169e7d8d043e079ab94d52031f1de1e4972ebad169d3`. That is the canonical instance aztec.js derives from `SPONSORED_FPC_SALT`, the same address a local 6.0.0 sandbox deploys. Pass `new SponsoredFeePaymentMethod(thatAddress)` as the aztec.js fee payment method, and pass `feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL` (`0`) into `ObsidionAccountEntrypoint`. `EXTERNAL` leaves fee payment to the sponsored contract. The account does not set itself as the fee payer and does not need a Fee Juice balance.
 
 The auth witness is three fields, `[id, secret, expiry]`, stored under the authwit outer hash (`computeOuterAuthWitHash` of the payload hash, this account, the L1 chain id, and the rollup version). `expiry` is a nonzero unix second and becomes the transaction's include-by timestamp. `secretCodeAuthWitness` builds that witness. Tests must use a generated field (`Fr.random()` or `testSecretCodeSecret()`), never a real secret.
 
@@ -176,7 +180,8 @@ On a local Aztec 6.0.0 network the same flows reported these transaction fees, i
 ## Tests
 
 `alpha_lib` pins the separators and the commitment, nullifier, and second-factor vectors.
-`packages/sdk/test/obsidion/secretCode.test.ts` recomputes the same vectors in TypeScript.
+[`artifacts/secret-code-test-vectors.json`](../../artifacts/secret-code-test-vectors.json) publishes the same samples for an external TypeScript implementation.
+`packages/sdk/test/obsidion/secretCode.test.ts` recomputes them in TypeScript and checks the committed artifact's class id.
 `packages/sdk/test/alpha_account/secret_code_account.sandbox.test.ts` enrolls two codes,
 authorizes with one, and rejects a wrong secret, a replay, an expired authorization, a witness
 stored under a different message, a removed code, and a rotated-out secret. It also authorizes
