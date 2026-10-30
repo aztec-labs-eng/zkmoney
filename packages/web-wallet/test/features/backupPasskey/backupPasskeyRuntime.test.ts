@@ -8,7 +8,7 @@ import {
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
-import type { Address } from "viem"
+import { TransactionReceiptNotFoundError, type Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import {
@@ -359,6 +359,20 @@ describe("the stranded deposit's recovery", () => {
     })
     fakes.observe.mockResolvedValue({ observed: new Map(), strays: [] })
     await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
+  })
+
+  it("reads a transaction's block from its receipt: none before it has one, and other failures throw", async () => {
+    const deps = await setup()
+    const getTransactionReceipt = vi.fn(async () => ({ blockNumber: 120n, blockHash: word(3) }))
+    Object.assign(fakes.client as object, { getTransactionReceipt })
+    expect(await deps.l1.txBlock(word(1))).toEqual({ blockNumber: 120, blockHash: word(3) })
+    expect(getTransactionReceipt).toHaveBeenCalledWith({ hash: word(1) })
+    getTransactionReceipt.mockRejectedValueOnce(
+      new TransactionReceiptNotFoundError({ hash: word(1) }),
+    )
+    expect(await deps.l1.txBlock(word(1))).toBeUndefined()
+    getTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(deps.l1.txBlock(word(1))).rejects.toThrow("rpc down")
   })
 
   it("keeps the read's own words for the user, and passes an empty address through", async () => {

@@ -1016,14 +1016,15 @@ async function depositSeen(
  * The fundings as the tracker and the node show them now. A funding mined on L2 is swept once the
  * portal shows its withdrawal spent at the finalized block (its money reached the deposit address)
  * and nothing is held there; before that the sweep may have taken someone else's money and left
- * this one to land later.
+ * this one to land later. A mined funding whose row is misfiled is never released: `stuck`.
  */
 async function reconcileFundings(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
-): Promise<{ fundings: BackupFunding[]; corrupt: boolean; burn: boolean }> {
+): Promise<{ fundings: BackupFunding[]; corrupt: boolean; stuck: boolean; burn: boolean }> {
   const sipa = record.rotation?.sipa
   let corrupt = false
+  let stuck = false
   let burn = false
   const released = new Set<string>()
   const judged = await Promise.all(
@@ -1039,6 +1040,7 @@ async function reconcileFundings(
       if (misfiled) corrupt = true
       /** A funding mined on L2 whose withdrawal is spent at the finalized block had its money at the address. */
       const judge = async (f: BackupFunding) => {
+        if (misfiled && f.outcome === "mined") stuck = true
         const releasing =
           f.outcome === "mined" && !misfiled && row?.phase === "done" && row.withdrawalId
         if (releasing && (await deps.l1.releaseFinal(row.withdrawalId!))) released.add(f.attemptId)
@@ -1066,12 +1068,12 @@ async function reconcileFundings(
     }),
   )
   if (released.size === 0 || !sipa || (await readDeposit(deps, sipa)).settled) {
-    return { fundings: judged, corrupt, burn }
+    return { fundings: judged, corrupt, stuck, burn }
   }
   const fundings = judged.map((f) =>
     released.has(f.attemptId) ? { ...f, outcome: "swept" as const } : f,
   )
-  return { fundings, corrupt, burn }
+  return { fundings, corrupt, stuck, burn }
 }
 
 /**
@@ -1130,7 +1132,7 @@ async function resumeOnce(
     const snapshot = current
     const sipa = current.rotation.sipa
     const fromBlock = current.fromBlock
-    const { fundings, corrupt, burn } = await reconcileFundings(deps, snapshot)
+    const { fundings, corrupt, stuck, burn } = await reconcileFundings(deps, snapshot)
     let wait: FlowWait | undefined
     let decided: Patch
     if (corrupt) {
@@ -1187,6 +1189,8 @@ async function resumeOnce(
       throw err
     }
     if (wait) return { record: current, wait }
+    // Nothing on chain releases a stuck funding: a wait would have the driver re-check it forever.
+    if (stuck) return { record: current }
   }
   switch (current.phase) {
     case "signed":

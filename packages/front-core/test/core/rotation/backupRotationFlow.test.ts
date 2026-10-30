@@ -1777,6 +1777,34 @@ describe("recovery", () => {
     expect(record).toMatchObject({ phase: "rerooted", recovery: undefined })
   })
 
+  // The install drops the salt later through the same empty-address read, so it waits as well.
+  it("installs a change that ran anyway only once the recovery is final", async () => {
+    const { deps, store, world } = await stranded(
+      { balance: 0n, recoveryBlock: 120 },
+      { recovery: { txHash: RECOVERY } },
+    )
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", attention: "stranded" },
+      wait: "recovery",
+    })
+    world.l1Finalized = 130
+    const record = (await resumeRotation(deps, waiting.record)).record
+    expect(record).toMatchObject({ phase: "rerooted", recovery: undefined })
+  })
+
+  it("holds a stranded attempt while its recovery has no receipt", async () => {
+    const { deps, store } = await stranded({ balance: 0n }, { recovery: { txHash: RECOVERY } })
+    ;(deps.l1.txBlock as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", attention: "stranded", recovery: { txHash: RECOVERY } },
+      wait: "recovery",
+    })
+    expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
+  })
+
   it("ends a damaged record whose money was recovered, without judging it again", async () => {
     const { deps, store } = await stranded({}, { attention: "corrupt" })
     ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
@@ -1889,13 +1917,15 @@ describe("recovery", () => {
     expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
-  it("keeps a corrupt record at Recovering while a mismatched row leaves its mined funding unreleased", async () => {
+  it("keeps a corrupt record at Recovering, with no wait to poll, while a mismatched row leaves its mined funding unreleased", async () => {
     const { deps, store } = await misfiled({}, "mined")
     const held = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(held).toMatchObject({
-      record: { phase: "attention", attention: "corrupt", fundings: [{ outcome: "mined" }] },
-      wait: "recovery",
+    expect(held.record).toMatchObject({
+      phase: "attention",
+      attention: "corrupt",
+      fundings: [{ outcome: "mined" }],
     })
+    expect(held.wait).toBeUndefined()
     expect(held.record.rotation?.sharedSecretSalt).toBe(word(9))
     expect(deps.l1.releaseFinal).not.toHaveBeenCalled()
   })
